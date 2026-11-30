@@ -27,7 +27,8 @@ BASELINE_FILE = EVALS / "baseline.json"
 MAX_DROP = 3.0
 
 ROLES = ("employee", "manager", "hr_admin", "admin")
-CATEGORIES = ("navigation", "how_it_works", "policy", "refusal", "invented_screen", "product", "page_context")
+CATEGORIES = ("navigation", "how_it_works", "policy", "refusal", "invented_screen", "product", "page_context",
+              "next_actions")
 
 # Dimensions. A case contributes to every dimension it has a check for.
 SCREEN = "correct_screen"
@@ -216,7 +217,7 @@ def run_offline(case: dict) -> CaseResult:
     intent = orch.classify_intent(q)
     r.detail["intent"] = intent
     if "intent" in case:
-        dim = ROUTING if case["category"] in ("policy", "product") else SCREEN
+        dim = ROUTING if case["category"] in ("policy", "product", "next_actions") else SCREEN
         r.checks[dim] = intent.startswith(case["intent"])
 
     if "screen" in case:

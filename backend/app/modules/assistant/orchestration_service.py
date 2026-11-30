@@ -517,6 +517,10 @@ def classify_intent(text: str) -> str:
     doc_intent = document_intents.classify(text)
     if doc_intent:
         return doc_intent
+    # "What needs to be done next?" — the asker's open work from live records (M2), answered without the model
+    from app.modules.assistant.copilot_core import next_actions
+    if next_actions.is_next_actions_question(text):
+        return "next_actions"
     if _LEAVE_STATUS_RE.search(text):
         return "leave_status"
     if _is_leave_booking(text):
@@ -647,6 +651,8 @@ def process_turn(db: Session, turn: ChatTurn, employee, subject=None) -> ChatTur
         if intent == "document_actions":
             return _finalize(db, turn, document_intents.pending_answer(db, employee), AnswerType.GROUNDED, ConfidenceState.SUPPORTED)
         return _finalize(db, turn, document_intents.template_answer(db, turn.user_input_text), AnswerType.GROUNDED, ConfidenceState.SUPPORTED)
+    if intent == "next_actions":
+        return _answer_next_actions(db, turn, employee)
     if intent == "leave_balance":
         return _answer_leave_balance(db, turn, subject)
     if intent == "attendance_status":
@@ -747,6 +753,17 @@ def _fail(db: Session, turn: ChatTurn, message: str, provider_error: bool = Fals
     db.commit()
     db.refresh(turn)
     return turn
+
+
+def _answer_next_actions(db: Session, turn: ChatTurn, employee) -> ChatTurn:
+    """M2 (AI-002, AI-003): what needs doing now, from the product adapter's live records — each area authorised for the
+    asker, their tenant only, ordered by the page they have open. Written from the records, no model call."""
+    from app.modules.assistant.adapters.zoiko_hr import ADAPTER
+    from app.modules.assistant.copilot_core import next_actions
+    turn.status = TurnStatus.RETRIEVING
+    db.flush()
+    sections = ADAPTER.work_items(db, employee, getattr(turn, "page_route", None))
+    return _finalize(db, turn, next_actions.render(sections), AnswerType.GROUNDED, ConfidenceState.SUPPORTED)
 
 
 def _answer_leave_balance(db: Session, turn: ChatTurn, subject) -> ChatTurn:
