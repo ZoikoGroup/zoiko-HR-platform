@@ -924,7 +924,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Manage your organization's assets and assign them to employees · Return to the organization · Create and optionally assign to an employee · Assign to Employee · Purchase date cannot be in the future · Too many assets were added in a short time. Wait a few minutes and save again. · Filter by status · A new category is added to your organisation's list when the asset is saved. · Suggest the next free tag · Choose the asset first · Names are unique within your organization · Use Assign to give it to someone. · Condition on return · Name and asset tag are required. · Purchase date cannot be in the future. · Give a reason for the return. · A category needs a name. · New category name"
+   "about": "Manage your organization's assets and assign them to employees · Return to the organization · Create and optionally assign to an employee · A serial number is generated automatically from the asset tag. · Assign to Employee · Too many assets were added in a short time. Wait a few minutes and save again. · Filter by status · A new category is added to your organisation's list when the asset is saved. · Suggest the next free tag · Choose the asset first · Names are unique within your organization · Use Assign to give it to someone. · Condition on return · Name and asset tag are required. · Purchase date cannot be in the future. · Give a reason for the return. · A category needs a name."
   },
   {
    "section": "PRODUCTS",
