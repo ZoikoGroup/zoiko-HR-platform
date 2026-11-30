@@ -208,6 +208,65 @@ def probation(db: Session, user, today: dt.date, team_ids: list[int]) -> Optiona
                        _screen("/zoiko-hr/performance/probation", _role(user)), items[:MAX_ITEMS], n)
 
 
+# ── tasks assigned to the asker (IT, a manager, anyone) ──────────────────────────────────────────────────────────────
+def assigned(db: Session, user, today: dt.date) -> Optional[WorkSection]:
+    """Onboarding checklist items and exit clearance tasks assigned to this person by name — the same rows their own
+    task lists show (onboarding_documents.my_tasks and the Offboarding Tasks screen): their own work, no other check."""
+    items = []
+    try:
+        from app.modules.hr import onboarding_documents, onboarding_flow
+        from app.modules.hr.models import OnboardingNewHire
+        active = {h.id for h in db.query(OnboardingNewHire.id).filter(
+            OnboardingNewHire.organization_id == user.organization_id,
+            OnboardingNewHire.status.in_(onboarding_flow.ACTIVE_STATUSES))}
+        for t in onboarding_documents.my_tasks(db, user):
+            if t["completed"] or t["new_hire_id"] not in active:
+                continue
+            due = t["due_date"]
+            when = "" if not due else (f" — overdue since {_day(due)}" if due < today else f" — due {_day(due)}")
+            items.append(WorkItem(f"{t['title']} for **{t['new_hire_name']}**'s onboarding{when}",
+                                  due=due.isoformat() if due else None, overdue=bool(due and due < today)))
+    except Exception:                                   # noqa: BLE001 — one area failing never hides the others
+        pass
+    try:
+        from app.modules.hr.offboarding.models import OffboardingCase as C, OffboardingTask as T
+        rows = (db.query(T, C).join(C, C.id == T.case_id)
+                .filter(T.organization_id == user.organization_id, T.assignee_id == user.id, T.status == "open",
+                        C.employee_id != user.id, C.status.in_(("approved", "exited")))
+                .order_by(T.due_date.is_(None), T.due_date).all())
+        people = _people(db, [c.employee_id for _, c in rows])
+        for t, c in rows:
+            when = "" if not t.due_date else (f" — overdue since {_day(t.due_date)}" if t.due_date < today else f" — due {_day(t.due_date)}")
+            items.append(WorkItem(f"{t.title} for **{_name(people.get(c.employee_id))}**'s exit (case {c.case_number}){when}",
+                                  due=t.due_date.isoformat() if t.due_date else None, overdue=bool(t.due_date and t.due_date < today)))
+    except Exception:                                   # noqa: BLE001
+        pass
+    if not items:
+        return None
+    n = len(items)
+    return WorkSection("assigned", f"Tasks assigned to you: {n}", _screen("/employee/ess/offboarding-tasks", _role(user)),
+                       items[:MAX_ITEMS], n)
+
+
+# ── onboarding setup (HR) ────────────────────────────────────────────────────────────────────────────────────────────
+def setup(db: Session, user) -> Optional[WorkSection]:
+    """Required onboarding setup steps not finished (onboarding_setup_check.setup_status, the Onboarding dashboard's own
+    setup score): company profile details, documents, clause wording, countersignature."""
+    if not _allowed(user, "list", "onboarding_new_hires") or not _entitled(db, user.organization_id, "hr.lifecycle.onboarding"):
+        return None
+    try:
+        from app.modules.hr import onboarding_setup_check
+        steps = onboarding_setup_check.setup_status(db, user.organization_id)["steps"]
+    except Exception:                                   # noqa: BLE001
+        return None
+    items = [WorkItem(f"{s['title']}: {s['detail']}") for s in steps if s.get("required") and not s.get("done")]
+    if not items:
+        return None
+    n = len(items)
+    return WorkSection("setup", f"Onboarding setup: {n} required step{'s' if n != 1 else ''} to finish",
+                       _screen("/zoiko-hr/onboarding/settings", _role(user)), items, n)
+
+
 # ── the asker's own items ────────────────────────────────────────────────────────────────────────────────────────────
 def mine(db: Session, user, today: dt.date) -> Optional[WorkSection]:
     items = []
@@ -234,15 +293,18 @@ def collect(db: Session, user, page_route: Optional[str] = None, today: Optional
     team_ids = [e.id for e in scope_service.get_team_members(db, user)] if role == "manager" else []
     sections = [s for s in (
         onboarding(db, user, today), offboarding(db, user, today), approvals(db, user, today, team_ids),
-        probation(db, user, today, team_ids), mine(db, user, today),
+        assigned(db, user, today), probation(db, user, today, team_ids), setup(db, user), mine(db, user, today),
     ) if s is not None]
     focus = focus_for(page_route)
+    if focus == "onboarding" and page_route and page_route.startswith("/zoiko-hr/onboarding/settings"):
+        focus = "setup"
     return sorted(sections, key=lambda s: 0 if s.key == focus else 1)
 
 
 _FOCUS = (("/zoiko-hr/onboarding", "onboarding"), ("/zoiko-hr/offboarding", "offboarding"),
           ("/zoiko-hr/leave/requests", "approvals"), ("/zoiko-hr/documents/approvals", "approvals"),
-          ("/zoiko-hr/attendance/approvals", "approvals"), ("/zoiko-hr/performance/probation", "probation"))
+          ("/zoiko-hr/attendance/approvals", "approvals"), ("/zoiko-hr/performance/probation", "probation"),
+          ("/employee/ess/offboarding-tasks", "assigned"))
 
 
 def focus_for(page_route: Optional[str]) -> Optional[str]:

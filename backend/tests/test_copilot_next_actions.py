@@ -261,3 +261,48 @@ def test_person_status_end_to_end(world):
     turn = conversation_service.create_and_process_turn(world.db, conv, world.p["hr"], "What's left for Jane?")
     answer = world.db.query(ChatResponse).filter_by(turn_id=turn.id).one()
     assert turn.intent == "person_status" and "ID proof" in answer.answer_text
+
+
+# ── tasks assigned to a person, and onboarding setup (M2 slice 3) ────────────────────────────────────────────────────
+def test_tasks_assigned_to_a_person_are_listed_for_them_only(world):
+    from app.modules.hr.offboarding.models import OffboardingTask
+    db, p = world.db, world.p
+    laptop = db.query(OnboardingChecklistItem).filter_by(title="Laptop").one()
+    laptop.assignee_employee_id, laptop.due_date = p["mgr"].id, TODAY - dt.timedelta(days=1)
+    case = db.query(OffboardingCase).filter_by(case_number="EX-1").one()
+    case.status = "approved"
+    db.add(OffboardingTask(organization_id=1, case_id=case.id, title="Knowledge handover", owner_role="manager",
+                           assignee_id=p["mgr"].id, due_date=TODAY + dt.timedelta(days=2)))
+    db.commit()
+    _, text = _answer(world, "mgr")
+    assert "**Tasks assigned to you: 2**" in text
+    assert "- Laptop for **Jane Hire**'s onboarding — overdue since 30 Nov" in text
+    assert "- Knowledge handover for **Ben User**'s exit (case EX-1) — due 3 Dec" in text
+    _, ada_text = _answer(world, "ada")
+    assert "Laptop" not in ada_text and "Knowledge handover" not in ada_text         # someone else's assignments
+
+
+def test_a_leavers_own_exit_tasks_are_not_listed_as_assigned_work(world):
+    from app.modules.hr.offboarding.models import OffboardingTask
+    case = world.db.query(OffboardingCase).filter_by(case_number="EX-1").one()
+    case.status = "approved"
+    world.db.add(OffboardingTask(organization_id=1, case_id=case.id, title="Return badge", owner_role="employee",
+                                 assignee_id=world.p["ben"].id))
+    world.db.commit()
+    sections, _ = _answer(world, "ben")
+    assert "assigned" not in {s.key for s in sections}                               # their own exit: its own screen
+
+
+def test_unfinished_onboarding_setup_is_listed_for_hr(world, monkeypatch):
+    from app.modules.hr import onboarding_setup_check
+    monkeypatch.setattr(onboarding_setup_check, "setup_status", lambda db, org: {"steps": [
+        {"key": "company", "title": "Company profile", "done": False, "required": True,
+         "detail": "2 required detail(s) missing: Registered address, Signatory"},
+        {"key": "profiles", "title": "Employment types & roles", "done": False, "required": False, "detail": "optional"},
+        {"key": "documents", "title": "Documents in the package", "done": True, "required": True, "detail": "ok"}]})
+    _, text = _answer(world, "hr", page="/zoiko-hr/onboarding/settings")
+    assert text.split("\n")[2].startswith("**Onboarding setup: 1 required step to finish**")   # the open page first
+    assert "- Company profile: 2 required detail(s) missing: Registered address, Signatory" in text
+    assert "Employment types" not in text                                            # optional steps are not to-dos
+    _, mgr_text = _answer(world, "mgr")
+    assert "Onboarding setup" not in mgr_text
