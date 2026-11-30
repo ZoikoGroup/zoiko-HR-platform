@@ -201,6 +201,10 @@ def create_asset(db: Session, data: AssetCreate, organization_id: int = None, cr
     safe["asset_tag"] = asset_tag
 
     tag_conflict(db, organization_id, asset_tag)
+    # The org-admin Add form does not collect a serial. Derive it from the tag: tags are unique per organisation,
+    # so the generated serial is too, and it stays tied to the asset's type prefix (LAP-0002 -> SN-LAP-0002).
+    if not str(safe.get("serial_number") or "").strip():
+        safe["serial_number"] = f"SN-{asset_tag}"
     if safe.get("category"):
         safe["category"] = ensure_category(db, organization_id, safe["category"])
 
