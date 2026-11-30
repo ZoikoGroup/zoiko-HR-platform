@@ -69,7 +69,7 @@ def ai_subject(user, *, scope_employee_ids: Iterable[int] = ()) -> Subject:
 # intents that read several areas, each authorised SEPARATELY for the asker inside its own reader with the same policy:
 # "what needs to be done next" (adapters/zoiko_hr/work_items.py checks onboarding, offboarding, leave, documents and
 # probation one by one, so an employee or a manager only ever sees what they may see)
-COMPOSITE_INTENTS = ("next_actions",)
+COMPOSITE_INTENTS = ("next_actions", "person_status")
 
 
 def authorize_intent(user, intent: str, *, organization_id: Optional[int], target_employee_id: Optional[int] = None, department_id: Optional[int] = None,

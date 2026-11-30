@@ -32,6 +32,57 @@ def is_next_actions_question(text: str) -> bool:
     return bool(_NEXT_ACTIONS_RE.search(text or ""))
 
 
+# "What's left for Jane?", "What is pending for Jane HR?", "Status of Jane's onboarding", "How is Jane's onboarding
+# going?", "Jane HR's onboarding progress", "What does Jane still need to do?", "Outstanding tasks for Ben Beta"
+_NAME = r"(?P<name>[A-Za-z][A-Za-z .'\-]{1,40}?)"
+_PROCESS = r"(?:\s+(?:onboarding|offboarding|exit|clearance|joining)(?:\s+(?:status|progress|case))?)?"
+_PERSON_RES = [re.compile(p, re.IGNORECASE) for p in (
+    rf"^\s*what(?:'s|\s+is|s)\s+(?:left|pending|outstanding|remaining|missing|still\s+open|open)\s+(?:for|on|with)\s+{_NAME}(?:'s)?{_PROCESS}\s*\??\s*$",
+    rf"^\s*(?:outstanding|pending|open|remaining)\s+(?:items|tasks|documents|work)\s+for\s+{_NAME}(?:'s)?{_PROCESS}\s*\??\s*$",
+    rf"^\s*(?:what\s+is\s+the\s+)?(?:status|progress)\s+(?:of|for|on)\s+{_NAME}(?:'s)?{_PROCESS}\s*\??\s*$",
+    rf"^\s*(?:how\s+is|how's|where\s+is|where\s+are\s+we\s+with)\s+{_NAME}'s\s+(?:onboarding|offboarding|exit|clearance|joining)\b.*$",
+    rf"^\s*{_NAME}'s\s+(?:onboarding|offboarding|exit|clearance)(?:\s+(?:status|progress|case))?\s*\??\s*$",
+    rf"^\s*what\s+does\s+{_NAME}\s+still\s+(?:need|have)\s+to\s+do\s*\??\s*$",
+    rf"^\s*is\s+{_NAME}\s+ready\s+to\s+(?:join|start|leave)\s*\??\s*$",
+)]
+_NOT_A_NAME = frozenset("me my i you your this that the it us we our today tomorrow everyone everybody anyone someone team "
+                        "them him her my team the team leave policy onboarding offboarding approval approvals this week "
+                        "next week the company".split()) | {"my team", "the team", "this week", "next week", "the company"}
+
+
+# a "name" that starts like a noun phrase, or holds an HR word, is a thing, not a person: "my leave request",
+# "the leave policy", "a payslip" — those questions keep their own routes
+_THING_START = re.compile(r"^(my|the|a|an|this|that|your|our|their|his|her|its|all|every|each|any)\b", re.IGNORECASE)
+_THING_WORD = re.compile(r"\b(leave|request|requests|policy|policies|payslip|salary|claim|claims|expense|expenses|document|documents|"
+                         r"approval|approvals|ticket|application|attendance|holiday|holidays|benefit|benefits|appraisal|review|"
+                         r"task|tasks|form|forms|contract|offer|plan|team|department|company|organisation|organization|week|month)\b",
+                         re.IGNORECASE)
+
+
+def person_name_in(text: str) -> Optional[str]:
+    """The person a "what's left for <name>" question is about, or None."""
+    for pattern in _PERSON_RES:
+        m = pattern.search(text or "")
+        if m:
+            name = re.sub(r"\s+", " ", m.group("name")).strip(" .'-")
+            if (len(name) >= 2 and name.lower() not in _NOT_A_NAME and not _THING_START.search(name)
+                    and not _THING_WORD.search(name)):
+                return name
+    return None
+
+
+def render_person(status) -> str:
+    """One person's onboarding or exit, item by item (the adapter's PersonStatus)."""
+    if not status.found:
+        return status.message
+    lines = [f"**{status.heading}**" + (f" — {status.screen}" if status.screen else ""), ""]
+    for title, entries in status.groups:
+        lines.append(f"**{title}**")
+        lines.extend(f"- {e}" for e in entries)
+        lines.append("")
+    return "\n".join(lines).rstrip()
+
+
 # how an area is named in "Nothing outstanding in: …"
 _AREA = {"onboarding": "onboarding", "offboarding": "offboarding", "approvals": "approvals",
          "probation": "probation reviews", "mine": "your documents to sign or acknowledge"}

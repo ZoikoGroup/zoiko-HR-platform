@@ -194,3 +194,70 @@ def test_the_copilot_core_never_imports_a_product_module():
     pattern = re.compile(r"^\s*(from|import)\s+app\.modules\.(hr|employee|doc_templates|billing)\b|adapters\.zoiko_hr", re.M)
     offenders = [p.name for p in core.rglob("*.py") if pattern.search(p.read_text(encoding="utf-8"))]
     assert offenders == []
+
+
+# ── per-person detail: "What's left for Jane?" (AI-003) ──────────────────────────────────────────────────────────────
+def _status_of(world, who, name):
+    from app.modules.assistant.adapters.zoiko_hr import person_status as ps
+    return na.render_person(ps.lookup(world.db, world.p[who], name, today=TODAY))
+
+
+def test_a_new_hires_outstanding_items_are_listed_one_by_one(world):
+    text = _status_of(world, "hr", "jane")
+    assert text.startswith("**Jane Hire (Analyst) — joins 4 Dec · 25% done**")
+    assert "- ID proof: waiting for Jane to upload it" in text
+    assert "- Laptop" in text and "- Badge" in text and "Welcome" not in text          # done items are not listed
+
+
+def test_a_leavers_open_items_are_listed(world):
+    from app.modules.hr.offboarding.models import OffboardingTask
+    case = world.db.query(OffboardingCase).filter_by(case_number="EX-1").one()
+    world.db.add(OffboardingTask(organization_id=1, case_id=case.id, title="Return laptop", owner_role="it",
+                                 due_date=TODAY - dt.timedelta(days=1)))
+    world.db.commit()
+    text = _status_of(world, "hr", "Ben User")
+    assert "**Ben User — exit request waiting for a decision (case EX-1)**" in text
+    assert "- Return laptop (IT, overdue since 30 Nov, required)" in text
+
+
+def test_only_hr_and_admins_get_person_details(world):
+    for who in ("mgr", "ada"):
+        text = _status_of(world, who, "Jane")
+        assert "HR and admins only" in text and "Jane Hire" not in text
+
+
+def test_another_organizations_people_are_not_found(world):
+    text = _status_of(world, "hr", "Zed")
+    assert text.startswith("I couldn't find anyone called \"Zed\"") and "Elsewhere" not in text
+
+
+def test_several_matches_ask_for_the_full_name(world):
+    world.db.add(OnboardingNewHire(organization_id=1, candidate_name="Jane Second", email="j2@example.com", position="Ops",
+                                   joining_date=TODAY + dt.timedelta(days=9), status="offer_sent"))
+    world.db.commit()
+    text = _status_of(world, "hr", "Jane")
+    assert text.startswith("More than one person matches \"Jane\"") and "Jane Hire" in text and "Jane Second" in text
+
+
+@pytest.mark.parametrize("q,name", [("What's left for Jane?", "Jane"), ("What is pending for Jane HR?", "Jane HR"),
+                                    ("Status of Priya's onboarding", "Priya"), ("Outstanding tasks for Ben Beta", "Ben Beta"),
+                                    ("What does Jane still need to do?", "Jane"), ("Is Jane ready to join?", "Jane")])
+def test_person_questions_find_the_name(q, name):
+    assert na.person_name_in(q) == name
+
+
+@pytest.mark.parametrize("q", ["what is the status of my leave request", "status of the leave policy",
+                               "What is the status of my expense claim?", "What's left for this week?", "What is left for my team?"])
+def test_things_are_not_taken_for_names(q):
+    assert na.person_name_in(q) is None
+
+
+def test_person_status_end_to_end(world):
+    from app.modules.assistant import conversation_service
+    from app.modules.assistant.models import ChatConversation, ChatResponse
+    conv = ChatConversation(organization_id=1, employee_id=world.p["hr"].id, title="t")
+    world.db.add(conv)
+    world.db.commit()
+    turn = conversation_service.create_and_process_turn(world.db, conv, world.p["hr"], "What's left for Jane?")
+    answer = world.db.query(ChatResponse).filter_by(turn_id=turn.id).one()
+    assert turn.intent == "person_status" and "ID proof" in answer.answer_text

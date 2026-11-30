@@ -521,6 +521,8 @@ def classify_intent(text: str) -> str:
     from app.modules.assistant.copilot_core import next_actions
     if next_actions.is_next_actions_question(text):
         return "next_actions"
+    if next_actions.person_name_in(text):
+        return "person_status"
     if _LEAVE_STATUS_RE.search(text):
         return "leave_status"
     if _is_leave_booking(text):
@@ -653,6 +655,8 @@ def process_turn(db: Session, turn: ChatTurn, employee, subject=None) -> ChatTur
         return _finalize(db, turn, document_intents.template_answer(db, turn.user_input_text), AnswerType.GROUNDED, ConfidenceState.SUPPORTED)
     if intent == "next_actions":
         return _answer_next_actions(db, turn, employee)
+    if intent == "person_status":
+        return _answer_person_status(db, turn, employee)
     if intent == "leave_balance":
         return _answer_leave_balance(db, turn, subject)
     if intent == "attendance_status":
@@ -764,6 +768,19 @@ def _answer_next_actions(db: Session, turn: ChatTurn, employee) -> ChatTurn:
     db.flush()
     sections = ADAPTER.work_items(db, employee, getattr(turn, "page_route", None))
     return _finalize(db, turn, next_actions.render(sections), AnswerType.GROUNDED, ConfidenceState.SUPPORTED)
+
+
+def _answer_person_status(db: Session, turn: ChatTurn, employee) -> ChatTurn:
+    """M2 (AI-003): "What's left for Jane?" — one person's onboarding or exit item by item, from the adapter (HR and admins
+    only, the asker's organization only). Written from the records, no model call."""
+    from app.modules.assistant.adapters.zoiko_hr import ADAPTER
+    from app.modules.assistant.copilot_core import next_actions
+    turn.status = TurnStatus.RETRIEVING
+    db.flush()
+    status = ADAPTER.person_status(db, employee, next_actions.person_name_in(turn.user_input_text) or "")
+    return _finalize(db, turn, next_actions.render_person(status),
+                     AnswerType.GROUNDED if status.found else AnswerType.NO_ANSWER,
+                     ConfidenceState.SUPPORTED if status.found else ConfidenceState.NO_RELIABLE_ANSWER)
 
 
 def _answer_leave_balance(db: Session, turn: ChatTurn, subject) -> ChatTurn:
