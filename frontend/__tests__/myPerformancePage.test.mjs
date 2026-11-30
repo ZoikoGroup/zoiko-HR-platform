@@ -26,13 +26,12 @@ async function mount(t) {
   const calls = { self: [], progress: [], pip: [] };
   t.mock.module("../src/components/employee/EmployeePageShell.jsx", { exports: { default: ({ children }) => React.createElement("div", null, children) } });
   t.mock.module("../src/service/goLiveService.js", { exports: {
-    getMyPerformance: async () => DATA, listMyTransferRequests: async () => ({ items: [] }), requestTransfer: async () => ({}),
+    getMyPerformance: async () => DATA,
     addMyGoal: async () => ({}), commentOnMyAppraisal: async () => ({}), commentOnMyProbationReview: async () => ({}),
     submitSelfAssessment: async (id, body) => { calls.self.push([id, body]); return {}; },
     updateMyGoalProgress: async (id, body) => { calls.progress.push([id, body]); return {}; },
     commentOnMyPip: async (id, text) => { calls.pip.push([id, text]); return {}; },
   } });
-  t.mock.module("../src/service/hrService.js", { exports: { getDepartments: async () => ({ data: [] }) } });
   const { default: Page } = await import(`../src/pages/Peoples/Employees/Performance/Employee_MyPerformance.jsx?t=${Math.random()}`);
   render(React.createElement(Page));
   await settle();
@@ -40,6 +39,12 @@ async function mount(t) {
 }
 
 const openTab = (name) => fireEvent.click(screen.getAllByRole("tab").find((t) => t.textContent.startsWith(name)));
+
+test("there is no internal move tab or transfer form", async (t) => {
+  await mount(t);
+  assert.equal(screen.getAllByRole("tab").some((tab) => /internal move/i.test(tab.textContent)), false);
+  assert.doesNotMatch(document.body.textContent, /Request an internal transfer/);
+});
 
 test("the overview lists what is waiting, and the self-assessment goes to the appraisal itself", async (t) => {
   const calls = await mount(t);

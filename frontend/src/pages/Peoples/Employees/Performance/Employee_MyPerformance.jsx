@@ -4,16 +4,14 @@
 // - Reviews: write my self-assessment when a review cycle opens; see the outcome when it is final; comment on it.
 // - Probation & PIPs: comment on a probation review before it is issued; read and respond to an improvement plan.
 // - Feedback: what colleagues and managers wrote, and earlier reviews.
-// - Internal move: ask HR for an internal transfer.
 // Acknowledging a review or appraisal (in Documents) confirms you have read it; it never means you agree with it.
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Loader2, Plus, Send, Target } from "lucide-react";
 import EmployeePageShell from "../../../../components/employee/EmployeePageShell";
 import {
-  addMyGoal, commentOnMyAppraisal, commentOnMyPip, commentOnMyProbationReview, getMyPerformance, listMyTransferRequests,
-  requestTransfer, submitSelfAssessment, updateMyGoalProgress,
+  addMyGoal, commentOnMyAppraisal, commentOnMyPip, commentOnMyProbationReview, getMyPerformance,
+  submitSelfAssessment, updateMyGoalProgress,
 } from "../../../../service/goLiveService";
-import { getDepartments } from "../../../../service/hrService";
 
 const input = "mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500";
 const RECOMMEND = { on_track: "On track", concerns: "Concerns raised", recommend_confirm: "Recommend confirmation",
@@ -22,7 +20,7 @@ const GOAL_STATUS = [["not_started", "Not started"], ["on_track", "On track"], [
 const STAGE_PILL = { self_review: "bg-amber-50 text-amber-700", manager_review: "bg-sky-50 text-sky-700", calibration: "bg-violet-50 text-violet-700",
   finalise: "bg-indigo-50 text-indigo-700", completed: "bg-emerald-50 text-emerald-700" };
 const PIP_STATUS = { ACTIVE: "In progress", EXTENDED: "Extended", COMPLETED_SUCCESSFUL: "Completed successfully", COMPLETED_UNSUCCESSFUL: "Ended" };
-const TABS = [["overview", "Overview"], ["goals", "Goals"], ["reviews", "Reviews"], ["probation", "Probation & PIPs"], ["feedback", "Feedback"], ["move", "Internal move"]];
+const TABS = [["overview", "Overview"], ["goals", "Goals"], ["reviews", "Reviews"], ["probation", "Probation & PIPs"], ["feedback", "Feedback"]];
 
 const Card = ({ title, children, label, className = "" }) => (
   <section aria-label={label || title} className={`rounded-2xl border border-slate-200 bg-white p-4 ${className}`}>
@@ -139,19 +137,11 @@ export default function EmployeeMyPerformance() {
   const [busy, setBusy] = useState(false);
   const [newGoal, setNewGoal] = useState(null);           // { title, description, due_date } while adding
   const [comments, setComments] = useState({});
-  const [transfers, setTransfers] = useState([]);
-  const [departments, setDepartments] = useState([]);
-  const [transfer, setTransfer] = useState({ requested_department_id: "", requested_role: "", requested_location: "", preferred_start: "",
-    reason: "", manager_informed: false, supporting_information: "" });
 
   const load = useCallback(() => {
     getMyPerformance().then((d) => { setData(d); setError(""); }).catch((e) => { setError(e?.message || "Your performance could not be loaded."); setData((x) => x || { summary: {}, goals: [], appraisals: [], probation_reviews: [], pips: [], feedback: [], reviews: [] }); });
-    listMyTransferRequests().then((r) => setTransfers(r?.items || [])).catch(() => setTransfers([]));
   }, []);
-  useEffect(() => {
-    load();
-    getDepartments().then((r) => { const d = r?.data; setDepartments(Array.isArray(d) ? d : d?.items || []); }).catch(() => setDepartments([]));
-  }, [load]);
+  useEffect(() => { load(); }, [load]);
 
   const run = async (fn, ok) => {
     setBusy(true); setNotice(null);
@@ -320,32 +310,6 @@ export default function EmployeeMyPerformance() {
             )}
           </Card>
         </div>
-      )}
-
-      {tab === "move" && (
-        <Card title="Request an internal transfer">
-          <p className="mb-2 text-xs text-slate-500">Requesting a transfer will not affect how you are treated in your current role. Moves to another country need a different process.</p>
-          <div className="grid gap-2 sm:grid-cols-3">
-            <label className="text-sm">Department *<select className={input} value={transfer.requested_department_id}
-              onChange={(e) => setTransfer({ ...transfer, requested_department_id: e.target.value })}>
-              <option value="">Choose…</option>{departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
-            <label className="text-sm">Role (optional)<input className={input} value={transfer.requested_role} onChange={(e) => setTransfer({ ...transfer, requested_role: e.target.value })} /></label>
-            <label className="text-sm">Location (same country)<input className={input} value={transfer.requested_location} onChange={(e) => setTransfer({ ...transfer, requested_location: e.target.value })} /></label>
-            <label className="text-sm">Preferred start<input type="date" className={input} value={transfer.preferred_start} onChange={(e) => setTransfer({ ...transfer, preferred_start: e.target.value })} /></label>
-            <label className="text-sm sm:col-span-2">Reason *<input className={input} value={transfer.reason} onChange={(e) => setTransfer({ ...transfer, reason: e.target.value })} /></label>
-          </div>
-          <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" className="accent-blue-600" checked={transfer.manager_informed}
-            onChange={(e) => setTransfer({ ...transfer, manager_informed: e.target.checked })} /> I have told my current manager (you can choose not to before HR contacts you)</label>
-          <button type="button" disabled={busy || !transfer.requested_department_id || transfer.reason.trim().length < 3}
-            onClick={() => run(() => requestTransfer({ ...transfer, requested_department_id: Number(transfer.requested_department_id),
-              preferred_start: transfer.preferred_start || null }), "Transfer request sent to HR.")}
-            className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">
-            {busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Send size={14} aria-hidden="true" />} Send request</button>
-          {transfers.length > 0 && (
-            <ul className="mt-3 text-sm text-slate-700">{transfers.map((t) => <li key={t.id}>To {t.new_value?.department || "—"} · {t.status}
-              {t.needs_second_approval ? " (waiting for HR)" : ""}{t.decision_comment ? ` · ${t.decision_comment}` : ""}</li>)}</ul>
-          )}
-        </Card>
       )}
     </EmployeePageShell>
   );

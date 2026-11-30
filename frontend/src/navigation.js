@@ -257,10 +257,10 @@ const products = {
           { label: "Courses",            href: "/zoiko-hr/learning/courses",        icon: BookOpen, featureKey: "hr.learning.core" },
           { label: "Enrollments",        href: "/zoiko-hr/learning/enrollments",    icon: UserCheck, excludeRoles: [ROLES.MANAGER], featureKey: "hr.learning.core" },
           { label: "Training Programs",  href: "/zoiko-hr/learning/training-programs", icon: GraduationCap, featureKey: "hr.learning.core" },
-          { label: "Assessments",        href: "/zoiko-hr/learning/assessments",    icon: ClipboardCheck, featureKey: "hr.learning.core" },
-          { label: "Certifications",     href: "/zoiko-hr/learning/certifications", icon: Award, excludeRoles: [ROLES.MANAGER], featureKey: "hr.learning.core" },
+          { label: "Assessments",        href: "/zoiko-hr/learning/assessments",    icon: ClipboardCheck, excludeRoles: [ROLES.ADMIN], featureKey: "hr.learning.core" },
+          { label: "Certifications",     href: "/zoiko-hr/learning/certifications", icon: Award, excludeRoles: [ROLES.MANAGER, ROLES.ADMIN], featureKey: "hr.learning.core" },
         ]},
-        { label: "Compensation",       icon: CircleDollarSign, children: [
+        { label: "Compensation",       icon: CircleDollarSign, excludeRoles: [ROLES.ADMIN], children: [
           { label: "Dashboard",          href: "/zoiko-hr/compensation",               icon: LayoutDashboard },
           { label: "Salary Structures",  href: "/zoiko-hr/compensation/salary-structures", icon: CircleDollarSign },
           { label: "Pay Grades",         href: "/zoiko-hr/compensation/pay-grades",     icon: BadgeCheck },
@@ -297,7 +297,7 @@ const products = {
           { label: "Expenses",           href: "/zoiko-hr/travel/expenses",       icon: Receipt, featureKey: "hr.travel.core" },
           { label: "Settings",           href: "/zoiko-hr/travel/settings",       icon: SlidersHorizontal, featureKey: "hr.travel.core" },
         ]},
-        { label: "Workforce Planning", icon: Target, children: [
+        { label: "Workforce Planning", icon: Target, excludeRoles: [ROLES.ADMIN], children: [
           { label: "Dashboard",             href: "/zoiko-hr/workforce-planning",       icon: LayoutDashboard, featureKey: "hr.workforce_planning.core" },
           { label: "Plans",                 href: "/zoiko-hr/workforce-planning/plans",  icon: Target, featureKey: "hr.workforce_planning.core" },
           { label: "Headcount",             href: "/zoiko-hr/workforce-planning/headcount", icon: Users, featureKey: "hr.workforce_planning.core" },
