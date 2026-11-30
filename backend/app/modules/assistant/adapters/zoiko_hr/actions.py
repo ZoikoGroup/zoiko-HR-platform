@@ -15,8 +15,7 @@ from typing import Callable, Optional
 
 from sqlalchemy.orm import Session
 
-from app.modules.hr import attendance_service
-from app.modules.hr.models import LeaveRequest, LeaveType
+from app.modules.hr.models import LeaveBalance, LeaveRequest, LeaveType
 
 
 @dataclass(frozen=True)
@@ -30,29 +29,90 @@ class ActionSpec:
 
 
 # ── book_leave ───────────────────────────────────────────────────────────────────────────────────────────────────────
-_ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_MONTHS = {m: i for i, m in enumerate(
+    ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], start=1)}
+# 2026-12-01 | 01-12-2026, 01/12/2026, 01.12.2026 (day first) | 1 Dec 2026, 1st December | Dec 1, December 1st 2026
+_MONTH_WORD = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?"
+               r"|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)")
+_DATE_RE = re.compile(
+    r"(?P<iso>\b\d{4}-\d{1,2}-\d{1,2}\b)"
+    r"|(?P<dmy>\b\d{1,2}[-/.]\d{1,2}[-/.]\d{4}\b)"
+    rf"|(?P<dmon>\b\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH_WORD}\b\.?(?:,?\s+\d{{4}}\b)?)"
+    rf"|(?P<mond>\b{_MONTH_WORD}\b\.?\s+\d{{1,2}}(?:st|nd|rd|th)?\b(?:,?\s+\d{{4}}\b)?)",
+    re.IGNORECASE,
+)
+# "... for a family trip" / "because I am unwell" / "due to a wedding" — the person's own reason, if they gave one
+_REASON_RE = re.compile(r"\b(?:for|because(?: of)?|due to|as)\s+(?P<reason>(?!\d)(?!leave\b).{3,})$", re.IGNORECASE)
 
 _CLARIFICATION_PROMPTS = {
     "leave_type": "what type of leave (e.g. annual, sick, casual)",
     "dates": "which dates (a start and end date)",
 }
 
+# Words people use for a leave type that are not the type's own name.
+_LEAVE_TYPE_WORDS = {
+    "vacation": "annual", "holiday": "annual", "pto": "annual", "ill": "sick", "unwell": "sick",
+    "wfh": "work_from_home", "work from home": "work_from_home", "compensatory": "comp_off", "comp off": "comp_off",
+}
+
 
 def _extract_leave_type(text: str) -> str | None:
-    lowered = text.lower()
-    for lt in LeaveType:
-        if lt.value in lowered:
-            return lt.value
-    return None
+    """The leave type named first in the message ("wfh … my kid is unwell" is work from home, not sick)."""
+    lowered = text.lower().replace("_", " ")
+    names = {lt.value.replace("_", " "): lt.value for lt in LeaveType} | _LEAVE_TYPE_WORDS
+    hits = [(m.start(), value) for word, value in names.items()
+            for m in [re.search(rf"\b{re.escape(word)}\b", lowered)] if m]
+    return min(hits)[1] if hits else None
 
 
-def _extract_dates(text: str) -> tuple[str | None, str | None]:
-    matches = _ISO_DATE_RE.findall(text)
-    if not matches:
+def _to_date(m: re.Match, today: datetime.date) -> datetime.date | None:
+    raw = m.group(0)
+    try:
+        if m.group("iso"):
+            y, mo, d = (int(x) for x in raw.split("-"))
+            return datetime.date(y, mo, d)
+        if m.group("dmy"):
+            d, mo, y = (int(x) for x in re.split(r"[-/.]", raw))
+            return datetime.date(y, mo, d)
+        words = re.findall(r"[a-z]+|\d+", raw.lower())
+        nums = [int(w) for w in words if w.isdigit()]
+        month = next((_MONTHS[w[:3]] for w in words if not w.isdigit() and w[:3] in _MONTHS), None)
+        if month is None or not nums:
+            return None
+        day = nums[0]
+        year = nums[1] if len(nums) > 1 else None
+        if year is None:                                       # "1 Dec": the next 1 Dec, never one already gone
+            year = today.year
+            if datetime.date(year, month, day) < today:
+                year += 1
+        return datetime.date(year, month, day)
+    except ValueError:
+        return None
+
+
+def _extract_dates(text: str, today: datetime.date | None = None) -> tuple[str | None, str | None]:
+    today = today or datetime.date.today()
+    found = [d for d in (_to_date(m, today) for m in _DATE_RE.finditer(text)) if d is not None]
+    if not found:
         return None, None
-    if len(matches) == 1:
-        return matches[0], matches[0]
-    return matches[0], matches[1]
+    start = found[0]
+    end = found[1] if len(found) > 1 else start
+    span = re.search(r"\b(\d{1,2})\s+days?\b", text, re.IGNORECASE)
+    if len(found) == 1 and span and 1 <= int(span.group(1)) <= 60:          # "3 days from 4 Dec"
+        end = start + datetime.timedelta(days=int(span.group(1)) - 1)
+    if end < start and len(found) > 1 and end.replace(year=end.year + 1) >= start:
+        end = end.replace(year=end.year + 1)                   # "28 Dec to 2 Jan": the end is next year
+    return start.isoformat(), end.isoformat()
+
+
+def _extract_reason(text: str) -> str | None:
+    """Only the reason the person gave ("for a family trip"), never their whole message; nothing if they gave none."""
+    cleaned = _DATE_RE.sub(" ", text)
+    m = _REASON_RE.search(cleaned.strip())
+    if not m:
+        return None
+    reason = re.sub(r"\s+", " ", m.group("reason")).strip(" .,")
+    return reason[:500] or None
 
 
 def draft_book_leave(text: str) -> tuple[dict, list[str]]:
@@ -64,7 +124,8 @@ def draft_book_leave(text: str) -> tuple[dict, list[str]]:
         missing.append(_CLARIFICATION_PROMPTS["leave_type"])
     if not (start_date and end_date):
         missing.append(_CLARIFICATION_PROMPTS["dates"])
-    return {"leave_type": leave_type, "start_date": start_date, "end_date": end_date, "reason": text}, missing
+    return ({"leave_type": leave_type, "start_date": start_date, "end_date": end_date, "reason": _extract_reason(text)},
+            missing)
 
 
 def _normalize_leave_type(raw: str) -> str:
@@ -75,6 +136,16 @@ def _normalize_leave_type(raw: str) -> str:
     if normalized.endswith(" leave"):
         normalized = normalized[: -len(" leave")].strip()
     return normalized
+
+
+def _balance_for(db: Session, employee_id: int, organization_id: int, leave_type: str, year: int):
+    """The balance the request draws on: this type, the year the leave starts in (as Leaves → Apply Leave reads it)."""
+    return (
+        db.query(LeaveBalance)
+        .filter(LeaveBalance.employee_id == employee_id, LeaveBalance.organization_id == organization_id,
+                LeaveBalance.leave_type == leave_type, LeaveBalance.year == year)
+        .first()
+    )
 
 
 def validate_book_leave(db: Session, workflow, fields: dict) -> list[tuple[str, bool, str]]:
@@ -109,15 +180,15 @@ def validate_book_leave(db: Session, workflow, fields: dict) -> list[tuple[str, 
             sd = datetime.date.fromisoformat(start_date)
             ed = datetime.date.fromisoformat(end_date)
             requested_days = (ed - sd).days + 1
-            balances = attendance_service.get_leave_balance(db, employee_id=workflow.employee_id, organization_id=workflow.organization_id)
-            bal = balances.get(leave_type)
-            if bal is None:
-                checks.append(("balance_available", False, f"No '{leave_type}' balance record found for you."))
-            else:
-                remaining = bal["total_days"] - bal["used_days"] - bal["pending_days"]
+            bal = _balance_for(db, workflow.employee_id, workflow.organization_id, leave_type, sd.year)
+            if bal is not None:
+                # Same rule as Leaves → Apply Leave: a balance that is set up must cover the days. With no balance set
+                # up for this type, the request still goes to the approver, who decides (the app does not block it).
+                remaining = bal.total_days - bal.used_days - bal.pending_days
                 checks.append(("balance_sufficient", requested_days <= remaining,
                                 "OK" if requested_days <= remaining else
-                                f"You requested {requested_days} day(s) but only have {remaining} remaining."))
+                                f"You requested {requested_days} day(s) but only have {remaining:g} {leave_type} "
+                                f"day(s) left for {sd.year}."))
         except ValueError:
             pass
 
@@ -143,6 +214,9 @@ def execute_book_leave(db: Session, workflow, fields: dict, employee_id: int) ->
     leave_documents.protect_reason(leave)       # a sickness reason is special-category data: never stored in plain text
     db.add(leave)
     db.flush()
+    bal = _balance_for(db, workflow.employee_id, workflow.organization_id, leave.leave_type, start_date.year)
+    if bal is not None:
+        bal.pending_days += leave.days          # reserved until decided, as Leaves → Apply Leave does
     return leave.id
 
 
@@ -150,6 +224,8 @@ def after_book_leave(db: Session, record_id: int, employee_id: int) -> None:
     from app.modules.hr import leave_documents
     booked = db.get(LeaveRequest, record_id)
     if booked is not None:
+        from app.modules.hr import leave_notifications
+        leave_notifications.leave_submitted(db, booked)            # the approver hears about it, as from Apply Leave
         leave_documents.after_created(db, booked, employee_id)     # isolated: never fails the booking
 
 

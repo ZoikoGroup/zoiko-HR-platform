@@ -83,3 +83,47 @@ def test_the_engine_no_longer_imports_hr_modules():
     import inspect
     src = inspect.getsource(action_service)
     assert "app.modules.hr" not in src and "ADAPTER.actions" in src
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("I want to take annual leave from 01-12-2026 to 03-12-2026 for a family trip",
+     ("annual", "2026-12-01", "2026-12-03", "a family trip")),
+    ("vacation 28 Dec to 2 Jan because of a wedding", ("annual", "2026-12-28", "2027-01-02", "a wedding")),
+    ("annual leave Dec 5th to Dec 7th", ("annual", "2026-12-05", "2026-12-07", None)),
+    ("wfh on 3rd December 2026 as my kid is unwell", ("work_from_home", "2026-12-03", "2026-12-03", "my kid is unwell")),
+    ("apply annual leave for 3 days from 4 december", ("annual", "2026-12-04", "2026-12-06", None)),
+])
+def test_dates_types_and_reasons_are_read_from_how_people_write(text, expected):
+    from app.modules.assistant.adapters.zoiko_hr import actions
+    today = dt.date(2026, 11, 30)
+    start, end = actions._extract_dates(text, today)
+    assert (actions._extract_leave_type(text), start, end, actions._extract_reason(text)) == expected
+
+
+def test_the_whole_message_is_never_stored_as_the_reason(world):
+    db, ada, conv = world
+    turn = conversation_service.create_and_process_turn(
+        db, conv, ada, f"Book annual leave {START.isoformat()} to {END.isoformat()}")
+    wf_id = next(a["workflow_id"] for a in conversation_service.serialize_turn(db, turn)["next_actions"])
+    fields = action_service._fields_dict(db, wf_id)
+    assert not fields.get("reason")
+
+
+def test_no_balance_set_up_goes_to_the_approver_like_apply_leave(world):
+    """Leaves → Apply Leave accepts a type with no balance set up and lets the approver decide; so does the copilot."""
+    db, ada, conv = world
+    turn = conversation_service.create_and_process_turn(
+        db, conv, ada, f"Book sick leave {START.isoformat()} to {END.isoformat()}")
+    wf_id = next(a["workflow_id"] for a in conversation_service.serialize_turn(db, turn)["next_actions"])
+    assert action_service.validate_workflow(db, 1, ada.id, wf_id).status == WorkflowStatus.VALIDATED
+
+
+def test_a_booking_reserves_the_days_on_the_balance(world):
+    db, ada, conv = world
+    turn = conversation_service.create_and_process_turn(
+        db, conv, ada, f"Book annual leave {START.isoformat()} to {END.isoformat()}")
+    wf_id = next(a["workflow_id"] for a in conversation_service.serialize_turn(db, turn)["next_actions"])
+    wf = action_service.validate_workflow(db, 1, ada.id, wf_id)
+    action_service.confirm_workflow(db, 1, ada.id, wf_id, action_service.get_confirmation_token(db, wf))
+    action_service.execute_workflow(db, 1, ada.id, wf_id, "key-2")
+    assert db.query(LeaveBalance).filter_by(employee_id=ada.id, leave_type=LeaveType.ANNUAL).one().pending_days == 2
