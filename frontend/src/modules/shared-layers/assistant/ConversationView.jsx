@@ -13,7 +13,9 @@ import AssistantMenu from "./AssistantMenu";
 import HandoffPanel from "./HandoffPanel";
 import MyTicketsPanel from "./MyTicketsPanel";
 import HistoryRail from "./HistoryRail";
-import { createPrivacyRequest } from "../../../service/assistantService";
+import VoiceConsentPanel from "./VoiceConsentPanel";
+import { useReadAloud, useVoiceInput } from "./useVoice";
+import { createPrivacyRequest, setVoiceConsent } from "../../../service/assistantService";
 import { formatTime12h } from "../../../utils/dateTime";
 
 // First-run content follows the Chatbot Detailed Wireframe v1.0 anatomy
@@ -85,6 +87,59 @@ export default function ConversationView({
   const panelsRef = useRef(null);
   const stickToBottomRef = useRef(true);
 
+  // ── M4 voice: speak a question (it lands in the box to check and send), hear answers read aloud ─────────────────
+  const readAloud = useReadAloud();
+  const spokenRef = useRef(false);               // the text in the box came from the microphone
+  const voice = useVoiceInput({ onText: (t) => { spokenRef.current = true; setInput(t); } });
+  const [voiceConsent, setVoiceConsentState] = useState(null);
+  const [consentOpen, setConsentOpen] = useState(false);
+  const [consentSaving, setConsentSaving] = useState(false);
+  const voiceAllowed = Boolean(capabilities?.voice_enabled) && voice.supported;
+  const consented = voiceConsent ?? Boolean(capabilities?.voice_consent);
+
+  const startListening = () => {
+    readAloud.stop();                            // speaking interrupts the assistant
+    voice.start(input);
+  };
+  const toggleMic = () => {
+    if (voice.listening) { voice.stop(); return; }
+    if (!consented) { setConsentOpen(true); return; }
+    startListening();
+  };
+  const agreeToVoice = async () => {
+    setConsentSaving(true);
+    try {
+      await setVoiceConsent(true);
+      setVoiceConsentState(true);
+      setConsentOpen(false);
+      startListening();
+    } catch (e) {
+      window.alert(e.message || "Could not turn on voice. Please try again.");
+    } finally {
+      setConsentSaving(false);
+    }
+  };
+  const turnVoiceOff = async () => {
+    voice.stop();
+    readAloud.stop();
+    try {
+      await setVoiceConsent(false);
+      setVoiceConsentState(false);
+    } catch (e) {
+      window.alert(e.message || "Could not turn off voice. Please try again.");
+    }
+  };
+
+  // A spoken question gets a spoken answer (two-way voice); typed questions stay silent unless read aloud on request.
+  const spokenRepliesRef = useRef(new Set());
+  useEffect(() => {
+    const last = turns[turns.length - 1];
+    if (!last || last.input_mode !== "voice" || !last.completed_at || !last.answer_text) return;
+    if (streamingTurnId === last.id || spokenRepliesRef.current.has(last.id)) return;
+    spokenRepliesRef.current.add(last.id);
+    if (readAloud.supported) readAloud.speak(last.id, last.answer_text);
+  }, [turns, streamingTurnId, readAloud]);
+
   // Scroll contract (wireframe §3.2): follow new content unless the user has
   // deliberately scrolled up, in which case offer a "Latest message" jump.
   const scrollToBottom = useCallback(() => {
@@ -145,9 +200,13 @@ export default function ConversationView({
     const value = text ?? input;
     if (!value.trim() || !conversationId || sending) return;
     if (text === undefined) setInput("");
+    const inputMode = text === undefined && spokenRef.current ? "voice" : undefined;
+    spokenRef.current = false;
+    if (voice.listening) voice.stop();
+    readAloud.stop();
     setTopicsOpen(false);
     stickToBottomRef.current = true;
-    onSend(value);
+    onSend(value, inputMode);
   };
 
   const exportMyData = async () => {
@@ -212,6 +271,7 @@ export default function ConversationView({
             onMyTickets={() => setMyTicketsOpen(true)}
             onExportData={exportMyData}
             onDeleteData={deleteMyData}
+            onVoiceOff={voiceAllowed && consented ? turnVoiceOff : undefined}
           />
           {onClose && (
             <button type="button" onClick={onClose} aria-label="Close Zoiko HR Assistant" className={HEADER_ICON_BTN}>
@@ -390,6 +450,7 @@ export default function ConversationView({
                   isStreaming={streamingTurnId === turn.id}
                   streamingText={streamingTurnId === turn.id ? streamingText : ""}
                   onWorkflowExecuted={() => {}}
+                  readAloud={capabilities?.voice_enabled ? readAloud : null}
                 />
               </div>
             ))}
@@ -439,9 +500,12 @@ export default function ConversationView({
               <LayoutGrid className="h-4 w-4" aria-hidden="true" /> Topics
             </button>
           )}
+          {consentOpen && !consented && (
+            <VoiceConsentPanel onAgree={agreeToVoice} onCancel={() => setConsentOpen(false)} saving={consentSaving} />
+          )}
           <Composer
             value={input}
-            onChange={setInput}
+            onChange={(v) => { if (!v.trim()) spokenRef.current = false; setInput(v); }}
             onSubmit={() => submit()}
             disabled={!conversationId}
             busy={sending}
@@ -450,6 +514,9 @@ export default function ConversationView({
             attachmentUploading={attachmentUploading}
             onAttachFile={attachFile}
             onClearAttachment={clearPendingAttachment}
+            voice={voiceAllowed ? {
+              listening: voice.listening, onToggle: toggleMic, error: voice.error, onDismissError: voice.clearError,
+            } : null}
           />
           <div className="mt-2.5 flex items-start gap-2.5 text-xs leading-relaxed text-[var(--zhr-text-muted)]">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />

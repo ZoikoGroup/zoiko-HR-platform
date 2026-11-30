@@ -89,7 +89,7 @@ def _answered_without_model(intent: str) -> bool:
 
 def create_and_process_turn(db: Session, conversation: ChatConversation, employee, text: str,
                              subject_employee_id: int | None = None, attachment_id: int | None = None,
-                             page_route: str | None = None) -> ChatTurn:
+                             page_route: str | None = None, input_mode: str | None = None) -> ChatTurn:
     """Step 1 of orchestration (create the turn row), then either routes to
     the action engine (for action-triggering intents) or runs the standard
     answer pipeline. `subject_employee_id` (WF-09 manager scope) is
@@ -112,6 +112,7 @@ def create_and_process_turn(db: Session, conversation: ChatConversation, employe
         sequence_no=next_seq,
         user_input_text=text,
         page_route=page_route,
+        input_mode=input_mode if input_mode in ("voice", "text") else None,
         status=TurnStatus.ACCEPTED,
     )
     db.add(turn)

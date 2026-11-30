@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { MoreHorizontal, History, Plus, LifeBuoy, Ticket, Download, Trash2 } from "lucide-react";
+import { MoreHorizontal, History, Plus, LifeBuoy, Ticket, Download, Trash2, MicOff } from "lucide-react";
 
-export default function AssistantMenu({ onOpenHistory, onNewConversation, onSupportRequest, onMyTickets, onExportData, onDeleteData }) {
+export default function AssistantMenu({ onOpenHistory, onNewConversation, onSupportRequest, onMyTickets, onExportData, onDeleteData, onVoiceOff }) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef(null);
   const buttonRef = useRef(null);
@@ -21,6 +21,7 @@ export default function AssistantMenu({ onOpenHistory, onNewConversation, onSupp
     { label: "New conversation", icon: Plus, onClick: onNewConversation },
     { label: "Support request", icon: LifeBuoy, onClick: onSupportRequest },
     { label: "My tickets", icon: Ticket, onClick: onMyTickets },
+    ...(onVoiceOff ? [{ label: "Turn off voice", icon: MicOff, onClick: onVoiceOff }] : []),
     ...(onExportData ? [{ label: "Export my data", icon: Download, onClick: onExportData }] : []),
     ...(onDeleteData ? [{ label: "Delete my data", icon: Trash2, onClick: onDeleteData, destructive: true }] : []),
   ];
