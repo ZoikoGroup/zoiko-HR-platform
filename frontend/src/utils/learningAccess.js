@@ -26,8 +26,6 @@ export const LEARNING_TABS = [
   { key: "training-programs", label: "Training Programs", path: true },
   { key: "assessments", label: "Assessments", path: true },
   { key: "certifications", label: "Certifications", adminOnly: true, path: true },
-  { key: "skills", label: "Skills", adminOnly: true, path: true },
-  { key: "reports", label: "Reports", adminOnly: true, path: true },
 ];
 
 export function learningTabsFor(user) {

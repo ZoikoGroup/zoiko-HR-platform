@@ -8,10 +8,8 @@ import LearningDashboard from "./dashboard.jsx";
 import LearningCourses from "./courses.jsx";
 import LearningAssessments from "./assessments.jsx";
 import LearningTrainingPrograms from "./training-programs.jsx";
-import LearningReports from "./reports.jsx";
 import LearningEnrollments from "./enrollments.jsx";
 import LearningCertifications from "./certifications.jsx";
-import LearningSkills from "./skills.jsx";
 
 const PAGES = {
   dashboard: LearningDashboard,
@@ -20,8 +18,6 @@ const PAGES = {
   "training-programs": LearningTrainingPrograms,
   assessments: LearningAssessments,
   certifications: LearningCertifications,
-  skills: LearningSkills,
-  reports: LearningReports,
 };
 
 function storedUser() {
@@ -41,7 +37,7 @@ export default function Learning() {
   const Page = PAGES[activeTab];
 
   return (
-    <HRPage title="Learning & Development" subtitle="Course catalog, enrollments, training programs, assessments, certifications, skills and reports.">
+    <HRPage title="Learning & Development" subtitle="Course catalog, enrollments, training programs, assessments and certifications.">
       <nav aria-label="Learning sections" className="border-b border-gray-200 dark:border-[#334155]">
         <div role="tablist" className="flex gap-1 overflow-x-auto">
           {tabs.map((t) => (

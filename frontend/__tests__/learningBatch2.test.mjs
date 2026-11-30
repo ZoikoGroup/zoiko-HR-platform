@@ -78,6 +78,7 @@ test("L9: the course list asks the server for one page and shows catalog-wide fi
         total: 130, page: params.page, per_page: params.per_page, catalog_total: 140, categories: ["A", "B", "C"], incomplete: 4 };
     },
     getCourseById: async () => ({}), createCourse: async () => ({}), updateCourse: async () => ({}), deleteCourse: async () => ({}),
+    searchLearningPeople: async () => ({ items: [] }), assignCourse: async () => ({}),
   } });
   const { default: Page } = await import(`../src/modules/zoiko-hr/learning/courses.jsx?t=${Math.random()}`);
   render(React.createElement(Page));

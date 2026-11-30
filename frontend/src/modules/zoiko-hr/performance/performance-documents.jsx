@@ -3,26 +3,31 @@
 // and PIPs (HR approval by someone other than the manager). Letters follow decisions; none of this changes employment status.
 import { useCallback, useEffect, useState } from "react";
 import { ClipboardCheck, Send } from "lucide-react";
+import { useLocation } from "react-router-dom";
 import HRPage from "../../../components/HRPage";
+import PerformanceTabs from "./PerformanceTabs.jsx";
 import RecordDocumentsPanel from "../../../components/documents/RecordDocumentsPanel";
 import {
-  addPipReviewNote, calibrateAppraisal, closePip, createPip, decidePip, finaliseAppraisal, getAppraisalDocuments, listPips, listProbationReviews,
-  requestProbationOutcome, submitManagerAssessment, submitPip, submitProbationReview,
+  addPipReviewNote, closePip, createPip, decidePip, listPips, listProbationReviews,
+  requestProbationOutcome, submitPip, submitProbationReview,
 } from "../../../service/goLiveService";
 import { EmployeePicker, ErrorBanner, PrimaryButton, SecondaryButton, Toast, fmtDate, inputCls, useToast } from "../documents/generated/docUi";
 
-const TABS = [["reviews", "Probation reviews"], ["outcomes", "Probation outcomes"], ["appraisals", "Appraisal stages"], ["pips", "Improvement plans"]];
+// appraisal stages (assess, calibrate, finalise) now live in Reviews & Appraisals, inside each review cycle
+const TABS = [["reviews", "Probation reviews"], ["outcomes", "Probation outcomes"], ["pips", "Improvement plans"]];
 const RECOMMEND = [["on_track", "On track"], ["concerns", "Concerns raised"], ["recommend_confirm", "Recommend confirmation"],
   ["recommend_extend", "Recommend extension"], ["recommend_end", "Recommend ending employment"]];
 const one = (picked) => Object.keys(picked).map(Number)[0];
 
 export default function PerformanceDocumentsPage() {
-  const [tab, setTab] = useState("reviews");
+  const { pathname } = useLocation();
+  const [tab, setTab] = useState(pathname.endsWith("/pips") ? "pips" : "reviews");
   const [toast, showToast] = useToast();
   const done = (msg) => showToast("success", msg);
   const fail = (e) => showToast("error", e?.message || "That did not work.");
   return (
-    <HRPage title="Probation, appraisals and improvement plans" subtitle="Records and letters follow each decision; none of them changes employment status or pay.">
+    <HRPage title="Probation & PIPs" subtitle="Probation reviews and outcomes, and performance improvement plans. Letters follow each decision; none of them changes employment status or pay.">
+      <PerformanceTabs />
       <Toast toast={toast} />
       <div role="tablist" aria-label="Performance documents" className="mb-4 flex flex-wrap gap-2">
         {TABS.map(([k, l]) => <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => setTab(k)}
@@ -30,7 +35,6 @@ export default function PerformanceDocumentsPage() {
       </div>
       {tab === "reviews" && <Reviews done={done} fail={fail} />}
       {tab === "outcomes" && <Outcomes done={done} fail={fail} />}
-      {tab === "appraisals" && <Appraisals done={done} fail={fail} />}
       {tab === "pips" && <Pips done={done} fail={fail} />}
     </HRPage>
   );
@@ -123,40 +127,6 @@ function Outcomes({ done, fail }) {
   );
 }
 
-function Appraisals({ done, fail }) {
-  const [id, setId] = useState("");
-  const [goal, setGoal] = useState({ goal: "", rating: "", evidence: "" });
-  const [overall, setOverall] = useState("");
-  const [final, setFinal] = useState({ overall_rating_label: "", manager_summary: "", development_priorities: "" });
-  const assess = () => submitManagerAssessment(Number(id), { goals: [goal], competencies: [], overall_recommendation: overall })
-    .then(() => done("Manager assessment saved. It is shared with the employee when the appraisal is final.")).catch(fail);
-  const fin = () => finaliseAppraisal(Number(id), { ...final, development_priorities: final.development_priorities.split("\n").filter(Boolean) })
-    .then(() => done("Appraisal finalised; the employee was asked to acknowledge it.")).catch(fail);
-  return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <section className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4">
-        <label className="block text-sm">Appraisal number<input className={inputCls} value={id} onChange={(e) => setId(e.target.value)} /></label>
-        <h3 className="text-sm font-semibold">Manager assessment (evidence required for every rating)</h3>
-        <div className="grid gap-2 sm:grid-cols-3">
-          <input aria-label="Goal" placeholder="Goal" className={inputCls} value={goal.goal} onChange={(e) => setGoal({ ...goal, goal: e.target.value })} />
-          <input aria-label="Rating" placeholder="Rating" className={inputCls} value={goal.rating} onChange={(e) => setGoal({ ...goal, rating: e.target.value })} />
-          <input aria-label="Evidence" placeholder="Evidence" className={inputCls} value={goal.evidence} onChange={(e) => setGoal({ ...goal, evidence: e.target.value })} />
-        </div>
-        <label className="block text-sm">Overall recommendation<input className={inputCls} value={overall} onChange={(e) => setOverall(e.target.value)} /></label>
-        <div className="flex gap-2"><PrimaryButton onClick={assess} disabled={!id}>Save assessment</PrimaryButton>
-          <SecondaryButton onClick={() => calibrateAppraisal(Number(id)).then(() => done("Calibrated.")).catch(fail)} disabled={!id}>Calibrate</SecondaryButton></div>
-      </section>
-      <section className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4">
-        <h3 className="text-sm font-semibold">Finalise</h3>
-        <label className="block text-sm">Overall rating<input className={inputCls} value={final.overall_rating_label} onChange={(e) => setFinal({ ...final, overall_rating_label: e.target.value })} /></label>
-        <label className="block text-sm">Summary<textarea rows={3} className={inputCls} value={final.manager_summary} onChange={(e) => setFinal({ ...final, manager_summary: e.target.value })} /></label>
-        <label className="block text-sm">Development priorities (one per line)<textarea rows={2} className={inputCls} value={final.development_priorities} onChange={(e) => setFinal({ ...final, development_priorities: e.target.value })} /></label>
-        <PrimaryButton onClick={fin} disabled={!id}>Finalise appraisal</PrimaryButton>
-        {id && <RecordDocumentsPanel title="Appraisal records" load={() => getAppraisalDocuments(Number(id))} refreshKey={id} />}
-      </section>
-    </div>
-  );
-}
 
 function Pips({ done, fail }) {
   const [items, setItems] = useState([]);

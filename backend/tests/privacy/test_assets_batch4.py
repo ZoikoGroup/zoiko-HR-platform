@@ -51,6 +51,18 @@ def test_asset_and_category_names_keep_their_limits(world):
     assert world.post("a_admin", "/hr/assets/categories", json={"name": "x" * 101}).status_code == 422
 
 
+# ── generated serial ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_create_without_a_serial_gets_one_from_the_unique_tag(world):
+    generated = world.post("a_admin", "/hr/assets", json={"name": "Laptop", "asset_tag": "GS-1"})
+    assert generated.status_code == 201, generated.text
+    assert generated.json()["serial_number"] == "SN-GS-1"
+
+    supplied = world.post("a_admin", "/hr/assets", json={"name": "Laptop", "asset_tag": "GS-2", "serial_number": "MADE-9"})
+    assert supplied.status_code == 201, supplied.text
+    assert supplied.json()["serial_number"] == "MADE-9"
+
+
 # ── purchase date ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_a_purchase_date_after_today_is_refused_on_create_and_update(world):

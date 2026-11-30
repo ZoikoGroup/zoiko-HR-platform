@@ -12,8 +12,6 @@ export const KPI_CONFIG = [
   { key: "completed_enrollments", label: "Completed", color: "text-green-600" },
   { key: "completion_rate", label: "Completion Rate", color: "text-teal-600", suffix: "%" },
   { key: "total_certifications", label: "Certifications", color: "text-blue-600" },
-  { key: "total_skills", label: "Skills Tracked", color: "text-cyan-600" },
-  { key: "avg_skill_level", label: "Avg Skill Level", color: "text-rose-600" },
   { key: "awaiting_review", fallback: "pending_assessments", label: "Awaiting Review", color: "text-orange-600" },
   { key: "in_progress_attempts", label: "Quizzes In Progress", color: "text-indigo-600" },
   { key: "upcoming_events", label: "Upcoming Events", color: "text-pink-600" },

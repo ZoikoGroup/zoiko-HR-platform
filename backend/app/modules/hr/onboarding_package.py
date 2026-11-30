@@ -1426,6 +1426,9 @@ def render_context(db, hire, category: str, *, cfg: Optional[dict] = None, final
                           signature_png=_cached(db, ("signature", hire.organization_id),
                                                 lambda: signature_bytes(db, hire.organization_id, cfg)),
                           content=content, source=source, meta=meta)
+    if category in R.LETTERHEAD_CATEGORIES:
+        ctx.brand = _cached(db, ("letterhead", hire.organization_id), lambda: letterhead_brand(db, hire.organization_id, cfg))
+        ctx.primary, ctx.accent = ctx.brand.primary, ctx.brand.accent     # the letter's headings and tables match it
     if meta.get("source") == "org_template" and meta.get("mode") != "SIGN":
         # forms and acknowledgements of the organisation's own: a detail HR usually knows but this hire lacks is printed as a
         # line to write on, never a reason to hold the form (docs_setup.FORM_OPTIONAL)
@@ -1468,12 +1471,22 @@ def readiness(ctx: R.RenderContext, category: str) -> dict:
     return {"ready": not fields and not clauses, "missing_fields": fields, "missing_clauses": clauses}
 
 
+def letterhead_brand(db, organization_id: int, cfg: Optional[dict] = None):
+    """The branded letterhead the offer letter is printed on: the Company Profile's legal name, colours and contacts and the
+    logo uploaded here (see doc_templates.letterhead_design)."""
+    from app.modules.doc_templates import letterhead_design as LD
+    cfg = cfg or get_config(db, organization_id)
+    return LD.brand_for_organization(db, organization_id, name=(cfg.get("legal_name") or "").strip(),
+                                     logo=logo_bytes(db, organization_id, cfg),
+                                     address=(cfg.get("registered_address") or "").strip())
+
+
 def template_context(db, organization_id: int) -> R.RenderContext:
     cfg = get_config(db, organization_id)
     return R.RenderContext(mode="template", org_label=header_label(cfg),
                            primary=cfg["brand_primary"], accent=cfg["brand_accent"], paper=cfg["paper"], spelling=cfg["spelling"],
                            effective_date=_fmt_date(cfg.get("effective_date") or date.today(), cfg),
-                           logo_png=logo_bytes(db, organization_id, cfg))
+                           logo_png=logo_bytes(db, organization_id, cfg), brand=letterhead_brand(db, organization_id, cfg))
 
 
 def template_set_pdf(db, organization_id: int) -> bytes:

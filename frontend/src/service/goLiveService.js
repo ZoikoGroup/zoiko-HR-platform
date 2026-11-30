@@ -34,6 +34,17 @@ export const commentOnMyProbationReview = (id, comments) => api.post(`/hr/me/per
 export const listMyAppraisals = () => api.get("/hr/me/performance/appraisals");
 export const submitSelfAssessment = (appraisalId, body) => api.post(`/hr/me/performance/appraisals/${appraisalId}/self-assessment`, body);
 export const commentOnMyAppraisal = (appraisalId, comments) => api.post(`/hr/me/performance/appraisals/${appraisalId}/comments`, { comments });
+// Performance → Reviews & Appraisals: review cycles (launch, progress, remind, close)
+export const listReviewCycles = () => api.get("/hr/performance-cycles");
+export const launchReviewCycle = (body) => api.post("/hr/performance-cycles", body);
+export const getReviewCycle = (id) => api.get(`/hr/performance-cycles/${id}`);
+export const closeReviewCycle = (id) => api.post(`/hr/performance-cycles/${id}/close`, {});
+export const remindReviewCycle = (id) => api.post(`/hr/performance-cycles/${id}/remind`, {});
+// My Performance: everything about me in one call; my goals; my response to an improvement plan
+export const getMyPerformance = () => api.get("/hr/me/performance/overview");
+export const addMyGoal = (body) => api.post("/hr/me/performance/goals", body);
+export const updateMyGoalProgress = (id, body) => api.put(`/hr/me/performance/goals/${id}/progress`, body);
+export const commentOnMyPip = (id, comments) => api.post(`/hr/me/performance/pips/${id}/comments`, { comments });
 
 // ── employment changes ───────────────────────────────────────────────────────────────────────────────────────────────
 export const listChanges = (params) => api.get(`/hr/changes${qs(params)}`);

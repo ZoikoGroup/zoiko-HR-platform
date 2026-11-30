@@ -22,7 +22,7 @@ const LOGO_MAX_MB = 2;
 export const IMAGE_CARDS = {
   logo: {
     title: "Company logo", noun: "logo", empty: "No logo yet", alt: "Company logo", file: "Company logo file",
-    help: `Printed in the header of every page and in the offer letterhead. PNG, JPG or WebP, up to ${LOGO_MAX_MB} MB; a wide logo on a transparent background works best. Applies to documents generated from now on; documents already sent are not changed.`,
+    help: `Printed in the header of every page, and on the offer letter's letterhead (top left, beside your company name, and faintly in the page background; the letterhead footer shows the phone, e-mail, website and address from your Company Profile). PNG, JPG or WebP, up to ${LOGO_MAX_MB} MB; a wide logo on a transparent background works best. Applies to documents generated from now on; documents already sent are not changed.`,
     saved: "Logo saved. New documents print it in the header and the offer letterhead.",
     removed: "Logo removed.",
     confirmRemove: "Remove the company logo? Documents generated from now on will have no logo.",

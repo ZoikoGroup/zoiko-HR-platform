@@ -42,6 +42,10 @@ def _case_detail(db: Session, case: OffboardingCase, view: str) -> dict:
     out = svc.case_out(db, case, view)
     out["can_close"] = view == "hr" and case.status == "exited" and not svc.close_blockers(db, case)
     out["close_blockers"] = svc.close_blockers(db, case) if view == "hr" else []
+    if view == "hr":
+        from app.modules.hr import learning_service
+        # unfinished courses and program places; they stop (dropped / withdrawn) when the person exits
+        out["learning"] = learning_service.employee_learning_summary(db, case.organization_id, case.employee_id)
     return out
 
 

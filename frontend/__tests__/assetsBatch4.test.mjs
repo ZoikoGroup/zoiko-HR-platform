@@ -32,6 +32,8 @@ const proxyApi = {
 const hr = {
   getAssets: (params = {}) => proxyApi.get("/hr/assets", { params }),
   createAsset: (payload) => proxyApi.post("/hr/assets", payload),
+  getNextAssetTag: async (prefix) => ({ asset_tag: `${prefix}-0001` }),
+  getOrgAssetNames: async () => ({ items: [] }),
   getAssetCategories: () => proxyApi.get("/hr/assets/categories"),
   getAssetDashboard: () => proxyApi.get("/hr/assets/dashboard"),
   assignAsset: (id, payload) => proxyApi.put(`/hr/assets/${id}/assign`, payload),
@@ -74,24 +76,22 @@ test("the future-date helper compares calendar days in the browser's zone", () =
   assert.equal(isFutureDate("", today), false);
 });
 
-test("create: a purchase date after today is refused before anything is sent", async (t) => {
+test("create: serial, purchase price and purchase date are not collected; the server assigns the serial", async (t) => {
   const calls = await loadAdmin(t, "../src/modules/organization-admin/AssetsPage.jsx", { "post /hr/assets": () => ({ id: 9 }) });
   fireEvent.click(screen.getByText("Add Asset"));
-  const inputs = document.querySelectorAll("form input[type=text]");
-  fireEvent.change(inputs[0], { target: { value: "Laptop" } });
-  fireEvent.change(inputs[1], { target: { value: "LT-9" } });
-  const date = screen.getByLabelText("Purchase Date");
-  assert.equal(date.getAttribute("max"), todayISO());
-  fireEvent.change(date, { target: { value: "2099-01-01" } });
-  fireEvent.click(screen.getByText("Create Asset"));
+  await chooseOption("add-asset-name", "Laptop", { search: "lapt" });
   await settle(50);
-  assert.match(document.body.textContent, /Purchase date cannot be in the future/);
-  assert.ok(!calls.some((c) => c.method === "post"));
-  fireEvent.change(date, { target: { value: "2024-05-01" } });
+  fireEvent.change(document.getElementById("add-asset-tag"), { target: { value: "LT-9" } });
+  assert.equal(document.getElementById("add-asset-serial"), null);
+  assert.equal(screen.queryByLabelText("Purchase Date"), null);
+  assert.equal(screen.queryByText("Purchase Price ($)"), null);
   fireEvent.click(screen.getByText("Create Asset"));
   await settle();
   const post = calls.find((c) => c.method === "post");
-  assert.equal(post.body.purchase_date, "2024-05-01");
+  assert.ok(post);
+  for (const field of ["serial_number", "purchase_date", "purchase_cost"]) {
+    assert.equal(field in post.body, false, `${field} must not be sent by the add form`);
+  }
 });
 
 test("edit: a purchase date after today is refused inline", async (t) => {

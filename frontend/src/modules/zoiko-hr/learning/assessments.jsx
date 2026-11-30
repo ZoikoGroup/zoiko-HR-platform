@@ -455,6 +455,7 @@ export default function ZoikoHRAssessments({ isTab }) {
                         <tr>
                           {["Title", "Course", "Passing Score", "Max Attempts", "Duration", "Status"].map((h) => <th key={h} className="text-left px-4 py-3 font-semibold text-gray-600 dark:text-[#cbd5e1]">{h}</th>)}
                           <th className="text-center px-4 py-3 font-semibold text-gray-600 dark:text-[#cbd5e1]">Questions</th>
+                          <th className="text-center px-4 py-3 font-semibold text-gray-600 dark:text-[#cbd5e1]" title="Employees assigned the course: the quiz is on their Assessments page">Learners</th>
                           <th className="text-right px-4 py-3 font-semibold text-gray-600 dark:text-[#cbd5e1]">Actions</th>
                         </tr>
                       </thead>
@@ -475,6 +476,7 @@ export default function ZoikoHRAssessments({ isTab }) {
                               {a.course_department && <span className="ml-1.5 inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 dark:text-blue-300" title={`Shown to the ${a.course_department} department and to anyone enrolled in the course`}>{a.course_department} only</span>}
                             </td>
                             <td className="px-4 py-3 text-center text-gray-700 dark:text-[#e2e8f0]">{a.questions_count ?? 0}</td>
+                            <td className="px-4 py-3 text-center text-gray-700 dark:text-[#e2e8f0]">{a.learners_count ?? 0}</td>
                             <td className="px-4 py-3 text-right">
                               <div className="flex items-center justify-end gap-1">
                                 <button onClick={() => openEdit(a)} className="text-blue-600 hover:text-blue-800 text-xs font-medium px-1">Edit</button>

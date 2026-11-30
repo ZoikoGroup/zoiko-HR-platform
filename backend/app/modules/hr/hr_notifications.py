@@ -72,10 +72,19 @@ EVENTS = {
     "offboarding.withdrawal_requested": ("offboarding", "Withdrawal requested", "An employee asked to withdraw their resignation."),
     "offboarding.withdrawal_decided": ("offboarding", "Withdrawal decided", "HR has decided on your withdrawal request. Open My Exit for details."),
     "performance.review_shared": ("performance", "Performance review shared", "Your performance review has been shared with you."),
+    "performance.self_review_open": ("performance", "Your self-assessment is open", "The {title} review has started: write your self-assessment in My Performance."),
+    "performance.reviews_to_do": ("performance", "Team reviews to complete", "Your team's {title} reviews have started: assess each person when their self-assessment is in."),
+    "performance.self_review_submitted": ("performance", "Self-assessment submitted", "{title} has submitted their self-assessment. Add your manager assessment."),
+    "performance.ready_to_finalise": ("performance", "Appraisal ready to finalise", "The manager assessment for {title} is in: the appraisal can be finalised."),
+    "performance.goal_assigned": ("performance", "New goal", "You have a new goal: {title}."),
+    "performance.goal_added": ("performance", "Goal added by your report", "{title}"),
+    "performance.pip_comment": ("performance", "Comment on an improvement plan", "{title} commented on their improvement plan."),
     # recruitment: the interview schedule (QA bug 13: admins were never told); {title} = "<type> with <candidate> for <role>"
     "interview.scheduled": ("recruitment", "Interview scheduled", "{title} on {date}."),
     "interview.rescheduled": ("recruitment", "Interview rescheduled", "{title} moved to {date}."),
     "interview.cancelled": ("recruitment", "Interview cancelled", "{title} on {date} was cancelled."),
+    "learning.course_assigned": ("learning", "New course assigned", "You have been assigned the course {title}. Open Learning to start it."),
+    "learning.program_assigned": ("learning", "Added to a training program", "You have been added to the training program {title}."),
 }
 
 

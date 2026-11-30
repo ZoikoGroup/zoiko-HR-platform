@@ -1,4 +1,4 @@
-/** Compensation and Workforce Planning stay in the sidebar for every HR role. */
+/** Compensation and Workforce Planning are gone from the Org Admin sidebar; HR Admin and Manager keep them. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sections } from "../src/navigation.js";
@@ -6,7 +6,7 @@ import { filterSectionsForRole } from "../src/hooks/useFilteredNavigation.js";
 import { ROLES } from "../src/config/roles.js";
 import { collectNavMatches } from "../src/utils/navigationSearch.js";
 
-const RESTORED_PREFIXES = ["/zoiko-hr/compensation", "/zoiko-hr/workforce-planning"];
+const SECTION_PREFIXES = ["/zoiko-hr/compensation", "/zoiko-hr/workforce-planning"];
 const ALL_HREFS = [
   "/zoiko-hr/compensation", "/zoiko-hr/compensation/salary-structures", "/zoiko-hr/compensation/pay-grades",
   "/zoiko-hr/compensation/salary-components", "/zoiko-hr/compensation/bands", "/zoiko-hr/compensation/revisions",
@@ -23,20 +23,35 @@ const navFor = (role) => walk(filterSectionsForRole(sections, role, ["hr"]).flat
 const labels = (role) => navFor(role).map((i) => i.label);
 const hrefs = (role) => navFor(role).map((i) => i.href).filter(Boolean);
 
-for (const role of [ROLES.ADMIN, ROLES.HR_ADMIN, ROLES.MANAGER]) {
+test("org admin: both sections and all their pages are gone from the sidebar and its search", () => {
+  const role = ROLES.ADMIN;
+  for (const label of ["Compensation", "Workforce Planning"]) {
+    assert.equal(labels(role).includes(label), false, `${label} still in the org admin sidebar`);
+  }
+  const kept = hrefs(role);
+  for (const href of ALL_HREFS) assert.equal(kept.includes(href), false, `${href} still in the org admin sidebar`);
+
+  const searchable = filterSectionsForRole(sections, role, ["hr"]);
+  for (const q of ["compensation", "workforce", "pay grades", "salary", "succession", "headcount", "job descriptions"]) {
+    const hits = collectNavMatches(searchable, q).map((m) => m.href || "");
+    assert.equal(hits.some((h) => SECTION_PREFIXES.some((p) => h.startsWith(p))), false, `search "${q}" still finds a removed section for org admin`);
+  }
+});
+
+for (const role of [ROLES.HR_ADMIN, ROLES.MANAGER]) {
   const expected = role === ROLES.MANAGER ? MANAGER_HREFS : ALL_HREFS;
-  test(`${role}: both sections and all their pages are in the sidebar`, () => {
+  test(`${role}: both sections and all their pages stay in the sidebar`, () => {
     for (const label of ["Compensation", "Workforce Planning"]) assert.ok(labels(role).includes(label), `${label} missing for ${role}`);
     const kept = hrefs(role);
     for (const href of expected) assert.ok(kept.includes(href), `${href} missing for ${role}`);
   });
 
   if (role !== ROLES.MANAGER) {
-    test(`${role}: sidebar search finds the restored sections`, () => {
+    test(`${role}: sidebar search still finds both sections`, () => {
       const searchable = filterSectionsForRole(sections, role, ["hr"]);
       for (const q of ["compensation", "workforce", "pay grades", "salary", "succession", "headcount", "job descriptions"]) {
         const hits = collectNavMatches(searchable, q).map((m) => m.href || "");
-        assert.ok(hits.some((h) => RESTORED_PREFIXES.some((p) => h.startsWith(p))), `search "${q}" for ${role}`);
+        assert.ok(hits.some((h) => SECTION_PREFIXES.some((p) => h.startsWith(p))), `search "${q}" for ${role}`);
       }
     });
   }

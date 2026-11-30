@@ -363,7 +363,16 @@ def _validate_book_leave(db: Session, workflow: ChatWorkflow, fields: dict) -> l
         try:
             sd = datetime.date.fromisoformat(start_date)
             ed = datetime.date.fromisoformat(end_date)
-            requested_days = (ed - sd).days + 1
+            from app.modules.hr import leave_policy
+            # the organisation's leave policy: days counted its way, and the type's rules (offered, notice, eligibility…)
+            requested_days = leave_policy.leave_days(db, workflow.organization_id, sd, ed)
+            try:
+                from app.modules.employee.models import Employee as _Emp
+                me = db.query(_Emp).filter(_Emp.id == workflow.employee_id).first()
+                leave_policy.check_application(db, workflow.organization_id, me, leave_type, sd, requested_days)
+                checks.append(("leave_policy", True, "OK"))
+            except Exception as exc:                          # the policy's own message, shown to the person
+                checks.append(("leave_policy", False, getattr(exc, "message", None) or str(exc)))
             balances = attendance_service.get_leave_balance(db, employee_id=workflow.employee_id, organization_id=workflow.organization_id)
             bal = balances.get(leave_type)
             if bal is None:
@@ -383,6 +392,7 @@ def _execute_book_leave(db: Session, workflow: ChatWorkflow, fields: dict, emplo
     # Inserted directly rather than via attendance_service.create_leave_request:
     # that helper unconditionally passes created_by= to the LeaveRequest
     # constructor, but LeaveRequest has no created_by column, so it raises.
+    from app.modules.hr import leave_policy
     start_date = datetime.date.fromisoformat(fields["start_date"])
     end_date = datetime.date.fromisoformat(fields["end_date"])
     leave = LeaveRequest(
@@ -391,7 +401,7 @@ def _execute_book_leave(db: Session, workflow: ChatWorkflow, fields: dict, emplo
         leave_type=_normalize_leave_type(fields["leave_type"]),
         start_date=start_date,
         end_date=end_date,
-        days=(end_date - start_date).days + 1,
+        days=leave_policy.leave_days(db, workflow.organization_id, start_date, end_date),     # the policy's way of counting
         reason=fields.get("reason"),
     )
     from app.modules.hr import leave_documents

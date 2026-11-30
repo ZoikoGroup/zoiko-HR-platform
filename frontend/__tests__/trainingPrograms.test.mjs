@@ -26,7 +26,7 @@ test("every detail a learner relies on is required, each with its own message", 
 test("the payload is clean, status moves forward only, and an old program's gaps are reported", () => {
   assert.deepEqual(programPayload({ ...FULL, name: "  Leadership   Workshop ", department: " " }), {
     name: "Leadership Workshop", description: "Two days on leading teams.", instructor_id: 5, start_date: "2027-03-01", end_date: "2027-03-02",
-    max_participants: 20, department: null, resource_link: null, status: "planned",
+    max_participants: 20, department: null, resource_link: null, course_id: null, status: "planned",
   });
   assert.deepEqual(statusOptions("completed").map((o) => o.value), ["completed"]);
   assert.deepEqual(statusOptions("cancelled").map((o) => o.value), ["cancelled", "planned"]);
@@ -48,6 +48,7 @@ async function load(t, over = {}) {
     updateTrainingProgram: async (id, p) => { calls.update.push([id, p]); if (over.updateError) throw over.updateError; return {}; },
     deleteTrainingProgram: async () => ({}),
     getHrEmployees: async () => ({ items: [{ id: 5, first_name: "Sam", last_name: "Lee" }, { id: 6, first_name: "Ann", last_name: "Roy" }] }),
+    getCourses: async () => ({ items: [] }),                                // the "Linked course" choices
   };
   t.mock.module("../src/components/HRPage.jsx", { exports: { default: ({ children }) => React.createElement("div", null, children) } });
   Object.assign(svc, {                                  // the participants panel (batch 3)
@@ -76,7 +77,7 @@ test("an incomplete program is flagged, and Update refuses until every missing d
   set("p-desc", "Covers the basics."); set("p-instructor", "6"); set("p-start", "2027-04-01"); set("p-end", "2027-04-03"); set("p-max", "15");
   fireEvent.click(screen.getByRole("button", { name: "Update Program" }));
   await settle();
-  assert.deepEqual(calls.update, [[3, { name: "Legacy program", description: "Covers the basics.", instructor_id: 6, start_date: "2027-04-01", end_date: "2027-04-03", max_participants: 15, department: null, resource_link: null }]]);
+  assert.deepEqual(calls.update, [[3, { name: "Legacy program", description: "Covers the basics.", instructor_id: 6, start_date: "2027-04-01", end_date: "2027-04-03", max_participants: 15, department: null, resource_link: null, course_id: null }]]);
   assert.equal(document.querySelector(".fixed"), null);
 });
 

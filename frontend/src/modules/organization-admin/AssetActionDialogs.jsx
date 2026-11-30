@@ -8,6 +8,7 @@ import {
   createAssetCategory, updateAssetCategory, deleteAssetCategory,
 } from "../../service/hrService";
 import { isFutureDate, todayISO } from "./assetPickers";
+import AssetIdentityFields from "../../components/AssetIdentityFields";
 
 const CONDITION_OPTIONS = ["new", "good", "fair", "poor", "damaged"];
 const NON_ASSIGNED_STATUSES = ["available", "maintenance", "retired", "lost"];
@@ -99,7 +100,6 @@ export function EditAssetDialog({ asset, categories = [], onClose, onSaved }) {
   });
   const { busy, error, setError, run } = useRequest();
   const statusOptions = isAssigned ? ["assigned", ...NON_ASSIGNED_STATUSES] : NON_ASSIGNED_STATUSES;
-  const categoryOptions = form.category && !categories.includes(form.category) ? [form.category, ...categories] : categories;
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
   const submit = async (e) => {
@@ -130,28 +130,15 @@ export function EditAssetDialog({ asset, categories = [], onClose, onSaved }) {
     <Dialog title="Edit asset" subtitle={tagOf(asset)} onClose={onClose} busy={busy}>
       <form onSubmit={submit} noValidate className="space-y-4">
         <ErrorLine message={error} />
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label className={labelCls} htmlFor="edit-name">Name *</label>
-            <input id="edit-name" type="text" value={form.name} onChange={set("name")} className={inputCls} />
-          </div>
-          <div>
-            <label className={labelCls} htmlFor="edit-tag">Asset Tag *</label>
-            <input id="edit-tag" type="text" value={form.asset_tag} onChange={set("asset_tag")} className={inputCls} />
-          </div>
-        </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label className={labelCls} htmlFor="edit-category">Category</label>
-            <select id="edit-category" value={form.category} onChange={set("category")} className={inputCls}>
-              <option value="">No category</option>
-              {categoryOptions.map((v) => (<option key={v} value={v}>{v}</option>))}
-            </select>
-          </div>
-          <div>
-            <label className={labelCls} htmlFor="edit-serial">Serial Number</label>
-            <input id="edit-serial" type="text" value={form.serial_number} onChange={set("serial_number")} className={inputCls} />
-          </div>
+        <AssetIdentityFields idPrefix="edit" categories={categories} labelCls={labelCls} inputCls={inputCls}
+          value={{ name: form.name, category: form.category, assetTag: form.asset_tag }}
+          onChange={(patch) => setForm((f) => ({ ...f,
+            ...("name" in patch ? { name: patch.name } : {}),
+            ...("category" in patch ? { category: patch.category } : {}),
+            ...("assetTag" in patch ? { asset_tag: patch.assetTag } : {}) }))} />
+        <div>
+          <label className={labelCls} htmlFor="edit-serial">Serial Number</label>
+          <input id="edit-serial" type="text" value={form.serial_number} onChange={set("serial_number")} className={inputCls} />
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
