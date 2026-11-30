@@ -1008,8 +1008,7 @@
    "href": "/zoiko-hr/learning/assessments",
    "roles": [
     "manager",
-    "hr_admin",
-    "admin"
+    "hr_admin"
    ],
    "about": "Learning & Development · Course catalog, enrollments, training programs, assessments and certifications. · Overview of learning and development KPIs. · Enrollments per Month · Courses by Category · Quizzes In Progress · Courses by category · Manage course catalog, categories, and providers. · Employees assigned or enrolled (not dropped) · Add New Course · Learners only see active courses. · Open course link · The course could not be updated. · The course could not be created. · Assign to employees · Set the course to Active to assign it · Employees assigned the course: the quiz is on their Assessments page · Learners cannot see this quiz until it has a question"
   },
@@ -1022,8 +1021,7 @@
    ],
    "href": "/zoiko-hr/learning/certifications",
    "roles": [
-    "hr_admin",
-    "admin"
+    "hr_admin"
    ],
    "about": "Learning & Development · Course catalog, enrollments, training programs, assessments and certifications. · Overview of learning and development KPIs. · Enrollments per Month · Courses by Category · Quizzes In Progress · Courses by category · Manage course catalog, categories, and providers. · Employees assigned or enrolled (not dropped) · Add New Course · Learners only see active courses. · Open course link · The course could not be updated. · The course could not be created. · Assign to employees · Set the course to Active to assign it · Employees assigned the course: the quiz is on their Assessments page · Learners cannot see this quiz until it has a question"
   },
@@ -1037,8 +1035,7 @@
    "href": "/zoiko-hr/compensation",
    "roles": [
     "manager",
-    "hr_admin",
-    "admin"
+    "hr_admin"
    ],
    "about": "Overview of compensation, benefits, and costs. · Total Salary Cost"
   },
@@ -1052,8 +1049,7 @@
    "href": "/zoiko-hr/compensation/salary-structures",
    "roles": [
     "manager",
-    "hr_admin",
-    "admin"
+    "hr_admin"
    ],
    "about": "Manage salary structure templates. · Amount / formula · Add a component · Amount or formula · Required. A fixed amount, a percentage, or a formula. A component's default amount is only filled in as a suggestion. · Add Salary Structure · Update Salary Structure · The components could not be loaded. · The amount could not be changed. · The component could not be removed. · Every component is already in this structure · Add to structure"
   },
@@ -1067,8 +1063,7 @@
    "href": "/zoiko-hr/compensation/pay-grades",
    "roles": [
     "manager",
-    "hr_admin",
-    "admin"
+    "hr_admin"
    ],
    "about": "Define salary bands and grade structures. · Add Pay Grade · Update Pay Grade · Max must be greater than min · Create Pay Grade"
   },
@@ -1082,8 +1077,7 @@
    "href": "/zoiko-hr/compensation/salary-components",
    "roles": [
     "manager",
-    "hr_admin",
-    "admin"
+    "hr_admin"
    ],
    "about": "Manage salary components and compensation items. · Set per structure · Add Salary Component · A suggested starting value. The amount that counts is set for this component inside each salary structure. · Update Salary Component · The component could not be created. · The component could not be updated."
   },
@@ -1097,8 +1091,7 @@
    "href": "/zoiko-hr/compensation/bands",
    "roles": [
     "manager",
-    "hr_admin",
-    "admin"
+    "hr_admin"
    ],
    "about": "Define compensation band ranges and levels. · Highest Band Max: · Add Compensation Band · Update Compensation Band · Max must be greater than min"
   },
@@ -1112,8 +1105,7 @@
    "href": "/zoiko-hr/compensation/revisions",
    "roles": [
     "manager",
-    "hr_admin",
-    "admin"
+    "hr_admin"
    ],
    "about": "Track and manage salary revision history. · Add Salary Revision · Update Salary Revision"
   },
@@ -1126,8 +1118,7 @@
    ],
    "href": "/zoiko-hr/compensation/approvals",
    "roles": [
-    "hr_admin",
-    "admin"
+    "hr_admin"
    ],
    "about": "Salary revisions and allowance awards need a second person before anyone is told. · New salary revision · Sentence for the employee's letter (optional) · Submit for approval · New allowance award · Review date (optional) · Why the employee is eligible · Conditions it depends on (shown in the letter) · Send for approval · Employees can download their own statement any time from My compensation. Use this for an annual run. · Managers may open the compensation documents of their own reports · Off by default. Only an organization admin can change this. · Expense claims above this total need a second approver · Correction (no letter) · Comment (required to reject)"
   },
@@ -1141,8 +1132,7 @@
    "href": "/zoiko-hr/compensation/allowances",
    "roles": [
     "manager",
-    "hr_admin",
-    "admin"
+    "hr_admin"
    ],
    "about": "Manage employee allowances. · There are no employees in this organization yet. Add an employee first, then you can give them an allowance. · The allowance could not be updated. · The allowance could not be created."
   },
@@ -1156,8 +1146,7 @@
    "href": "/zoiko-hr/compensation/benefits",
    "roles": [
     "manager",
-    "hr_admin",
-    "admin"
+    "hr_admin"
    ],
    "about": "Manage employee benefits, enrollments, and coverage."
   },
@@ -1330,8 +1319,7 @@
    "href": "/zoiko-hr/workforce-planning",
    "roles": [
     "manager",
-    "hr_admin",
-    "admin"
+    "hr_admin"
    ],
    "about": "Strategic organizational alignment · Headcount by Department · Recent Workforce Initiatives"
   },
@@ -1345,8 +1333,7 @@
    "href": "/zoiko-hr/workforce-planning/plans",
    "roles": [
     "manager",
-    "hr_admin",
-    "admin"
+    "hr_admin"
    ],
    "about": "Strategic workforce planning and budgeting · ITEMS_PER_PAGE && ( · Year must be between 2020 and 2100"
   },
@@ -1360,8 +1347,7 @@
    "href": "/zoiko-hr/workforce-planning/headcount",
    "roles": [
     "manager",
-    "hr_admin",
-    "admin"
+    "hr_admin"
    ],
    "about": "Department-wise workforce planning and vacancy tracking · ITEMS_PER_PAGE && ( · Workforce plan ID (optional) · There are no departments in this organization yet. Create a department first, then plan its headcount. · Filled plus vacant cannot be more than approved. An empty number counts as 0. · The headcount record could not be saved. · Could not load the authorization record. · Could not submit the headcount request. · Could not save the authorization decision. · Headcount authorization record · Edit Headcount Record · New Headcount Record · What needs fixing · A draft is created first. Nothing is sent to the recipient until it is issued. · E-mail signing link · Not delivered (record only)"
   },
@@ -1375,8 +1361,7 @@
    "href": "/zoiko-hr/workforce-planning/succession",
    "roles": [
     "manager",
-    "hr_admin",
-    "admin"
+    "hr_admin"
    ],
    "about": "Key position mapping and talent pipeline management · All Risk Levels · ITEMS_PER_PAGE && ( · Plan owner (optional) · The approved plan document is generated from this authorization. Readiness issues have links to fix pages. · There are no employees in this organization yet. Add employees first, then you can plan their succession. · The list of employees could not be loaded. Close this window and try again. · The succession record could not be saved. · Could not load the succession authorization record. · Could not submit the succession plan. · Could not save the succession decision. · Succession authorization record · Add Succession Record · What needs fixing"
   },
@@ -1389,8 +1374,7 @@
    ],
    "href": "/zoiko-hr/workforce-planning/job-descriptions",
    "roles": [
-    "hr_admin",
-    "admin"
+    "hr_admin"
    ],
    "about": "Create, check, version and approve structured job descriptions · New job description · Create new version · Check inclusive language · Submit for approval · Return for revision · This approved version may be linked to an authorized position. · The job description could not be saved. · Job description created. · Inclusive-language check failed. · Submitted for approval. · Job description approved. · Job description returned for revision. · New draft version created. · Key responsibilities (one per line) · Essential requirements (one per line) · Desirable requirements (one per line) · Reports to designation · Direct reports summary · Untitled job description"
   },
@@ -1404,8 +1388,7 @@
    "href": "/zoiko-hr/workforce-planning/reports",
    "roles": [
     "manager",
-    "hr_admin",
-    "admin"
+    "hr_admin"
    ],
    "about": "Generate and export workforce analytics reports · ITEMS_PER_PAGE && ("
   },
@@ -1524,7 +1507,7 @@
     "employee",
     "manager"
    ],
-   "about": "Goals, reviews, appraisals, probation and improvement plans. · Waiting for you · Goals in progress · My reviews and appraisals · Feedback about you · Request an internal transfer · What you achieved on each goal · Acknowledge it in Documents to action. Acknowledging confirms you have read it, not that you agree. · Comments for your reviewer (optional) · Nothing to do right now. · Write your self-assessment for · Read and respond to your improvement plan · You have no goals yet. Your manager can set them, or add your own. · Your comments (optional) · A recommendation is not a final decision. Your comments become part of the review. · Issued: acknowledge it in Documents to action."
+   "about": "Goals, reviews, appraisals, probation and improvement plans. · Waiting for you · Goals in progress · My reviews and appraisals · Feedback about you · What you achieved on each goal · Acknowledge it in Documents to action. Acknowledging confirms you have read it, not that you agree. · Comments for your reviewer (optional) · Nothing to do right now. · Write your self-assessment for · Read and respond to your improvement plan · You have no goals yet. Your manager can set them, or add your own. · Your comments (optional) · A recommendation is not a final decision. Your comments become part of the review. · Issued: acknowledge it in Documents to action. · Recommend ending employment"
   },
   {
    "section": "MY WORKSPACE",
