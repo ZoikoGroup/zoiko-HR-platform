@@ -17,6 +17,7 @@ from app.core.dependencies import get_current_user, get_current_admin
 from app.modules.hr import learning_service
 from app.modules.employee import ownership
 from app.core.exceptions import NotFoundException
+from app.modules.hr.schemas import CourseAssign
 from app.modules.hr.schemas import (
     SuccessResponse,
     CourseCreate, CourseUpdate, CourseResponse,
@@ -168,6 +169,22 @@ def delete_course(
 # ════════════════════════════════════════════════════════════════════════════
 # ENROLLMENTS
 # ════════════════════════════════════════════════════════════════════════════
+
+@learning_router.post(
+    "/courses/{course_id}/assign",
+    summary="Assign a course to employees",
+    description="Enrolls each chosen employee (once) and adds them to the course's open training programs that have room. "
+                "They are notified and see the course and its assessments under Learning.",
+    dependencies=[Depends(get_current_admin)],
+)
+def assign_course(
+    course_id: int,
+    data: CourseAssign,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    return learning_service.assign_course(db, course_id, data.employee_ids, current_user.organization_id, data.notes)
+
 
 @learning_router.get(
     "/enrollments",
@@ -790,7 +807,8 @@ def list_training_programs(
     search: Optional[str] = Query(None, description="Search by program name, department or instructor"),
 ):
     return learning_service.get_training_programs(db, page, per_page, status, organization_id=current_user.organization_id,
-                                                  hide_cancelled=_is_learner(current_user), search=search)
+                                                  hide_cancelled=_is_learner(current_user), search=search,
+                                                  viewer_id=current_user.id if _is_learner(current_user) else None)
 
 
 @learning_router.post(

@@ -383,7 +383,9 @@ def performance_dashboard(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    return service.get_performance_dashboard(db, current_user.organization_id, employee_id=employee_id)
+    from app.modules.hr import performance_access as PA
+    employee_id, ids = PA.list_scope(db, current_user, employee_id)          # HR: everyone; manager: team; others: self
+    return service.get_performance_dashboard(db, current_user.organization_id, employee_id=employee_id, employee_ids=ids)
 
 
 @hr_router.get(
@@ -2280,7 +2282,10 @@ def list_performance_goals(
     current_user=Depends(get_current_user),
     employee_id: Optional[int] = Query(None, description="Filter by employee ID"),
 ):
-    return service.get_performance_goals(db, organization_id=current_user.organization_id, employee_id=employee_id, page=page, per_page=per_page)
+    from app.modules.hr import performance_access as PA
+    employee_id, ids = PA.list_scope(db, current_user, employee_id)
+    return service.get_performance_goals(db, organization_id=current_user.organization_id, employee_id=employee_id, page=page, per_page=per_page,
+                                         employee_ids=ids)
 
 
 @hr_router.post(
@@ -2288,8 +2293,14 @@ def list_performance_goals(
     response_model=PerformanceGoalResponse,
     summary="Create a performance goal",
 )
-def create_performance_goal(data: PerformanceGoalCreate, db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
-    return service.create_performance_goal(db, data, organization_id=current_user.organization_id)
+def create_performance_goal(data: PerformanceGoalCreate, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    from app.modules.hr import performance_access as PA
+    PA.require_manage(db, current_user, data.employee_id)          # HR or the manager chain (employees add goals in My Performance)
+    goal = service.create_performance_goal(db, data, organization_id=current_user.organization_id)
+    from app.modules.hr.hr_notifications import notify_employee
+    notify_employee(db, current_user.organization_id, [goal.employee_id], "performance.goal_assigned", title=goal.title,
+                    link="/employee/performance")
+    return goal
 
 
 @hr_router.get(
@@ -2298,7 +2309,10 @@ def create_performance_goal(data: PerformanceGoalCreate, db: Session = Depends(g
     summary="Get a performance goal",
 )
 def get_performance_goal(goal_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
-    return service.get_performance_goal(db, goal_id, organization_id=current_user.organization_id)
+    from app.modules.hr import performance_access as PA
+    goal = service.get_performance_goal(db, goal_id, organization_id=current_user.organization_id)
+    PA.require_see(db, current_user, goal.employee_id)
+    return goal
 
 
 @hr_router.put(
@@ -2307,6 +2321,12 @@ def get_performance_goal(goal_id: int, db: Session = Depends(get_db), current_us
     summary="Update a performance goal",
 )
 def update_performance_goal(goal_id: int, data: PerformanceGoalUpdate, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    from app.modules.hr import performance_access as PA
+    goal = service.get_performance_goal(db, goal_id, organization_id=current_user.organization_id)
+    PA.require_see(db, current_user, goal.employee_id)
+    PA.require_manage(db, current_user, goal.employee_id)          # the person updates progress in My Performance
+    if data.employee_id is not None and data.employee_id != goal.employee_id:
+        PA.require_manage(db, current_user, data.employee_id)
     return service.update_performance_goal(db, goal_id, data, organization_id=current_user.organization_id)
 
 
@@ -2316,6 +2336,10 @@ def update_performance_goal(goal_id: int, data: PerformanceGoalUpdate, db: Sessi
     summary="Delete a performance goal",
 )
 def delete_performance_goal(goal_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    from app.modules.hr import performance_access as PA
+    goal = service.get_performance_goal(db, goal_id, organization_id=current_user.organization_id)
+    PA.require_see(db, current_user, goal.employee_id)
+    PA.require_manage(db, current_user, goal.employee_id)
     service.delete_performance_goal(db, goal_id, organization_id=current_user.organization_id)
     return {"message": f"Performance goal {goal_id} deleted successfully."}
 
@@ -2335,7 +2359,10 @@ def list_performance_kpis(
     goal_id: Optional[int] = Query(None, description="Filter by goal ID"),
     employee_id: Optional[int] = Query(None, description="Filter by employee ID"),
 ):
-    return service.get_performance_kpis(db, organization_id=current_user.organization_id, goal_id=goal_id, employee_id=employee_id, page=page, per_page=per_page)
+    from app.modules.hr import performance_access as PA
+    employee_id, ids = PA.list_scope(db, current_user, employee_id)
+    return service.get_performance_kpis(db, organization_id=current_user.organization_id, goal_id=goal_id, employee_id=employee_id, page=page, per_page=per_page,
+                                        employee_ids=ids)
 
 
 @hr_router.post(
@@ -2344,6 +2371,8 @@ def list_performance_kpis(
     summary="Create a performance KPI",
 )
 def create_performance_kpi(data: PerformanceKpiCreate, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    from app.modules.hr import performance_access as PA
+    PA.require_manage(db, current_user, data.employee_id)
     return service.create_performance_kpi(db, data, organization_id=current_user.organization_id)
 
 
@@ -2353,7 +2382,10 @@ def create_performance_kpi(data: PerformanceKpiCreate, db: Session = Depends(get
     summary="Get a performance KPI",
 )
 def get_performance_kpi(kpi_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
-    return service.get_performance_kpi(db, kpi_id, organization_id=current_user.organization_id)
+    from app.modules.hr import performance_access as PA
+    kpi = service.get_performance_kpi(db, kpi_id, organization_id=current_user.organization_id)
+    PA.require_see(db, current_user, kpi.employee_id)
+    return kpi
 
 
 @hr_router.put(
@@ -2362,6 +2394,10 @@ def get_performance_kpi(kpi_id: int, db: Session = Depends(get_db), current_user
     summary="Update a performance KPI",
 )
 def update_performance_kpi(kpi_id: int, data: PerformanceKpiUpdate, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    from app.modules.hr import performance_access as PA
+    kpi = service.get_performance_kpi(db, kpi_id, organization_id=current_user.organization_id)
+    PA.require_see(db, current_user, kpi.employee_id)
+    PA.require_manage(db, current_user, kpi.employee_id)
     return service.update_performance_kpi(db, kpi_id, data, organization_id=current_user.organization_id)
 
 
@@ -2371,6 +2407,10 @@ def update_performance_kpi(kpi_id: int, data: PerformanceKpiUpdate, db: Session 
     summary="Delete a performance KPI",
 )
 def delete_performance_kpi(kpi_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    from app.modules.hr import performance_access as PA
+    kpi = service.get_performance_kpi(db, kpi_id, organization_id=current_user.organization_id)
+    PA.require_see(db, current_user, kpi.employee_id)
+    PA.require_manage(db, current_user, kpi.employee_id)
     service.delete_performance_kpi(db, kpi_id, organization_id=current_user.organization_id)
     return {"message": f"Performance KPI {kpi_id} deleted successfully."}
 
@@ -2391,7 +2431,13 @@ def list_performance_feedback(
     reviewer_id: Optional[int] = Query(None, description="Filter by reviewer ID"),
     review_id: Optional[int] = Query(None, description="Filter by review ID"),
 ):
-    return service.get_performance_feedback(db, organization_id=current_user.organization_id, employee_id=employee_id, reviewer_id=reviewer_id, review_id=review_id, page=page, per_page=per_page)
+    from app.modules.hr import performance_access as PA
+    ids = PA.visible_ids(db, current_user)
+    if employee_id is not None and ids is not None and employee_id not in ids:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    return service.get_performance_feedback(db, organization_id=current_user.organization_id, employee_id=employee_id, reviewer_id=reviewer_id,
+                                            review_id=review_id, page=page, per_page=per_page,
+                                            employee_ids=ids, or_reviewer_id=current_user.id if ids is not None else None)
 
 
 @hr_router.post(
@@ -2400,6 +2446,10 @@ def list_performance_feedback(
     summary="Create performance feedback",
 )
 def create_performance_feedback(data: PerformanceFeedbackCreate, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    # feedback is always given as yourself (it could be posted in anyone's name), about someone in your organisation
+    from app.modules.employee.ownership import get_org_employee_or_404
+    get_org_employee_or_404(db, current_user.organization_id, data.employee_id)
+    data = data.model_copy(update={"reviewer_id": current_user.id})
     return service.create_performance_feedback(db, data, organization_id=current_user.organization_id)
 
 
@@ -2409,6 +2459,12 @@ def create_performance_feedback(data: PerformanceFeedbackCreate, db: Session = D
     summary="Delete performance feedback",
 )
 def delete_performance_feedback(fb_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    from app.modules.hr import performance_access as PA
+    from app.modules.hr.models import PerformanceFeedback
+    fb = db.query(PerformanceFeedback).filter(PerformanceFeedback.id == fb_id,
+                                              PerformanceFeedback.organization_id == current_user.organization_id).first()
+    if fb is None or not (PA.is_hr(current_user) or fb.reviewer_id == current_user.id):
+        raise HTTPException(status_code=404, detail="Feedback not found")        # only its author or HR removes it
     service.delete_performance_feedback(db, fb_id, organization_id=current_user.organization_id)
     return {"message": f"Performance feedback {fb_id} deleted successfully."}
 
@@ -2427,7 +2483,10 @@ def list_appraisals(
     current_user=Depends(get_current_user),
     employee_id: Optional[int] = Query(None, description="Filter by employee ID"),
 ):
-    return service.get_appraisals(db, organization_id=current_user.organization_id, employee_id=employee_id, page=page, per_page=per_page)
+    from app.modules.hr import performance_access as PA
+    employee_id, ids = PA.list_scope(db, current_user, employee_id)
+    return service.get_appraisals(db, organization_id=current_user.organization_id, employee_id=employee_id, page=page, per_page=per_page,
+                                  employee_ids=ids)
 
 
 @hr_router.post(
@@ -2436,6 +2495,8 @@ def list_appraisals(
     summary="Create an appraisal",
 )
 def create_appraisal(data: AppraisalCreate, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    from app.modules.hr import performance_access as PA
+    PA.require_manage(db, current_user, data.employee_id)           # never your own appraisal
     return service.create_appraisal(db, data, organization_id=current_user.organization_id)
 
 
@@ -2445,7 +2506,11 @@ def create_appraisal(data: AppraisalCreate, db: Session = Depends(get_db), curre
     summary="Get an appraisal",
 )
 def get_appraisal(appraisal_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
-    return service.get_appraisal(db, appraisal_id, organization_id=current_user.organization_id)
+    from app.modules.hr import performance_access as PA
+    a = service.get_appraisal(db, appraisal_id, organization_id=current_user.organization_id)
+    if not (PA.can_see(db, current_user, a.employee_id) or a.reviewer_id == current_user.id):
+        raise HTTPException(status_code=404, detail="Appraisal not found")
+    return a
 
 
 @hr_router.put(
@@ -2454,6 +2519,13 @@ def get_appraisal(appraisal_id: int, db: Session = Depends(get_db), current_user
     summary="Update an appraisal",
 )
 def update_appraisal(appraisal_id: int, data: AppraisalUpdate, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    # scores, recommendation, pay and status are HR's or the manager chain's; an employee never edits their own appraisal
+    from app.modules.hr import performance_access as PA
+    a = service.get_appraisal(db, appraisal_id, organization_id=current_user.organization_id)
+    PA.require_see(db, current_user, a.employee_id)
+    PA.require_manage(db, current_user, a.employee_id)
+    if a.finalised_at and not PA.is_hr(current_user):
+        raise HTTPException(status_code=409, detail="This appraisal is final.")
     return service.update_appraisal(db, appraisal_id, data, organization_id=current_user.organization_id)
 
 
@@ -2462,7 +2534,7 @@ def update_appraisal(appraisal_id: int, data: AppraisalUpdate, db: Session = Dep
     response_model=SuccessResponse,
     summary="Delete an appraisal",
 )
-def delete_appraisal(appraisal_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def delete_appraisal(appraisal_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
     service.delete_appraisal(db, appraisal_id, organization_id=current_user.organization_id)
     return {"message": f"Appraisal {appraisal_id} deleted successfully."}
 
@@ -2478,7 +2550,9 @@ def performance_analytics(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    return service.get_performance_analytics(db, organization_id=current_user.organization_id, employee_id=employee_id)
+    from app.modules.hr import performance_access as PA
+    employee_id, ids = PA.list_scope(db, current_user, employee_id)
+    return service.get_performance_analytics(db, organization_id=current_user.organization_id, employee_id=employee_id, employee_ids=ids)
 
 
 # ════════════════════════════════════════════════════════════════════════════

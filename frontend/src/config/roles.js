@@ -185,6 +185,7 @@ export const ROLE_ALLOWED_PREFIXES = {
     "/employee/documents",
     "/employee/travel",
     "/employee/compensation",
+    "/employee/performance",            // a manager has their own goals, appraisals and reviews too
     // ── All product paths ──
     "/zoikotime",
     "/payroll",
@@ -264,6 +265,7 @@ export const ROLE_DISALLOWED_PREFIXES = {
     "/zoiko-hr/compensation/approvals",
     "/zoiko-hr/employee-management/reports",
     "/zoiko-hr/learning/reports",
+    "/zoiko-hr/leave/policy",
     "/zoiko-hr/learning/enrollments",
     "/zoiko-hr/learning/certifications",
     "/zoiko-hr/learning/skills",

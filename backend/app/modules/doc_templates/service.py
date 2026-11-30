@@ -177,7 +177,34 @@ def build_input(ctx: fields.FieldContext, *, blocks: list, clauses: dict, requir
         signatures=signatures or {}, signer_names=_signer_names(ctx), document_number=number, title=title,
         verify_url=verify_url(number) if number else "", confidential=sensitivity in ("C3", "C4"), language=ctx.language,
         letterhead=letterhead_info, author=author,
-        visual_profile="offer_letter" if ctx.canonical_id in renderer.OFFER_LETTER_IDS else "standard")
+        visual_profile="offer_letter" if ctx.canonical_id in renderer.OFFER_LETTER_IDS else "standard",
+        brand=offer_brand(ctx, letterhead_info) if ctx.canonical_id in renderer.OFFER_LETTER_IDS else None)
+
+
+def offer_brand(ctx: fields.FieldContext, letterhead_info: dict):
+    """The branded letterhead an offer letter is printed on: the employer's name, registration and logo from the letterhead,
+    the colours and contact details from the organisation's Company Profile."""
+    from pathlib import Path
+
+    from sqlalchemy.orm import object_session
+
+    from app.modules.doc_templates import letterhead_design
+    info = letterhead_info or {}
+    logo = info.get("logo_bytes")
+    if not logo and info.get("logo_path"):
+        try:
+            logo = Path(info["logo_path"]).read_bytes()
+        except Exception:
+            logo = None
+    org = getattr(ctx, "organization", None)
+    db = getattr(ctx, "db", None) or (object_session(org) if org is not None else None)
+    try:
+        return letterhead_design.brand_for_organization(
+            db, getattr(org, "id", None), name=info.get("legal_name") or "", logo=logo,
+            registration=info.get("registration") or "", address=info.get("address") or "")
+    except Exception:
+        logger.warning("offer letter: letterhead of org %s could not be built", getattr(org, "id", None), exc_info=True)
+        return letterhead_design.Brand(name=info.get("legal_name") or "", logo=logo)
 
 
 def _store_render(db, doc: GeneratedDocument, inp: renderer.RenderInput) -> None:

@@ -292,6 +292,11 @@ def self_assessment(db, user, a: Appraisal, data: dict) -> Appraisal:
     a.self_assessment = {k: data.get(k) for k in ("goals", "went_well", "difficult", "support", "development", "wellbeing")}
     a.self_submitted_at = datetime.utcnow()
     db.commit()
+    # the reviewer (or HR when nobody is named) is told the assessment is theirs now
+    from app.modules.hr.hr_notifications import notify_employee
+    from app.modules.super_admin.admin_notifications import org_admin_user_ids
+    notify_employee(db, a.organization_id, [a.reviewer_id] if a.reviewer_id else org_admin_user_ids(db, a.organization_id),
+                    "performance.self_review_submitted", title=_name(db, a.employee_id), link="/zoiko-hr/performance/reviews")
     _try_generate(db, user, canonical_id="HR-PRF-010", subject_type="employee", subject_id=a.employee_id,
                   source_ref=f"appraisal:{a.id}", trigger="appraisal.self_assessment_submitted")
     return a
@@ -325,6 +330,10 @@ def manager_assessment(db, user, a: Appraisal, data: dict) -> Appraisal:
     a.manager_submitted_at = datetime.utcnow()
     a.status = AppraisalStatus.SUBMITTED
     db.commit()
+    from app.modules.hr.hr_notifications import notify_employee
+    from app.modules.super_admin.admin_notifications import org_admin_user_ids
+    notify_employee(db, a.organization_id, [i for i in org_admin_user_ids(db, a.organization_id) if i != user.id],
+                    "performance.ready_to_finalise", title=_name(db, a.employee_id), link="/zoiko-hr/performance/reviews")
     # C3, shared with the employee only when the appraisal is finalised: generated now, issued at finalisation
     _try_generate(db, user, canonical_id="HR-PRF-011", subject_type="employee", subject_id=a.employee_id,
                   source_ref=f"appraisal:{a.id}", trigger="appraisal.manager_assessment_submitted", issue=False)

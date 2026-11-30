@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import HRPage from "../../../components/HRPage";
+import AssignCourseDialog from "./AssignCourseDialog.jsx";
 import {
   getCourses,
   createCourse,
@@ -133,6 +134,7 @@ export default function LearningCourses({ isTab }) {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editItem, setEditItem] = useState(null);
   const [detailItem, setDetailItem] = useState(null);
+  const [assignItem, setAssignItem] = useState(null);         // the course being assigned to employees
   const [submitting, setSubmitting] = useState(false);
   const [formData, setFormData] = useState({ ...EMPTY_COURSE });
   const [formErrors, setFormErrors] = useState({});
@@ -314,7 +316,7 @@ export default function LearningCourses({ isTab }) {
               <table className="w-full text-sm">
                 <thead className="bg-gray-50 dark:bg-[#0f172a] border-b border-gray-100 dark:border-[#334155]">
                   <tr>
-                    {["Title", "Type", "Department", "Category", "Provider", "Duration (hrs)", "Status"].map((h) => (
+                    {["Title", "Type", "Department", "Category", "Provider", "Duration (hrs)", "Learners", "Status"].map((h) => (
                       <th key={h} className="text-left px-4 py-3 font-semibold text-gray-600 dark:text-[#cbd5e1]">{h}</th>
                     ))}
                     <th className="text-right px-4 py-3 font-semibold text-gray-600 dark:text-[#cbd5e1]">Actions</th>
@@ -342,6 +344,7 @@ export default function LearningCourses({ isTab }) {
                         </td>
                         <td className="px-4 py-3 text-gray-500 dark:text-[#94a3b8]">{c.provider || <span className="text-gray-300 dark:text-[#475569]">-</span>}</td>
                         <td className="px-4 py-3 text-gray-500 dark:text-[#94a3b8]">{c.duration_hours != null ? c.duration_hours : <span className="text-gray-300 dark:text-[#475569]">-</span>}</td>
+                        <td className="px-4 py-3 text-gray-700 dark:text-[#e2e8f0]" title="Employees assigned or enrolled (not dropped)">{c.learners_count ?? 0}</td>
                         <td className="px-4 py-3">
                           <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium capitalize ${c.status === "active" ? "bg-green-50 dark:bg-green-900/20 text-green-700" : "bg-gray-100 dark:bg-[#0f172a] text-gray-500 dark:text-[#94a3b8]"}`}>
                             {c.status || "inactive"}
@@ -349,6 +352,9 @@ export default function LearningCourses({ isTab }) {
                         </td>
                         <td className="px-4 py-3 text-right">
                           <div className="flex justify-end gap-2">
+                            <button onClick={() => setAssignItem(c)} disabled={c.status !== "active"} aria-label={`Assign ${c.course_name}`}
+                              title={c.status === "active" ? "Assign to employees" : "Set the course to Active to assign it"}
+                              className="text-emerald-600 hover:text-emerald-800 text-xs font-medium disabled:cursor-not-allowed disabled:text-gray-300">Assign</button>
                             <button onClick={() => openEdit(c)} className="text-blue-600 hover:text-blue-800 text-xs font-medium">Edit</button>
                             <button onClick={() => handleDelete(c)} className="text-red-600 hover:text-red-800 text-xs font-medium">Delete</button>
                           </div>
@@ -384,6 +390,10 @@ export default function LearningCourses({ isTab }) {
       {editItem && (
         <CourseForm title="Edit Course" form={formData} setForm={setFormData} errors={formErrors} setErrors={setFormErrors}
           submitting={submitting} submitLabel="Update Course" busyLabel="Updating..." onSubmit={(e) => save(e, editItem)} onCancel={closeForm} showStatus />
+      )}
+
+      {assignItem && (
+        <AssignCourseDialog course={assignItem} onClose={() => setAssignItem(null)} onAssigned={() => fetchCourses()} />
       )}
 
       {detailItem && (

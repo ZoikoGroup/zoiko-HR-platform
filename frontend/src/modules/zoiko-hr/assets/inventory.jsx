@@ -1,13 +1,15 @@
 import { useState, useEffect, useMemo } from "react";
 import { isFutureDate, todayISO } from "../../organization-admin/assetPickers";
 import { ReturnAssetDialog } from "../../organization-admin/AssetActionDialogs";
+import AssetIdentityFields from "../../../components/AssetIdentityFields";
+import SearchableSelect from "../../../components/SearchableSelect";
 import { getAssets, createAsset, updateAsset, deleteAsset, getAssetCategories, getAssetEmployeeOptions, assignAsset, exportAssetsCsv, exportAssetsExcel } from "../../../service/hrService";
 
 const ITEMS_PER_PAGE = 15;
 
 const initialForm = {
-  name: "", assetTag: "", category: "", serialNumber: "", employeeName: "", department: "",
-  assignedDate: "", status: "available", condition: "new", purchaseDate: "", purchasePrice: "", notes: "",
+  name: "", assetTag: "", category: "", serialNumber: "", employeeId: "", department: "",
+  status: "available", condition: "new", purchaseDate: "", purchasePrice: "", notes: "",
 };
 const STATUS_OPTIONS = ["available", "assigned", "maintenance", "retired", "lost"];
 const CONDITION_OPTIONS = ["new", "good", "fair", "poor", "damaged"];
@@ -38,6 +40,7 @@ export default function Inventory() {
   const [submitting, setSubmitting] = useState(false);
   const [categoryOptions, setCategoryOptions] = useState([]);
   const [employees, setEmployees] = useState([]);
+  const [staff, setStaff] = useState([]);                  // active staff for "Assign to employee" in the Add form
   const [showAssign, setShowAssign] = useState(null);
   const [showReturn, setShowReturn] = useState(null);
   const [assignEmployeeId, setAssignEmployeeId] = useState("");
@@ -47,7 +50,7 @@ export default function Inventory() {
     setLoading(true);
     setError(null);
     try {
-      const data = await getAssets(params);
+      const data = await getAssets({ per_page: 200, ...params });     // the whole catalog (filtered and paged below), not the first 20
       setAssets(data?.items || (Array.isArray(data) ? data : []));
     } catch (err) {
       setError(err.message || "Failed to load inventory");
@@ -67,6 +70,7 @@ export default function Inventory() {
       setCategoryOptions(cats.map((c) => c.name));
       const empList = empData?.items || (Array.isArray(empData) ? empData : []);
       setEmployees(empList);
+      setStaff(empList);
     } catch {
       // silent
     }
@@ -120,10 +124,10 @@ export default function Inventory() {
     setForm({
       name: asset.name || asset.itemName || "", assetTag: asset.assetTag || asset.asset_tag || "",
       category: asset.category || "", serialNumber: asset.serialNumber || asset.serial_number || "",
-      employeeName: asset.employeeName || "", department: asset.department || asset.department_name || "",
-      assignedDate: asset.assignedDate || asset.assigned_date || "", status: asset.status || "available",
-      condition: asset.condition || "new", purchaseDate: asset.purchaseDate || "",
-      purchasePrice: (asset.purchasePrice || asset.purchase_price || "").toString(), notes: asset.notes || "",
+      employeeId: "", department: asset.department || asset.department_name || "",
+      status: asset.status || "available",
+      condition: asset.condition || "new", purchaseDate: asset.purchase_date || asset.purchaseDate || "",
+      purchasePrice: (asset.purchase_cost ?? asset.purchasePrice ?? asset.purchase_price ?? "").toString(), notes: asset.notes || "",
     });
     setFormErrors({});
     setShowModal(true);
@@ -148,19 +152,23 @@ export default function Inventory() {
         name: form.name.trim(), asset_tag: form.assetTag.trim(),
         category: form.category || null, serial_number: form.serialNumber || null,
         department: form.department || null,             // who holds it changes through Assign / Return
-        assigned_date: form.assignedDate || null, status: form.status, condition: form.condition,
+        status: form.status, condition: form.condition,
         purchase_date: form.purchaseDate || null, purchase_cost: form.purchasePrice ? Number(form.purchasePrice) : null,
         notes: form.notes || null,
       };
       if (editAsset) {
         await updateAsset(editAsset.id, payload);
       } else {
-        await createAsset(payload);
+        // naming an employee creates the asset already assigned to them, in one step on the server
+        const employeeId = form.employeeId ? parseInt(form.employeeId, 10) : null;
+        await createAsset({ ...payload, employee_id: employeeId, status: employeeId ? "assigned" : form.status });
       }
       setShowModal(false);
-      await fetchData();
+      await Promise.all([fetchData(), fetchLookups()]);         // a category typed in the form is now on the list
     } catch (err) {
-      setFormErrors({ submit: err.message || "Failed to save asset" });
+      setFormErrors({ submit: err?.status === 429
+        ? "Too many assets were added in a short time. Wait a few minutes and save again."
+        : err.message || "Failed to save asset" });
     } finally {
       setSubmitting(false);
     }
@@ -266,7 +274,7 @@ export default function Inventory() {
                   const tag = a.assetTag || a.asset_tag || "";
                   const name = a.name || a.itemName || "";
                   const cat = a.category || "";
-                  const emp = a.employeeName || "";
+                  const emp = a.employee_name || a.employeeName || "";
                   const dept = a.department || a.department_name || "";
                   const cond = a.condition || "new";
                   const status = a.status || "available";
@@ -332,40 +340,30 @@ export default function Inventory() {
             </div>
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
               {formErrors.submit && <div className="text-red-500 text-sm bg-red-50 p-2 rounded">{formErrors.submit}</div>}
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Name *</label>
-                  <input type="text" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    className={`w-full border ${formErrors.name ? "border-red-300" : "border-gray-200"} rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500`} />
-                  {formErrors.name && <p className="text-red-500 text-xs mt-1">{formErrors.name}</p>}
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Asset Tag *</label>
-                  <input type="text" value={form.assetTag} onChange={(e) => setForm({ ...form, assetTag: e.target.value })}
-                    className={`w-full border ${formErrors.assetTag ? "border-red-300" : "border-gray-200"} rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500`} />
-                  {formErrors.assetTag && <p className="text-red-500 text-xs mt-1">{formErrors.assetTag}</p>}
-                </div>
+              <AssetIdentityFields idPrefix="inv-asset" categories={categoryOptions} errors={formErrors} gridCls="grid grid-cols-1 gap-4 sm:grid-cols-2"
+                value={{ name: form.name, category: form.category, assetTag: form.assetTag }}
+                onChange={(patch) => { setForm((f) => ({ ...f, ...patch })); setFormErrors((e) => ({ ...e, ...Object.fromEntries(Object.keys(patch).map((k) => [k, undefined])) })); }}
+                labelCls="block text-sm font-medium text-gray-700 mb-1"
+                inputCls="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <div>
+                <label htmlFor="inv-asset-serial" className="block text-sm font-medium text-gray-700 mb-1">Serial Number</label>
+                <input id="inv-asset-serial" type="text" value={form.serialNumber} onChange={(e) => setForm({ ...form, serialNumber: e.target.value })}
+                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Category</label>
-                  <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}
-                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    <option value="">Select category</option>
-                    {categoryOptions.map((v) => (<option key={v} value={v}>{v}</option>))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Serial Number</label>
-                  <input type="text" value={form.serialNumber} onChange={(e) => setForm({ ...form, serialNumber: e.target.value })}
-                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Employee Name</label>
-                  <input type="text" value={form.employeeName} onChange={(e) => setForm({ ...form, employeeName: e.target.value })}
-                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                  <label htmlFor="inv-asset-employee" className="block text-sm font-medium text-gray-700 mb-1">{editAsset ? "Held by" : "Assign to employee"}</label>
+                  {editAsset ? (
+                    // who holds it changes through Assign / Return, not through an edit
+                    <p className="w-full rounded-lg border border-gray-100 bg-gray-50 px-3 py-2 text-sm text-gray-600">{editAsset.employee_name || "Nobody (available)"}</p>
+                  ) : (
+                    <SearchableSelect id="inv-asset-employee" value={form.employeeId} allowEmpty emptyLabel="— Keep available —"
+                      onChange={(v) => setForm({ ...form, employeeId: v })} placeholder="— Keep available —"
+                      searchLabel="Search employees" searchPlaceholder="Search active employees…" listLabel="Active employees"
+                      options={staff.map((e) => ({ value: String(e.id), label: e.full_name || [e.first_name, e.last_name].filter(Boolean).join(" ") || e.email,
+                        keywords: [e.email, e.employee_code].filter(Boolean) }))}
+                      className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                  )}
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Department</label>
@@ -376,11 +374,15 @@ export default function Inventory() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
+                  {!editAsset && form.employeeId ? (
+                    <p className="w-full rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-sm text-blue-700">assigned (to the chosen employee)</p>
+                  ) : (
                   <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}
                     className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
                     {/* "assigned" is set by Assign (which records who holds it), so it is offered only for an asset that already is */}
                     {STATUS_OPTIONS.filter((v) => v !== "assigned" || editAsset?.status === "assigned").map((v) => (<option key={v} value={v}>{v.replace(/_/g, " ")}</option>))}
                   </select>
+                  )}
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Condition</label>
@@ -392,20 +394,15 @@ export default function Inventory() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Assigned Date</label>
-                  <input type="date" value={form.assignedDate} onChange={(e) => setForm({ ...form, assignedDate: e.target.value })}
-                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-                <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Purchase Price ($)</label>
                   <input type="number" value={form.purchasePrice} onChange={(e) => setForm({ ...form, purchasePrice: e.target.value })}
                     className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
                 </div>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Purchase Date</label>
-                <input type="date" max={todayISO()} value={form.purchaseDate} onChange={(e) => setForm({ ...form, purchaseDate: e.target.value })}
-                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Purchase Date</label>
+                  <input type="date" max={todayISO()} value={form.purchaseDate} onChange={(e) => setForm({ ...form, purchaseDate: e.target.value })}
+                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Notes</label>

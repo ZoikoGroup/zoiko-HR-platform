@@ -344,6 +344,20 @@
    "section": "PRODUCTS",
    "path": [
     "Zoiko HR",
+    "Leave",
+    "Leave Policy"
+   ],
+   "href": "/zoiko-hr/leave/policy",
+   "roles": [
+    "hr_admin",
+    "admin"
+   ],
+   "about": "Your leave set-up now · What applies when employees request leave. · Each type counts as one of the platform's leave types, so balances and requests use it. · Added to the holiday calendar. A date already in the calendar is not added again. · Working days and rules · How leave is counted and approved across the organisation. · Shown with your leave set-up for HR and managers. · Upload your leave policy or handbook: AI sets up leave types, holidays and rules for you to review and apply. · Upload your leave policy · Leave year starts · Another included type also counts as this. Choose a different one or leave one out. · Max in a row · Eligible after (months) · Carry forward (days)"
+  },
+  {
+   "section": "PRODUCTS",
+   "path": [
+    "Zoiko HR",
     "Attendance",
     "Dashboard"
    ],
@@ -450,7 +464,7 @@
    "path": [
     "Zoiko HR",
     "Performance",
-    "Dashboard"
+    "Overview"
    ],
    "href": "/zoiko-hr/performance",
    "roles": [
@@ -458,7 +472,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Team performance overview and metrics · Avg Performance Score · Across all reviews · Goals & OKRs · Dashboard load error: · Create your first review to get started · Create your first goal to get started",
+   "about": "Goals, review cycles, appraisals, probation and improvement plans in one place. · Active review cycles · Ready to finalise · Review cycles could not be loaded. · Goals & OKRs · Reviews & Appraisals · Probation & PIPs · Key performance metrics and trends · Avg Performance Score · Average rating as a percentage of 5 · Performance data will appear here when available · Review Status Distribution · Review status data will appear here when available · Analytics load error: · Goal Completion Rate · Review Completion Rate · Avg Appraisal Score",
    "plan_feature": "hr.performance.cycles"
   },
   {
@@ -474,7 +488,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Goals & OKRs · Track team objectives and key results · Goals load error:",
+   "about": "Goals & OKRs · Track team objectives and key results · Goals load error: · Reviews & Appraisals · Probation & PIPs",
    "plan_feature": "hr.performance.cycles"
   },
   {
@@ -482,7 +496,7 @@
    "path": [
     "Zoiko HR",
     "Performance",
-    "Performance Reviews"
+    "Reviews & Appraisals"
    ],
    "href": "/zoiko-hr/performance/reviews",
    "roles": [
@@ -490,39 +504,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Review cycles, feedback, and 360 reviews · Feedback & 360 · Areas for Improvement · Goals & OKRs · Could not load performance reviews. · Choose the employee being reviewed. · The cycle name can be at most 50 characters. · Rating must be a whole number from 1 to 5. · An employee cannot be their own manager reviewer. · Could not save the review. · That did not work. Please try again. · Choose the employee the feedback is for. · Could not save the feedback.",
-   "plan_feature": "hr.performance.cycles"
-  },
-  {
-   "section": "PRODUCTS",
-   "path": [
-    "Zoiko HR",
-    "Performance",
-    "Appraisals"
-   ],
-   "href": "/zoiko-hr/performance/appraisals",
-   "roles": [
-    "manager",
-    "hr_admin",
-    "admin"
-   ],
-   "about": "This score is outside the 0-5 scale. Edit the appraisal to correct it. · Annual and periodic appraisal records · Cycle / Period · Promotion + Bonus · Salary Hike (%) · Goals & OKRs · Could not save the appraisal. · Could not update the appraisal.",
-   "plan_feature": "hr.performance.cycles"
-  },
-  {
-   "section": "PRODUCTS",
-   "path": [
-    "Zoiko HR",
-    "Performance",
-    "Performance Analytics"
-   ],
-   "href": "/zoiko-hr/performance/analytics",
-   "roles": [
-    "manager",
-    "hr_admin",
-    "admin"
-   ],
-   "about": "Key performance metrics and trends · Avg Performance Score · Average rating as a percentage of 5 · Performance data will appear here when available · Review Status Distribution · Review status data will appear here when available · Goals & OKRs · Analytics load error: · Goal Completion Rate · Review Completion Rate · Avg Appraisal Score",
+   "about": "Launch a review cycle · Everyone in it gets an appraisal, with their manager as reviewer, and is told. · Reviews & Appraisals · Review cycles from self-assessment to final rating, plus feedback, 360 and one-off reviews. · Manager assessments due · Who is in it · The self-assessment is not in yet. · Summary for the employee · (one per line) · Final score (0–5) · Salary increase (%) · Promotion and bonus · Each person in a cycle writes a self-assessment, their manager assesses it with evidence, and HR finalises and shares the outcome. · Launch a cycle · Partly meets expectations · Give the cycle a name. · Choose at least one department. · Choose at least one person.",
    "plan_feature": "hr.performance.cycles"
   },
   {
@@ -538,13 +520,13 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Probation, appraisals and improvement plans · New probation review · What is going well · Not confirmed (unsuccessful) · New end date · Why (reviewed by HR before the letter) · What we need to see (one per line) · Final review meeting · Employee given a chance to respond on · Reasonable adjustments considered · If not applicable, why · HR reviewed the decision on · The employee has a legal protection flagged by the pack · Legal review completed · Reasons (HR-reviewed text) · Needs a requester, an HR approver and an authorised signatory (three people). Issuing the letter does not end employment, access or pay. · Send for decision · Manager assessment (evidence required for every rating)"
+   "about": "Probation & PIPs · New probation review · What is going well · Not confirmed (unsuccessful) · New end date · Why (reviewed by HR before the letter) · What we need to see (one per line) · Final review meeting · Employee given a chance to respond on · Reasonable adjustments considered · If not applicable, why · HR reviewed the decision on · The employee has a legal protection flagged by the pack · Legal review completed · Reasons (HR-reviewed text) · Needs a requester, an HR approver and an authorised signatory (three people). Issuing the letter does not end employment, access or pay. · Send for decision · Current performance (with examples) · How success will be measured",
+   "plan_feature": "hr.performance.cycles"
   },
   {
    "section": "PRODUCTS",
    "path": [
     "Zoiko HR",
-    "Performance",
     "Employment Changes"
    ],
    "href": "/zoiko-hr/employee-changes",
@@ -942,7 +924,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Manage your organization's assets and assign them to employees · Return to the organization · Create and optionally assign to an employee · Assign to Employee · Purchase date cannot be in the future · Filter by status · Names are unique within your organization · Use Assign to give it to someone. · Condition on return · Name and asset tag are required. · Purchase date cannot be in the future. · Give a reason for the return. · A category needs a name. · New category name"
+   "about": "Manage your organization's assets and assign them to employees · Return to the organization · Create and optionally assign to an employee · Assign to Employee · Purchase date cannot be in the future · Too many assets were added in a short time. Wait a few minutes and save again. · Filter by status · A new category is added to your organisation's list when the asset is saved. · Suggest the next free tag · Choose the asset first · Names are unique within your organization · Use Assign to give it to someone. · Condition on return · Name and asset tag are required. · Purchase date cannot be in the future. · Give a reason for the return. · A category needs a name. · New category name"
   },
   {
    "section": "PRODUCTS",
@@ -970,7 +952,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Learning & Development · Course catalog, enrollments, training programs, assessments, certifications, skills and reports. · Overview of learning and development KPIs. · Enrollments per Month · Courses by Category · Avg Skill Level · Quizzes In Progress · Courses by category · Manage course catalog, categories, and providers. · Add New Course · Learners only see active courses. · Open course link · The course could not be updated. · The course could not be created. · Learners cannot see this quiz until it has a question · Employees cannot see this quiz while its course is inactive. Activate the course under Courses. · Assessments & Quizzes"
+   "about": "Learning & Development · Course catalog, enrollments, training programs, assessments and certifications. · Overview of learning and development KPIs. · Enrollments per Month · Courses by Category · Quizzes In Progress · Courses by category · Manage course catalog, categories, and providers. · Employees assigned or enrolled (not dropped) · Add New Course · Learners only see active courses. · Open course link · The course could not be updated. · The course could not be created. · Assign to employees · Set the course to Active to assign it · Employees assigned the course: the quiz is on their Assessments page · Learners cannot see this quiz until it has a question"
   },
   {
    "section": "PRODUCTS",
@@ -985,7 +967,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Learning & Development · Course catalog, enrollments, training programs, assessments, certifications, skills and reports. · Overview of learning and development KPIs. · Enrollments per Month · Courses by Category · Avg Skill Level · Quizzes In Progress · Courses by category · Manage course catalog, categories, and providers. · Add New Course · Learners only see active courses. · Open course link · The course could not be updated. · The course could not be created. · Learners cannot see this quiz until it has a question · Employees cannot see this quiz while its course is inactive. Activate the course under Courses. · Assessments & Quizzes"
+   "about": "Learning & Development · Course catalog, enrollments, training programs, assessments and certifications. · Overview of learning and development KPIs. · Enrollments per Month · Courses by Category · Quizzes In Progress · Courses by category · Manage course catalog, categories, and providers. · Employees assigned or enrolled (not dropped) · Add New Course · Learners only see active courses. · Open course link · The course could not be updated. · The course could not be created. · Assign to employees · Set the course to Active to assign it · Employees assigned the course: the quiz is on their Assessments page · Learners cannot see this quiz until it has a question"
   },
   {
    "section": "PRODUCTS",
@@ -999,7 +981,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Learning & Development · Course catalog, enrollments, training programs, assessments, certifications, skills and reports. · Overview of learning and development KPIs. · Enrollments per Month · Courses by Category · Avg Skill Level · Quizzes In Progress · Courses by category · Manage course catalog, categories, and providers. · Add New Course · Learners only see active courses. · Open course link · The course could not be updated. · The course could not be created. · Learners cannot see this quiz until it has a question · Employees cannot see this quiz while its course is inactive. Activate the course under Courses. · Assessments & Quizzes"
+   "about": "Learning & Development · Course catalog, enrollments, training programs, assessments and certifications. · Overview of learning and development KPIs. · Enrollments per Month · Courses by Category · Quizzes In Progress · Courses by category · Manage course catalog, categories, and providers. · Employees assigned or enrolled (not dropped) · Add New Course · Learners only see active courses. · Open course link · The course could not be updated. · The course could not be created. · Assign to employees · Set the course to Active to assign it · Employees assigned the course: the quiz is on their Assessments page · Learners cannot see this quiz until it has a question"
   },
   {
    "section": "PRODUCTS",
@@ -1014,7 +996,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Learning & Development · Course catalog, enrollments, training programs, assessments, certifications, skills and reports. · Overview of learning and development KPIs. · Enrollments per Month · Courses by Category · Avg Skill Level · Quizzes In Progress · Courses by category · Manage course catalog, categories, and providers. · Add New Course · Learners only see active courses. · Open course link · The course could not be updated. · The course could not be created. · Learners cannot see this quiz until it has a question · Employees cannot see this quiz while its course is inactive. Activate the course under Courses. · Assessments & Quizzes"
+   "about": "Learning & Development · Course catalog, enrollments, training programs, assessments and certifications. · Overview of learning and development KPIs. · Enrollments per Month · Courses by Category · Quizzes In Progress · Courses by category · Manage course catalog, categories, and providers. · Employees assigned or enrolled (not dropped) · Add New Course · Learners only see active courses. · Open course link · The course could not be updated. · The course could not be created. · Assign to employees · Set the course to Active to assign it · Employees assigned the course: the quiz is on their Assessments page · Learners cannot see this quiz until it has a question"
   },
   {
    "section": "PRODUCTS",
@@ -1029,7 +1011,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Learning & Development · Course catalog, enrollments, training programs, assessments, certifications, skills and reports. · Overview of learning and development KPIs. · Enrollments per Month · Courses by Category · Avg Skill Level · Quizzes In Progress · Courses by category · Manage course catalog, categories, and providers. · Add New Course · Learners only see active courses. · Open course link · The course could not be updated. · The course could not be created. · Learners cannot see this quiz until it has a question · Employees cannot see this quiz while its course is inactive. Activate the course under Courses. · Assessments & Quizzes"
+   "about": "Learning & Development · Course catalog, enrollments, training programs, assessments and certifications. · Overview of learning and development KPIs. · Enrollments per Month · Courses by Category · Quizzes In Progress · Courses by category · Manage course catalog, categories, and providers. · Employees assigned or enrolled (not dropped) · Add New Course · Learners only see active courses. · Open course link · The course could not be updated. · The course could not be created. · Assign to employees · Set the course to Active to assign it · Employees assigned the course: the quiz is on their Assessments page · Learners cannot see this quiz until it has a question"
   },
   {
    "section": "PRODUCTS",
@@ -1043,35 +1025,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Learning & Development · Course catalog, enrollments, training programs, assessments, certifications, skills and reports. · Overview of learning and development KPIs. · Enrollments per Month · Courses by Category · Avg Skill Level · Quizzes In Progress · Courses by category · Manage course catalog, categories, and providers. · Add New Course · Learners only see active courses. · Open course link · The course could not be updated. · The course could not be created. · Learners cannot see this quiz until it has a question · Employees cannot see this quiz while its course is inactive. Activate the course under Courses. · Assessments & Quizzes"
-  },
-  {
-   "section": "PRODUCTS",
-   "path": [
-    "Zoiko HR",
-    "Learning",
-    "Skills"
-   ],
-   "href": "/zoiko-hr/learning/skills",
-   "roles": [
-    "hr_admin",
-    "admin"
-   ],
-   "about": "Learning & Development · Course catalog, enrollments, training programs, assessments, certifications, skills and reports. · Overview of learning and development KPIs. · Enrollments per Month · Courses by Category · Avg Skill Level · Quizzes In Progress · Courses by category · Manage course catalog, categories, and providers. · Add New Course · Learners only see active courses. · Open course link · The course could not be updated. · The course could not be created. · Learners cannot see this quiz until it has a question · Employees cannot see this quiz while its course is inactive. Activate the course under Courses. · Assessments & Quizzes"
-  },
-  {
-   "section": "PRODUCTS",
-   "path": [
-    "Zoiko HR",
-    "Learning",
-    "Reports"
-   ],
-   "href": "/zoiko-hr/learning/reports",
-   "roles": [
-    "hr_admin",
-    "admin"
-   ],
-   "about": "Learning & Development · Course catalog, enrollments, training programs, assessments, certifications, skills and reports. · Overview of learning and development KPIs. · Enrollments per Month · Courses by Category · Avg Skill Level · Quizzes In Progress · Courses by category · Manage course catalog, categories, and providers. · Add New Course · Learners only see active courses. · Open course link · The course could not be updated. · The course could not be created. · Learners cannot see this quiz until it has a question · Employees cannot see this quiz while its course is inactive. Activate the course under Courses. · Assessments & Quizzes"
+   "about": "Learning & Development · Course catalog, enrollments, training programs, assessments and certifications. · Overview of learning and development KPIs. · Enrollments per Month · Courses by Category · Quizzes In Progress · Courses by category · Manage course catalog, categories, and providers. · Employees assigned or enrolled (not dropped) · Add New Course · Learners only see active courses. · Open course link · The course could not be updated. · The course could not be created. · Assign to employees · Set the course to Active to assign it · Employees assigned the course: the quiz is on their Assessments page · Learners cannot see this quiz until it has a question"
   },
   {
    "section": "PRODUCTS",
@@ -1567,9 +1521,10 @@
    ],
    "href": "/employee/performance",
    "roles": [
-    "employee"
+    "employee",
+    "manager"
    ],
-   "about": "Probation reviews, self-assessments and internal transfer requests. · Your comments (optional) · A recommendation is not a final decision. Your comments become part of the review. · Issued: acknowledge it in Documents to action. · Only appraisals reviewed by your organization admin appear here. · Draft — not yet finalised by your organization admin. · Request an internal transfer · Requesting a transfer will not affect how you are treated in your current role. Moves to another country need a different process. · Location (same country) · I have told my current manager (you can choose not to before HR contacts you) · Recommend ending employment · That did not work."
+   "about": "Goals, reviews, appraisals, probation and improvement plans. · Waiting for you · Goals in progress · My reviews and appraisals · Feedback about you · Request an internal transfer · What you achieved on each goal · Acknowledge it in Documents to action. Acknowledging confirms you have read it, not that you agree. · Comments for your reviewer (optional) · Nothing to do right now. · Write your self-assessment for · Read and respond to your improvement plan · You have no goals yet. Your manager can set them, or add your own. · Your comments (optional) · A recommendation is not a final decision. Your comments become part of the review. · Issued: acknowledge it in Documents to action."
   },
   {
    "section": "MY WORKSPACE",
@@ -1622,7 +1577,7 @@
     "employee",
     "manager"
    ],
-   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · You could not be enrolled. Try again. · Courses for everyone and for your department will appear here. · Programs for everyone and for your department will appear here."
+   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · You could not be enrolled. Try again. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
   },
   {
    "section": "MY WORKSPACE",
@@ -1635,7 +1590,7 @@
     "employee",
     "manager"
    ],
-   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · You could not be enrolled. Try again. · Courses for everyone and for your department will appear here. · Programs for everyone and for your department will appear here."
+   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · You could not be enrolled. Try again. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
   },
   {
    "section": "MY WORKSPACE",
@@ -1648,7 +1603,7 @@
     "employee",
     "manager"
    ],
-   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · You could not be enrolled. Try again. · Courses for everyone and for your department will appear here. · Programs for everyone and for your department will appear here."
+   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · You could not be enrolled. Try again. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
   },
   {
    "section": "MY WORKSPACE",
@@ -1661,7 +1616,7 @@
     "employee",
     "manager"
    ],
-   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · You could not be enrolled. Try again. · Courses for everyone and for your department will appear here. · Programs for everyone and for your department will appear here."
+   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · You could not be enrolled. Try again. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
   },
   {
    "section": "MY WORKSPACE",

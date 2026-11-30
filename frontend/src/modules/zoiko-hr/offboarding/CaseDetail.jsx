@@ -369,6 +369,53 @@ function AssetsTab({ c, onChanged }) {
   );
 }
 
+// What the leaver has open in Learning. It stops by itself when they exit: unfinished courses are marked dropped and
+// program places withdrawn; completed courses and certifications stay on their record.
+function LearningTab({ c }) {
+  const l = c.learning || { open_courses: [], open_programs: [], completed_courses: 0 };
+  const exited = ["exited", "closed"].includes(c.status);
+  const none = l.open_courses.length === 0 && l.open_programs.length === 0;
+  return (
+    <div className="space-y-4">
+      <Card title="Courses and training programs" bodyClass="p-0 pt-3">
+        {none ? (
+          <EmptyState title="Nothing open in Learning">
+            {exited ? "Their unfinished learning was stopped when they left." : "They have no unfinished courses or upcoming programs."}
+            {l.completed_courses ? ` ${l.completed_courses} completed course${l.completed_courses === 1 ? "" : "s"} stay on their record.` : ""}
+          </EmptyState>
+        ) : (
+          <>
+            <p className="px-5 pb-3 text-xs text-gray-500">
+              These stop automatically on the exit: unfinished courses are marked dropped and program places withdrawn.
+              {l.completed_courses ? ` ${l.completed_courses} completed course${l.completed_courses === 1 ? "" : "s"} stay on their record.` : ""}
+            </p>
+            <ul className="divide-y divide-gray-100" aria-label="Open learning">
+              {l.open_courses.map((e) => (
+                <li key={`c${e.enrollment_id}`} className="flex flex-wrap items-center gap-3 px-5 py-3">
+                  <div className="min-w-[200px] flex-1">
+                    <p className="text-sm font-medium text-gray-900">{e.course_name}</p>
+                    <p className="text-xs text-gray-500">Course · {String(e.status).replace(/_/g, " ")} · {e.progress_pct}% done</p>
+                  </div>
+                  <StatusPill tone="amber">Unfinished</StatusPill>
+                </li>
+              ))}
+              {l.open_programs.map((pr) => (
+                <li key={`p${pr.assignment_id}`} className="flex flex-wrap items-center gap-3 px-5 py-3">
+                  <div className="min-w-[200px] flex-1">
+                    <p className="text-sm font-medium text-gray-900">{pr.program_name}</p>
+                    <p className="text-xs text-gray-500">Training program · {pr.program_status}</p>
+                  </div>
+                  <StatusPill tone="amber">Participant</StatusPill>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </Card>
+    </div>
+  );
+}
+
 export function ResolveAssetDialog({ asset, onClose, onSave }) {
   const [status, setStatus] = useState("returned");
   const [condition, setCondition] = useState("good");
@@ -705,7 +752,7 @@ function TimelineTab({ c }) {
 // ── page ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 const TABS = [
   { value: "summary", label: "Summary" }, { value: "notice", label: "Notice & dates" }, { value: "clearance", label: "Clearance" },
-  { value: "assets", label: "Assets" }, { value: "settlement", label: "Settlement" }, { value: "interview", label: "Exit interview" },
+  { value: "assets", label: "Assets" }, { value: "learning", label: "Learning" }, { value: "settlement", label: "Settlement" }, { value: "interview", label: "Exit interview" },
   { value: "documents", label: "Documents" }, { value: "timeline", label: "Timeline" },
 ];
 
@@ -789,6 +836,7 @@ export default function OffboardingCaseDetail() {
           {tab === "notice" && <NoticeTab key={`${c.id}-${c.last_working_day}-${c.status}`} c={c} onSaved={reload} />}
           {tab === "clearance" && <ClearanceTab c={c} onChanged={reload} />}
           {tab === "assets" && <AssetsTab c={c} onChanged={reload} />}
+          {tab === "learning" && <LearningTab c={c} />}
           {tab === "settlement" && <SettlementTab c={c} onChanged={reload} />}
           {tab === "interview" && <InterviewTab c={c} onChanged={reload} />}
           {tab === "documents" && <DocumentsTab c={c} onChanged={reload} />}

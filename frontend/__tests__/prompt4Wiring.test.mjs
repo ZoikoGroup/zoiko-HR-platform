@@ -39,6 +39,10 @@ test("letters follow decisions and the record changes only on completion", () =>
   assert.match(changes, /completeChange/);
   assert.match(changes, /Someone else must approve it/);
   const perf = read("src/modules/zoiko-hr/performance/performance-documents.jsx");
-  assert.match(perf, /evidence required for every rating/);
   assert.match(perf, /three people/);
+  // appraisal stages moved into Reviews & Appraisals (review cycles): every rating still needs evidence
+  const cycles = read("src/modules/zoiko-hr/performance/reviews-appraisals.jsx");
+  assert.match(cycles, /every rating needs evidence/);
+  assert.match(cycles, /submitManagerAssessment/);
+  assert.match(cycles, /finaliseAppraisal/);
 });

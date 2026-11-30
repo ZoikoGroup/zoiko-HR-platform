@@ -948,6 +948,60 @@ def sync_assets(db: Session, case: OffboardingCase) -> int:
     return added
 
 
+ASSET_OUTCOME_OF_STATUS = {"available": "returned", "broken": "damaged", "lost": "lost", "retired": "written_off"}
+
+
+def _cases_in_progress(db: Session, org_id: int, employee_id: int) -> list:
+    """The leaver's exit cases whose assets are being recovered (approved or exited)."""
+    return (db.query(OffboardingCase)
+              .filter(OffboardingCase.organization_id == org_id, OffboardingCase.employee_id == employee_id,
+                      OffboardingCase.status.in_(("approved", "exited"))).all())
+
+
+def on_asset_assigned(db: Session, asset) -> None:
+    """Assets: an asset handed to someone who is already leaving joins their Asset recovery list straight away (it used
+    to wait for a manual re-sync). Commits. Never raises."""
+    try:
+        if not getattr(asset, "employee_id", None):
+            return
+        for case in _cases_in_progress(db, asset.organization_id, asset.employee_id):
+            if sync_assets(db, case):
+                db.commit()
+                after_change(db, case)
+    except Exception:
+        db.rollback()
+        logger.exception("offboarding asset sync failed for asset %s", getattr(asset, "id", "?"))
+
+
+def on_asset_released(db: Session, asset, employee_id: int, actor_id: Optional[int] = None, status=None) -> None:
+    """Assets: an asset taken back from a leaver on the Assets pages (Return, or an edit to lost / broken / retired) is
+    recorded on their Asset recovery list too, so the clearance item ticks and the settlement sees it. Commits. Never
+    raises."""
+    try:
+        status_value = getattr(status if status is not None else asset.status, "value", status or asset.status)
+        outcome = ASSET_OUTCOME_OF_STATUS.get(str(status_value).lower(), "returned")
+        for case in _cases_in_progress(db, asset.organization_id, employee_id):
+            row = (db.query(OffboardingAssetReturn)
+                     .filter(OffboardingAssetReturn.case_id == case.id, OffboardingAssetReturn.asset_id == asset.id,
+                             OffboardingAssetReturn.status == "pending").first())
+            if row is None:
+                continue
+            row.status, row.resolved_at, row.received_by = outcome, datetime.utcnow(), actor_id
+            cond = getattr(getattr(asset, "condition", None), "value", getattr(asset, "condition", None))
+            row.condition = cond or row.condition
+            row.note = row.note or "Recorded from the Assets page."
+            log(db, case, actor_id, "asset_" + outcome,
+                f"{row.asset_name or 'Asset'} ({row.asset_tag or '-'}): {outcome.replace('_', ' ')} (Assets page)")
+            db.flush()
+            from app.modules.hr.offboarding import settlement as settlement_service
+            settlement_service.refresh_computed(db, case)
+            db.commit()
+            after_change(db, case)
+    except Exception:
+        db.rollback()
+        logger.exception("offboarding asset release failed for asset %s", getattr(asset, "id", "?"))
+
+
 def asset_out(r: OffboardingAssetReturn, case: Optional[OffboardingCase] = None, emp: Optional[Employee] = None) -> dict:
     out = {"id": r.id, "case_id": r.case_id, "asset_id": r.asset_id, "asset_name": r.asset_name, "asset_tag": r.asset_tag,
            "status": r.status, "condition": r.condition, "note": r.note,

@@ -45,7 +45,7 @@ def test_impossible_or_clashing_dates_are_refused_with_the_reason(env):
 
 def test_a_leave_across_a_month_end_shows_in_both_months(env):
     today = date.today()
-    first_next = (today.replace(day=1) + timedelta(days=40)).replace(day=1)       # 1st of a month at least a month away
+    first_next = (today.replace(day=1) + timedelta(days=75)).replace(day=1)       # 1st of a month at least two months away (never a past start date)
     last_prev = first_next - timedelta(days=1)
     leave = apply(env, start=last_prev - timedelta(days=1), days=3)               # two days in each month
     as_(env, env.admin)

@@ -191,6 +191,8 @@ const products = {
           { label: "Leave Requests",       href: "/zoiko-hr/leave/requests",            icon: ClipboardCheck },
           { label: "Calendar",             href: "/zoiko-hr/leave/calendar",            icon: Calendar },
           { label: "Reports",              href: "/zoiko-hr/leave/reports",             icon: FileText },
+          // HR sets up leave from the organisation's own policy document (AI-read, reviewed, applied); the API is HR-only
+          { label: "Leave Policy",         href: "/zoiko-hr/leave/policy",              icon: FileText, excludeRoles: [ROLES.MANAGER] },
         ]},
         { label: "Attendance", icon: Clock, children: [
           { label: "Dashboard",              href: "/zoiko-hr/attendance",             icon: LayoutDashboard },
@@ -201,15 +203,15 @@ const products = {
           { label: "Attendance Analytics",   href: "/zoiko-hr/attendance/analytics",    icon: BarChart3 },
           { label: "Time Requests",          href: "/zoiko-hr/attendance/time-requests", icon: Clock, featureKey: "hr.attendance.core" },
         ]},
+        // Performance: four sections (each page shows the same tabs). Appraisals and Analytics now live in
+        // Reviews & Appraisals and the Overview; their old addresses redirect.
         { label: "Performance",        icon: Activity, children: [
-          { label: "Dashboard",             href: "/zoiko-hr/performance",              icon: LayoutDashboard },
+          { label: "Overview",              href: "/zoiko-hr/performance",              icon: LayoutDashboard },
           { label: "Goals & OKRs",          href: "/zoiko-hr/performance/goals",        icon: Target },
-          { label: "Performance Reviews",   href: "/zoiko-hr/performance/reviews",      icon: ClipboardCheck },
-          { label: "Appraisals",            href: "/zoiko-hr/performance/appraisals",   icon: Award },
-          { label: "Performance Analytics", href: "/zoiko-hr/performance/analytics",    icon: BarChart3 },
-          { label: "Probation & PIPs",      href: "/zoiko-hr/performance/probation",    icon: ClipboardCheck, featureKey: "hr.performance.cycles" },
-          { label: "Employment Changes",    href: "/zoiko-hr/employee-changes",         icon: Users },
+          { label: "Reviews & Appraisals",  href: "/zoiko-hr/performance/reviews",      icon: ClipboardCheck },
+          { label: "Probation & PIPs",      href: "/zoiko-hr/performance/probation",    icon: Award, featureKey: "hr.performance.cycles" },
         ]},
+        { label: "Employment Changes", href: "/zoiko-hr/employee-changes",         icon: Users },
         { label: "Recruitment",        icon: UserPlus, children: [
           { label: "Dashboard",              href: "/zoiko-hr/recruitment",              icon: LayoutDashboard, featureKey: "hr.recruitment.core" },
           { label: "Job Requisitions",       href: "/zoiko-hr/recruitment/job-requisitions", icon: Briefcase, featureKey: "hr.recruitment.core" },
@@ -257,8 +259,6 @@ const products = {
           { label: "Training Programs",  href: "/zoiko-hr/learning/training-programs", icon: GraduationCap, featureKey: "hr.learning.core" },
           { label: "Assessments",        href: "/zoiko-hr/learning/assessments",    icon: ClipboardCheck, featureKey: "hr.learning.core" },
           { label: "Certifications",     href: "/zoiko-hr/learning/certifications", icon: Award, excludeRoles: [ROLES.MANAGER], featureKey: "hr.learning.core" },
-          { label: "Skills",             href: "/zoiko-hr/learning/skills",         icon: Target, excludeRoles: [ROLES.MANAGER], featureKey: "hr.learning.core" },
-          { label: "Reports",           href: "/zoiko-hr/learning/reports",        icon: FileText, excludeRoles: [ROLES.MANAGER], featureKey: "hr.learning.core" },
         ]},
         { label: "Compensation",       icon: CircleDollarSign, children: [
           { label: "Dashboard",          href: "/zoiko-hr/compensation",               icon: LayoutDashboard },

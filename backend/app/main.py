@@ -482,6 +482,9 @@ document_flow_routers = _safe_import(lambda: [
     # Prompt 4: probation, appraisals, PIPs, training records, employment changes; go-live tooling and platform controls
     __import__("app.modules.hr.performance_documents", fromlist=["x"]).router,
     __import__("app.modules.hr.performance_documents", fromlist=["x"]).me_router,
+    # Performance → Reviews & Appraisals (review cycles) and the employee's My Performance overview
+    __import__("app.modules.hr.performance_cycles", fromlist=["x"]).router,
+    __import__("app.modules.hr.performance_cycles", fromlist=["x"]).me_router,
     __import__("app.modules.hr.learning_documents", fromlist=["x"]).router,
     __import__("app.modules.hr.change_documents", fromlist=["x"]).router,
     __import__("app.modules.hr.change_documents", fromlist=["x"]).me_router,
@@ -530,6 +533,10 @@ offboarding_routers = _safe_import(lambda: [
 ], "hr.offboarding")
 for _r in offboarding_routers or []:
     app.include_router(_r)
+# Leave → Leave Policy: upload the leave policy / handbook, AI drafts the set-up, HR reviews and applies (/hr/leaves/policy)
+leave_policy_router = _safe_import(lambda: __import__("app.modules.hr.leave_policy", fromlist=["x"]).router, "hr.leave_policy")
+if leave_policy_router is not None:
+    app.include_router(leave_policy_router)
 app.include_router(support_data_router)
 app.include_router(support_login_operator_router)
 app.include_router(support_login_tenant_router)

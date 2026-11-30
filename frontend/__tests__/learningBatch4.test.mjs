@@ -115,7 +115,7 @@ test("L13: an older server without awaiting_review still fills the tile from pen
 test("L17: the course form stacks on a phone and has dark variants", async (t) => {
   t.mock.module("../src/components/HRPage.jsx", { exports: page() });
   t.mock.module("../src/service/hrService.js", { exports: {
-    getCourses: async () => ({ items: [], total: 0 }), getCourseById: async () => ({}),
+    getCourses: async () => ({ items: [], total: 0 }), getCourseById: async () => ({}), searchLearningPeople: async () => ({ items: [] }), assignCourse: async () => ({}),
     createCourse: async () => ({}), updateCourse: async () => ({}), deleteCourse: async () => ({}),
   } });
   const { default: Courses } = await import(`../src/modules/zoiko-hr/learning/courses.jsx?t=${Math.random()}`);

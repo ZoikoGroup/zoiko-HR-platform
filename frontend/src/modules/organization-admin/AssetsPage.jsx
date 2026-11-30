@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import PageHeader from "../../components/PageHeader";
+import AssetIdentityFields from "../../components/AssetIdentityFields";
 import { employeeName, employeeInitials, employeeEmail } from "../../utils/fieldAccess";
 import {
   getAssets, createAsset, getAssetCategories, getAssetDashboard, assignAsset,
@@ -140,9 +141,11 @@ export default function OrgAdminAssetsPage() {
       };
       await createAsset(payload);
       setShowModal(false);
-      await refresh();
+      await Promise.all([refresh(), loadCategories()]);     // a new category typed in the form is now on the list
     } catch (err) {
-      setFormErrors({ submit: err.message || "Failed to save asset" });
+      setFormErrors({ submit: err?.status === 429
+        ? "Too many assets were added in a short time. Wait a few minutes and save again."
+        : err.message || "Failed to save asset" });
     } finally {
       setSubmitting(false);
     }
@@ -340,34 +343,15 @@ export default function OrgAdminAssetsPage() {
                   <AlertCircle size={14} /> {formErrors.submit}
                 </div>
               )}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide block mb-1.5">Name *</label>
-                  <input type="text" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    className={`w-full border rounded-xl px-3 py-2.5 text-sm text-slate-800 dark:text-slate-100 bg-slate-50 dark:bg-[#0f172a] outline-none focus:ring-2 focus:ring-blue-300 focus:border-blue-400 focus:bg-white dark:focus:bg-[#0f172a] transition ${formErrors.name ? "border-red-300" : "border-slate-200 dark:border-[#334155]"}`} />
-                  {formErrors.name && <p className="text-xs text-red-500 mt-1">{formErrors.name}</p>}
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide block mb-1.5">Asset Tag *</label>
-                  <input type="text" value={form.assetTag} onChange={(e) => setForm({ ...form, assetTag: e.target.value })}
-                    className={`w-full border rounded-xl px-3 py-2.5 text-sm text-slate-800 dark:text-slate-100 bg-slate-50 dark:bg-[#0f172a] outline-none focus:ring-2 focus:ring-blue-300 focus:border-blue-400 focus:bg-white dark:focus:bg-[#0f172a] transition ${formErrors.assetTag ? "border-red-300" : "border-slate-200 dark:border-[#334155]"}`} />
-                  {formErrors.assetTag && <p className="text-xs text-red-500 mt-1">{formErrors.assetTag}</p>}
-                </div>
-              </div>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide block mb-1.5">Category</label>
-                  <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}
-                    className="w-full border border-slate-200 dark:border-[#334155] rounded-xl px-3 py-2.5 text-sm text-slate-800 dark:text-slate-100 bg-slate-50 dark:bg-[#0f172a] outline-none focus:ring-2 focus:ring-blue-300 focus:border-blue-400 focus:bg-white dark:focus:bg-[#0f172a] transition">
-                    <option value="">Select category</option>
-                    {categories.map((v) => (<option key={v} value={v}>{v}</option>))}
-                  </select>
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide block mb-1.5">Serial Number</label>
-                  <input type="text" value={form.serialNumber} onChange={(e) => setForm({ ...form, serialNumber: e.target.value })}
-                    className="w-full border border-slate-200 dark:border-[#334155] rounded-xl px-3 py-2.5 text-sm text-slate-800 dark:text-slate-100 bg-slate-50 dark:bg-[#0f172a] outline-none focus:ring-2 focus:ring-blue-300 focus:border-blue-400 focus:bg-white dark:focus:bg-[#0f172a] transition" />
-                </div>
+              <AssetIdentityFields idPrefix="add-asset" categories={categories} errors={formErrors}
+                value={{ name: form.name, category: form.category, assetTag: form.assetTag }}
+                onChange={(patch) => { setForm((f) => ({ ...f, ...patch })); setFormErrors((e) => ({ ...e, ...Object.fromEntries(Object.keys(patch).map((k) => [k, undefined])) })); }}
+                labelCls="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide block mb-1.5"
+                inputCls="w-full border border-slate-200 dark:border-[#334155] rounded-xl px-3 py-2.5 text-sm text-slate-800 dark:text-slate-100 bg-slate-50 dark:bg-[#0f172a] outline-none focus:ring-2 focus:ring-blue-300 focus:border-blue-400 transition" />
+              <div>
+                <label htmlFor="add-asset-serial" className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide block mb-1.5">Serial Number</label>
+                <input id="add-asset-serial" type="text" value={form.serialNumber} onChange={(e) => setForm({ ...form, serialNumber: e.target.value })}
+                  className="w-full border border-slate-200 dark:border-[#334155] rounded-xl px-3 py-2.5 text-sm text-slate-800 dark:text-slate-100 bg-slate-50 dark:bg-[#0f172a] outline-none focus:ring-2 focus:ring-blue-300 focus:border-blue-400 focus:bg-white dark:focus:bg-[#0f172a] transition" />
               </div>
               <div>
                 <label className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide block mb-1.5">Assign to Employee</label>

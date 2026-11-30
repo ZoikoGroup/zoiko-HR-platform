@@ -58,7 +58,12 @@ export default function useLearnerLearning() {
       const deptCourses = forMyDepartment(allCourses, dept);
       const deptIds = new Set(deptCourses.map((c) => c.id));
       const myCourses = [...deptCourses, ...allCourses.filter((c) => enrolledIds.has(c.id) && !deptIds.has(c.id))];
-      const myPrograms = programsRes.status === "fulfilled" ? forMyDepartment(asList(programsRes.value), dept) : [];
+      // my department's programs, plus any program I was added to (directly, or by being assigned its course)
+      const allPrograms = programsRes.status === "fulfilled" ? asList(programsRes.value) : [];
+      const deptPrograms = forMyDepartment(allPrograms, dept);
+      const deptProgramIds = new Set(deptPrograms.map((p) => p.id));
+      const myPrograms = [...allPrograms.filter((p) => p.my_status && !deptProgramIds.has(p.id)), ...deptPrograms]
+        .sort((a, b) => (b.my_status ? 1 : 0) - (a.my_status ? 1 : 0));
       const courseIds = new Set(myCourses.map((c) => c.id));
       const myAssessments = assessmentsRes.status === "fulfilled"
         ? asList(assessmentsRes.value).filter((a) => courseIds.has(a.course_id))

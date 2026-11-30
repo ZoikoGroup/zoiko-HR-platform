@@ -78,7 +78,10 @@ def _claim_available(db: Session, asset: Asset, employee_id: int, by: Optional[i
 
 
 def _after_assigned(db: Session, asset: Asset, actor_id: Optional[int]) -> None:
-    """HR-ONB-015 equipment issuance form; never undoes the assignment if the document step fails."""
+    """HR-ONB-015 equipment issuance form; never undoes the assignment if the document step fails. Someone who is leaving
+    gets the asset on their offboarding Asset recovery list."""
+    from app.modules.hr.offboarding import service as offboarding
+    offboarding.on_asset_assigned(db, asset)
     try:
         from app.modules.employee.models import Employee as _Employee
         from app.modules.hr import onboarding_documents
@@ -198,6 +201,8 @@ def create_asset(db: Session, data: AssetCreate, organization_id: int = None, cr
     safe["asset_tag"] = asset_tag
 
     tag_conflict(db, organization_id, asset_tag)
+    if safe.get("category"):
+        safe["category"] = ensure_category(db, organization_id, safe["category"])
 
     # Ensure enum fields use Python enum instances, not plain strings
     enum_fields = {
@@ -357,19 +362,23 @@ def update_asset(db: Session, asset_id: int, data: AssetUpdate, updated_by: int 
         raise BadRequestException("Asset tag cannot be empty")
     if update_data.get("asset_tag") and update_data["asset_tag"] != asset.asset_tag:
         tag_conflict(db, asset.organization_id, update_data["asset_tag"], exclude_id=asset.id)
+    if update_data.get("category"):
+        update_data["category"] = ensure_category(db, asset.organization_id, update_data["category"])
     # Who holds an asset changes through assign / transfer / return, not through an edit (A7, A8). An edit form that
     # sends employee_id unchanged or null (it does not manage the holder) is accepted and leaves the holder alone.
     new_holder = update_data.pop("employee_id", None)
     if new_holder is not None and new_holder != asset.employee_id:
         get_org_employee_or_404(db, asset.organization_id, new_holder)
-        raise BadRequestException("Use Assign (for an available asset) or Transfer (for an assigned one) to change who "
+        raise BadRequestException("Use Assign (for an available asset), or Return an assigned one first, to change who "
                                   "holds an asset.")
     new_status = update_data.get("status")
     if isinstance(new_status, str):
         new_status = update_data["status"] = AssetStatus(new_status)
     if new_status == AssetStatus.ASSIGNED and asset.status != AssetStatus.ASSIGNED:
         raise BadRequestException("An asset becomes assigned through Assign, which records who holds it.")
+    released_from = None
     if new_status is not None and new_status != AssetStatus.ASSIGNED and asset.status == AssetStatus.ASSIGNED:
+        released_from = asset.employee_id
         update_data["employee_id"] = None            # no longer held by anyone
         update_data["assigned_date"] = None
     from app.modules.super_admin import activity_service
@@ -383,6 +392,9 @@ def update_asset(db: Session, asset_id: int, data: AssetUpdate, updated_by: int 
     changes = activity_service.changes_from(before, update_data)
     if changes:
         _record_asset_activity(db, "asset.updated", updated_by, asset, changes=changes)
+    if released_from:                                 # a leaver's asset: their Asset recovery list records the outcome
+        from app.modules.hr.offboarding import service as offboarding
+        offboarding.on_asset_released(db, asset, released_from, updated_by)
     return asset
 
 
@@ -413,6 +425,7 @@ def return_asset(db: Session, asset_id: int, reason: str, condition: Optional[st
     if asset.status != AssetStatus.ASSIGNED:
         raise BadRequestException("Asset is not currently assigned")
     holder = asset.employee.full_name if asset.employee else None
+    previous_holder = asset.employee_id
     asset.employee_id = None
     asset.status = AssetStatus.AVAILABLE
     asset.assigned_date = None
@@ -430,6 +443,9 @@ def return_asset(db: Session, asset_id: int, reason: str, condition: Optional[st
     except Exception:
         logger.warning("asset return %s could not be recorded in the activity log", asset.id, exc_info=True)
         db.rollback()
+    if previous_holder:                                       # a leaver's asset: their Asset recovery list records it
+        from app.modules.hr.offboarding import service as offboarding
+        offboarding.on_asset_released(db, asset, previous_holder, returned_by)
     return asset
 
 
@@ -746,6 +762,38 @@ def create_asset_category(db: Session, data: AssetCategoryCreate, organization_i
     commit_or_conflict(db)
     db.refresh(category)
     return category
+
+
+def ensure_category(db: Session, organization_id: Optional[int], name) -> Optional[str]:
+    """The organisation's category with this name (case and spacing ignored), created when it does not exist yet, so a
+    category chosen or typed in the Add Asset form joins the organisation's list. Returns the stored spelling. Not
+    committed here: it is saved with the asset."""
+    label = " ".join(str(name or "").split())[:100]
+    if not label or not organization_id:
+        return label or None
+    row = (db.query(AssetCategory)
+             .filter(AssetCategory.organization_id == organization_id, func.lower(AssetCategory.name) == label.lower())
+             .first())
+    if row is not None:
+        if not row.is_active:
+            row.is_active = True
+        return row.name
+    db.add(AssetCategory(name=label, organization_id=organization_id, is_active=True))
+    db.flush()
+    return label
+
+
+def next_asset_tag(db: Session, organization_id: int, prefix: str) -> str:
+    """The next free tag for a prefix in this organisation: LAP -> LAP-0001, then LAP-0002 ... (one past the highest
+    number already used with that prefix)."""
+    import re as _re
+    clean = _re.sub(r"[^A-Za-z0-9]", "", str(prefix or "")).upper()[:6] or "AST"
+    pattern = _re.compile(rf"^{_re.escape(clean)}-(\d+)$", _re.IGNORECASE)
+    tags = (db.query(Asset.asset_tag)
+              .filter(Asset.organization_id == organization_id, Asset.asset_tag.ilike(f"{clean}-%"))
+              .all())
+    highest = max((int(m.group(1)) for (t,) in tags if (m := pattern.match(t or ""))), default=0)
+    return f"{clean}-{highest + 1:04d}"
 
 
 REQUESTABLE_STATUSES = (AssetStatus.AVAILABLE, AssetStatus.ASSIGNED, AssetStatus.MAINTENANCE, AssetStatus.BROKEN)

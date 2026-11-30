@@ -42,7 +42,15 @@ def on_employee_created(db: Session, employee, source: str = "manual") -> None:
 def on_employee_exited(db: Session, employee, *, exit_date=None, exit_type=None, last_working_day=None) -> None:
     """Lock immediately (ZHR-DOCS-ARCH-001 §13.1): open document tasks are cancelled and review locks the person held are
     released. This does not depend on any automation rule being active. The person's files stay; the offboarding job
-    archives them after the organization's lock period. employee.exited is emitted for custom rules."""
+    archives them after the organization's lock period. employee.exited is emitted for custom rules.
+    Learning: unfinished courses are marked dropped and open training-program places withdrawn (completed ones stay)."""
+    try:
+        if employee.organization_id is not None:
+            from app.modules.hr import learning_service
+            learning_service.withdraw_employee_learning(db, employee.organization_id, employee.id)
+    except Exception:
+        db.rollback()
+        logger.exception("learning exit handling failed for employee %s", getattr(employee, "id", "?"))
     try:
         from app.modules.hr.documents import audit_service
         from app.modules.hr.documents.automation import events as ev, tasks as task_service

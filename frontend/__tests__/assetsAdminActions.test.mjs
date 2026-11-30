@@ -3,6 +3,7 @@
 import "./support/setup-jsdom.mjs";
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { chooseOption } from "./support/searchableSelect.mjs";
 import React from "react";
 import { render, screen, cleanup, act, fireEvent, within } from "@testing-library/react";
 
@@ -30,6 +31,8 @@ const proxyApi = {
 const hr = {
   getAssets: (params = {}) => proxyApi.get("/hr/assets", { params }),
   createAsset: (payload) => proxyApi.post("/hr/assets", payload),
+  getNextAssetTag: async (prefix) => ({ asset_tag: `${prefix}-0001` }),
+  getOrgAssetNames: async () => ({ items: [] }),
   getAssetCategories: () => proxyApi.get("/hr/assets/categories"),
   getAssetDashboard: () => proxyApi.get("/hr/assets/dashboard"),
   assignAsset: (id, payload) => proxyApi.put(`/hr/assets/${id}/assign`, payload),
@@ -75,7 +78,7 @@ test("edit: details are saved, the holder is never sent and 'assigned' is not of
   const dialog = screen.getByRole("dialog", { name: "Edit asset" });
   const statuses = [...within(dialog).getByLabelText("Status").querySelectorAll("option")].map((o) => o.value);
   assert.ok(!statuses.includes("assigned"));
-  fireEvent.change(within(dialog).getByLabelText("Name *"), { target: { value: "MacBook Pro" } });
+  await chooseOption("edit-name", /MacBook Pro/, { search: "MacBook Pro" });     // a searchable dropdown; a new name can be typed
   fireEvent.change(within(dialog).getByLabelText("Status"), { target: { value: "maintenance" } });
   fireEvent.click(within(dialog).getByText("Save changes"));
   await settle();

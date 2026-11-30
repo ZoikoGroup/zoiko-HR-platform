@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { NavLink } from "react-router-dom";
 import { Calendar, Clock, CheckCircle, XCircle, CalendarDays, TrendingUp, Users, Briefcase, Home, Minus, TrendingDown, BarChart3 } from "lucide-react";
 import HRPage from "../../../components/HRPage";
+import { visibleLeaveTabs } from "../../../utils/leaveTabs";
 import { getLeaveDashboard, getLeaveBalances, getLeaveRequests } from "../../../service/hrService";
 import { formatDate as formatDateUtil } from "../../../utils/dateTime";
 
@@ -10,6 +11,7 @@ const NAV_ITEMS = [
   { label: "Requests", href: "/zoiko-hr/leave/requests" },
   { label: "Calendar", href: "/zoiko-hr/leave/calendar" },
   { label: "Reports", href: "/zoiko-hr/leave/reports" },
+  { label: "Leave Policy", href: "/zoiko-hr/leave/policy", hrOnly: true },
 ];
 
 const typeColors = {
@@ -31,7 +33,7 @@ const typeIcons = {
 function SubNav() {
   return (
     <div className="flex gap-1 overflow-x-auto pb-1 mb-6 border-b border-gray-100">
-      {NAV_ITEMS.map((item) => (
+      {visibleLeaveTabs(NAV_ITEMS).map((item) => (
         <NavLink key={item.href} to={item.href} end={item.href === "/zoiko-hr/leave"}
           className={({ isActive }) =>
             `whitespace-nowrap px-3 py-2 text-sm font-medium rounded-t-lg transition-colors ${

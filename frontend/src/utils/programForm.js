@@ -21,7 +21,7 @@ export function statusOptions(current) {
   return [cur, ...(NEXT[cur] || [])].map((value) => PROGRAM_STATUSES.find((s) => s.value === value));
 }
 
-export const EMPTY_PROGRAM = { name: "", description: "", instructor_id: "", start_date: "", end_date: "", max_participants: "", department: "", resource_link: "", status: "planned" };
+export const EMPTY_PROGRAM = { name: "", description: "", instructor_id: "", start_date: "", end_date: "", max_participants: "", department: "", resource_link: "", course_id: "", status: "planned" };
 
 const LINK = /^https?:\/\/[^\s/]+\.[^\s/]+\S*$/i;
 
@@ -35,6 +35,7 @@ export function programToForm(p) {
     max_participants: p.max_participants != null ? String(p.max_participants) : "",
     department: p.department || "",
     resource_link: p.resource_link || "",
+    course_id: p.course_id ? String(p.course_id) : "",
     status: p.status || "planned",
   };
 }
@@ -90,6 +91,8 @@ export function programPayload(f) {
     max_participants: Number(String(f.max_participants).trim()),
     department: optional(f.department),
     resource_link: optional(f.resource_link),
+    // the course the program is built around (optional): its participants are enrolled in it
+    course_id: f.course_id ? Number(f.course_id) : null,
     status: f.status || "planned",
   };
 }

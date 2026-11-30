@@ -9,7 +9,7 @@ const walk = (items) => items.flatMap((i) => [i, ...(i.children ? walk(i.childre
 const hrefs = (role) => walk(filterSectionsForRole(sections, role, ["hr"]).flatMap((s) => s.items)).map((i) => i.href).filter(Boolean);
 
 const ADMIN_ONLY = ["/zoiko-hr/learning", "/zoiko-hr/learning/enrollments", "/zoiko-hr/learning/certifications",
-  "/zoiko-hr/learning/skills", "/zoiko-hr/learning/reports", "/zoiko-hr/travel"];
+  "/zoiko-hr/travel"];          // Learning Skills and Reports were removed
 const MANAGER_KEEPS = ["/zoiko-hr/learning/courses", "/zoiko-hr/learning/training-programs", "/zoiko-hr/learning/assessments",
   "/zoiko-hr/travel/requests", "/zoiko-hr/travel/approvals", "/zoiko-hr/travel/expenses", "/zoiko-hr/travel/settings"];
 

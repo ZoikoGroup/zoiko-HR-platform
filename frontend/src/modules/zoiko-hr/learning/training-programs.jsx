@@ -7,6 +7,7 @@ import {
   deleteTrainingProgram,
   getTrainingProgramById,
   getHrEmployees,
+  getCourses,
 } from "../../../service/hrService";
 import { formatDateTime } from "../../../utils/dateTime";
 import { isLearningAdmin } from "../../../utils/learningAccess";
@@ -40,7 +41,7 @@ function personName(e) {
 }
 
 // One form for adding and editing, so both ask for (and check) exactly the same things.
-function ProgramForm({ title, form, setForm, errors, setErrors, instructors, instructorsTotal, onSearchInstructors, editing, submitting, submitLabel, busyLabel, onSubmit, onCancel }) {
+function ProgramForm({ title, form, setForm, errors, setErrors, instructors, instructorsTotal, onSearchInstructors, courses = [], editing, submitting, submitLabel, busyLabel, onSubmit, onCancel }) {
   const [instructorSearch, setInstructorSearch] = useState("");
   const firstSearch = useRef(true);
   useEffect(() => {
@@ -132,6 +133,16 @@ function ProgramForm({ title, form, setForm, errors, setErrors, instructors, ins
           </div>
 
           <div>
+            <label htmlFor="p-course" className="block text-sm font-medium text-gray-700 dark:text-[#e2e8f0] mb-1">Linked course</label>
+            <select id="p-course" value={form.course_id || ""} onChange={set("course_id")} className={box("course_id")}>
+              <option value="">No linked course</option>
+              {form.course_id && !courses.some((c) => String(c.id) === String(form.course_id)) && <option value={form.course_id}>Current course</option>}
+              {courses.map((c) => <option key={c.id} value={String(c.id)}>{c.course_name}</option>)}
+            </select>
+            <p className="text-[11px] text-gray-400 dark:text-[#94a3b8] mt-1">Participants are enrolled in this course, and people assigned the course join this program while it is planned or active.</p>
+          </div>
+
+          <div>
             <label htmlFor="p-status" className="block text-sm font-medium text-gray-700 dark:text-[#e2e8f0] mb-1">Status</label>
             {editing ? (
               <select id="p-status" value={form.status} disabled={statusOptions(editing.status).length === 1} onChange={set("status")} className={box("status")}>
@@ -162,6 +173,12 @@ export default function TrainingPrograms({ isTab }) {
   const [meta, setMeta] = useState({ total: 0, summary: null });
   const [query, setQuery] = useState("");
   const [instructors, setInstructors] = useState([]);
+  const [courseChoices, setCourseChoices] = useState([]);     // active courses a program can be built around
+  useEffect(() => {
+    getCourses({ status: "active", per_page: 200 })
+      .then((res) => setCourseChoices(Array.isArray(res) ? res : res?.items || []))
+      .catch(() => setCourseChoices([]));
+  }, []);
   const [instructorsTotal, setInstructorsTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -366,7 +383,7 @@ export default function TrainingPrograms({ isTab }) {
                 <table className="w-full text-sm">
                   <thead className="bg-gray-50 dark:bg-[#0f172a] border-b border-gray-100 dark:border-[#334155]">
                     <tr>
-                      {["Name", "Department", "Instructor", "Start Date", "End Date", "Status"].map((h) => (
+                      {["Name", "Course", "Department", "Instructor", "Start Date", "End Date", "Status"].map((h) => (
                         <th key={h} className="text-left px-4 py-3 font-semibold text-gray-600 dark:text-[#cbd5e1]">{h}</th>
                       ))}
                       <th className="text-center px-4 py-3 font-semibold text-gray-600 dark:text-[#cbd5e1]">Participants</th>
@@ -384,6 +401,7 @@ export default function TrainingPrograms({ isTab }) {
                               <span title={`Missing: ${gaps.join(", ")}`} className="ml-2 inline-block px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-100 text-amber-800 dark:text-amber-300 align-middle">Incomplete</span>
                             )}
                           </td>
+                          <td className="px-4 py-3 text-gray-700 dark:text-[#e2e8f0]">{p.course_name || <span className="text-gray-300 dark:text-[#475569]">-</span>}</td>
                           <td className="px-4 py-3">
                             {p.department ? <span className="inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 dark:bg-amber-900/20 text-amber-700">{p.department}</span> : <span className="text-gray-300 dark:text-[#475569]">-</span>}
                           </td>
@@ -429,12 +447,12 @@ export default function TrainingPrograms({ isTab }) {
       </div>
 
       {showCreateModal && (
-        <ProgramForm title="Add Training Program" form={formData} setForm={setFormData} errors={formErrors} setErrors={setFormErrors} instructors={instructors} instructorsTotal={instructorsTotal} onSearchInstructors={loadInstructors}
+        <ProgramForm title="Add Training Program" form={formData} setForm={setFormData} errors={formErrors} setErrors={setFormErrors} instructors={instructors} instructorsTotal={instructorsTotal} onSearchInstructors={loadInstructors} courses={courseChoices}
           editing={null} submitting={submitting} submitLabel="Create Program" busyLabel="Creating..." onSubmit={(e) => save(e, null)} onCancel={closeForm} />
       )}
 
       {editItem && (
-        <ProgramForm title="Update Training Program" form={formData} setForm={setFormData} errors={formErrors} setErrors={setFormErrors} instructors={instructors} instructorsTotal={instructorsTotal} onSearchInstructors={loadInstructors}
+        <ProgramForm title="Update Training Program" form={formData} setForm={setFormData} errors={formErrors} setErrors={setFormErrors} instructors={instructors} instructorsTotal={instructorsTotal} onSearchInstructors={loadInstructors} courses={courseChoices}
           editing={editItem} submitting={submitting} submitLabel="Update Program" busyLabel="Updating..." onSubmit={(e) => save(e, editItem)} onCancel={closeForm} />
       )}
 
@@ -462,6 +480,7 @@ export default function TrainingPrograms({ isTab }) {
                 {[
                   ["Instructor", nameOf(detailItem) || "Not provided"],
                   ["Department", detailItem.department || "Not specified"],
+                  ["Linked course", detailItem.course_name || "None"],
                   ["Start date", detailItem.start_date ? dateText(detailItem.start_date) : "Not provided"],
                   ["End date", detailItem.end_date ? dateText(detailItem.end_date) : "Not provided"],
                   ["Participants", `${detailItem.participants_count ?? 0}${detailItem.max_participants ? ` of ${detailItem.max_participants}` : ""}`],

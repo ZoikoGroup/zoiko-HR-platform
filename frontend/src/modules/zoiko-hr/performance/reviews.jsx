@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import PerformanceTabs from "./PerformanceTabs.jsx";
 import { NavLink } from "react-router-dom";
 import { Plus, X, Edit2, Trash2, Star, User, MessageSquare, CheckCircle, XCircle, Send } from "lucide-react";
 import HRPage from "../../../components/HRPage";
@@ -10,29 +11,6 @@ import {
   getDefaultReviewers,
 } from "../../../service/hrService";
 import { formatDate as formatDateUtil } from "../../../utils/dateTime";
-
-const NAV_ITEMS = [
-  { label: "Dashboard", href: "/zoiko-hr/performance" },
-  { label: "Goals & OKRs", href: "/zoiko-hr/performance/goals" },
-  { label: "Performance Reviews", href: "/zoiko-hr/performance/reviews" },
-  { label: "Appraisals", href: "/zoiko-hr/performance/appraisals" },
-  { label: "Performance Analytics", href: "/zoiko-hr/performance/analytics" },
-];
-
-function SubNav() {
-  return (
-    <div className="flex gap-1 overflow-x-auto pb-1 mb-6 border-b border-gray-100">
-      {NAV_ITEMS.map((item) => (
-        <NavLink key={item.href} to={item.href} end={item.href === "/zoiko-hr/performance"}
-          className={({ isActive }) =>
-            `whitespace-nowrap px-3 py-2 text-sm font-medium rounded-t-lg transition-colors ${isActive ? "text-blue-600 border-b-2 border-blue-600 bg-blue-50/50" : "text-gray-500 hover:text-gray-700 hover:bg-gray-50"}`
-          }>
-          {item.label}
-        </NavLink>
-      ))}
-    </div>
-  );
-}
 
 function StatusBadge({ status }) {
   const m = { pending: "bg-yellow-100 text-yellow-800", in_progress: "bg-blue-100 text-blue-800", completed: "bg-green-100 text-green-800", approved: "bg-green-100 text-green-800", rejected: "bg-red-100 text-red-800", cancelled: "bg-gray-100 text-gray-600" };
@@ -50,7 +28,12 @@ function formatDate(dateStr) {
   catch { return dateStr; }
 }
 
-export default function PerformanceReviews() {
+function ReviewsShell({ embedded, children }) {
+  if (embedded) return <>{children}</>;
+  return <HRPage title="Reviews & Appraisals" subtitle="Feedback, 360 and one-off reviews"><PerformanceTabs />{children}</HRPage>;
+}
+
+export default function PerformanceReviews({ embedded = false }) {
   const [tab, setTab] = useState("reviews");
   const [reviewFilter, setReviewFilter] = useState("all");
   const [reviews, setReviews] = useState([]);
@@ -216,11 +199,10 @@ export default function PerformanceReviews() {
     return runAction(() => deletePeerFeedback(id));
   };
 
-  if (loading) return <HRPage title="Performance Reviews" subtitle="Review cycles, feedback, and 360 reviews"><SubNav /><div className="p-6 text-gray-400">Loading...</div></HRPage>;
+  if (loading) return <ReviewsShell embedded={embedded}><div className="p-6 text-gray-400">Loading...</div></ReviewsShell>;
 
   return (
-    <HRPage title="Performance Reviews" subtitle="Review cycles, feedback, and 360 reviews">
-      <SubNav />
+    <ReviewsShell embedded={embedded}>
       <div className="space-y-6">
         {pageError && (
           <div role="alert" className="px-4 py-3 bg-red-50 border border-red-200 text-red-700 text-sm font-medium rounded-lg flex items-center justify-between">
@@ -501,6 +483,6 @@ export default function PerformanceReviews() {
           </div>
         </div>
       )}
-    </HRPage>
+    </ReviewsShell>
   );
 }

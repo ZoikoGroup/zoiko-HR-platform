@@ -9,7 +9,7 @@ export default function LearnerTrainingPrograms({ programs }) {
       <div className="text-center py-16">
         <BookOpen className="w-12 h-12 text-gray-300 dark:text-[#475569] mx-auto mb-4" />
         <p className="text-base font-semibold text-gray-700 dark:text-[#cbd5e1] mb-1">No training programs yet</p>
-        <p className="text-sm text-gray-400 dark:text-[#64748b]">Programs for everyone and for your department will appear here.</p>
+        <p className="text-sm text-gray-400 dark:text-[#64748b]">Programs you are added to, and those for everyone and your department, will appear here.</p>
       </div>
     );
   }
@@ -26,7 +26,12 @@ export default function LearnerTrainingPrograms({ programs }) {
               <p className="text-sm font-bold text-gray-900 dark:text-[#f1f5f9]">{p.name}</p>
               {p.department && <p className="text-xs text-gray-400 dark:text-[#94a3b8] capitalize">{p.department}</p>}
             </div>
+            {p.my_status && (
+              <span className="ml-auto shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
+                title="You are a participant">{p.my_status === "assigned" ? "Assigned to you" : p.my_status.charAt(0).toUpperCase() + p.my_status.slice(1)}</span>
+            )}
           </div>
+          {p.course_name && <p className="mb-2 text-xs text-gray-500 dark:text-[#94a3b8]">Course: <span className="font-semibold text-gray-700 dark:text-[#e2e8f0]">{p.course_name}</span></p>}
           {p.description && <p className="text-xs text-gray-500 dark:text-[#94a3b8] mb-3 line-clamp-2">{p.description}</p>}
           <div className="flex items-center gap-3 text-xs text-gray-400 dark:text-[#94a3b8] mb-3">
             {p.start_date && <span>Start: {p.start_date}</span>}
