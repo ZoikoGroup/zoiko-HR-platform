@@ -12,8 +12,18 @@ sits behind an adapter with five parts:
     data_tools    read tools over live records — here, "what needs to be done next" (M2)
     domain_rules  the product's refusal and policy-domain rules
 
-Zoiko HR is the first adapter (adapters/zoiko_hr). Pieces still inside the assistant module move behind this interface
-step by step; the core never imports a product module directly once a piece has moved.
+Zoiko HR is the first adapter (adapters/zoiko_hr):
+
+    platform_nav.json        manifest (the screen map, generated from the app)
+    platform.py              entitlements, knowledge rules (policy audiences), people (reporting lines, ticket admins)
+    data_answers.py          answers read straight from HR records (leave balance, attendance, holidays, roster…)
+    work_items.py            "what needs to be done next" (onboarding, offboarding, approvals, probation, assigned…)
+    person_status.py         "what's left for <person>" (one new hire or leaver, item by item)
+    actions.py               the workflow engine's actions (book_leave), run by assistant/action_service.py
+
+Authorisation stays with core/privacy/policy and the assistant's tool registry. Outside adapters/, the assistant module
+imports no product module (tests/test_copilot_next_actions.py fails the build if it does); the signed-in person's
+account (app.modules.employee) is platform identity and is allowed.
 """
 from __future__ import annotations
 

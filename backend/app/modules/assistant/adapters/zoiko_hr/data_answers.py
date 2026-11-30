@@ -1,0 +1,197 @@
+"""
+adapters/zoiko_hr/data_answers.py — Zoiko HR's answers read straight from HR records (no model): leave balance,
+attendance, leave requests, work profile, holidays, headcount, department directory, roster.
+
+Moved unchanged from assistant/orchestration_service.py (the core/adapter split): the core decides WHICH answer a
+question needs and whether the asker may have it (tool_registry); this module knows where Zoiko HR keeps the facts and
+how to say them. Each function returns a DataAnswer; the core records it as the turn's answer.
+"""
+from __future__ import annotations
+
+import datetime
+from dataclasses import dataclass
+from typing import Optional
+
+from sqlalchemy.orm import Session, joinedload
+
+from app.modules.hr import attendance_service
+from app.modules.hr.models import Department, Employee, EmployeeStatus, Holiday, LeaveRequest
+
+ROSTER_LIMIT = 100
+
+
+@dataclass
+class DataAnswer:
+    text: str
+    found: bool                        # False = nothing to report (shown as "no reliable answer")
+    record_ref: Optional[str] = None   # the HR record the answer came from, for provenance
+
+
+def leave_balance(db: Session, organization_id: int, asker_id: int, subject) -> DataAnswer:
+    is_self = subject.id == asker_id
+    balances = attendance_service.get_leave_balance(db, employee_id=subject.id, organization_id=organization_id)
+    if not balances:
+        who = "You don't" if is_self else f"{subject.full_name} doesn't"
+        return DataAnswer(f"{who} have any leave balance records set up yet — contact HR to get this initialized.", False)
+    lines = [
+        f"{leave_type.replace('_', ' ').title()}: {b['total_days'] - b['used_days'] - b['pending_days']} day(s) remaining "
+        f"({b['used_days']} used, {b['pending_days']} pending, {b['total_days']} total for {b['year']})"
+        for leave_type, b in balances.items()
+    ]
+    lead = "Here is your current leave balance:" if is_self else f"Here is {subject.full_name}'s current leave balance:"
+    return DataAnswer(f"{lead}\n" + "\n".join(lines), True, f"leave_balances:employee_id={subject.id}")
+
+
+def attendance_status(db: Session, organization_id: int, asker_id: int, subject) -> DataAnswer:
+    is_self = subject.id == asker_id
+    records = attendance_service.get_all_attendance_records(db, organization_id=organization_id, employee_id=subject.id)
+    if not records:
+        who = "for you" if is_self else f"for {subject.full_name}"
+        return DataAnswer(f"No attendance records were found {who} yet.", False)
+    latest = records[0]
+    whose = "Your" if is_self else f"{subject.full_name}'s"
+    answer = (
+        f"{whose} most recent attendance record ({latest['date']}) is marked '{latest['status']}'. "
+        f"Check-in: {latest['check_in'] or 'n/a'}, check-out: {latest['check_out'] or 'n/a'}."
+    )
+    return DataAnswer(answer, True, f"attendance_records:employee_id={subject.id}")
+
+
+def leave_status(db: Session, organization_id: int, asker_id: int, subject) -> DataAnswer:
+    is_self = subject.id == asker_id
+    requests = (
+        db.query(LeaveRequest)
+        .filter(LeaveRequest.organization_id == organization_id, LeaveRequest.employee_id == subject.id)
+        .order_by(LeaveRequest.created_at.desc())
+        .limit(5)
+        .all()
+    )
+    if not requests:
+        who = "You haven't" if is_self else f"{subject.full_name} hasn't"
+        return DataAnswer(f"{who} made any leave requests yet. You can apply under Leaves → Apply Leave.", True)
+
+    def _val(v):
+        return str(getattr(v, "value", v) or "").replace("_", " ")
+
+    lines = [
+        f"- {_val(r.leave_type).title()} leave, {r.start_date:%d %b %Y}"
+        + (f" – {r.end_date:%d %b %Y}" if r.end_date and r.end_date != r.start_date else "")
+        + (f" ({r.days:g} day{'s' if r.days != 1 else ''})" if r.days else "")
+        + f": **{_val(r.status).title()}**"
+        for r in requests
+    ]
+    lead = "Your most recent leave requests:" if is_self else f"{subject.full_name}'s most recent leave requests:"
+    return DataAnswer(f"{lead}\n" + "\n".join(lines), True, f"leave_requests:employee_id={subject.id}")
+
+
+def my_profile(db: Session, organization_id: int, asker_id: int, subject) -> DataAnswer:
+    is_self = subject.id == asker_id
+    department = db.get(Department, subject.department_id) if subject.department_id else None
+    manager = db.get(Employee, subject.reporting_manager_id) if subject.reporting_manager_id else None
+    designation = getattr(subject, "designation", None)
+    facts = [
+        ("Job title", getattr(designation, "title", None) or subject.job_title),
+        ("Department", getattr(department, "name", None)),
+        ("Reporting manager", getattr(manager, "full_name", None)),
+        ("Employee code", subject.employee_code),
+        ("Date of joining", f"{subject.date_of_joining:%d %b %Y}" if subject.date_of_joining else None),
+        ("Employment type", str(getattr(subject.employment_type, "value", subject.employment_type) or "").replace("_", " ").title() or None),
+        ("Work email", subject.work_email),
+    ]
+    known = [f"- {label}: {value}" for label, value in facts if value]
+    if not known:
+        who = "Your" if is_self else f"{subject.full_name}'s"
+        return DataAnswer(f"{who} work profile has no details filled in yet — HR can update it.", False)
+    lead = "Here are your work details:" if is_self else f"Here are {subject.full_name}'s work details:"
+    tail = "\nTo correct anything, see Profile → My Profile or contact HR." if is_self else ""
+    return DataAnswer(f"{lead}\n" + "\n".join(known) + tail, True, f"employees:id={subject.id}")
+
+
+def holidays(db: Session, organization_id: int) -> DataAnswer:
+    """The organization's upcoming holidays — org-wide reference data, like the directory."""
+    rows = (
+        db.query(Holiday)
+        .filter(Holiday.organization_id == organization_id, Holiday.is_active.is_(True),
+                Holiday.date >= datetime.date.today())
+        .order_by(Holiday.date)
+        .limit(10)
+        .all()
+    )
+    if not rows:
+        return DataAnswer("Your organization hasn't added any upcoming holidays in Zoiko HR yet — HR can add "
+                          "them under Attendance → Holiday Calendar.", False)
+    lines = [f"- {h.date:%a %d %b %Y}: {h.name}" for h in rows]
+    return DataAnswer("Upcoming holidays:\n" + "\n".join(lines), True, f"holidays:organization_id={organization_id}")
+
+
+def org_headcount(db: Session, organization_id: int) -> DataAnswer:
+    """Organization-wide headcount is a real HR record lookup, not a knowledge-base question."""
+    count = (
+        db.query(Employee)
+        .filter(Employee.organization_id == organization_id, Employee.status == EmployeeStatus.ACTIVE)
+        .count()
+    )
+    answer = f"There {'is' if count == 1 else 'are'} currently {count} active employee{'' if count == 1 else 's'} in your organization."
+    return DataAnswer(answer, True, f"employees:organization_id={organization_id}")
+
+
+def department_directory(db: Session, organization_id: int, candidate: str) -> DataAnswer:
+    """Who's in a given department — open company-directory data, same trust tier as headcount. Succeeds only when the
+    candidate phrase matches a real department; otherwise lists the departments rather than guessing."""
+    candidate = candidate.lower()
+    departments = (
+        db.query(Department)
+        .filter(Department.organization_id == organization_id, Department.is_active.is_(True))
+        .all()
+    )
+
+    def _initials(name: str) -> str:
+        return "".join(word[0] for word in name.split()).lower()
+
+    matches = [
+        d for d in departments
+        if candidate == d.name.lower() or candidate in d.name.lower() or d.name.lower() in candidate
+        or candidate == _initials(d.name)
+    ]
+    if len(matches) != 1:
+        available = ", ".join(sorted(d.name for d in departments)) or "no departments are set up yet"
+        message = (
+            f"I couldn't find a single department matching '{candidate}'. Departments in your organization: {available}."
+            if departments else
+            "No departments are set up in your organization yet."
+        )
+        return DataAnswer(message, False)
+
+    department = matches[0]
+    members = (
+        db.query(Employee)
+        .options(joinedload(Employee.designation))          # read per member below
+        .filter(Employee.organization_id == organization_id, Employee.department_id == department.id,
+                Employee.status == EmployeeStatus.ACTIVE)
+        .all()
+    )
+    if not members:
+        return DataAnswer(f"The {department.name} department has no active employees listed.", False)
+    lines = [f"- {m.full_name}" + (f" ({m.designation.title})" if m.designation else "") for m in members]
+    answer = f"{department.name} department ({len(members)} {'person' if len(members) == 1 else 'people'}):\n" + "\n".join(lines)
+    return DataAnswer(answer, True, f"departments:id={department.id}")
+
+
+def employee_roster(db: Session, organization_id: int) -> DataAnswer:
+    """Company-wide people list (names + role), same HR-record trust tier as headcount and the department directory."""
+    base = db.query(Employee).filter(
+        Employee.organization_id == organization_id, Employee.status == EmployeeStatus.ACTIVE
+    )
+    total = base.count()
+    if not total:
+        return DataAnswer("No active employees are listed in your organization yet.", False)
+    members = (
+        base.options(joinedload(Employee.designation))   # read per member below
+        .order_by(Employee.full_name)
+        .limit(ROSTER_LIMIT)
+        .all()
+    )
+    lines = [f"- {m.full_name}" + (f" ({m.designation.title})" if m.designation else "") for m in members]
+    head = f"There {'is' if total == 1 else 'are'} {total} active employee{'' if total == 1 else 's'}"
+    answer = head + (":\n" if total <= ROSTER_LIMIT else f". Here are the first {ROSTER_LIMIT}:\n") + "\n".join(lines)
+    return DataAnswer(answer, True, f"employees:organization_id={organization_id}")

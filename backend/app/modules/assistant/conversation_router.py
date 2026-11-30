@@ -175,7 +175,7 @@ def stream_turn(
 
         def event_stream_real():
             from app.database import SessionLocal
-            from app.modules.hr.models import Employee
+            from app.modules.employee.models import Employee
             stream_db = SessionLocal()
             try:
                 stream_turn_obj = conversation_service.get_turn(stream_db, organization_id, turn_id)

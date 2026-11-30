@@ -306,3 +306,17 @@ def test_unfinished_onboarding_setup_is_listed_for_hr(world, monkeypatch):
     assert "Employment types" not in text                                            # optional steps are not to-dos
     _, mgr_text = _answer(world, "mgr")
     assert "Onboarding setup" not in mgr_text
+
+
+def test_the_assistant_reaches_zoiko_hr_only_through_its_adapter():
+    """The core/adapter split (architecture plan, Step A): outside adapters/, the assistant module imports no product
+    module — HR records, billing, documents and the rest come through adapters/zoiko_hr. The signed-in person's account
+    (app.modules.employee) is platform identity and stays allowed."""
+    import pathlib
+    import re
+    assistant = pathlib.Path(__file__).resolve().parents[1] / "app" / "modules" / "assistant"
+    product = re.compile(r"^\s*(from|import)\s+app\.modules\.(hr|billing|doc_templates|super_admin|integrations|support_\w+|"
+                         r"payroll|recruitment)\b", re.M)
+    offenders = sorted(str(p.relative_to(assistant)) for p in assistant.rglob("*.py")
+                       if "adapters" not in p.relative_to(assistant).parts and product.search(p.read_text(encoding="utf-8")))
+    assert offenders == []

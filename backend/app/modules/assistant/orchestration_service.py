@@ -11,7 +11,7 @@ never a fabricated answer.
 import logging
 import re
 
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.modules.assistant import (
@@ -23,8 +23,8 @@ from app.modules.assistant.models import (
     ChatResponseProvenance, TurnStatus, AnswerType, ConfidenceState,
     ProvenanceSourceType, EligibilityState,
 )
-from app.modules.hr import attendance_service
-from app.modules.hr.models import Employee, EmployeeStatus, Department, Holiday, LeaveRequest
+# Zoiko HR's records are read through its adapter (core/adapter split): data answers, actions, people, plan features
+from app.modules.assistant.adapters.zoiko_hr import data_answers as hr_data
 
 logger = logging.getLogger("zoiko.assistant")
 
@@ -232,7 +232,7 @@ _NAV_DESTINATIONS = (
 )
 
 # How many roster rows the assistant prints before it stops listing.
-_ROSTER_LIMIT = 100
+_ROSTER_LIMIT = hr_data.ROSTER_LIMIT          # the roster itself lives in the adapter (adapters/zoiko_hr/data_answers.py)
 
 
 def _nav_destination(text: str):
@@ -783,227 +783,63 @@ def _answer_person_status(db: Session, turn: ChatTurn, employee) -> ChatTurn:
                      ConfidenceState.SUPPORTED if status.found else ConfidenceState.NO_RELIABLE_ANSWER)
 
 
-def _answer_leave_balance(db: Session, turn: ChatTurn, subject) -> ChatTurn:
+def _data_answer(db: Session, turn: ChatTurn, answer) -> ChatTurn:
+    """Record an adapter data answer (hr_data.DataAnswer) as the turn's answer, with its HR record as provenance."""
+    provenance = ([{"source_type": ProvenanceSourceType.HR_RECORD, "hr_record_ref": answer.record_ref}]
+                  if answer.record_ref else None)
+    return _finalize(db, turn, answer.text,
+                     AnswerType.GROUNDED if answer.found else AnswerType.NO_ANSWER,
+                     ConfidenceState.SUPPORTED if answer.found else ConfidenceState.NO_RELIABLE_ANSWER, provenance=provenance)
+
+
+def _start_reading(db: Session, turn: ChatTurn) -> None:
     turn.status = TurnStatus.RETRIEVING
     db.flush()
-    is_self = subject.id == turn.employee_id
-    balances = attendance_service.get_leave_balance(db, employee_id=subject.id, organization_id=turn.organization_id)
-    if not balances:
-        who = "You don't" if is_self else f"{subject.full_name} doesn't"
-        return _finalize(db, turn, f"{who} have any leave balance records set up yet — contact HR to get this initialized.",
-                          AnswerType.NO_ANSWER, ConfidenceState.NO_RELIABLE_ANSWER)
 
-    lines = [
-        f"{leave_type.replace('_', ' ').title()}: {b['total_days'] - b['used_days'] - b['pending_days']} day(s) remaining "
-        f"({b['used_days']} used, {b['pending_days']} pending, {b['total_days']} total for {b['year']})"
-        for leave_type, b in balances.items()
-    ]
-    lead = "Here is your current leave balance:" if is_self else f"Here is {subject.full_name}'s current leave balance:"
-    answer = f"{lead}\n" + "\n".join(lines)
-    return _finalize(db, turn, answer, AnswerType.GROUNDED, ConfidenceState.SUPPORTED,
-                      provenance=[{"source_type": ProvenanceSourceType.HR_RECORD,
-                                   "hr_record_ref": f"leave_balances:employee_id={subject.id}"}])
+
+def _answer_leave_balance(db: Session, turn: ChatTurn, subject) -> ChatTurn:
+    _start_reading(db, turn)
+    return _data_answer(db, turn, hr_data.leave_balance(db, turn.organization_id, turn.employee_id, subject))
 
 
 def _answer_attendance_status(db: Session, turn: ChatTurn, subject) -> ChatTurn:
-    turn.status = TurnStatus.RETRIEVING
-    db.flush()
-    is_self = subject.id == turn.employee_id
-    records = attendance_service.get_all_attendance_records(db, organization_id=turn.organization_id, employee_id=subject.id)
-    if not records:
-        who = "for you" if is_self else f"for {subject.full_name}"
-        return _finalize(db, turn, f"No attendance records were found {who} yet.",
-                          AnswerType.NO_ANSWER, ConfidenceState.NO_RELIABLE_ANSWER)
-
-    latest = records[0]
-    whose = "Your" if is_self else f"{subject.full_name}'s"
-    answer = (
-        f"{whose} most recent attendance record ({latest['date']}) is marked '{latest['status']}'. "
-        f"Check-in: {latest['check_in'] or 'n/a'}, check-out: {latest['check_out'] or 'n/a'}."
-    )
-    return _finalize(db, turn, answer, AnswerType.GROUNDED, ConfidenceState.SUPPORTED,
-                      provenance=[{"source_type": ProvenanceSourceType.HR_RECORD,
-                                   "hr_record_ref": f"attendance_records:employee_id={subject.id}"}])
+    _start_reading(db, turn)
+    return _data_answer(db, turn, hr_data.attendance_status(db, turn.organization_id, turn.employee_id, subject))
 
 
 def _answer_leave_status(db: Session, turn: ChatTurn, subject) -> ChatTurn:
-    turn.status = TurnStatus.RETRIEVING
-    db.flush()
-    is_self = subject.id == turn.employee_id
-    requests = (
-        db.query(LeaveRequest)
-        .filter(LeaveRequest.organization_id == turn.organization_id, LeaveRequest.employee_id == subject.id)
-        .order_by(LeaveRequest.created_at.desc())
-        .limit(5)
-        .all()
-    )
-    if not requests:
-        who = "You haven't" if is_self else f"{subject.full_name} hasn't"
-        return _finalize(db, turn, f"{who} made any leave requests yet. You can apply under Leaves → Apply Leave.",
-                          AnswerType.GROUNDED, ConfidenceState.SUPPORTED)
-
-    def _val(v):
-        return str(getattr(v, "value", v) or "").replace("_", " ")
-
-    lines = [
-        f"- {_val(r.leave_type).title()} leave, {r.start_date:%d %b %Y}"
-        + (f" – {r.end_date:%d %b %Y}" if r.end_date and r.end_date != r.start_date else "")
-        + (f" ({r.days:g} day{'s' if r.days != 1 else ''})" if r.days else "")
-        + f": **{_val(r.status).title()}**"
-        for r in requests
-    ]
-    lead = "Your most recent leave requests:" if is_self else f"{subject.full_name}'s most recent leave requests:"
-    return _finalize(db, turn, f"{lead}\n" + "\n".join(lines), AnswerType.GROUNDED, ConfidenceState.SUPPORTED,
-                      provenance=[{"source_type": ProvenanceSourceType.HR_RECORD,
-                                   "hr_record_ref": f"leave_requests:employee_id={subject.id}"}])
+    _start_reading(db, turn)
+    return _data_answer(db, turn, hr_data.leave_status(db, turn.organization_id, turn.employee_id, subject))
 
 
 def _answer_my_profile(db: Session, turn: ChatTurn, subject) -> ChatTurn:
-    turn.status = TurnStatus.RETRIEVING
-    db.flush()
-    is_self = subject.id == turn.employee_id
-    department = db.get(Department, subject.department_id) if subject.department_id else None
-    manager = db.get(Employee, subject.reporting_manager_id) if subject.reporting_manager_id else None
-    designation = getattr(subject, "designation", None)
-    facts = [
-        ("Job title", getattr(designation, "title", None) or subject.job_title),
-        ("Department", getattr(department, "name", None)),
-        ("Reporting manager", getattr(manager, "full_name", None)),
-        ("Employee code", subject.employee_code),
-        ("Date of joining", f"{subject.date_of_joining:%d %b %Y}" if subject.date_of_joining else None),
-        ("Employment type", str(getattr(subject.employment_type, "value", subject.employment_type) or "").replace("_", " ").title() or None),
-        ("Work email", subject.work_email),
-    ]
-    known = [f"- {label}: {value}" for label, value in facts if value]
-    if not known:
-        who = "Your" if is_self else f"{subject.full_name}'s"
-        return _finalize(db, turn, f"{who} work profile has no details filled in yet — HR can update it.",
-                          AnswerType.NO_ANSWER, ConfidenceState.NO_RELIABLE_ANSWER)
-    lead = "Here are your work details:" if is_self else f"Here are {subject.full_name}'s work details:"
-    tail = "\nTo correct anything, see Profile → My Profile or contact HR." if is_self else ""
-    return _finalize(db, turn, f"{lead}\n" + "\n".join(known) + tail, AnswerType.GROUNDED, ConfidenceState.SUPPORTED,
-                      provenance=[{"source_type": ProvenanceSourceType.HR_RECORD,
-                                   "hr_record_ref": f"employees:id={subject.id}"}])
+    _start_reading(db, turn)
+    return _data_answer(db, turn, hr_data.my_profile(db, turn.organization_id, turn.employee_id, subject))
 
 
 def _answer_holidays(db: Session, turn: ChatTurn) -> ChatTurn:
     """The organization's upcoming holidays — org-wide reference data, like the directory."""
-    import datetime
-    turn.status = TurnStatus.RETRIEVING
-    db.flush()
-    holidays = (
-        db.query(Holiday)
-        .filter(Holiday.organization_id == turn.organization_id, Holiday.is_active.is_(True),
-                Holiday.date >= datetime.date.today())
-        .order_by(Holiday.date)
-        .limit(10)
-        .all()
-    )
-    if not holidays:
-        return _finalize(db, turn, "Your organization hasn't added any upcoming holidays in Zoiko HR yet — HR can add "
-                                   "them under Attendance → Holiday Calendar.",
-                          AnswerType.NO_ANSWER, ConfidenceState.NO_RELIABLE_ANSWER)
-    lines = [f"- {h.date:%a %d %b %Y}: {h.name}" for h in holidays]
-    return _finalize(db, turn, "Upcoming holidays:\n" + "\n".join(lines), AnswerType.GROUNDED, ConfidenceState.SUPPORTED,
-                      provenance=[{"source_type": ProvenanceSourceType.HR_RECORD,
-                                   "hr_record_ref": f"holidays:organization_id={turn.organization_id}"}])
+    _start_reading(db, turn)
+    return _data_answer(db, turn, hr_data.holidays(db, turn.organization_id))
 
 
 def _answer_org_headcount(db: Session, turn: ChatTurn) -> ChatTurn:
-    """Organization-wide headcount is a real HR record lookup, not a
-    knowledge-base question — routing it through RAG (which today only
-    holds the leave policy) would always dead-end in NO_RELIABLE_ANSWER."""
-    turn.status = TurnStatus.RETRIEVING
-    db.flush()
-    count = (
-        db.query(Employee)
-        .filter(Employee.organization_id == turn.organization_id, Employee.status == EmployeeStatus.ACTIVE)
-        .count()
-    )
-    answer = f"There {'is' if count == 1 else 'are'} currently {count} active employee{'' if count == 1 else 's'} in your organization."
-    return _finalize(db, turn, answer, AnswerType.GROUNDED, ConfidenceState.SUPPORTED,
-                      provenance=[{"source_type": ProvenanceSourceType.HR_RECORD,
-                                   "hr_record_ref": f"employees:organization_id={turn.organization_id}"}])
+    """Organization-wide headcount is a real HR record lookup, not a knowledge-base question."""
+    _start_reading(db, turn)
+    return _data_answer(db, turn, hr_data.org_headcount(db, turn.organization_id))
 
 
 def _answer_department_directory(db: Session, turn: ChatTurn) -> ChatTurn:
-    """Open company-directory lookup (who's in a given department) — real
-    HR record data, available to any employee, same trust tier as headcount.
-    No NLP model for the department-name extraction, so this only succeeds
-    when the candidate phrase actually matches a real department; otherwise
-    it degrades to a helpful list rather than guessing."""
-    turn.status = TurnStatus.RETRIEVING
-    db.flush()
-    candidate = _extract_department_candidate(turn.user_input_text).lower()
-
-    departments = (
-        db.query(Department)
-        .filter(Department.organization_id == turn.organization_id, Department.is_active.is_(True))
-        .all()
-    )
-    def _initials(name: str) -> str:
-        return "".join(word[0] for word in name.split()).lower()
-
-    matches = [
-        d for d in departments
-        if candidate == d.name.lower() or candidate in d.name.lower() or d.name.lower() in candidate
-        or candidate == _initials(d.name)
-    ]
-
-    if len(matches) != 1:
-        available = ", ".join(sorted(d.name for d in departments)) or "no departments are set up yet"
-        message = (
-            f"I couldn't find a single department matching '{candidate}'. Departments in your organization: {available}."
-            if departments else
-            "No departments are set up in your organization yet."
-        )
-        return _finalize(db, turn, message, AnswerType.NO_ANSWER, ConfidenceState.NO_RELIABLE_ANSWER)
-
-    department = matches[0]
-    members = (
-        db.query(Employee)
-        .options(joinedload(Employee.designation))          # read per member below
-        .filter(Employee.organization_id == turn.organization_id, Employee.department_id == department.id,
-                Employee.status == EmployeeStatus.ACTIVE)
-        .all()
-    )
-    if not members:
-        return _finalize(db, turn, f"The {department.name} department has no active employees listed.",
-                          AnswerType.NO_ANSWER, ConfidenceState.NO_RELIABLE_ANSWER)
-
-    lines = [f"- {m.full_name}" + (f" ({m.designation.title})" if m.designation else "") for m in members]
-    answer = f"{department.name} department ({len(members)} {'person' if len(members) == 1 else 'people'}):\n" + "\n".join(lines)
-    return _finalize(db, turn, answer, AnswerType.GROUNDED, ConfidenceState.SUPPORTED,
-                      provenance=[{"source_type": ProvenanceSourceType.HR_RECORD,
-                                   "hr_record_ref": f"departments:id={department.id}"}])
+    """Who's in a department: the department phrase is read here, the directory comes from the adapter."""
+    _start_reading(db, turn)
+    return _data_answer(db, turn, hr_data.department_directory(db, turn.organization_id,
+                                                               _extract_department_candidate(turn.user_input_text)))
 
 
 def _answer_employee_roster(db: Session, turn: ChatTurn) -> ChatTurn:
-    """Company-wide people list (names + role). Same HR-record trust tier as
-    org_headcount and department_directory — a count and a per-department list
-    were already open to any employee, so the roster is too."""
-    turn.status = TurnStatus.RETRIEVING
-    db.flush()
-    base = db.query(Employee).filter(
-        Employee.organization_id == turn.organization_id, Employee.status == EmployeeStatus.ACTIVE
-    )
-    total = base.count()
-    if not total:
-        return _finalize(db, turn, "No active employees are listed in your organization yet.",
-                          AnswerType.NO_ANSWER, ConfidenceState.NO_RELIABLE_ANSWER)
-
-    members = (
-        base.options(joinedload(Employee.designation))   # read per member below
-        .order_by(Employee.full_name)
-        .limit(_ROSTER_LIMIT)
-        .all()
-    )
-    lines = [f"- {m.full_name}" + (f" ({m.designation.title})" if m.designation else "") for m in members]
-    head = f"There {'is' if total == 1 else 'are'} {total} active employee{'' if total == 1 else 's'}"
-    answer = head + (":\n" if total <= _ROSTER_LIMIT else f". Here are the first {_ROSTER_LIMIT}:\n") + "\n".join(lines)
-    return _finalize(db, turn, answer, AnswerType.GROUNDED, ConfidenceState.SUPPORTED,
-                      provenance=[{"source_type": ProvenanceSourceType.HR_RECORD,
-                                   "hr_record_ref": f"employees:organization_id={turn.organization_id}"}])
+    """Company-wide people list (names + role)."""
+    _start_reading(db, turn)
+    return _data_answer(db, turn, hr_data.employee_roster(db, turn.organization_id))
 
 
 def _answer_navigation_help(db: Session, turn: ChatTurn, employee=None) -> ChatTurn:
@@ -1282,8 +1118,8 @@ def _unavailable_plan_features(db: Session, organization_id, features) -> dict:
     (the same blocking states the platform's PlanGate and the API use). Any error: treated as available."""
     if not organization_id or not features:
         return {}
+    from app.modules.assistant.adapters.zoiko_hr.platform import check_entitlement
     from app.modules.assistant.plan_gate import BLOCKING_STATES
-    from app.modules.billing.entitlement_service import check_entitlement
     out = {}
     for feature in features:
         try:
