@@ -335,7 +335,7 @@ export default function AdminKnowledgePage() {
                 onChange={(e) => toggleControl(c.control_type, e.target.checked)}
               />
               <span className="text-xs font-semibold text-slate-600">
-                {c.control_type === "generation_kill_switch" ? "Disable AI answers" : "Disable actions (bookings)"}
+                {{ generation_kill_switch: "Disable AI answers", action_kill_switch: "Disable actions (bookings)", voice_kill_switch: "Disable voice (microphone and read aloud)" }[c.control_type] || c.control_type}
               </span>
             </label>
           ))}

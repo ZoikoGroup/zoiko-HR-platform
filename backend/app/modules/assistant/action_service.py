@@ -27,34 +27,7 @@ from app.modules.assistant.models import (
     ChatActionEvidence, ChatIdempotencyKey, ChatResponse, TurnStatus, WorkflowStatus,
     AnswerType, ConfidenceState,
 )
-from app.modules.hr import attendance_service
-from app.modules.hr.models import LeaveType, LeaveRequest
-
-_ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
-
-
-def _extract_leave_type(text: str) -> str | None:
-    lowered = text.lower()
-    for lt in LeaveType:
-        if lt.value in lowered:
-            return lt.value
-    return None
-
-
-def _extract_dates(text: str) -> tuple[str | None, str | None]:
-    matches = _ISO_DATE_RE.findall(text)
-    if not matches:
-        return None, None
-    if len(matches) == 1:
-        return matches[0], matches[0]
-    return matches[0], matches[1]
-
-
-_CLARIFICATION_PROMPTS = {
-    "leave_type": "what type of leave (e.g. annual, sick, casual)",
-    "dates": "which dates (a start and end date)",
-}
-
+from app.modules.assistant.adapters.zoiko_hr import ADAPTER
 
 def start_book_leave_workflow(db: Session, turn: ChatTurn, employee) -> ChatTurn:
     """Turn-processing entry point for the book_leave intent: creates a
@@ -67,8 +40,8 @@ def start_book_leave_workflow(db: Session, turn: ChatTurn, employee) -> ChatTurn
     question naming exactly what's missing (AI Guardrail spec, Section 21:
     "do not guess consequence-bearing intent"), while still creating the
     draft so the user can also just fill the field in directly."""
-    leave_type = _extract_leave_type(turn.user_input_text)
-    start_date, end_date = _extract_dates(turn.user_input_text)
+    spec = ADAPTER.actions["book_leave"]
+    fields, missing = spec.draft(turn.user_input_text)
 
     workflow = ChatWorkflow(
         conversation_id=turn.conversation_id,
@@ -82,22 +55,13 @@ def start_book_leave_workflow(db: Session, turn: ChatTurn, employee) -> ChatTurn
     db.add(workflow)
     db.flush()
 
-    for name, value in (
-        ("leave_type", leave_type), ("start_date", start_date),
-        ("end_date", end_date), ("reason", turn.user_input_text),
-    ):
+    for name, value in fields.items():
         db.add(ChatWorkflowField(workflow_id=workflow.id, field_name=name, field_value=value))
     db.flush()
 
     _write_evidence(db, workflow.id, turn.organization_id, "draft", {"fields": {
-        "leave_type": leave_type, "start_date": start_date, "end_date": end_date,
-    }})
+        k: v for k, v in fields.items() if k != "reason"}})        # the user's own words stay out of the evidence row
 
-    missing = []
-    if not leave_type:
-        missing.append(_CLARIFICATION_PROMPTS["leave_type"])
-    if not (start_date and end_date):
-        missing.append(_CLARIFICATION_PROMPTS["dates"])
 
     if missing:
         answer_text = (
@@ -268,7 +232,8 @@ def execute_workflow(db: Session, organization_id: int, employee_id: int, workfl
     try:
         record_id = _EXECUTORS[workflow.workflow_type](db, workflow, fields, employee_id)
         db.add(ChatWorkflowExecution(
-            workflow_id=workflow.id, idempotency_key=idempotency_key, target_record_type="leave_requests",
+            workflow_id=workflow.id, idempotency_key=idempotency_key,
+            target_record_type=ADAPTER.actions[workflow.workflow_type].target_record_type,
             target_record_id=record_id, status="completed", result={"record_id": record_id},
             executed_at=datetime.datetime.utcnow(),
         ))
@@ -281,12 +246,9 @@ def execute_workflow(db: Session, organization_id: int, employee_id: int, workfl
         audit_service.record(db, organization_id, "workflow_executed", "chat_workflow", workflow.id, employee_id,
                               {"record_id": record_id})
         db.commit()
-        if workflow.workflow_type == "book_leave":
-            from app.modules.hr import leave_documents
-            from app.modules.hr.models import LeaveRequest as _Leave
-            booked = db.get(_Leave, record_id)
-            if booked is not None:
-                leave_documents.after_created(db, booked, employee_id)     # isolated: never fails the booking
+        after = ADAPTER.actions[workflow.workflow_type].after
+        if after is not None:
+            after(db, record_id, employee_id)                              # isolated: never fails the action
     except Exception as e:
         db.rollback()
         workflow.status = WorkflowStatus.RECONCILIATION_REQUIRED
@@ -322,94 +284,6 @@ def get_workflow(db: Session, organization_id: int, employee_id: int, workflow_i
 
 # ── book_leave: validator + executor ──────────────────────────────────────────
 
-def _normalize_leave_type(raw: str) -> str:
-    """Defense-in-depth only — the UI now offers a fixed dropdown of exact
-    enum values, so this mainly guards any future caller that passes free
-    text (e.g. 'Annual Leave' -> 'annual')."""
-    normalized = raw.strip().lower()
-    if normalized.endswith(" leave"):
-        normalized = normalized[: -len(" leave")].strip()
-    return normalized
-
-
-def _validate_book_leave(db: Session, workflow: ChatWorkflow, fields: dict) -> list[tuple[str, bool, str]]:
-    checks = []
-
-    leave_type = fields.get("leave_type")
-    valid_types = {lt.value for lt in LeaveType}
-    if leave_type:
-        leave_type = _normalize_leave_type(leave_type)
-    checks.append(("leave_type_present", bool(leave_type), "Leave type is required."
-                   if not leave_type else "OK"))
-    if leave_type and leave_type not in valid_types:
-        checks.append(("leave_type_valid", False,
-                        f"'{leave_type}' is not a recognized leave type. Choose one of: {', '.join(sorted(valid_types))}."))
-
-    start_date, end_date = fields.get("start_date"), fields.get("end_date")
-    checks.append(("dates_present", bool(start_date and end_date),
-                    "Both a start and end date are required." if not (start_date and end_date) else "OK"))
-
-    if start_date and end_date:
-        try:
-            sd = datetime.date.fromisoformat(start_date)
-            ed = datetime.date.fromisoformat(end_date)
-            checks.append(("date_order_valid", sd <= ed, "Start date must be on or before the end date." if sd > ed else "OK"))
-            checks.append(("not_in_past", sd >= datetime.date.today(),
-                            "Leave cannot start in the past." if sd < datetime.date.today() else "OK"))
-        except ValueError:
-            checks.append(("dates_parseable", False, "Dates must be in YYYY-MM-DD format."))
-
-    if leave_type and leave_type in valid_types and start_date and end_date:
-        try:
-            sd = datetime.date.fromisoformat(start_date)
-            ed = datetime.date.fromisoformat(end_date)
-            from app.modules.hr import leave_policy
-            # the organisation's leave policy: days counted its way, and the type's rules (offered, notice, eligibility…)
-            requested_days = leave_policy.leave_days(db, workflow.organization_id, sd, ed)
-            try:
-                from app.modules.employee.models import Employee as _Emp
-                me = db.query(_Emp).filter(_Emp.id == workflow.employee_id).first()
-                leave_policy.check_application(db, workflow.organization_id, me, leave_type, sd, requested_days)
-                checks.append(("leave_policy", True, "OK"))
-            except Exception as exc:                          # the policy's own message, shown to the person
-                checks.append(("leave_policy", False, getattr(exc, "message", None) or str(exc)))
-            balances = attendance_service.get_leave_balance(db, employee_id=workflow.employee_id, organization_id=workflow.organization_id)
-            bal = balances.get(leave_type)
-            if bal is None:
-                checks.append(("balance_available", False, f"No '{leave_type}' balance record found for you."))
-            else:
-                remaining = bal["total_days"] - bal["used_days"] - bal["pending_days"]
-                checks.append(("balance_sufficient", requested_days <= remaining,
-                                "OK" if requested_days <= remaining else
-                                f"You requested {requested_days} day(s) but only have {remaining} remaining."))
-        except ValueError:
-            pass
-
-    return checks
-
-
-def _execute_book_leave(db: Session, workflow: ChatWorkflow, fields: dict, employee_id: int) -> int:
-    # Inserted directly rather than via attendance_service.create_leave_request:
-    # that helper unconditionally passes created_by= to the LeaveRequest
-    # constructor, but LeaveRequest has no created_by column, so it raises.
-    from app.modules.hr import leave_policy
-    start_date = datetime.date.fromisoformat(fields["start_date"])
-    end_date = datetime.date.fromisoformat(fields["end_date"])
-    leave = LeaveRequest(
-        employee_id=workflow.employee_id,
-        organization_id=workflow.organization_id,
-        leave_type=_normalize_leave_type(fields["leave_type"]),
-        start_date=start_date,
-        end_date=end_date,
-        days=leave_policy.leave_days(db, workflow.organization_id, start_date, end_date),     # the policy's way of counting
-        reason=fields.get("reason"),
-    )
-    from app.modules.hr import leave_documents
-    leave_documents.protect_reason(leave)       # a sickness reason is special-category data: never stored in plain text
-    db.add(leave)
-    db.flush()
-    return leave.id
-
-
-_VALIDATORS = {"book_leave": _validate_book_leave}
-_EXECUTORS = {"book_leave": _execute_book_leave}
+# what each workflow_type means comes from the product adapter (adapters/zoiko_hr/actions.py)
+_VALIDATORS = {k: a.validate for k, a in ADAPTER.actions.items()}
+_EXECUTORS = {k: a.execute for k, a in ADAPTER.actions.items()}

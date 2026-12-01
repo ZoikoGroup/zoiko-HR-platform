@@ -102,6 +102,7 @@ class HandoffStatus(str, enum.Enum):
 class ControlType(str, enum.Enum):
     GENERATION_KILL_SWITCH = "generation_kill_switch"
     ACTION_KILL_SWITCH = "action_kill_switch"
+    VOICE_KILL_SWITCH = "voice_kill_switch"           # M4: the organization turns voice off
 
 
 class PrivacyRequestType(str, enum.Enum):
@@ -144,6 +145,7 @@ class ChatTurn(Base):
     user_input_text = Column(Text, nullable=False)
     # M1-13: the app route the asker had open (a hint for "this page" questions; validated in TurnCreate)
     page_route      = Column(String(200), nullable=True)
+    input_mode      = Column(String(10), nullable=True)    # M4: "voice" when the question was spoken (no audio is kept)
     intent          = Column(String(50), nullable=True)
     status          = Column(Enum(TurnStatus), default=TurnStatus.ACCEPTED, nullable=False)
     error_message   = Column(Text, nullable=True)
@@ -524,6 +526,7 @@ class CopilotEvent(Base):
     completion_tokens = Column(Integer, nullable=True)
     fallback_used   = Column(Boolean, nullable=False, default=False)   # the main model failed; the backup answered
     provider_error  = Column(Boolean, nullable=False, default=False)   # the model provider failed: no answer
+    input_mode      = Column(String(10), nullable=True)    # M4: voice | text
 
 
 class ChatIdempotencyKey(Base):

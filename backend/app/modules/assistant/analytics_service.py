@@ -72,6 +72,7 @@ def record(db: Session, turn, outcome: str, answer_type=None, provider_error: bo
                 first_token_ms=metrics.get("first_token_ms"),
                 prompt_tokens=sum(p_tok) if p_tok else None, completion_tokens=sum(c_tok) if c_tok else None,
                 fallback_used=bool(metrics.get("fallback")), provider_error=bool(provider_error),
+                input_mode=getattr(turn, "input_mode", None) or "text",
             ))
             db.flush()
     except Exception as exc:                                     # noqa: BLE001 — analytics must never break an answer

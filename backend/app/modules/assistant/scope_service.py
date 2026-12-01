@@ -20,12 +20,8 @@ def get_team_members(db: Session, manager: Employee) -> list[Employee]:
     team graph'). Admin/HR admin roles do not get every employee here —
     this endpoint is specifically the manager's own reporting line; broader
     org-wide employee browsing already exists in the HR admin module."""
-    return (
-        db.query(Employee)
-        .filter(Employee.reporting_manager_id == manager.id, Employee.organization_id == manager.organization_id)
-        .order_by(Employee.first_name)
-        .all()
-    )
+    from app.modules.assistant.adapters.zoiko_hr import platform as hr_platform
+    return hr_platform.team_members(db, manager)
 
 
 def resolve_authorized_subject(db: Session, actor: Employee, subject_employee_id: int | None) -> Employee:

@@ -15,10 +15,10 @@ const TURN_TIMEOUT_MS = 60000;
 
 // pageRoute: the app page the person has open (M1-13), so "What does this page do?" works. Only a hint: the server
 // uses it only when that screen is in the person's own menu.
-export const createTurn = (conversationId, text, subjectEmployeeId, attachmentId, pageRoute) =>
+export const createTurn = (conversationId, text, subjectEmployeeId, attachmentId, pageRoute, inputMode) =>
   api.post(`/assistant/conversations/${conversationId}/turns`, {
     text, subject_employee_id: subjectEmployeeId || undefined, attachment_id: attachmentId || undefined,
-    page_route: pageRoute || undefined,
+    page_route: pageRoute || undefined, input_mode: inputMode || undefined,
   }, { timeoutMs: TURN_TIMEOUT_MS });
 export const getTurn = (turnId) => api.get(`/assistant/turns/${turnId}`);
 
@@ -42,6 +42,8 @@ export const liftRestriction = () => api.post("/assistant/privacy-requests/unres
 
 // ── Capabilities / feedback / handoff ───────────────────────────────────────
 export const getCapabilities = () => api.get("/assistant/capabilities");
+// M4: agree to (or withdraw from) voice input — kept as audit evidence; no audio is ever sent
+export const setVoiceConsent = (given) => api.post("/assistant/voice/consent", { given });
 export const submitFeedback = (turnId, rating, reasonCode, comment) =>
   api.post("/assistant/feedback", { turn_id: turnId, rating, reason_code: reasonCode, comment });
 export const createHandoff = (conversationId, turnId, reason, issueSummary) =>

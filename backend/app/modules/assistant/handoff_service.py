@@ -19,8 +19,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import NotFoundException, BadRequestException
 from app.modules.assistant import audit_service
 from app.modules.assistant.models import ChatHandoff, HandoffStatus
-from app.modules.employee.models import Employee, UserRole
-from app.modules.hr.models import Organization
+from app.modules.employee.models import Employee
 
 logger = logging.getLogger("zoiko.assistant")
 
@@ -38,13 +37,10 @@ def _notify_admins_of_new_ticket(db: Session, organization_id: int, employee: Em
     try:
         from app.services import email_service
 
-        org = db.query(Organization).filter(Organization.id == organization_id).first()
+        from app.modules.assistant.adapters.zoiko_hr import platform as hr_platform
+        org = hr_platform.organization_name(db, organization_id)
         org_name = (org.display_name or org.organization_name) if org else "your organization"
-        admins = (
-            db.query(Employee)
-            .filter(Employee.organization_id == organization_id, Employee.role.in_([UserRole.ADMIN, UserRole.HR_ADMIN]))
-            .all()
-        )
+        admins = hr_platform.ticket_admins(db, organization_id)
         for admin in admins:
             if not admin.email:
                 continue

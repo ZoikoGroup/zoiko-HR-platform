@@ -6,7 +6,7 @@ Pydantic request/response schemas for the assistant API.
 
 import re
 from datetime import date, datetime
-from typing import Optional, Any
+from typing import Optional, Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -44,6 +44,10 @@ class ConversationRename(BaseModel):
 
 # ── Turns ─────────────────────────────────────────────────────────────────────
 
+class VoiceConsentUpdate(BaseModel):
+    given: bool
+
+
 class TurnCreate(BaseModel):
     text: str = Field(..., min_length=1, max_length=4000)
     # Manager/admin scope: ask about an authorized team member instead of self.
@@ -57,6 +61,8 @@ class TurnCreate(BaseModel):
     # A hint only: the server maps it to a screen and uses it only if that screen is in the asker's own menu.
     # Anything that isn't a plain path is dropped, never an error.
     page_route: Optional[str] = Field(None, max_length=200)
+    # M4: "voice" when the person spoke the question (the browser turned it into this text; no audio is sent).
+    input_mode: Optional[Literal["text", "voice"]] = None
 
     @field_validator("page_route")
     @classmethod
