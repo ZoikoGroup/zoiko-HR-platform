@@ -22,6 +22,11 @@ organization filter returns nothing from another organization, and a write for a
 ## Before you start (developer)
 - [ ] M5 step 3 is merged and deployed: every path in the audit work list (`HR_RLS_AUDIT`) that legitimately crosses
       organizations (sign-in by e-mail, schedulers, platform pages, public pages) is on an allow-listed path.
+- [ ] The live application has run for at least one working day with `HR_RLS_AUDIT=/var/log/zoiko/rls_audit.json`
+      (still connected as the owner, so nothing is refused) and the file, written on restart, lists no request path.
+      The test-suite audit cannot settle this alone: most tests replace sign-in with a stand-in user and carry no
+      token, so they appear as ANONYMOUS without being real gaps (full run, 2026-12-01: 4,050 passed, only the
+      known `test_dt_signing` failure; its ANONYMOUS entries are in modules those tests exercise, but were not traced one by one).
 - [ ] The CI proof `tests/privacy/test_rls_postgres.py` (including `test_m5_*`) is green on `main`.
 - [ ] A fresh backup exists (`python scripts/predeploy_backup.py --force --label pre-rls`).
 - [ ] Strong passwords are generated for the five roles and kept in the password manager (never in chat or git).
