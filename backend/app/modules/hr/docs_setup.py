@@ -1081,8 +1081,8 @@ def start_analysis(db, actor, s: DocsSetupSession) -> DocsSetupSession:
         _run_analysis(s.id, s.organization_id, bind, db)
         db.expire_all()
     else:
-        threading.Thread(target=_run_analysis, args=(s.id, s.organization_id, bind), name=f"docs-setup-{s.id}",
-                         daemon=True).start()
+        from app.core.privacy.jobs import run_in_thread  # the thread keeps the request's organization (M5)
+        run_in_thread(_run_analysis, s.id, s.organization_id, bind, name=f"docs-setup-{s.id}")
     return db.get(DocsSetupSession, s.id)
 
 

@@ -120,6 +120,7 @@ class PrivacyContextMiddleware:
                 return await _json(send, scope, status, body, cid)
 
         reset = ctx.set_context(plane or "ANONYMOUS", tenant, actor, cid, role=role)
+        box = ctx.open_request_box()             # M5: where an anonymous request records who it turned out to be
 
         async def send_with_id(message):
             if message["type"] == "http.response.start":
@@ -131,6 +132,7 @@ class PrivacyContextMiddleware:
         try:
             await self.app(scope, receive, send_with_id)
         finally:
+            ctx.close_request_box(box)
             ctx.reset_context(reset)
 
     @staticmethod

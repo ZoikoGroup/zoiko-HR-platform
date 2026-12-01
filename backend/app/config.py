@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     # HR_ prefixed so it can never collide with the monolith's DATABASE_URL.
     # PostgreSQL (Neon) only — required (see app/database.py).
     DATABASE_URL: str = Field(default="sqlite:///:memory:", validation_alias="HR_DATABASE_URL")
+    # M5 (docs/privacy/rls_switch_runbook.md): the tables' owner (zhr_migrator), for migrations, row-level-security grants
+    # and the pre-deploy backup, once the app itself connects as the row-level-security-bound zhr_app_tenant role.
+    # Unset: those use HR_DATABASE_URL, as before.
+    MIGRATION_DATABASE_URL: str | None = Field(default=None, validation_alias="HR_MIGRATION_DATABASE_URL")
 
     # ── JWT / Auth ────────────────────────────────────────────────────────
     # HR_ prefixed namespace — tokens issued here are unreadable by the

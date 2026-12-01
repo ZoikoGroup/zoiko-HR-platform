@@ -5,6 +5,7 @@ Per organisation, in its own tenant context:
   * remind owners of overdue clearance tasks (at most every `reminder_every_days`);
   * open an exit case for fixed-term contracts ending within `contract_end_lookahead_days` (HR then approves it).
 """
+from app.core.privacy import context as privacy_ctx
 import logging
 from datetime import datetime, timedelta
 from typing import Optional
@@ -85,6 +86,6 @@ def offboarding_job(now: Optional[datetime] = None) -> Optional[int]:
 
 def register(scheduler) -> None:
     from apscheduler.triggers.cron import CronTrigger
-    scheduler.add_job(offboarding_job, CronTrigger(hour=0, minute=20), id="hr_offboarding_daily",
+    scheduler.add_job(privacy_ctx.scheduled(offboarding_job, reason="scheduled job: visits every organization"), CronTrigger(hour=0, minute=20), id="hr_offboarding_daily",
                       name="Offboarding: finish exits past the last working day, task reminders, contracts ending",
                       replace_existing=True, misfire_grace_time=3600, coalesce=True, max_instances=1)

@@ -31,6 +31,8 @@ TENANT_EXPR = (
     f"THEN organization_id::text = {TENANT_ID_SETTING} ELSE FALSE END"
 )
 PLATFORM_EXPR = f"current_setting('{PLANE_SETTING}', true) = 'PLATFORM'"
+# M5: an allow-listed cross-organization block (context.system_context / tenant_scope.unscoped_for_system)
+SYSTEM_EXPR = f"current_setting('{PLANE_SETTING}', true) = 'SYSTEM'"
 
 ROLES = {
     "migrator": "zhr_migrator",
@@ -57,8 +59,9 @@ def _parent_fk(table: Table, tenant_tables: set[str]):
     return None
 
 
-def policy_plan(metadata: MetaData) -> list[dict]:
-    """[{table, kind, using}] for every tenant-data table (direct or through a parent)."""
+def policy_plan(metadata: MetaData, system: bool = True) -> list[dict]:
+    """[{table, kind, using}] for every tenant-data table (direct or through a parent). `system`: also let an
+    allow-listed cross-organization block through (M5; False reproduces the policies before it, for a downgrade)."""
     tables = cls.tenant_data_tables(metadata)
     direct = {t.name for t in tables if "organization_id" in t.c}
     plan = []
@@ -84,11 +87,15 @@ def policy_plan(metadata: MetaData) -> list[dict]:
             using = f"EXISTS (SELECT 1 FROM {q(parent)} p WHERE p.{q(fk.column.name)} = {q(t.name)}.{q(fk.parent.name)})"
         if kind == "CONTROL":
             using = f"({using}) OR {PLATFORM_EXPR}"
+        if system:
+            using = f"({using}) OR {SYSTEM_EXPR}"
         plan.append({"table": t.name, "kind": kind, "using": using, "direct": t.name in direct})
     if "organizations" in metadata.tables:
         # a tenant sees its own organization row; the platform sees them all
-        plan.append({"table": "organizations", "kind": "CONTROL",
-                     "using": f"({TENANT_EXPR.replace('organization_id', 'id')}) OR {PLATFORM_EXPR}", "direct": True})
+        using = f"({TENANT_EXPR.replace('organization_id', 'id')}) OR {PLATFORM_EXPR}"
+        if system:
+            using = f"({using}) OR {SYSTEM_EXPR}"
+        plan.append({"table": "organizations", "kind": "CONTROL", "using": using, "direct": True})
     return plan
 
 

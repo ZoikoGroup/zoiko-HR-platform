@@ -37,7 +37,13 @@ documents_router = APIRouter(prefix="/hr/generated-documents", tags=["Generated 
 ess_router = APIRouter(prefix="/hr/me/generated-documents", tags=["Generated documents (self-service)"])
 entities_router = APIRouter(prefix="/hr", tags=["Legal entities"])
 distributions_router = APIRouter(prefix="/hr/policy-distributions", tags=["Policy distributions"])
-public_router = APIRouter(prefix="/public/documents", tags=["Public documents"])
+def _public_link_request() -> None:
+    """M5: nobody is signed in on these links; the single-use token (or the verification hash) decides what is read."""
+    from app.core.privacy import context as privacy_ctx
+    privacy_ctx.request_as_system(reason="public document link: the token, not an organization, decides access")
+
+
+public_router = APIRouter(prefix="/public/documents", tags=["Public documents"], dependencies=[Depends(_public_link_request)])
 
 MAX_PER_PAGE = 200
 logger = logging.getLogger("zoiko.doc_templates.public_signing")

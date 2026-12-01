@@ -16,6 +16,7 @@ from sqlalchemy import and_, cast, extract, func, Integer, or_, text
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import Base
+from app.core.privacy import context as privacy_ctx
 from app.modules.integrations.events import emit_event
 
 logger = logging.getLogger("zoiko.employee.service")
@@ -421,6 +422,7 @@ def _consume_action_token(db: Session, raw_token: str, purpose) -> Optional[dict
     return {"email": row[0], "organization_id": row[1]}
 
 
+@privacy_ctx.system_function(reason="an e-mailed link: the account its one-time token was issued for")
 def validate_action_token(db: Session, raw_token: str, purpose) -> Optional[dict]:
     """Read-only validity check for the GET page. Returns a render context or
     None for EVERY invalid state (unknown, used, expired, wrong purpose) so the
@@ -460,6 +462,7 @@ def validate_action_token(db: Session, raw_token: str, purpose) -> Optional[dict
     }
 
 
+@privacy_ctx.system_function(reason="an e-mailed link: the account its one-time token was issued for")
 def complete_action_token(db: Session, raw_token: str, purpose, new_password: str) -> dict:
     """Consume the token and set the new password in ONE transaction. Consuming
     first and only then mutating the employee means any failure rolls the used_at
@@ -525,6 +528,7 @@ def begin_email_verification(db: Session, employee: Employee) -> None:
     )
 
 
+@privacy_ctx.system_function(reason="an e-mailed link: the account its one-time token was issued for")
 def verify_email(db: Session, raw_token: str) -> dict:
     """Consumes a confirmation link: the address is now confirmed and the person may sign in."""
     consumed = _consume_action_token(db, raw_token, SecurityActionPurpose.VERIFY_EMAIL)
@@ -539,6 +543,7 @@ def verify_email(db: Session, raw_token: str) -> dict:
     return {"message": "Your email address is confirmed. You can now sign in.", "email": employee.email}
 
 
+@privacy_ctx.system_function(reason="verification e-mail: the accounts this address holds")
 def resend_email_verification(db: Session, email: str) -> dict:
     """Sends a fresh confirmation link to an account that is still unconfirmed. The answer is the same for an unknown
     address, an already-confirmed one and an unconfirmed one, so it cannot be used to find out who has an account."""
@@ -582,12 +587,16 @@ def login_employee(db: Session, data: LoginRequest) -> dict:
         return support_login.sign_in(db, str(data.email), data.password)      # temporary read-only support sign-in
     _require_real_sign_in_address(str(data.email))
 
-    matches = identity.password_matches(db, data.email, data.password)
-    if getattr(data, "organization_id", None) is not None or getattr(data, "organization_code", None):
-        matches = identity.narrow_to_organization(db, matches, data.organization_id, data.organization_code)
-    employee, choices = identity.resolve_sign_in(db, matches)
-    if employee is None:
-        return identity.selection_response(db, str(data.email), choices)
+    # M5: no organization is known until the address and password are matched - the lookup reads across organizations,
+    # and from the moment ONE account is resolved the request acts as that account (privacy_ctx.identified_as)
+    with privacy_ctx.system_context(reason="sign-in: the accounts this address holds, in any organization"):
+        matches = identity.password_matches(db, data.email, data.password)
+        if getattr(data, "organization_id", None) is not None or getattr(data, "organization_code", None):
+            matches = identity.narrow_to_organization(db, matches, data.organization_id, data.organization_code)
+        employee, choices = identity.resolve_sign_in(db, matches)
+        if employee is None:
+            return identity.selection_response(db, str(data.email), choices)
+    privacy_ctx.identified_as(employee)
     return issue_login(db, employee, mfa_code=getattr(data, "mfa_code", None))
 
 
@@ -595,7 +604,9 @@ def login_selected_organization(db: Session, selection_token: str, organization_
                                 mfa_code: Optional[str] = None) -> dict:
     """Second step of a sign-in whose address has accounts in several organizations: tokens for the ONE account chosen.
     Every rule of a normal sign-in still applies (issue_login), including the platform second factor."""
-    employee = identity.account_from_selection(db, selection_token, organization_id)
+    with privacy_ctx.system_context(reason="sign-in: the account chosen from this address's organizations"):
+        employee = identity.account_from_selection(db, selection_token, organization_id)
+    privacy_ctx.identified_as(employee)
     result = issue_login(db, employee, mfa_code=mfa_code)          # MFA_REQUIRED etc. raise here: the token stays usable
     payload = identity.open_selection(selection_token)
     if not identity.spend_selection(payload["jti"], float(payload["exp"])):
@@ -848,20 +859,23 @@ def register_enterprise(db: Session, data: RegisterRequest) -> dict:
     # fine: this registration gets its own account (own password, role, status). Only a platform account's address is
     # refused, so a platform administrator's sign-in never becomes ambiguous. Checked BEFORE anything is written, so a refusal
     # can never leave an organization behind without its admin.
-    identity.ensure_email_free(db, data.email, None)
-    admin_email = identity.normalize_email(data.email)
-
     from app.core.code_generation import generate_organization_code, generate_uuid, generate_employee_code
 
-    org_code = generate_organization_code(data.organization, db)
-    org_uuid = generate_uuid()
+    # M5: until the organization exists the request has no organization: the address and the codes are checked across
+    # every organization, the organization is created, and from then on the request acts as that new organization.
+    with privacy_ctx.system_context(reason="registration: address and organization codes are unique across organizations"):
+        identity.ensure_email_free(db, data.email, None)
+        admin_email = identity.normalize_email(data.email)
 
-    # Also ensure legacy `code` is set (backward compat)
-    legacy_code = data.organization[:50].upper().replace(" ", "_")
-    suffix = 1
-    while db.query(Organization).filter(Organization.organization_code == legacy_code).execution_options(include_deleted=True).first():
-        legacy_code = f"{data.organization[:45].upper().replace(' ', '_')}_{suffix}"
-        suffix += 1
+        org_code = generate_organization_code(data.organization, db)
+        org_uuid = generate_uuid()
+
+        # Also ensure legacy `code` is set (backward compat)
+        legacy_code = data.organization[:50].upper().replace(" ", "_")
+        suffix = 1
+        while db.query(Organization).filter(Organization.organization_code == legacy_code).execution_options(include_deleted=True).first():
+            legacy_code = f"{data.organization[:45].upper().replace(' ', '_')}_{suffix}"
+            suffix += 1
 
     from app.core.regions import currency_for, country_code as _cc
     _emp_work_country = _cc(data.country)
@@ -887,9 +901,11 @@ def register_enterprise(db: Session, data: RegisterRequest) -> dict:
         registered_email=data.registered_email,
         employee_id_prefix=derive_employee_id_prefix(data.organization),
     )
-    db.add(org)
-    db.commit()
-    db.refresh(org)
+    with privacy_ctx.system_context(reason="registration: the new organization is created before anyone can act for it"):
+        db.add(org)
+        db.commit()
+        db.refresh(org)
+    privacy_ctx.identified_as(organization_id=org.id)
     emit_event(db, "organization.created", {"id": org.id, "name": org.name, "code": org.organization_code}, org.id)
     from app.modules.hr.documents.hooks import on_organization_created   # document categories + automation rules
     on_organization_created(db, org.id)
@@ -940,6 +956,7 @@ def register_enterprise(db: Session, data: RegisterRequest) -> dict:
     db.add(employee)
     db.commit()
     db.refresh(employee)
+    privacy_ctx.identified_as(employee)                # the new organization's first administrator
     if google_proof_valid:
         employee.email_verified = True             # Google has already confirmed this person controls the address
         employee.email_verified_at = datetime.utcnow()
@@ -1024,7 +1041,8 @@ def register_enterprise(db: Session, data: RegisterRequest) -> dict:
     try:
         from app.services.email_service import send_new_organization_created
         from app.config import settings
-        super_admins = db.query(Employee).filter(Employee.role == UserRole.SUPER_ADMIN).all()
+        with privacy_ctx.system_context(reason="registration: the platform administrators to tell"):
+            super_admins = db.query(Employee).filter(Employee.role == UserRole.SUPER_ADMIN).all()
         management_url = (
             f"{settings.FRONTEND_URL.rstrip('/')}/super-admin/organizations/{org.id}"
         )
@@ -1598,6 +1616,7 @@ def archive_organization_user(
     return user
 
 
+@privacy_ctx.system_function(reason="forgot password: the accounts this address holds, in any organization")
 def request_password_reset(db: Session, email: str) -> dict:
     """Public forgot-password flow for any active account (admin or employee).
     Issues a single-use RESET token and emails a link. Always returns the same

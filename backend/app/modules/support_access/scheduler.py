@@ -8,6 +8,8 @@ Mirrors the existing APScheduler pattern; falls back to nothing when APScheduler
 """
 from __future__ import annotations
 
+from app.core.privacy import context as privacy_ctx
+
 import logging
 
 logger = logging.getLogger("zoiko.privacy.support")
@@ -46,7 +48,7 @@ def start_support_scheduler() -> bool:
     if _scheduler is not None and _scheduler.running:
         return True
     _scheduler = BackgroundScheduler()
-    _scheduler.add_job(_maintenance_job, "interval", seconds=INTERVAL_SECONDS, id="support_access_maintenance")
+    _scheduler.add_job(privacy_ctx.scheduled(_maintenance_job, reason="support access expiry across organizations"), "interval", seconds=INTERVAL_SECONDS, id="support_access_maintenance")
     _scheduler.start()
     logger.info("[support] support-access maintenance started (every %ds)", INTERVAL_SECONDS)
     return True

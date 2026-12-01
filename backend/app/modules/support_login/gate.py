@@ -8,6 +8,8 @@ carries a support session (`sls`). It runs before any route, cache or entitlemen
 """
 from __future__ import annotations
 
+from app.core.privacy import context as privacy_ctx
+
 import logging
 from datetime import datetime
 from typing import Optional
@@ -27,6 +29,7 @@ def _session_factory():
     return SessionLocal()
 
 
+@privacy_ctx.system_function(reason="support sign-in gate: runs before the request has a context")
 def check(session_id, organization_id, method: str, path: str) -> Optional[tuple[int, str, str]]:
     """None when the request may go ahead, else (status, error_code, message). Signing out ends the session and answers
     (200, "LOGGED_OUT", ...)."""

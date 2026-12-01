@@ -107,3 +107,21 @@ def test_the_scope_filter_can_be_switched_to_log_or_off_without_a_restart(world,
     monkeypatch.delenv("HR_TENANT_SCOPE_MODE")
     with ctx.tenant_context(1, world.u["a_admin"].id):
         assert world.db.query(Employee).count() == 5
+
+
+def test_M5_only_allow_listed_modules_enter_the_cross_organization_plane():
+    """Every call of the M5 entry points (core/privacy/context.py) is inside an allow-listed module, like
+    unscoped_for_system above: system_context, system_function, scheduled, identified_as, request_as_system."""
+    entry_points = {"system_context", "system_function", "scheduled", "identified_as", "request_as_system"}
+    root = pathlib.Path(__file__).resolve().parents[2] / "app"
+    offenders = []
+    for path in root.rglob("*.py"):
+        rel = ".".join(path.relative_to(root.parent).with_suffix("").parts)
+        if rel == "app.core.privacy.context":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) in entry_points:
+                if not rel.startswith(ts.ALLOWED_SYSTEM_MODULES):
+                    offenders.append(f"{rel}:{node.lineno}")
+    assert offenders == [], offenders

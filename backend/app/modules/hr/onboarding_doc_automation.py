@@ -273,7 +273,8 @@ def dispatch(db, hire, trigger: str) -> None:
         run_safely(db, hire, trigger)
         return
     bind, hire_id = db.get_bind(), hire.id
-    threading.Thread(target=_run_in_thread, args=(bind, hire_id, trigger), name=f"onb-auto-{hire_id}", daemon=True).start()
+    from app.core.privacy.jobs import run_in_thread      # the thread keeps the caller's organization (M5)
+    run_in_thread(_run_in_thread, bind, hire_id, trigger, name=f"onb-auto-{hire_id}")
 
 
 def _run_in_thread(bind, hire_id: int, trigger: str) -> None:

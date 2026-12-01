@@ -12,6 +12,8 @@ Time-based moves (EXPIRED, COMPLETED) are applied lazily whenever a request is r
 """
 from __future__ import annotations
 
+from app.core.privacy import context as privacy_ctx
+
 import logging
 import secrets
 import string
@@ -469,6 +471,7 @@ def _tokens(db: Session, session: SupportLoginSession, acting: Employee) -> tupl
     return access, refresh
 
 
+@privacy_ctx.system_function(reason="support sign-in: the session its id names")
 def _live_session(db: Session, session_id: int) -> tuple[SupportLoginSession, Employee]:
     session = db.query(SupportLoginSession).filter(SupportLoginSession.id == session_id).first()
     if session is None:
@@ -484,6 +487,7 @@ def _live_session(db: Session, session_id: int) -> tuple[SupportLoginSession, Em
     return session, acting
 
 
+@privacy_ctx.system_function(reason="support sign-in: the session its username names")
 def sign_in(db: Session, username: str, password: str) -> dict:
     username = str(username or "").strip().lower()
     session = db.query(SupportLoginSession).filter(func.lower(SupportLoginSession.username) == username).first()
@@ -500,6 +504,7 @@ def sign_in(db: Session, username: str, password: str) -> dict:
             "employee": _employee_payload(acting), "support_session": True}
 
 
+@privacy_ctx.system_function(reason="support sign-in: the session its refresh token names")
 def refresh(db: Session, payload: dict, refresh_token: str) -> dict:
     session, acting = _live_session(db, int(payload["sls"]))
     access, _ = _tokens(db, session, acting)

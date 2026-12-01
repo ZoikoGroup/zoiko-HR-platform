@@ -118,7 +118,10 @@ def _record_sign_in(request: Request, db: Session, result: dict, method: str = "
             details={"ip": ip, "user_agent": ua, "method": method},
         )
         db.add(audit)
-        db.commit()
+        from app.core.privacy import context as privacy_ctx
+        # the platform's sign-in record has no organization (the platform filter shows it): written as SYSTEM (M5)
+        with privacy_ctx.system_context(reason="sign-in: the platform's record of the sign-in"):
+            db.commit()
     return result
 
 
@@ -230,7 +233,9 @@ def google_callback(request: Request, db: Session = Depends(get_db), code: Optio
     # Google proves the address, not which organization: every usable account for it goes into the one-time ticket, and the
     # exchange either signs in (one account) or asks the person to choose (several), exactly like a password sign-in.
     from app.modules.employee import identity
-    accounts = identity.sign_in_candidates(db, email)
+    from app.core.privacy import context as privacy_ctx
+    with privacy_ctx.system_context(reason="Google sign-in: the accounts for the address Google verified"):
+        accounts = identity.sign_in_candidates(db, email)
     if not accounts:
         # Google confirmed who they are, but they have no account yet: send them to Register with their address filled in
         # (the Register page explains there is no Zoiko HR account for this address yet).
@@ -247,7 +252,8 @@ def google_callback(request: Request, db: Session = Depends(get_db), code: Optio
             employee.email_verified_at = datetime.utcnow()
             changed = True
     if changed:
-        db.commit()
+        with privacy_ctx.system_context(reason="Google sign-in: Google verified the address of each of these accounts"):
+            db.commit()
     return back(google_ticket=google_auth.make_ticket([e.id for e in accounts]))
 
 
@@ -258,13 +264,17 @@ def google_exchange(request: Request, data: GoogleExchangeRequest, db: Session =
     from app.core.exceptions import UnauthorizedException
     from app.modules.employee import google_auth, identity
 
+    from app.core.privacy import context as privacy_ctx
     employee_ids = google_auth.redeem_ticket_accounts(data.ticket)
-    accounts = db.query(Employee).filter(Employee.id.in_(employee_ids)).order_by(Employee.id).all() if employee_ids else []
-    if not accounts:
-        raise UnauthorizedException(google_auth.ERRORS["expired"])
-    employee, choices = identity.resolve_sign_in(db, accounts)
-    if employee is None:
-        return identity.selection_response(db, accounts[0].email, choices)
+    # M5: the ticket names accounts, possibly in several organizations; once ONE is resolved the request acts as it
+    with privacy_ctx.system_context(reason="Google sign-in: the accounts this Google identity holds"):
+        accounts = db.query(Employee).filter(Employee.id.in_(employee_ids)).order_by(Employee.id).all() if employee_ids else []
+        if not accounts:
+            raise UnauthorizedException(google_auth.ERRORS["expired"])
+        employee, choices = identity.resolve_sign_in(db, accounts)
+        if employee is None:
+            return identity.selection_response(db, accounts[0].email, choices)
+    privacy_ctx.identified_as(employee)
     return _record_sign_in(request, db, service.issue_login(db, employee), method="google")
 
 
@@ -371,7 +381,9 @@ def _platform_account(db: Session, email: str, password: str) -> Employee:
     from app.core.privacy import mfa
     # platform accounts only (organization_id IS NULL): the same address may also have organization accounts
     from app.modules.employee import identity
-    employee = identity.account_in_organization(db, email, None)
+    from app.core.privacy import context as privacy_ctx
+    with privacy_ctx.system_context(reason="platform second factor: the platform account for these credentials"):
+        employee = identity.account_in_organization(db, email, None)
     if not employee or not verify_password(password, employee.hashed_password) or not mfa.is_platform(employee) or not employee.is_active:
         raise UnauthorizedException("Invalid email or password.")
     return employee
@@ -450,7 +462,13 @@ def refresh_token(data: RefreshRequest, db: Session = Depends(get_db)):
         from app.modules.support_login import service as support_login
         return support_login.refresh(db, payload, data.refresh_token)
 
-    employee = db.query(Employee).filter(Employee.id == payload["id"]).first()
+    from app.core.privacy import context as privacy_ctx
+    # M5: a refresh token carries no organization the request context trusts yet: find the ONE account it names, then
+    # act as that account for the rest of the request
+    with privacy_ctx.system_context(reason="token refresh: the account the signed refresh token names"):
+        employee = db.query(Employee).filter(Employee.id == payload["id"]).first()
+    if employee is not None:
+        privacy_ctx.identified_as(employee)
     # The refresh token names ONE account: its id, address and organization must all still be that account's (an address
     # can have an account in several organizations, so the id alone is not trusted to mean the same person-in-organization).
     if employee is not None and (

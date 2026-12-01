@@ -385,6 +385,8 @@ from app.core.privacy.middleware import PrivacyContextMiddleware  # noqa: E402
 app.add_middleware(PrivacyContextMiddleware)
 from app.core.privacy import tenant_scope as _tenant_scope  # noqa: E402
 _tenant_scope.install()          # every tenant-plane query is limited to the caller's organization by the session itself
+from app.core.privacy import db_tenant as _db_tenant  # noqa: E402
+_db_tenant.install()             # M5: every PostgreSQL transaction says which organization it acts for (row-level security)
 # Repeated reads of settings/templates/plan rows inside one GET request hit the database once (app/core/request_read_cache.py).
 # Installed after the tenant scope so the cached statement is the final, tenant-limited one.
 from app.core import request_read_cache as _read_cache  # noqa: E402
