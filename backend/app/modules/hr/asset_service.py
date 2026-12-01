@@ -787,6 +787,86 @@ def ensure_category(db: Session, organization_id: Optional[int], name) -> Option
     return label
 
 
+# ── the organisation's own asset types (beyond the common ones the Add Asset form lists) ────────────────────────────
+CUSTOM_TYPES_KEY = "custom_asset_types"
+CUSTOM_TYPES_MAX = 200
+
+
+def _clean_label(value, limit: int) -> str:
+    # plain text, spaces tidied (never HTML-escaped: "Access & ID" must stay as typed; the pages escape on output)
+    return " ".join(str(value or "").replace("<", "").replace(">", "").split())[:limit]
+
+
+def get_custom_asset_types(db: Session, organization_id: int) -> list[dict]:
+    """[{name, category, prefix}] the organisation added (Assets › Asset types), sorted by name. Stored as JSON in the
+    organisation's own asset_settings row; a missing or unreadable value is an empty list."""
+    import json
+    row = (db.query(AssetSetting)
+             .filter(AssetSetting.organization_id == organization_id, AssetSetting.setting_key == CUSTOM_TYPES_KEY)
+             .first())
+    if row is None or not row.setting_value:
+        return []
+    try:
+        items = json.loads(row.setting_value)
+    except (TypeError, ValueError):
+        logger.warning("asset types of org %s are not valid JSON", organization_id)
+        return []
+    out = [{"name": _clean_label(t.get("name"), 100), "category": _clean_label(t.get("category"), 100) or None,
+            "prefix": _clean_prefix(t.get("prefix"), t.get("name"))}
+           for t in items if isinstance(t, dict) and _clean_label(t.get("name"), 100)]
+    return sorted(out, key=lambda t: t["name"].lower())
+
+
+def _clean_prefix(prefix, name) -> str:
+    import re as _re
+    clean = _re.sub(r"[^A-Za-z0-9]", "", str(prefix or "")).upper()[:6]
+    if not clean:
+        clean = _re.sub(r"[^A-Za-z0-9]", "", str(name or "")).upper()[:3]
+    return clean or "AST"
+
+
+def _save_custom_asset_types(db: Session, organization_id: int, items: list[dict], updated_by: Optional[int]) -> None:
+    import json
+    value = json.dumps(items, ensure_ascii=False)
+    row = (db.query(AssetSetting)
+             .filter(AssetSetting.organization_id == organization_id, AssetSetting.setting_key == CUSTOM_TYPES_KEY)
+             .first())
+    if row is None:
+        db.add(AssetSetting(setting_key=CUSTOM_TYPES_KEY, setting_value=value, organization_id=organization_id,
+                            updated_by=updated_by))
+    else:
+        row.setting_value, row.updated_by = value, updated_by
+
+
+def add_custom_asset_type(db: Session, organization_id: int, *, name, category=None, prefix=None,
+                          updated_by: Optional[int] = None) -> dict:
+    """Add (or update, when the name already exists, case ignored) one of the organisation's asset types. Its category
+    joins the organisation's category list."""
+    label = _clean_label(name, 100)
+    if len(label) < 2:
+        raise BadRequestException("Give the asset type a name of at least 2 characters.")
+    items = get_custom_asset_types(db, organization_id)
+    others = [t for t in items if t["name"].lower() != label.lower()]
+    if len(others) >= CUSTOM_TYPES_MAX:
+        raise BadRequestException(f"An organisation can keep up to {CUSTOM_TYPES_MAX} asset types of its own.")
+    cat = ensure_category(db, organization_id, category) if _clean_label(category, 100) else None
+    entry = {"name": label, "category": cat, "prefix": _clean_prefix(prefix, label)}
+    _save_custom_asset_types(db, organization_id, sorted(others + [entry], key=lambda t: t["name"].lower()), updated_by)
+    db.commit()
+    return entry
+
+
+def remove_custom_asset_type(db: Session, organization_id: int, name, updated_by: Optional[int] = None) -> None:
+    """Remove one of the organisation's asset types from the list. Assets already made with that name keep it."""
+    label = _clean_label(name, 100).lower()
+    items = get_custom_asset_types(db, organization_id)
+    kept = [t for t in items if t["name"].lower() != label]
+    if len(kept) == len(items):
+        raise NotFoundException("Asset type")
+    _save_custom_asset_types(db, organization_id, kept, updated_by)
+    db.commit()
+
+
 def next_asset_tag(db: Session, organization_id: int, prefix: str) -> str:
     """The next free tag for a prefix in this organisation: LAP -> LAP-0001, then LAP-0002 ... (one past the highest
     number already used with that prefix)."""

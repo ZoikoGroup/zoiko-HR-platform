@@ -924,7 +924,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Manage your organization's assets and assign them to employees · Return to the organization · Create and optionally assign to an employee · A serial number is generated automatically from the asset tag. · Assign to Employee · Too many assets were added in a short time. Wait a few minutes and save again. · Filter by status · A new category is added to your organisation's list when the asset is saved. · Suggest the next free tag · Choose the asset first · Names are unique within your organization · Use Assign to give it to someone. · Condition on return · Name and asset tag are required. · Purchase date cannot be in the future. · Give a reason for the return. · A category needs a name."
+   "about": "Manage your organization's assets and assign them to employees · Where your assets are · Every asset by status. Pick one to filter the inventory. · Return to the organization · Condition and notes · Laptops, phones, ID cards, furniture: anything your people use. Types not in the list can be added too. · Create and optionally assign to an employee · A serial number is generated automatically from the asset tag. · Assign to Employee · Too many assets were added in a short time. Wait a few minutes and save again. · Categories set up · Added in 30 days · Filter by status · Pick a type from the list, type your own, or add a new type. · Leave it available, or hand it to someone now."
   },
   {
    "section": "PRODUCTS",
@@ -938,7 +938,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Review and manage employee asset requests · Assign & fulfill"
+   "about": "Review and manage employee asset requests · Waiting for you · Ready to hand over · Filter by status · When employees ask for equipment, their requests arrive here for you to approve and fulfil. · Assign & fulfill"
   },
   {
    "section": "PRODUCTS",
