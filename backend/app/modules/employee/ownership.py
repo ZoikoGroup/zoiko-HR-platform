@@ -28,6 +28,37 @@ WORKING_STATUSES = frozenset({
 
 ADMIN_ONLY_MESSAGE = "Only an organization admin or HR admin can do this."
 
+# ── offboarded people are never offered for anything new ─────────────────────────────────────────────────────────────
+# Someone is offboarded once their exit is approved (they are serving their last days; access may already be stopped)
+# and, after the last working day, by their status (resigned / terminated, outside WORKING_STATUSES). A rehired person
+# with an old finished exit is a working employee again, so only approved, unfinished exits count here.
+DEPARTING_CASE_STATUSES = ("approved",)
+LEAVING_MESSAGE = "{name} is leaving the organization (their exit is approved), so nothing new can be given to them."
+
+
+def departing_employee_ids(db: Session, organization_id: Optional[int] = None):
+    """A query of the ids of people whose exit is approved and not finished yet (usable in .in_())."""
+    from app.modules.hr.offboarding.models import OffboardingCase
+    q = db.query(OffboardingCase.employee_id).filter(OffboardingCase.status.in_(DEPARTING_CASE_STATUSES))
+    if organization_id is not None:
+        q = q.filter(OffboardingCase.organization_id == organization_id)
+    return q
+
+
+def is_departing(db: Session, employee) -> bool:
+    from app.modules.hr.offboarding.models import OffboardingCase
+    if employee is None or getattr(employee, "id", None) is None:
+        return False
+    return db.query(OffboardingCase.id).filter(OffboardingCase.employee_id == employee.id,
+                                               OffboardingCase.status.in_(DEPARTING_CASE_STATUSES)).first() is not None
+
+
+def selectable_employee_criteria(db: Session, organization_id: Optional[int] = None) -> list:
+    """SQL criteria for the people a picker may offer: still working here and not leaving (an approved exit). Use it for
+    every list someone is chosen from (assign, enroll, share, review, report to ...)."""
+    return [Employee.status.in_(list(WORKING_STATUSES)),
+            ~Employee.id.in_(departing_employee_ids(db, organization_id))]
+
 
 def _role(user) -> Optional[UserRole]:
     role = getattr(user, "role", None)
@@ -61,6 +92,9 @@ def get_org_employee_or_404(db: Session, organization_id: Optional[int], employe
         raise NotFoundException("Employee", employee_id)
     if active_only and _status(employee) not in WORKING_STATUSES:
         raise NotFoundException("Employee", employee_id)
+    if active_only and is_departing(db, employee):
+        from app.core.exceptions import ZoikoException
+        raise ZoikoException(409, "EMPLOYEE_LEAVING", LEAVING_MESSAGE.format(name=getattr(employee, "full_name", None) or "This person"))
     return employee
 
 

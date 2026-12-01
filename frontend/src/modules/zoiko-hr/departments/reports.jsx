@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import DepartmentLayout, { useDepartmentData } from "./DepartmentLayout";
 import { formatOrgMoney } from "../../../utils/money";
+import KpiBox from "../../../components/ui/KpiBox";
+import { KPI_CARD, kpiTheme } from "../../../components/ui/kpiTheme";
 // budgets and spend, in the organization's currency
 const formatNumber = (n) => formatOrgMoney(n == null || !Number.isFinite(Number(n)) ? 0 : Number(n));
 
@@ -257,68 +259,15 @@ export default function DepartmentReports() {
     >
       {/* Executive Financial KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        {/* Total Budget */}
-        <div className="bg-white rounded-2xl border border-gray-200/90 p-5 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">
-            <span>Allocated Envelope</span>
-            <span className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600">
-              <CircleDollarSign size={16} />
-            </span>
-          </div>
-          <p className="text-2xl font-bold text-gray-900 tracking-tight">
-            {formatNumber(stats.totalBudget)}
-          </p>
-          <p className="text-xs text-gray-500 mt-1">
-            Across {stats.totalUnits} organizational units
-          </p>
-        </div>
-
-        {/* Total Spent */}
-        <div className="bg-white rounded-2xl border border-gray-200/90 p-5 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">
-            <span>Expenditure to Date</span>
-            <span className="p-1.5 rounded-lg bg-blue-50 text-blue-600">
-              <TrendingUp size={16} />
-            </span>
-          </div>
-          <p className="text-2xl font-bold text-gray-900 tracking-tight">
-            {formatNumber(stats.totalSpent)}
-          </p>
-          <p className="text-xs text-gray-500 mt-1">
-            {stats.orgUtilPct}% of total allocation consumed
-          </p>
-        </div>
-
-        {/* Net Variance */}
-        <div className="bg-white rounded-2xl border border-gray-200/90 p-5 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">
-            <span>Net Budget Variance</span>
-            <span
-              className={`p-1.5 rounded-lg ${
-                stats.netVariance >= 0
-                  ? "bg-emerald-50 text-emerald-600"
-                  : "bg-red-50 text-red-600"
-              }`}
-            >
-              <PieChart size={16} />
-            </span>
-          </div>
-          <p
-            className={`text-2xl font-bold tracking-tight ${
-              stats.netVariance >= 0 ? "text-emerald-700" : "text-red-700"
-            }`}
-          >
-            {formatNumber(stats.netVariance)}
-          </p>
-          <p className="text-xs text-gray-500 mt-1">
-            {stats.netVariance >= 0
-              ? "Surplus remaining available"
-              : "Deficit (Expenditure over allocated cap)"}
-          </p>
-        </div>
+        <KpiBox tone="green" icon={CircleDollarSign} label="Allocated Envelope" value={formatNumber(stats.totalBudget)}
+          hint={`Across ${stats.totalUnits} organizational units`} />
+        <KpiBox tone="blue" icon={TrendingUp} label="Expenditure to Date" value={formatNumber(stats.totalSpent)}
+          hint={`${stats.orgUtilPct}% of total allocation consumed`} />
+        <KpiBox tone={stats.netVariance >= 0 ? "green" : "red"} icon={PieChart} label="Net Budget Variance" value={formatNumber(stats.netVariance)}
+          hint={stats.netVariance >= 0 ? "Surplus remaining available" : "Deficit (Expenditure over allocated cap)"} />
 
         {/* Utilization Rate */}
-        <div className="bg-white rounded-2xl border border-gray-200/90 p-5 shadow-2xs">
+        <div data-kpi="" className={`${KPI_CARD} ${kpiTheme(stats.orgUtilPct > 100 ? "red" : stats.orgUtilPct >= 80 ? "amber" : "green").card}`}>
           <div className="flex items-center justify-between text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">
             <span>Budget Utilization</span>
             <span

@@ -132,7 +132,8 @@ export default function Employees() {
   const asList = (v) => (Array.isArray(v) ? v : v?.items || v?.data || []);
   const deptList = asList(useQuery({ queryKey: keys.hr.departments(), queryFn: ({ signal }) => getDepartments({ signal }), staleTime: 5 * 60_000 }).data);
   const desigList = asList(useQuery({ queryKey: keys.hr.designations(), queryFn: ({ signal }) => getDesignations({ signal }), staleTime: 5 * 60_000 }).data);
-  const managerList = useQuery({ queryKey: keys.hr.employees.list({ per_page: 200 }), queryFn: ({ signal }) => getEmployees({ per_page: 200 }, { signal }) }).data?.items || [];
+  // the reporting-manager picker: offboarded people (left, or exit approved) are never offered
+  const managerList = useQuery({ queryKey: keys.hr.employees.list({ per_page: 200, selectable: true }), queryFn: ({ signal }) => getEmployees({ per_page: 200, selectable: true }, { signal }) }).data?.items || [];
   const employees = listQuery.data?.items || [];
   const total = listQuery.data?.total || 0;
   const loading = listQuery.isPending;

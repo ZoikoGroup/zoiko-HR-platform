@@ -1,0 +1,829 @@
+"""Recruitment › Settings › "Your offer letter": an organisation's own offer letter, made from a sample it uploads.
+
+1. Upload: a Word (.docx) or PDF sample letter, usually one already sent to someone (real name, address, dates, pay).
+2. Details found: the sample's details are detected (the name after "Dear", the recipient block, dates, the role, pay amounts,
+   the company's own name, and lines the letterhead already prints) and a fill-in field is suggested for each. A person
+   confirms or changes each one, and may add their own ("replace this text with that field"). Nothing is guessed silently:
+   only what is confirmed becomes a fill-in field, everything else stays exactly as written.
+3. Preview: the letter on the organisation's letterhead with each fill-in spot shown.
+4. Use this letter: from then on every offer letter (all offer types, HR-HIR-011/012/014/015/016) is generated from it,
+   filled from the offer and the candidate. "Stop using" returns to the standard letter. Letters already sent never change.
+
+Stored in one organization_configs row (CONFIG_KEY): {"draft": {...}, "active": {...}}. The original file is kept in the
+document store. Every value is plain text; the renderer escapes on output.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import re
+import uuid
+from datetime import datetime
+from typing import Optional
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.core.dependencies import get_current_user
+from app.database import get_db
+from app.modules.doc_templates import access
+
+logger = logging.getLogger("zoiko.recruitment.offer_template")
+
+router = APIRouter(prefix="/hr/recruitment/offer-letter-template", tags=["Offer letter template"])
+
+CONFIG_KEY = "recruitment.custom_offer_letter"
+# the offer letters an organisation's own letter replaces (amendment, withdrawal and acceptance keep the standard wording)
+LETTER_IDS = ("HR-HIR-011", "HR-HIR-012", "HR-HIR-014", "HR-HIR-015", "HR-HIR-016")
+MAX_BYTES = 10 * 1024 * 1024
+MAX_MAPPINGS = 80
+REMOVE = "__remove__"                    # a mapping that drops the text (it is printed by the letterhead already)
+
+# the fields an offer letter can be filled with, grouped as the person choosing sees them
+FIELD_GROUPS = [
+    ("Candidate", ["candidate.full_name", "candidate.first_name", "candidate.postal_address", "candidate.email"]),
+    ("Offer", ["employment.position_title", "employment.start_date", "employment.pay_summary", "offer.pay_amount",
+               "offer.currency", "offer.pay_period_label", "employment.employment_type_label", "employment.work_location",
+               "offer.work_arrangement_label", "employment.department", "employment.manager_name", "offer.probation_months",
+               "offer.hours_per_week", "offer.internship_end_date", "offer.contract_end_date", "offer.benefits_summary",
+               "offer.reference", "offer.response_deadline"]),
+    ("Letter", ["document.date", "document.number"]),
+    ("Company", ["employer.legal_name", "employer.trading_name", "employer.registered_address", "employer.signatory_name",
+                 "employer.signatory_title", "employer.hr_contact_name", "employer.hr_contact_email"]),
+]
+FIELD_KEYS = {k for _g, keys in FIELD_GROUPS for k in keys}
+
+
+# ── storage ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+def _row(db, organization_id: int):
+    from app.modules.hr.models import OrganizationConfig
+    return (db.query(OrganizationConfig)
+              .filter(OrganizationConfig.organization_id == organization_id, OrganizationConfig.key == CONFIG_KEY).first())
+
+
+def _load(db, organization_id: int) -> dict:
+    row = _row(db, organization_id)
+    if row is None or not row.value:
+        return {}
+    try:
+        data = json.loads(row.value)
+        return data if isinstance(data, dict) else {}
+    except (TypeError, ValueError):
+        logger.warning("offer letter template of org %s is not valid JSON", organization_id)
+        return {}
+
+
+def _save(db, organization_id: int, data: dict) -> None:
+    from app.modules.hr.models import OrganizationConfig
+    row = _row(db, organization_id)
+    value = json.dumps(data, ensure_ascii=False, default=str)
+    if row is None:
+        db.add(OrganizationConfig(organization_id=organization_id, key=CONFIG_KEY, value=value, category="recruitment",
+                                  description="The organisation's own offer letter (Recruitment settings)"))
+    else:
+        row.value = value
+    db.commit()
+
+
+# ── used when a letter is generated ──────────────────────────────────────────────────────────────────────────────────
+def active_template(db, organization_id: Optional[int]) -> Optional[dict]:
+    if not organization_id:
+        return None
+    active = _load(db, organization_id).get("active")
+    return active if isinstance(active, dict) and active.get("blocks") else None
+
+
+def blocks_for(db, organization_id: Optional[int], canonical_id: Optional[str]) -> Optional[list]:
+    """The organisation's own offer letter blocks for this letter type, or None (the standard letter is used)."""
+    if canonical_id not in LETTER_IDS:
+        return None
+    try:
+        active = active_template(db, organization_id)
+    except Exception:
+        logger.warning("offer letter template of org %s could not be read", organization_id, exc_info=True)
+        return None
+    if not active:
+        return None
+    blocks = json.loads(json.dumps(active["blocks"]))
+    return apply_mapping(blocks, completed_mappings([], _texts(blocks)))
+
+
+def tokens_in(blocks: list) -> list[str]:
+    seen: list[str] = []
+    for text in _texts(blocks):
+        for m in re.finditer(r"\{\{\s*([a-z_]+\.[a-z_]+)\s*\}\}", text or ""):
+            if m.group(1) not in seen:
+                seen.append(m.group(1))
+    return seen
+
+
+def _texts(blocks: list):
+    for b in blocks or []:
+        t = b.get("type")
+        if t in ("paragraph", "heading") and isinstance(b.get("text"), str):
+            yield b["text"]
+        elif t == "list":
+            for i in b.get("items") or []:
+                if isinstance(i, str):
+                    yield i
+        elif t == "table":
+            for c in b.get("columns") or []:
+                yield c
+            for r in b.get("rows") or []:
+                for c in r:
+                    if isinstance(c, str):
+                        yield c
+
+
+# ── reading the sample ───────────────────────────────────────────────────────────────────────────────────────────────
+def _clean(text: str) -> str:
+    return re.sub(r"[ \t]+", " ", str(text or "").replace("**", "")).strip()
+
+
+def _blocks_from_docx(data: bytes) -> tuple[list, list]:
+    from app.modules.hr import docx_import
+    try:
+        out = docx_import.convert(data)
+    except Exception:
+        raise HTTPException(422, "The Word file could not be read. Save it again as .docx and upload it.")
+    blocks = []
+    for b in out["blocks"]:
+        b = {k: v for k, v in b.items() if k in ("type", "text", "level", "items", "style", "columns", "rows")}
+        if b["type"] in ("paragraph", "heading"):
+            b["text"] = _clean(b.get("text"))
+            b.pop("style", None) if b["type"] == "heading" else None
+        elif b["type"] == "list":
+            b["items"] = [_clean(i) for i in b.get("items") or []]
+            b["style"] = b.get("style") if b.get("style") in ("bullet", "number") else "bullet"
+        elif b["type"] == "table":
+            b["columns"] = [_clean(c) for c in b.get("columns") or []]
+            b["rows"] = [[_clean(c) for c in r] for r in b.get("rows") or []]
+        blocks.append(b)
+    warnings = [w for w in out.get("warnings") or [] if "Placeholder" not in w]
+    return blocks, warnings
+
+
+def _blocks_from_pdf(data: bytes) -> tuple[list, list]:
+    from app.modules.hr import docs_setup
+    notes: list = []
+    try:
+        chunks = docs_setup._pdf_chunks(data, lambda code, msg: notes.append(msg))
+    except Exception:
+        raise HTTPException(422, "The PDF could not be read. Upload the letter as a Word (.docx) file instead.")
+    blocks = [{"type": "paragraph", "text": _clean(c["text"])} for c in chunks if _clean(c.get("text"))]
+    if not blocks:
+        raise HTTPException(422, "No text was found in the PDF (a scanned image). Upload the letter as a Word (.docx) file.")
+    notes.append("A PDF keeps the words but not the layout (headings, lists, tables). A Word file keeps more of it.")
+    return blocks, notes
+
+
+IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def _is_image(name: str, data: bytes) -> bool:
+    head = data[:12]
+    return (name.endswith(IMAGE_TYPES) or head.startswith(bytes([0x89, 0x50, 0x4E, 0x47])) or head.startswith(bytes([0xFF, 0xD8]))
+            or head[8:12] == b"WEBP")
+
+
+def _blocks_from_image(data: bytes) -> tuple[list, list]:
+    """A photo or screenshot of a letter: its words are read with OCR (layout is not kept)."""
+    from app.modules.hr import docs_setup
+    try:
+        text = docs_setup.ocr_image(data)
+    except RuntimeError:
+        raise HTTPException(422, "Pictures cannot be read on this server (text recognition is not installed). "
+                                 "Upload the letter as a Word (.docx) or PDF file.")
+    except Exception:
+        raise HTTPException(422, "The picture could not be read. Upload the letter as a Word (.docx) or PDF file.")
+    blocks = [{"type": "paragraph", "text": _clean(t)} for t in docs_setup._pdf_paragraphs(text) if _clean(t)]
+    if len(" ".join(b["text"] for b in blocks)) < 40:
+        raise HTTPException(422, "Too little text could be read from the picture. Upload a clearer picture, or the "
+                                 "letter as a Word (.docx) or PDF file.")
+    return blocks, ["The words were read from a picture. Check them in the preview: text recognition can misread "
+                    "some characters, and headings, lists and tables are not kept. A Word file keeps more of the layout."]
+
+
+def _org_names(db, organization_id: int) -> list[str]:
+    names = []
+    try:
+        from app.modules.hr import company_profile as CP
+        p = CP.get_profile(db, organization_id)
+        names += [p.get("legal_name"), p.get("short_name")]
+    except Exception:
+        pass
+    from app.modules.hr.models import Organization
+    org = db.get(Organization, organization_id)
+    if org is not None:
+        names += [getattr(org, "organization_name", None), getattr(org, "display_name", None)]
+    out = []
+    for n in names:
+        n = _clean(n)
+        if len(n) >= 3 and n.lower() not in [o.lower() for o in out]:
+            out.append(n)
+    return sorted(out, key=len, reverse=True)
+
+
+_MONTHS = r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+_DATE = re.compile(rf"\b(?:{_MONTHS}\.? \d{{1,2}}(?:st|nd|rd|th)?,? \d{{4}}|\d{{1,2}}(?:st|nd|rd|th)? {_MONTHS}\.?,? \d{{4}}|\d{{1,2}}[/.-]\d{{1,2}}[/.-]\d{{4}}|\d{{4}}-\d{{2}}-\d{{2}})\b", re.I)
+_MONEY = re.compile(r"(?:(?:INR|Rs\.?|₹|USD|US\$|\$|GBP|£|EUR|€|AUD|CAD|AED|SGD)\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:/-|lakhs?|LPA|k))?"
+                    r"(?:\s*(?:per|/|a)\s*(?:month|annum|year|week|day|hour))?)", re.I)
+_ROLE = re.compile(r"\b(?:role|position|post|designation)\s+of\s+(?:an?\s+|the\s+)?(.{3,90}?)(?=\s*(?:[.;]|,\s|\bat\b|\bwith\b|\bin our\b|$))", re.I)
+_DEAR = re.compile(r"^\s*Dear\s+(?:Mr\.?|Ms\.?|Mrs\.?|Miss|Dr\.?)?\s*([^,:\n]{2,60})[,:]?\s*$", re.I)
+_ICON_LINE = re.compile(r"^\s*\S{1,2}\s*\|\s+\S")      # an icon read as one or two characters, then "|"
+_CONTACT = re.compile(r"(?:\+?\d[\d\s()-]{7,}\d|[\w.+-]+@[\w-]+\.[\w.]+|\bwww\.[\w.-]+|https?://\S+)")
+
+
+# a template's own fill-in spots: [Job Title], {{ Candidate Name }}, «Address», <<Start Date>>
+PLACEHOLDER = _PLACEHOLDER = re.compile(r"\[([^\[\]\n]{2,60})\]|\{\{\s*([^{}\n]{2,60}?)\s*\}\}|«([^»\n]{2,60})»|<<([^<>\n]{2,60})>>")
+# a placeholder's label → the detail that fills it (first match wins: the specific before the general)
+_LABEL_FIELDS = [
+    (("first name", "given name"), "candidate.first_name"),
+    (("full name", "candidate name", "employee name", "name of candidate", "name of employee", "candidate full"), "candidate.full_name"),
+    (("address",), "candidate.postal_address"),
+    (("e-mail", "email"), "candidate.email"),
+    (("job title", "designation", "position", "role", "job role"), "employment.position_title"),
+    (("start date", "joining", "date of joining", "commencement", "date of start"), "employment.start_date"),
+    (("date of issue", "issue date", "offer date", "letter date", "date of offer", "date of letter"), "document.date"),
+    (("deadline", "accept by", "respond by", "response", "expiry", "valid until"), "offer.response_deadline"),
+    (("manager", "reporting", "reports to", "supervisor"), "employment.manager_name"),
+    (("location", "office", "work place", "workplace", "city"), "employment.work_location"),
+    (("salary", "amount", "ctc", "compensation", "stipend", "remuneration", "pay"), "employment.pay_summary"),
+    (("department", "team", "division"), "employment.department"),
+    (("employment type", "type of employment", "contract type"), "employment.employment_type_label"),
+    (("probation",), "offer.probation_months"),
+    (("hours",), "offer.hours_per_week"),
+    (("benefit",), "offer.benefits_summary"),
+    (("recruiter", "hr contact", "hr name", "hr manager", "contact person"), "employer.hr_contact_name"),
+    (("signatory", "signed by", "authorised", "authorized", "signer"), "employer.signatory_name"),
+    (("legal entity", "company name", "entity name", "employer name", "organisation name", "organization name", "company"), "employer.legal_name"),
+    (("reference", "ref no", "ref."), "offer.reference"),
+    (("title",), "employer.signatory_title"),
+    (("date",), "document.date"),
+    (("name",), "candidate.full_name"),
+]
+
+
+def field_for_label(label: str, before: str = "") -> str:
+    """The detail a placeholder's label asks for ("" when it is not clear: the person chooses)."""
+    low = " ".join(str(label or "").lower().replace("_", " ").split())
+    if "date" in low and re.search(r"\b(by|before|until)\s*$", (before or "").lower()):
+        return "offer.response_deadline"            # "… return it by [Date]"
+    for keys, field in _LABEL_FIELDS:
+        if any(k in low for k in keys):
+            return field
+    return ""
+
+
+BLANK = "__blank__"          # a placeholder whose label names no detail: it is removed from the letter
+
+
+def completed_mappings(mappings: list[dict], texts) -> list[dict]:
+    """The confirmed details plus every other placeholder in the template (not confirmed, or kept as written), each
+    filled from the detail its label names or removed: no letter ever prints a placeholder."""
+    out = [m for m in mappings if not (_PLACEHOLDER.fullmatch(str(m.get("text") or "").strip()) and not m.get("field"))]
+    have = {str(m.get("text") or "").strip().lower() for m in out if m.get("field")}
+    for t in texts:
+        for m in _PLACEHOLDER.finditer(t or ""):
+            if m.group(0).lower() in have:
+                continue
+            label = next(g for g in m.groups() if g)
+            out.append({"text": m.group(0), "field": field_for_label(label, (t or "")[: m.start()]) or BLANK, "auto": True})
+            have.add(m.group(0).lower())
+    return out
+
+
+# the example candidate the settings preview is filled with (never a real person)
+EXAMPLE_VALUES = {
+    "candidate.full_name": "Priya Sharma", "candidate.first_name": "Priya", "candidate.email": "priya.sharma@example.com",
+    "candidate.postal_address": "Flat 12B, Lake View Apartments, Banjara Hills, Hyderabad 500034",
+    "employment.position_title": "Data Analyst", "employment.pay_summary": "INR 12,00,000 per year", "offer.pay_amount": "12,00,000",
+    "offer.currency": "INR", "offer.pay_period_label": "per year", "employment.employment_type_label": "Full-time",
+    "employment.work_location": "Hyderabad office", "offer.work_arrangement_label": "Hybrid", "employment.department": "Analytics",
+    "employment.manager_name": "Anita Rao", "offer.probation_months": "6", "offer.hours_per_week": "40",
+    "offer.benefits_summary": "Health insurance and 24 days of paid leave", "offer.reference": "OFR-00042",
+    "employer.hr_contact_name": "Rahul Verma", "employer.hr_contact_email": "hr@example.com",
+    "employer.signatory_name": "Meera Nair", "employer.signatory_title": "Head of People", "document.number": "TA-2026-000042",
+}
+
+
+def example_value(key: str, organization_name: str = "") -> str:
+    from datetime import date, timedelta
+    today = date.today()
+    dates = {"document.date": today, "employment.start_date": today + timedelta(days=30), "offer.response_deadline": today + timedelta(days=7),
+             "offer.internship_end_date": today + timedelta(days=210), "offer.contract_end_date": today + timedelta(days=395)}
+    if key in dates:
+        return f"{dates[key].day} {dates[key].strftime('%B %Y')}"
+    if key in ("employer.legal_name", "employer.trading_name"):
+        return organization_name or "Your Company Ltd"
+    if key == "employer.registered_address":
+        return "Your registered office address"
+    return EXAMPLE_VALUES.get(key, "")
+
+
+def _suggest_date(index: int) -> str:
+    return "document.date" if index == 0 else "employment.start_date"
+
+
+def detect(blocks: list, org_names: list[str], *, keep_design: bool = False) -> list[dict]:
+    """What in the sample looks like a detail of one person's offer, with a suggested field. [{id, text, field, why}]"""
+    found: dict[str, dict] = {}
+
+    def add(text: str, field: str, why: str, *, paragraph_ids: Optional[list] = None):
+        text = _clean(text).strip(" ,;:")
+        if len(text) < 2 or text.lower() in found:
+            return
+        found[text.lower()] = {"id": uuid.uuid4().hex[:10], "text": text, "field": field, "why": why,
+                               **({"paragraphs": paragraph_ids} if paragraph_ids else {})}
+
+    paras = [(i, b.get("text") or "") for i, b in enumerate(blocks) if b.get("type") in ("paragraph", "heading")]
+    texts = list(_texts(blocks))
+    # the template's own placeholders first: each is filled by the detail its label names
+    for t in texts:
+        for m in _PLACEHOLDER.finditer(t or ""):
+            label = next(g for g in m.groups() if g)
+            field = field_for_label(label, (t or "")[: m.start()])
+            add(m.group(0), field, "A placeholder in your template." if field else
+                "A placeholder in your template: choose the detail that fills it, or keep it as written.")
+    # the person's name, from "Dear …"
+    dear_index = None
+    for i, t in paras:
+        m = _DEAR.match(t)
+        if m and not _PLACEHOLDER.search(m.group(1)):
+            name = m.group(1).strip()
+            add(name, "candidate.full_name" if " " in name else "candidate.first_name", "The name after “Dear”.")
+            dear_index = i
+            break
+    # the recipient block: the short lines between the letter's date and the greeting / title
+    first_date_at = next((i for i, t in paras if _DATE.search(t) and len(t) < 60), None)
+    if first_date_at is not None:
+        block = []
+        for i, t in paras:
+            if i <= first_date_at:
+                continue
+            if (dear_index is not None and i >= dear_index) or len(t) > 70 or t.isupper() or t.lower().startswith(("sub", "re:")):
+                break
+            block.append((i, t))
+        if block:
+            name_line = block[0][1]
+            if len(name_line.split()) <= 6 and not any(ch.isdigit() for ch in name_line):
+                add(name_line, "candidate.full_name", "The first line of the recipient block.")
+                block = block[1:]
+            if block:
+                address = ", ".join(t.strip(" ,") for _i, t in block)
+                add(address, "candidate.postal_address", "The recipient's address lines.", paragraph_ids=[i for i, _t in block])
+    # dates: the first one is the letter's date, later ones usually the start date
+    dates = []
+    for t in texts:
+        for m in _DATE.finditer(t):
+            if m.group(0) not in dates:
+                dates.append(m.group(0))
+    for n, d in enumerate(dates):
+        add(d, _suggest_date(n), "The letter's date." if n == 0 else "A date in the letter (often the start date).")
+    # the role
+    for t in texts:
+        m = _ROLE.search(t)
+        if m:
+            add(m.group(1), "employment.position_title", "The words after “role of” / “position of”.")
+            break
+    # pay
+    for t in texts:
+        for m in _MONEY.finditer(t):
+            add(m.group(0), "employment.pay_summary", "An amount of pay.")
+    # the company's own name
+    for name in org_names:
+        if any(name.lower() in (t or "").lower() for t in texts):
+            add(name, "employer.legal_name", "Your company's name.")
+    if keep_design:                                      # the page is kept as it is: nothing is removed from it
+        return list(found.values())[:MAX_MAPPINGS]
+    # the letterhead's own words above the letter's date (a logo read as text, the company name line)
+    if first_date_at is not None:
+        for i, t in paras:
+            if i >= first_date_at:
+                break
+            if len(t) <= 60:
+                add(t, REMOVE, "Above the letter's date: your letterhead prints your logo and name on every page.")
+    # lines the letterhead prints already (phone, e-mail, website, address in a footer)
+    for i, t in paras:
+        if len(t) < 120 and _CONTACT.search(t) and not _DEAR.match(t) and len(_CONTACT.sub("", t).strip()) < 40:
+            add(t, REMOVE, "Contact details: your letterhead prints them on every page.")
+        elif len(t) < 140 and _ICON_LINE.match(t):       # a footer line read from a picture: "9 | 17, 2nd floor, …"
+            add(t, REMOVE, "A footer line with an icon: your letterhead prints your contact details.")
+    return list(found.values())[:MAX_MAPPINGS]
+
+
+# ── applying the mapping ─────────────────────────────────────────────────────────────────────────────────────────────
+def apply_mapping(blocks: list, mappings: list[dict]) -> list:
+    """The sample's blocks with each confirmed text replaced by its {{field}} (or removed). Longest texts first, so a name
+    inside an address line is not replaced before the address line itself."""
+    out = json.loads(json.dumps(blocks))
+    live = [m for m in mappings if m.get("field") and _clean(m.get("text"))]
+    # whole-paragraph mappings (the address block): the first paragraph becomes the field, the rest are dropped
+    drop: set = set()
+    for m in live:
+        ids = [i for i in (m.get("paragraphs") or []) if isinstance(i, int) and 0 <= i < len(out)]
+        if ids:
+            if m["field"] != REMOVE:
+                out[ids[0]] = {"type": "paragraph", "text": "{{" + m["field"] + "}}"}
+                drop |= set(ids[1:])
+            else:
+                drop |= set(ids)
+    inline = sorted([m for m in live if not m.get("paragraphs")], key=lambda m: len(_clean(m["text"])), reverse=True)
+
+    def sub(text: str) -> Optional[str]:
+        if not isinstance(text, str):
+            return text
+        for m in inline:
+            needle = _clean(m["text"])
+            if m["field"] == BLANK:
+                text = re.sub(re.escape(needle), "", text, flags=re.I)
+                continue
+            if m["field"] == REMOVE:
+                if _clean(text) == needle:
+                    return None
+                continue
+            text = re.sub(re.escape(needle), "{{" + m["field"] + "}}", text, flags=re.I)
+        return text
+
+    result = []
+    for i, b in enumerate(out):
+        if i in drop:
+            continue
+        t = b.get("type")
+        if t in ("paragraph", "heading"):
+            new = sub(b.get("text"))
+            if new is None:
+                continue
+            b["text"] = new
+        elif t == "list":
+            b["items"] = [x for x in (sub(x) for x in b.get("items") or []) if x is not None]
+            if not b["items"]:
+                continue
+        elif t == "table":
+            b["columns"] = [sub(c) or "" for c in b.get("columns") or []]
+            b["rows"] = [[sub(c) or "" for c in r] for r in b.get("rows") or []]
+        result.append(b)
+    return result
+
+
+def _field_options() -> list[dict]:
+    from app.modules.doc_templates import fields
+    out = []
+    for group, keys in FIELD_GROUPS:
+        for k in keys:
+            if k in fields.REGISTRY:
+                out.append({"key": k, "label": fields.REGISTRY[k].label, "group": group})
+    out.append({"key": REMOVE, "label": "Remove (the letterhead prints it)", "group": "Other"})
+    return out
+
+
+def _clean_mappings(raw) -> list[dict]:
+    out = []
+    for m in (raw or [])[:MAX_MAPPINGS]:
+        if not isinstance(m, dict):
+            continue
+        text = _clean(m.get("text"))[:500]
+        field = str(m.get("field") or "")
+        if not text:
+            continue
+        if field and field != REMOVE and field not in FIELD_KEYS:
+            raise HTTPException(422, f"“{field}” is not a field an offer letter can be filled with.")
+        item = {"id": str(m.get("id") or uuid.uuid4().hex[:10])[:20], "text": text, "field": field,
+                "why": _clean(m.get("why"))[:200]}
+        paragraphs = [int(i) for i in (m.get("paragraphs") or []) if isinstance(i, int) or str(i).isdigit()]
+        if paragraphs:
+            item["paragraphs"] = paragraphs[:20]
+        out.append(item)
+    return out
+
+
+# ── keeping the template's design (pictures and PDFs) ───────────────────────────────────────────────────────────────
+KEEP_DESIGN_KINDS = ("image", "pdf")
+
+
+def _layout_of(kind: str, data: bytes) -> Optional[dict]:
+    from app.modules.hr import offer_letter_overlay as O
+    try:
+        return O.layout_from_image(data) if kind == "image" else O.layout_from_pdf(data)
+    except Exception:
+        logger.warning("offer letter template: the page layout could not be read", exc_info=True)
+        return None
+
+
+def _visual_lines(layout: dict) -> list:
+    """The template's lines as it shows them, top to bottom, as paragraph blocks (for finding its details)."""
+    out = []
+    for page in layout.get("pages") or []:
+        lines: dict = {}
+        for w in page.get("words") or []:
+            lines.setdefault(w["line"], []).append(w)
+        for words in sorted(lines.values(), key=lambda ws: (min(w["y0"] for w in ws), min(w["x0"] for w in ws))):
+            text = _clean(" ".join(w["t"] for w in sorted(words, key=lambda w: w["x0"])))
+            if text:
+                out.append({"type": "paragraph", "text": text})
+    return out
+
+
+def _original(t: dict) -> Optional[bytes]:
+    from app.modules.doc_templates import storage
+    if not t.get("original_key"):
+        return None
+    try:
+        return storage.get_store().get(t["original_key"])
+    except Exception:
+        logger.warning("offer letter template: the original file is missing", exc_info=True)
+        return None
+
+
+def _render_kept(t: dict, value_of, title: str) -> Optional[tuple]:
+    """(PDF, HTML) of a design-keeping template with its details filled by value_of, or None (then its wording is used)."""
+    if t.get("mode") != "keep_design":
+        return None
+    data = _original(t)
+    if data is None:
+        return None
+    from app.modules.hr import offer_letter_overlay as O
+    texts = list(_texts(t.get("blocks") or [])) + ([b["text"] for b in _visual_lines(t["layout"])] if t.get("layout") else [])
+    mappings = completed_mappings(t.get("mappings") or [], texts)
+
+    def fill(key):
+        return "" if key == BLANK else (value_of(key) or "")
+    if t.get("kind") == "docx":                       # the Word file itself is filled and converted
+        return O.render_word(data, mappings, fill, title=title)
+    if not t.get("layout"):
+        return None
+    return O.render(t.get("kind"), data, t["layout"], mappings, fill, title=title)
+
+
+def render_active(db, organization_id: Optional[int], canonical_id: Optional[str], value_of, title: str = "Offer letter"):
+    """(PDF, HTML) of this offer letter on the organisation's own page (picture / PDF template), or None (not set up, or a
+    Word template, which is drawn from its wording)."""
+    if canonical_id not in LETTER_IDS:
+        return None
+    active = active_template(db, organization_id)
+    return _render_kept(active, value_of, title) if active else None
+
+
+# ── the screens ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def _can_edit(actor) -> bool:
+    return access.role_of(actor) in ("admin", "hr_admin", "super_admin")
+
+
+def _require_edit(actor) -> None:
+    if not _can_edit(actor):
+        raise HTTPException(403, "Only an organization admin or HR admin can set up the offer letter.")
+
+
+def _summary(t: Optional[dict]) -> Optional[dict]:
+    if not t:
+        return None
+    from app.modules.doc_templates import fields
+    toks = tokens_in(t.get("blocks") or [])
+    return {k: t.get(k) for k in ("id", "name", "filename", "uploaded_at", "uploaded_by_name", "activated_at",
+                                  "activated_by_name", "warnings", "kind", "mode")} | {
+        "fields": [{"key": k, "label": fields.REGISTRY[k].label if k in fields.REGISTRY else k} for k in toks],
+        "applies_to": list(LETTER_IDS)}
+
+
+def view(db, actor) -> dict:
+    access.require_hr(actor)
+    data = _load(db, actor.organization_id)
+    draft = data.get("draft")
+    return {
+        "can_edit": _can_edit(actor),
+        "active": _summary(data.get("active")),
+        "draft": (_summary(draft) | {"mappings": draft.get("mappings") or [],
+                                     "text": [b.get("text") for b in draft.get("blocks") or [] if b.get("type") in ("paragraph", "heading")][:200]})
+        if draft else None,
+        "field_options": [o for o in _field_options() if not (draft and draft.get("mode") == "keep_design" and o["key"] == REMOVE)],
+        "accepts": [".docx", ".pdf", ".png", ".jpg", ".jpeg", ".webp"],
+    }
+
+
+def upload(db, actor, data: bytes, filename: str) -> dict:
+    _require_edit(actor)
+    if not data:
+        raise HTTPException(422, "The file is empty.")
+    if len(data) > MAX_BYTES:
+        raise HTTPException(413, "The file is larger than 10 MB.")
+    name = (filename or "offer-letter").strip()[:200]
+    lower = name.lower()
+    if lower.endswith(".docx") or data[:2] == b"PK":
+        blocks, warnings, kind = *_blocks_from_docx(data), "docx"
+    elif lower.endswith(".pdf") or data[:4] == b"%PDF":
+        blocks, warnings, kind = *_blocks_from_pdf(data), "pdf"
+    elif _is_image(lower, data):
+        blocks, warnings, kind = *_blocks_from_image(data), "image"
+    elif lower.endswith(".doc"):
+        raise HTTPException(422, "Old Word (.doc) files cannot be read. Open it in Word and save it as .docx.")
+    else:
+        raise HTTPException(422, "Upload the letter as a Word (.docx) or PDF file, or a picture (PNG or JPG) of it.")
+    if not any(_clean(t) for t in _texts(blocks)):
+        raise HTTPException(422, "No text was found in the file.")
+    from app.modules.doc_templates import storage
+    key = None
+    try:
+        ext = kind if kind != "image" else (lower.rsplit(".", 1)[-1] if "." in lower else "png")
+        key = storage.get_store().put(actor.organization_id, f"offer-letter-sample-{uuid.uuid4().hex[:12]}.{ext}", data, encrypt=True)
+    except Exception:
+        logger.warning("offer letter sample of org %s was not stored", actor.organization_id, exc_info=True)
+    from app.modules.doc_templates import content
+    state = _load(db, actor.organization_id)
+    layout = _layout_of(kind, data) if kind in KEEP_DESIGN_KINDS and key else None
+    mode = "keep_design" if layout and any(p.get("words") for p in layout["pages"]) else "wording"
+    if kind == "docx" and key:
+        from app.modules.hr import offer_letter_overlay as O
+        mode = "keep_design" if O.docx_converter_available() else "wording"
+        if mode == "wording":
+            warnings = warnings + ["This server cannot keep a Word file's own design (LibreOffice is not installed), so "
+                                   "your wording is set on your letterhead. To keep your exact design, save the letter "
+                                   "as a PDF in Word (File › Save As › PDF) and upload that."]
+    if mode == "keep_design":
+        drop = ("layout", "headings", "letterhead", "header and footer", "images in the file", "columns")
+        warnings = [w for w in warnings if not any(d in w for d in drop)] + [
+            "Your letter is kept exactly as designed: only the details you choose below are replaced in each offer."]
+    if mode == "keep_design":
+        # the page's own lines (not the extracted paragraphs, which a PDF often runs together) show where details sit
+        source = blocks if kind == "docx" else _visual_lines(layout)
+        mappings = [{k: v for k, v in m.items() if k != "paragraphs"}
+                    for m in detect(source, _org_names(db, actor.organization_id), keep_design=True)]
+    else:
+        mappings = detect(blocks, _org_names(db, actor.organization_id))
+    state["draft"] = {
+        "id": uuid.uuid4().hex[:12], "name": re.sub(r"\.[A-Za-z0-9]+$", "", name) or "Offer letter", "filename": name,
+        "kind": kind, "original_key": key, "blocks": blocks, "warnings": warnings, "mode": mode, "layout": layout,
+        "mappings": mappings,
+        "uploaded_at": datetime.utcnow().isoformat(timespec="seconds"), "uploaded_by": actor.id,
+        "uploaded_by_name": content._name(actor),
+    }
+    _save(db, actor.organization_id, state)
+    return view(db, actor)
+
+
+def save_mappings(db, actor, mappings) -> dict:
+    _require_edit(actor)
+    state = _load(db, actor.organization_id)
+    if not state.get("draft"):
+        raise HTTPException(409, "Upload your sample letter first.")
+    state["draft"]["mappings"] = _clean_mappings(mappings)
+    _save(db, actor.organization_id, state)
+    return view(db, actor)
+
+
+def _brand(db, actor):
+    try:
+        from app.modules.doc_templates import letterhead_design
+        from app.modules.hr import onboarding_package
+        return onboarding_package.letterhead_brand(db, actor.organization_id) or letterhead_design.Brand()
+    except Exception:
+        logger.warning("offer letter preview: letterhead of org %s could not be built", actor.organization_id, exc_info=True)
+        return None
+
+
+def preview_html(db, actor, which: str = "draft") -> str:
+    """The letter on the organisation's letterhead, with each fill-in spot shown as its field name in brackets."""
+    access.require_hr(actor)
+    from app.modules.doc_templates import fields, renderer
+    state = _load(db, actor.organization_id)
+    t = state.get(which)
+    if not t:
+        raise HTTPException(404, "There is no letter to preview.")
+    blocks = apply_mapping(t["blocks"], t.get("mappings") or []) if which == "draft" else t["blocks"]
+
+    org_name = next(iter(_org_names(db, actor.organization_id)), "")
+
+    def value_of(key):
+        return example_value(key, org_name)
+
+    if which == "draft":
+        blocks = apply_mapping(t["blocks"], completed_mappings(t.get("mappings") or [], _texts(t["blocks"])))
+    else:
+        blocks = apply_mapping(blocks, completed_mappings([], _texts(blocks)))
+    kept = _render_kept(t, value_of, t.get("name") or "Offer letter")
+    if kept is not None:
+        return kept[1]
+
+    inp = renderer.RenderInput(blocks=blocks, value_of=value_of, raw_values={}, clause_text=lambda k: "", required_clause_keys=[],
+                               title=t.get("name") or "Offer letter", visual_profile="offer_letter", brand=_brand(db, actor),
+                               letterhead={"legal_name": ""})
+    return renderer.render_html(inp)
+
+
+def activate(db, actor) -> dict:
+    _require_edit(actor)
+    state = _load(db, actor.organization_id)
+    draft = state.get("draft")
+    if not draft:
+        raise HTTPException(409, "Upload your sample letter first.")
+    blocks = apply_mapping(draft["blocks"], completed_mappings(draft.get("mappings") or [], _texts(draft["blocks"])))
+    toks = tokens_in(blocks)
+    if not any(k in toks for k in ("candidate.full_name", "candidate.first_name")):
+        raise HTTPException(422, "Choose where the candidate's name goes (map the name in your sample to "
+                                 "“Candidate full name”) so every letter is addressed to the right person.")
+    from app.modules.doc_templates import content
+    checksum = hashlib.sha256(json.dumps(blocks, sort_keys=True).encode()).hexdigest()
+    state["active"] = {**{k: draft.get(k) for k in ("id", "name", "filename", "kind", "original_key", "warnings",
+                                                    "uploaded_at", "uploaded_by", "uploaded_by_name", "mode", "layout")},
+                       "blocks": blocks, "mappings": draft.get("mappings") or [], "checksum": checksum,
+                       "activated_at": datetime.utcnow().isoformat(timespec="seconds"), "activated_by": actor.id,
+                       "activated_by_name": content._name(actor)}
+    history = state.get("history") or []
+    history.append({"id": draft.get("id"), "name": draft.get("name"), "activated_at": state["active"]["activated_at"],
+                    "activated_by": actor.id, "checksum": checksum})
+    state["history"] = history[-20:]
+    state.pop("draft", None)
+    _save(db, actor.organization_id, state)
+    _audit(db, actor, "recruitment.offer_letter_template.activated", {"name": draft.get("name"), "checksum": checksum})
+    return view(db, actor)
+
+
+def deactivate(db, actor) -> dict:
+    _require_edit(actor)
+    state = _load(db, actor.organization_id)
+    if state.pop("active", None) is not None:
+        _save(db, actor.organization_id, state)
+        _audit(db, actor, "recruitment.offer_letter_template.deactivated", {})
+    return view(db, actor)
+
+
+def discard_draft(db, actor) -> dict:
+    _require_edit(actor)
+    state = _load(db, actor.organization_id)
+    if state.pop("draft", None) is not None:
+        _save(db, actor.organization_id, state)
+    return view(db, actor)
+
+
+def edit_active(db, actor) -> dict:
+    """Change which details are filled in, on the letter in use: it comes back as a draft (the letter in use stays in use
+    until the edited one is used)."""
+    _require_edit(actor)
+    state = _load(db, actor.organization_id)
+    active = state.get("active")
+    if not active:
+        raise HTTPException(409, "No letter of your own is in use.")
+    if not active.get("original_key"):
+        raise HTTPException(409, "The original file is not available. Upload it again to change it.")
+    from app.modules.doc_templates import storage
+    data = storage.get_store().get(active["original_key"])
+    reader = {"docx": _blocks_from_docx, "image": _blocks_from_image}.get(active.get("kind"), _blocks_from_pdf)
+    blocks = reader(data)[0]
+    state["draft"] = {**{k: active.get(k) for k in ("name", "filename", "kind", "original_key", "warnings", "uploaded_at",
+                                                    "uploaded_by", "uploaded_by_name", "mode", "layout")},
+                      "id": uuid.uuid4().hex[:12], "blocks": blocks, "mappings": active.get("mappings") or []}
+    _save(db, actor.organization_id, state)
+    return view(db, actor)
+
+
+def _audit(db, actor, action: str, detail: dict) -> None:
+    logger.info("org %s: %s by %s %s", actor.organization_id, action, actor.id, detail)
+
+
+# ── routes ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+class MappingBody(BaseModel):
+    mappings: list[dict] = Field(default_factory=list)
+
+
+@router.get("", summary="The organisation's own offer letter: in use, draft, the fields it can be filled with")
+def get_template(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return view(db, user)
+
+
+@router.post("/upload", summary="Upload a sample offer letter (.docx or PDF); its details are found and suggested as fields")
+async def upload_template(file: UploadFile = File(...), db: Session = Depends(get_db), user=Depends(get_current_user)):
+    data = await file.read(MAX_BYTES + 1)
+    return upload(db, user, data, file.filename or "offer-letter")
+
+
+@router.put("/draft/mappings", summary="Confirm which text in the sample is filled with which field")
+def put_mappings(body: MappingBody, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return save_mappings(db, user, body.mappings)
+
+
+@router.get("/preview", summary="Preview the draft (or the letter in use) on the letterhead, fill-in spots shown")
+def get_preview(which: str = "draft", db: Session = Depends(get_db), user=Depends(get_current_user)):
+    if which not in ("draft", "active"):
+        raise HTTPException(422, "which must be draft or active.")
+    return {"html": preview_html(db, user, which)}
+
+
+@router.post("/activate", summary="Use the draft for every offer letter from now on")
+def post_activate(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return activate(db, user)
+
+
+@router.post("/edit", summary="Change the fill-in fields of the letter in use (it comes back as a draft)")
+def post_edit(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return edit_active(db, user)
+
+
+@router.delete("/active", summary="Stop using the organisation's own letter (the standard letter is used again)")
+def delete_active(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return deactivate(db, user)
+
+
+@router.delete("/draft", summary="Discard the draft")
+def delete_draft(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return discard_draft(db, user)

@@ -43,7 +43,7 @@ test("headline numbers come from the data", async (t) => {
   assert.ok(screen.getByText("$40K - $400K")); // lowest minimum to highest maximum, not a fixed string
   assert.equal(screen.queryByText(/60K - \$180K/), null);
   assert.ok(screen.getByText("1 inactive"));
-  const employeesCard = screen.getByText("Employees in Designations").closest("div.bg-white");
+  const employeesCard = screen.getByText("Employees in Designations").closest("[data-kpi]");
   assert.ok(within(employeesCard).getByText("7")); // 4 + 1 + 0 + 2 active employees assigned
   assert.equal(screen.queryByText(/vs last month/), null); // no invented trend percentages
 });

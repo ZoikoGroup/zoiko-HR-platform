@@ -5,11 +5,14 @@ import { getOrganizationDashboardStats, getOrganizationDetails } from "../../ser
 import { billingService } from "../../service/billingService";
 import {
   Users, Building2, BadgeInfo, CalendarCheck, Activity, Wrench, Sparkles,
-  TrendingUp, TrendingDown, Minus, CreditCard, ArrowUpRight, ShieldCheck, CheckCircle2, ChevronRight
+  TrendingUp, TrendingDown, Minus, CreditCard, ArrowUpRight, ShieldCheck, CheckCircle2
 } from "lucide-react";
 import EvaluationTimeRemaining from "../../components/EvaluationTimeRemaining";
 import zoikoIcon from "../../assets/zoikohr-icon-svg.svg";
 import { DashboardSkeleton } from "../../components/OrgAdminSkeleton";
+import KpiBox from "../../components/ui/KpiBox";
+import { toneFromColor } from "../../components/ui/kpiTheme";
+import SetupGuide from "../../components/SetupGuide";
 
 const DashboardCharts = lazy(() => import("./DashboardCharts"));
 
@@ -39,52 +42,17 @@ function greeting() {
   return "Good evening";
 }
 
-const StatCard = React.memo(({ icon: Icon, iconBg, iconColor, label, value, sub, trendIcon: TrendIcon, trendLabel, trendColor, topAccent, onClick }) => {
-  return (
-    <div
-      onClick={onClick}
-      className="group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_12px_rgba(10,17,40,0.04)] hover:-translate-y-1 hover:shadow-[0_12px_28px_-8px_rgba(10,17,40,0.12)] hover:border-blue-300/60 transition-all duration-300 cursor-pointer"
-    >
-      {/* Top accent line */}
-      <div
-        className="absolute inset-x-0 top-0 h-1 transition-opacity duration-300 group-hover:h-1.5"
-        style={{ background: topAccent || iconColor || BLUE }}
-      />
-
-      <div className="flex items-center justify-between mb-3.5">
-        <div
-          className="w-10 h-10 rounded-xl flex items-center justify-center transition-transform duration-300 group-hover:scale-105 shadow-sm"
-          style={{ background: iconBg, color: iconColor }}
-        >
-          <Icon className="w-5 h-5" strokeWidth={2.2} />
-        </div>
-        {TrendIcon && trendLabel ? (
-          <span
-            className="text-[11px] font-bold flex items-center gap-1 px-2 py-0.5 rounded-full"
-            style={{
-              color: trendColor,
-              background: trendColor === EMERALD ? "rgba(16,185,129,0.10)" : trendColor === RED ? "rgba(239,68,68,0.10)" : "rgba(100,116,139,0.10)",
-            }}
-          >
-            <TrendIcon className="w-3.5 h-3.5" strokeWidth={2.5} />
-            {trendLabel}
-          </span>
-        ) : null}
-      </div>
-
-      <p className="text-xs font-medium tracking-wide uppercase text-slate-500">{label}</p>
-      <div className="flex items-baseline justify-between gap-2 mt-1">
-        <p className="font-['Sora',system-ui,sans-serif] text-2xl sm:text-[28px] font-bold tracking-tight text-slate-900 leading-none">
-          {value}
-        </p>
-        <span className="text-slate-300 group-hover:text-blue-500 transition-colors">
-          <ChevronRight className="w-4 h-4" />
-        </span>
-      </div>
-      {sub ? <p className="text-[11.5px] text-slate-400 mt-2 truncate font-medium">{sub}</p> : null}
-    </div>
-  );
-});
+const StatCard = React.memo(({ icon: Icon, iconColor, label, value, sub, trendIcon: TrendIcon, trendLabel, trendColor, topAccent, onClick, tone }) => (
+  <KpiBox tone={tone || toneFromColor(iconColor || BLUE)} icon={Icon} label={label} value={value} onClick={onClick}
+    hint={sub ? <span className="block truncate">{sub}</span> : null}>
+    {TrendIcon && trendLabel ? (
+      <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${
+        trendColor === EMERALD ? "bg-emerald-100/80 text-emerald-700" : trendColor === RED ? "bg-rose-100/80 text-rose-700" : "bg-slate-100 text-slate-600"}`}>
+        <TrendIcon className="h-3.5 w-3.5" strokeWidth={2.5} />{trendLabel}
+      </span>
+    ) : null}
+  </KpiBox>
+));
 
 // The header shows the organization's real plan and subscription status (it used to say "Enterprise Edition" and
 // "Active" for everyone). Statuses other than these two are shown by name.
@@ -391,6 +359,8 @@ export default function OrgAdminDashboardPage() {
           </div>
         </div>
       </div>
+
+      <SetupGuide />
 
       {/* Primary KPI Section */}
       <div className="space-y-4">

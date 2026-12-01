@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import PageHeader from "../../components/PageHeader";
 import {
   getAssetRequests,
   approveAssetRequest,
@@ -7,32 +6,31 @@ import {
   fulfillAssetRequest,
 } from "../../service/hrService";
 import {
-  Package, Search, CheckCircle, XCircle,
-  Clock, AlertCircle, Loader2,
+  Search, CheckCircle, XCircle, Clock, AlertCircle, Loader2, ClipboardList, PackageCheck, ArrowRight, Inbox, Flag, X,
 } from "lucide-react";
 import { PAGE_SIZE, Pager, useDebounced } from "./assetPickers";
 import FulfillAssetDialog from "./FulfillAssetDialog";
 import { formatDate } from "../../utils/dateTime";
+import {
+  AssetGlyph, AssetsShell, EmptyState, Notice, PersonChip, Pill, REQUEST_STATUS, SectionCard, StatTile, StatusBadge,
+  thCls, toolbarInput, toolbarSelect,
+} from "./assetsUi";
 
-const STATUS_COLORS = {
-  pending: "bg-yellow-100 text-yellow-800",
-  approved: "bg-green-100 text-green-800",
-  rejected: "bg-red-100 text-red-800",
-  fulfilled: "bg-emerald-100 text-emerald-800",
-  cancelled: "bg-gray-100 text-gray-800",
-};
-
-const PRIORITY_COLORS = {
-  low: "bg-gray-100 text-gray-700",
-  medium: "bg-yellow-100 text-yellow-800",
-  high: "bg-orange-100 text-orange-800",
-};
+const PRIORITY_TONES = { low: "gray", medium: "amber", high: "red" };
+// the request's path: each step is a tile that also filters the list
+const PIPELINE = [
+  { status: "pending", label: "Pending", icon: Clock, tone: "amber", hint: "waiting for a decision" },
+  { status: "approved", label: "Approved", icon: CheckCircle, tone: "blue", hint: "ready to hand over" },
+  { status: "fulfilled", label: "Fulfilled", icon: PackageCheck, tone: "green", hint: "asset handed over" },
+  { status: "rejected", label: "Rejected", icon: XCircle, tone: "red", hint: "turned down" },
+];
 
 export default function OrgAdminAssetRequestsPage() {
   const [requests, setRequests] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pendingCount, setPendingCount] = useState(0);
+  const [stepCounts, setStepCounts] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [search, setSearch] = useState("");
@@ -71,7 +69,15 @@ export default function OrgAdminAssetRequestsPage() {
     }
   }, [page, statusFilter, settledSearch]);
 
+  // How many requests are at each other step (whole organization; one tiny page each).
+  const fetchSteps = useCallback(async () => {
+    const steps = ["approved", "fulfilled", "rejected"];
+    const res = await Promise.all(steps.map((s) => getAssetRequests({ status: s, per_page: 1 }).catch(() => null)));
+    setStepCounts(Object.fromEntries(steps.map((s, i) => [s, res[i]?.total])));
+  }, []);
+
   useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => { fetchSteps(); }, [fetchSteps]);
   useEffect(() => { setPage(1); }, [statusFilter, settledSearch]);
 
   const handleAction = useCallback(async (id, action, payload) => {
@@ -80,7 +86,7 @@ export default function OrgAdminAssetRequestsPage() {
       if (action === "approve") await approveAssetRequest(id);
       if (action === "reject") await rejectAssetRequest(id);
       if (action === "fulfill") await fulfillAssetRequest(id, payload);
-      await fetchData();
+      await Promise.all([fetchData(), fetchSteps()]);
       return true;
     } catch (err) {
       setError(err.message || `Failed to ${action} request`);
@@ -88,128 +94,128 @@ export default function OrgAdminAssetRequestsPage() {
     } finally {
       setActionLoading(null);
     }
-  }, [fetchData]);
+  }, [fetchData, fetchSteps]);
 
   const filtering = Boolean(statusFilter || settledSearch.trim());
+  const countOf = (s) => (s === "pending" ? (loading && !pendingCount ? undefined : pendingCount) : stepCounts[s]);
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Asset Requests"
-        description="Review and manage employee asset requests"
-      />
+    <AssetsShell page="Requests" title="Asset Requests" icon={ClipboardList}
+      subtitle="Review and manage employee asset requests"
+      counts={{ Requests: pendingCount }}
+      highlights={[
+        { label: "Waiting for you", value: pendingCount },
+        { label: "Ready to hand over", value: stepCounts.approved ?? "—" },
+      ]}>
 
-      {error && (
-        <div className="rounded-2xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/30 p-4 text-sm text-red-700 dark:text-red-300 flex items-center justify-between">
-          <span>{error}</span>
-          <button onClick={() => setError(null)} className="text-red-500 hover:text-red-700 font-bold">&times;</button>
-        </div>
-      )}
+      {error && <Notice tone="red" icon={AlertCircle} onClose={() => setError(null)}>{error}</Notice>}
 
       {!loading && pendingCount > 0 && (
-        <div className="flex items-center gap-3 rounded-2xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/30 px-5 py-3 text-sm text-amber-800 dark:text-amber-300">
-          <AlertCircle size={16} />
+        <Notice tone="amber" icon={AlertCircle}>
           <span className="font-medium">{pendingCount} pending request{pendingCount > 1 ? "s" : ""} awaiting your review.</span>
-        </div>
+          {statusFilter !== "pending" && (
+            <button type="button" onClick={() => setStatusFilter("pending")}
+              className="ml-2 inline-flex items-center gap-1 font-semibold underline-offset-2 hover:underline">
+              Review them<ArrowRight size={13} aria-hidden="true" />
+            </button>
+          )}
+        </Notice>
       )}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[200px] max-w-sm">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Search by employee, asset type..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 border border-slate-200 dark:border-[#334155] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-300 focus:border-blue-400"
-          />
-        </div>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3 py-2 border border-slate-200 dark:border-[#334155] rounded-xl text-sm bg-white dark:bg-[#1e293b] focus:outline-none focus:ring-2 focus:ring-blue-300 focus:border-blue-400"
-        >
-          <option value="">All Statuses</option>
-          <option value="pending">Pending</option>
-          <option value="approved">Approved</option>
-          <option value="rejected">Rejected</option>
-          <option value="fulfilled">Fulfilled</option>
-          <option value="cancelled">Cancelled</option>
-        </select>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        {PIPELINE.map((step) => (
+          <StatTile key={step.status} label={step.label} value={countOf(step.status)} icon={step.icon} tone={step.tone}
+            hint={step.hint} active={statusFilter === step.status}
+            onClick={() => setStatusFilter((cur) => (cur === step.status ? "" : step.status))} />
+        ))}
       </div>
 
-      {loading && requests.length === 0 ? (
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="w-6 h-6 text-blue-500 animate-spin" />
-          <span className="ml-3 text-sm text-slate-500 dark:text-slate-400 font-medium">Loading requests...</span>
-        </div>
-      ) : requests.length === 0 ? (
-        <div className="text-center py-20 bg-white dark:bg-[#1e293b] rounded-2xl border border-slate-100 dark:border-[#334155] shadow-sm">
-          <Package className="mx-auto h-10 w-10 text-slate-300" />
-          <p className="mt-3 text-sm font-medium text-slate-500 dark:text-slate-400">
-            {filtering ? "No requests match your filters." : "No asset requests yet."}
-          </p>
-        </div>
-      ) : (
-        <div className="bg-white dark:bg-[#1e293b] rounded-2xl border border-slate-100 dark:border-[#334155] shadow-sm overflow-hidden">
+      <SectionCard title="Requests" icon={Inbox}
+        subtitle={loading && requests.length === 0 ? "Loading…" : `${total} request${total === 1 ? "" : "s"}${filtering ? " match your filters" : ""}`}
+        actions={(
+          <>
+            <div className="relative w-full min-w-[200px] sm:w-72">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+              <input type="text" placeholder="Search by employee, asset type..." aria-label="Search requests"
+                value={search} onChange={(e) => setSearch(e.target.value)} className={toolbarInput} />
+            </div>
+            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filter by status" className={toolbarSelect}>
+              <option value="">All Statuses</option>
+              <option value="pending">Pending</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
+              <option value="fulfilled">Fulfilled</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+            {filtering && (
+              <button type="button" onClick={() => { setSearch(""); setStatusFilter(""); }}
+                className="inline-flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-red-500 dark:hover:bg-slate-700">
+                <X size={13} aria-hidden="true" />Clear filters
+              </button>
+            )}
+          </>
+        )}
+        footer={requests.length > 0 ? <Pager page={page} total={total} onPage={setPage} label="requests" /> : null}>
+        {loading && requests.length === 0 ? (
+          <div className="flex items-center justify-center py-20">
+            <Loader2 className="h-6 w-6 animate-spin text-blue-500" />
+            <span className="ml-3 text-sm font-medium text-slate-500 dark:text-slate-400">Loading requests...</span>
+          </div>
+        ) : requests.length === 0 ? (
+          <EmptyState icon={filtering ? Search : Inbox} title={filtering ? "No requests match your filters." : "No asset requests yet."}>
+            {filtering ? "Try another search or status." : "When employees ask for equipment, their requests arrive here for you to approve and fulfil."}
+          </EmptyState>
+        ) : (
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-slate-100 dark:divide-[#334155]">
-              <thead>
-                <tr className="border-b border-slate-100 dark:border-[#334155]">
-                  <th className="px-5 py-3.5 text-left text-xs font-bold text-slate-400 uppercase tracking-widest">Employee</th>
-                  <th className="px-5 py-3.5 text-left text-xs font-bold text-slate-400 uppercase tracking-widest">Asset Type</th>
-                  <th className="px-5 py-3.5 text-left text-xs font-bold text-slate-400 uppercase tracking-widest">Qty</th>
-                  <th className="px-5 py-3.5 text-left text-xs font-bold text-slate-400 uppercase tracking-widest">Priority</th>
-                  <th className="px-5 py-3.5 text-left text-xs font-bold text-slate-400 uppercase tracking-widest">Reason</th>
-                  <th className="px-5 py-3.5 text-left text-xs font-bold text-slate-400 uppercase tracking-widest">Status</th>
-                  <th className="px-5 py-3.5 text-left text-xs font-bold text-slate-400 uppercase tracking-widest">Approved By</th>
-                  <th className="px-5 py-3.5 text-left text-xs font-bold text-slate-400 uppercase tracking-widest">Requested</th>
-                  <th className="px-5 py-3.5 text-right text-xs font-bold text-slate-400 uppercase tracking-widest">Actions</th>
+              <thead className="bg-slate-50/60 dark:bg-slate-800/40">
+                <tr>
+                  <th className={thCls}>Employee</th>
+                  <th className={thCls}>Asset Type</th>
+                  <th className={thCls}>Priority</th>
+                  <th className={thCls}>Reason</th>
+                  <th className={thCls}>Status</th>
+                  <th className={thCls}>Requested</th>
+                  <th className={`${thCls} text-right`}>Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-50 dark:divide-[#334155]">
+              <tbody className="divide-y divide-slate-100 dark:divide-[#334155]">
                 {requests.map((r) => {
                   const status = r.status || "pending";
                   const priority = r.priority || "medium";
+                  const qty = r.quantity || 1;
                   return (
-                    <tr key={r.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-700/30 transition">
-                      <td className="px-5 py-3.5 text-sm font-semibold text-slate-800 dark:text-slate-100">{r.employee_name || "-"}</td>
-                      <td className="px-5 py-3.5 text-sm text-slate-600 dark:text-slate-300">{r.asset_type || "-"}</td>
-                      <td className="px-5 py-3.5 text-sm text-slate-600 dark:text-slate-300">{r.quantity || 1}</td>
-                      <td className="px-5 py-3.5">
-                        <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-semibold ${PRIORITY_COLORS[priority] || "bg-gray-100 text-gray-700"}`}>
-                          {priority.charAt(0).toUpperCase() + priority.slice(1)}
-                        </span>
+                    <tr key={r.id} className={`transition hover:bg-blue-50/40 dark:hover:bg-slate-700/30 ${status === "pending" ? "bg-amber-50/30 dark:bg-amber-900/10" : ""}`}>
+                      <td className="px-5 py-3"><PersonChip name={r.employee_name || "-"} sub={r.approved_by_name ? `Approved by ${r.approved_by_name}` : undefined} /></td>
+                      <td className="px-5 py-3">
+                        <div className="flex items-center gap-2.5">
+                          <AssetGlyph name={r.asset_type} size="sm" />
+                          <span className="text-sm font-medium text-slate-700 dark:text-slate-200">{r.asset_type || "-"}</span>
+                          {qty > 1 && <Pill tone="violet" title="Quantity">×{qty}</Pill>}
+                        </div>
                       </td>
-                      <td className="px-5 py-3.5 text-sm text-slate-500 dark:text-slate-400 max-w-[200px] truncate" title={r.reason}>{r.reason || "-"}</td>
-                      <td className="px-5 py-3.5">
-                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${STATUS_COLORS[status] || "bg-gray-100 text-gray-800"}`}>
-                          {status === "pending" && <Clock size={12} />}
-                          {status === "approved" && <CheckCircle size={12} />}
-                          {status === "rejected" && <XCircle size={12} />}
-                          {status.charAt(0).toUpperCase() + status.slice(1)}
-                        </span>
+                      <td className="px-5 py-3">
+                        <Pill tone={PRIORITY_TONES[priority] || "gray"}><Flag size={11} aria-hidden="true" />{priority.charAt(0).toUpperCase() + priority.slice(1)}</Pill>
                       </td>
-                      <td className="px-5 py-3.5 text-sm text-slate-600 dark:text-slate-300">{r.approved_by_name || "-"}</td>
-                      <td className="px-5 py-3.5 text-sm text-slate-400">
-                        {r.requested_on || r.created_at
-                          ? formatDate(r.requested_on || r.created_at)
-                          : "-"}
+                      <td className="max-w-[220px] truncate px-5 py-3 text-sm text-slate-500 dark:text-slate-400" title={r.reason}>{r.reason || "-"}</td>
+                      <td className="px-5 py-3"><StatusBadge status={status} map={REQUEST_STATUS} /></td>
+                      <td className="whitespace-nowrap px-5 py-3 text-sm text-slate-400">
+                        {r.requested_on || r.created_at ? formatDate(r.requested_on || r.created_at) : "-"}
                       </td>
-                      <td className="px-5 py-3.5 text-right">
+                      <td className="px-5 py-3 text-right">
                         {status === "pending" && (
-                          <div className="flex items-center justify-end gap-1">
+                          <div className="flex items-center justify-end gap-1.5">
                             <button
                               onClick={() => handleAction(r.id, "approve")}
                               disabled={Boolean(actionLoading)}
-                              className="px-3 py-1.5 text-xs font-semibold text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 rounded-lg transition disabled:opacity-40"
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-40"
                             >
                               {actionLoading === `approve-${r.id}` ? "..." : "Approve"}
                             </button>
                             <button
                               onClick={() => handleAction(r.id, "reject")}
                               disabled={Boolean(actionLoading)}
-                              className="px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition disabled:opacity-40"
+                              className="rounded-lg px-3 py-1.5 text-xs font-semibold text-red-600 ring-1 ring-inset ring-red-200 transition hover:bg-red-50 disabled:opacity-40 dark:ring-red-800 dark:hover:bg-red-900/30"
                             >
                               {actionLoading === `reject-${r.id}` ? "..." : "Reject"}
                             </button>
@@ -219,7 +225,7 @@ export default function OrgAdminAssetRequestsPage() {
                           <button
                             onClick={() => setFulfilling(r)}
                             disabled={Boolean(actionLoading)}
-                            className="px-3 py-1.5 text-xs font-semibold text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-lg transition disabled:opacity-40"
+                            className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-40"
                           >
                             {actionLoading === `fulfill-${r.id}` ? "..." : "Fulfill"}
                           </button>
@@ -234,9 +240,8 @@ export default function OrgAdminAssetRequestsPage() {
               </tbody>
             </table>
           </div>
-          <Pager page={page} total={total} onPage={setPage} label="requests" />
-        </div>
-      )}
+        )}
+      </SectionCard>
 
       {fulfilling && (
         <FulfillAssetDialog
@@ -248,7 +253,6 @@ export default function OrgAdminAssetRequestsPage() {
           }}
         />
       )}
-    </div>
+    </AssetsShell>
   );
 }
-

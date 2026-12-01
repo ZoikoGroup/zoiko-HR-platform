@@ -40,7 +40,7 @@ const LETTER_FIELD_TO_FORM = {
   "employment.work_country_name": "offer-country", "employment.work_pattern": "offer-pattern",
   "offer.work_arrangement_label": "offer-arrangement", "offer.equity": "offer-equity",
   "offer.pay_amount": "offer-pay-fields", "offer.currency": "offer-pay-fields", "offer.pay_period_label": "offer-pay-fields",
-  "offer.remuneration_type_label": "offer-pay-fields",
+  "offer.remuneration_type_label": "offer-pay-fields", "employment.pay_summary": "offer-pay-fields",
 };
 // a candidate can receive an offer while they are still in the pipeline (not hired, not rejected)
 const OFFER_STAGES = new Set(["applied", "screening", "interview", "offer"]);

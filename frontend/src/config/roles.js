@@ -101,7 +101,6 @@ export const ROLE_ALLOWED_PREFIXES = {
     "/employee/documents/payslips",
     "/employee/documents/contracts",
     "/employee/documents/tax",
-    "/employee/compensation",
     // ── HR Assistant admin tools (knowledge base + support tickets) ──
     "/hr-admin/assistant-knowledge",
     "/hr-admin/assistant-handoffs",
@@ -159,7 +158,6 @@ export const ROLE_ALLOWED_PREFIXES = {
     "/employee/documents/payslips",
     "/employee/documents/contracts",
     "/employee/documents/tax",
-    "/employee/compensation",
     "/employee/performance",
     // ── All product paths ──
     "/zoiko-hr",
@@ -184,7 +182,6 @@ export const ROLE_ALLOWED_PREFIXES = {
     "/employee/leaves",
     "/employee/documents",
     "/employee/travel",
-    "/employee/compensation",
     "/employee/performance",            // a manager has their own goals, appraisals and reviews too
     // ── All product paths ──
     "/zoikotime",
@@ -214,7 +211,6 @@ export const ROLE_ALLOWED_PREFIXES = {
     "/employee/ess/requests",
     "/employee/ess/settings",
     "/employee/ess/time-requests",
-    "/employee/compensation",
     "/employee/performance",
 
     // ── Learning ─────────────────────────────────────────────

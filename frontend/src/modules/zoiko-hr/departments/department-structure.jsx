@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import DepartmentLayout, { useDepartmentData } from "./DepartmentLayout";
 import { formatOrgMoney } from "../../../utils/money";
+import KpiBox from "../../../components/ui/KpiBox";
 // budgets and spend, in the organization's currency
 const formatNumber = (n) => formatOrgMoney(n == null || !Number.isFinite(Number(n)) ? 0 : Number(n));
 
@@ -316,45 +317,10 @@ export default function DepartmentStructure() {
     >
       {/* Structural Metric Pills */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
-        <div className="bg-white rounded-xl border border-gray-200/90 p-4 shadow-2xs">
-          <div className="flex items-center gap-2 text-xs font-semibold text-gray-500 uppercase tracking-wider">
-            <Building2 size={14} className="text-rose-500" />
-            <span>Total Units</span>
-          </div>
-          <p className="text-2xl font-bold text-gray-900 mt-1">
-            {structureStats.total}
-          </p>
-        </div>
-
-        <div className="bg-white rounded-xl border border-gray-200/90 p-4 shadow-2xs">
-          <div className="flex items-center gap-2 text-xs font-semibold text-gray-500 uppercase tracking-wider">
-            <GitBranch size={14} className="text-blue-500" />
-            <span>Root Entities</span>
-          </div>
-          <p className="text-2xl font-bold text-gray-900 mt-1">
-            {structureStats.roots}
-          </p>
-        </div>
-
-        <div className="bg-white rounded-xl border border-gray-200/90 p-4 shadow-2xs">
-          <div className="flex items-center gap-2 text-xs font-semibold text-gray-500 uppercase tracking-wider">
-            <Layers size={14} className="text-amber-500" />
-            <span>Sub-Units</span>
-          </div>
-          <p className="text-2xl font-bold text-gray-900 mt-1">
-            {structureStats.subs}
-          </p>
-        </div>
-
-        <div className="bg-white rounded-xl border border-gray-200/90 p-4 shadow-2xs">
-          <div className="flex items-center gap-2 text-xs font-semibold text-gray-500 uppercase tracking-wider">
-            <ShieldCheck size={14} className="text-emerald-500" />
-            <span>Head Coverage</span>
-          </div>
-          <p className="text-2xl font-bold text-gray-900 mt-1">
-            {structureStats.leadershipPct}%
-          </p>
-        </div>
+        <KpiBox tone="red" icon={Building2} label="Total Units" value={structureStats.total} />
+        <KpiBox tone="blue" icon={GitBranch} label="Root Entities" value={structureStats.roots} />
+        <KpiBox tone="amber" icon={Layers} label="Sub-Units" value={structureStats.subs} />
+        <KpiBox tone="green" icon={ShieldCheck} label="Head Coverage" value={`${structureStats.leadershipPct}%`} />
       </div>
 
       {/* Main Grid: Tree Column (Left) + Selected Unit Inspector (Right) */}

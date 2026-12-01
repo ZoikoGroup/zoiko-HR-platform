@@ -22,7 +22,7 @@ export default function FinanceViewersSetting() {
     try {
       const [viewerResult, employeeResult] = await Promise.all([
         getFinanceViewers(),
-        api.get("/hr/employee-management/employees", { params: { per_page: 200, include_all_roles: true, status: "active" } }),
+        api.get("/hr/employee-management/employees", { params: { per_page: 200, include_all_roles: true, status: "active", selectable: true } }),
       ]);
       const list = Array.isArray(employeeResult?.items) ? employeeResult.items
         : Array.isArray(employeeResult) ? employeeResult : [];

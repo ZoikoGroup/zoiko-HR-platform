@@ -5,6 +5,7 @@ import HRPage from "../../../components/HRPage";
 import { visibleLeaveTabs } from "../../../utils/leaveTabs";
 import { getLeaveDashboard, getLeaveBalances, getLeaveRequests } from "../../../service/hrService";
 import { formatDate as formatDateUtil } from "../../../utils/dateTime";
+import { KPI_CARD, KPI_GLOW, KPI_ICON, KPI_LABEL, KPI_VALUE, kpiTheme, toneFromClass } from "../../../components/ui/kpiTheme";
 
 const NAV_ITEMS = [
   { label: "Dashboard", href: "/zoiko-hr/leave" },
@@ -53,28 +54,34 @@ const STAT_CONFIG = [
   { key: "approved_requests",title: "Approved",       icon: CheckCircle,   gradient: "from-emerald-500 to-emerald-600", light: "bg-emerald-50", text: "text-emerald-600" },
   { key: "rejected_requests",title: "Rejected",       icon: XCircle,       gradient: "from-red-500 to-red-600",    light: "bg-red-50",    text: "text-red-600"    },
   { key: "total_days_taken", title: "Total Days",     icon: CalendarDays,  gradient: "from-blue-500 to-blue-600",   light: "bg-blue-50",   text: "text-blue-600"   },
-  { key: "approvalRate",     title: "Approval Rate",  icon: BarChart3,      gradient: "from-blue-500 to-blue-600", light: "bg-blue-50", text: "text-blue-600" },
+  { key: "approvalRate",     title: "Approval Rate",  icon: BarChart3,      gradient: "from-violet-500 to-violet-600", light: "bg-violet-50", text: "text-violet-600" },
 ];
 
 function StatCard({ title, value, icon: Icon, gradient, light, text, loading }) {
+  const t = kpiTheme(toneFromClass(text || light || gradient));
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm hover:shadow-md transition-all duration-200">
-      <div className="flex items-start justify-between mb-3">
-        <div className={`p-2.5 rounded-xl ${light}`}>
-          {Icon && <Icon className={`w-5 h-5 ${text}`} />}
+    <div className={`${KPI_CARD} ${t.card}`}>
+      <span aria-hidden="true" className={KPI_GLOW} />
+      <div className="relative flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          {loading ? (
+            <div className="space-y-2">
+              <div className="h-3.5 w-24 bg-white/70 rounded animate-pulse" />
+              <div className="h-7 w-16 bg-white/70 rounded-lg animate-pulse" />
+            </div>
+          ) : (
+            <>
+              <p className={`${KPI_LABEL} ${t.label}`}>{title}</p>
+              <p className={`mt-1.5 ${KPI_VALUE}`}>{value ?? "—"}</p>
+            </>
+          )}
         </div>
+        {Icon && (
+          <div className={`${KPI_ICON} ${t.icon}`}>
+            <Icon className="h-5 w-5" />
+          </div>
+        )}
       </div>
-      {loading ? (
-        <div className="space-y-2">
-          <div className="h-7 w-16 bg-gray-200 rounded-lg animate-pulse" />
-          <div className="h-3.5 w-24 bg-gray-100 rounded animate-pulse" />
-        </div>
-      ) : (
-        <>
-          <p className="text-2xl font-extrabold text-gray-900 leading-none mb-1">{value ?? "—"}</p>
-          <p className="text-xs font-medium text-gray-500">{title}</p>
-        </>
-      )}
     </div>
   );
 }
@@ -227,7 +234,7 @@ export default function LeaveDashboard() {
         </div>
 
         {/* KPI Stat Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
           {STAT_CONFIG.map((s) => (
             <StatCard
               key={s.key}

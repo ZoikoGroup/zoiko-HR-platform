@@ -143,7 +143,7 @@ export default function DesignationLayout({
   return (
     <div className="portal-main min-h-screen w-full max-w-full overflow-x-hidden bg-slate-50 text-slate-900 flex flex-col font-sans">
       {/* Navy Gradient Hero Banner */}
-      <header className="relative overflow-hidden rounded-b-3xl shadow-[0_12px_36px_rgba(4,7,20,0.25)] sm:rounded-3xl bg-gradient-to-r from-[#070D1E] via-[#0E1B38] to-[#142850] text-white">
+      <header className="relative overflow-hidden rounded-b-3xl shadow-[0_12px_36px_rgba(4,7,20,0.25)] sm:rounded-3xl bg-gradient-to-r from-[var(--zhr-band-from)] via-[var(--zhr-band-via)] to-[var(--zhr-band-to)] text-white">
         {/* Subtle Ambient Glow */}
         <div
           aria-hidden="true"

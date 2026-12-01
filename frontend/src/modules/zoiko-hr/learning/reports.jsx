@@ -12,6 +12,8 @@ import {
   exportSkillGapReportExcel,
 } from "../../../service/hrService";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
+import KpiBox from "../../../components/ui/KpiBox";
+import { BookOpen, Users, CheckCircle2 } from "lucide-react";
 
 const ITEMS_PER_PAGE = 10;
 
@@ -144,18 +146,9 @@ function DashboardTab() {
       ) : (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="bg-white dark:bg-[#1e293b] rounded-xl border border-gray-100 dark:border-[#334155] shadow-sm p-4">
-              <p className="text-xs text-gray-500 dark:text-[#94a3b8] font-medium uppercase tracking-wide">Total Courses</p>
-              <p className="text-2xl font-bold text-gray-900 dark:text-[#f1f5f9] mt-1" data-testid="total-courses">{report.length}</p>
-            </div>
-            <div className="bg-white dark:bg-[#1e293b] rounded-xl border border-gray-100 dark:border-[#334155] shadow-sm p-4">
-              <p className="text-xs text-gray-500 dark:text-[#94a3b8] font-medium uppercase tracking-wide">Enrollments in Period</p>
-              <p className="text-2xl font-bold text-blue-600 mt-1" data-testid="total-enrollments">{totals.enrolled}</p>
-            </div>
-            <div className="bg-white dark:bg-[#1e293b] rounded-xl border border-gray-100 dark:border-[#334155] shadow-sm p-4">
-              <p className="text-xs text-gray-500 dark:text-[#94a3b8] font-medium uppercase tracking-wide">Overall Completion</p>
-              <p className="text-2xl font-bold text-emerald-600 mt-1" data-testid="overall-completion">{totals.rate}%</p>
-            </div>
+            <KpiBox tone="blue" icon={BookOpen} label="Total Courses" value={report.length} testId="total-courses" />
+            <KpiBox tone="violet" icon={Users} label="Enrollments in Period" value={totals.enrolled} testId="total-enrollments" />
+            <KpiBox tone="green" icon={CheckCircle2} label="Overall Completion" value={`${totals.rate}%`} testId="overall-completion" />
           </div>
 
           <div className="bg-white dark:bg-[#1e293b] rounded-xl border border-gray-100 dark:border-[#334155] shadow-sm p-6">

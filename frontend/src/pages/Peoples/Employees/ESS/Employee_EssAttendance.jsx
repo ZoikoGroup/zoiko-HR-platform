@@ -14,14 +14,15 @@ import {
   useEndBreak, useMyAttendanceMonth, useMyAttendanceToday, usePunchIn, usePunchOut, useStartBreak,
 } from "../../../../modules/zoiko-hr/attendance/hooks/useMyAttendance";
 import { formatDate } from "../../../../utils/dateTime";
+import { kpiTheme, KPI_CARD, KPI_LABEL, KPI_VALUE, KPI_HINT, KPI_GLOW } from "../../../../components/ui/kpiTheme";
 
 const PAGE_SIZES = [10, 20];
 const card = "rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-[#334155] dark:bg-[#1e293b]";
-// one colour per meaning, readable in dark mode too; red only for a real problem
+// one colour per meaning (the shared KPI fill); red only for a real problem
 const TONE = {
-  neutral: "text-slate-900 dark:text-white",
-  warn: "text-amber-700 dark:text-amber-300",
-  bad: "text-rose-700 dark:text-rose-300",
+  neutral: "blue",
+  warn: "amber",
+  bad: "red",
 };
 
 function shiftMonth(month, delta) {
@@ -36,11 +37,13 @@ function monthLabel(month) {
 }
 
 function Kpi({ label, value, hint, tone = "neutral" }) {
+  const t = kpiTheme(TONE[tone] || TONE.neutral);
   return (
-    <div className={`${card} flex h-full flex-col p-4 sm:p-5`}>
-      <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{label}</p>
-      <p className={`mt-2 text-2xl font-black ${TONE[tone]}`}>{value}</p>
-      {hint && <p className="mt-auto pt-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">{hint}</p>}
+    <div className={`${KPI_CARD} ${t.card}`}>
+      <span aria-hidden="true" className={KPI_GLOW} />
+      <p className={`relative ${KPI_LABEL} ${t.label}`}>{label}</p>
+      <p className={`relative mt-1.5 ${KPI_VALUE}`}>{value}</p>
+      {hint && <p className={`relative mt-auto pt-2 ${KPI_HINT}`}>{hint}</p>}
     </div>
   );
 }

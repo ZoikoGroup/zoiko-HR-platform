@@ -1,6 +1,5 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
 import {
-  Plus,
   RefreshCw,
   X,
   Search,
@@ -36,10 +35,12 @@ import {
   decidePositionApproval, getJobDescriptions, getPositionAuthorization, requestPositionApproval,
 } from "../../../service/workforcePlanningService";
 import GenerateDocumentButton from "../../../components/documents/GenerateDocumentButton";
-import AssignPeopleDialog, { PeopleMultiPicker } from "./AssignPeopleDialog";
+import { PeopleMultiPicker } from "./AssignPeopleDialog";
 import { formatDate } from "../../../utils/dateTime";
 import { DEFAULT_DESIGNATION_SETTINGS, normalizeDesignationSettings, sortDesignations } from "../../../utils/designationSettings";
 import { formatOrgMoney } from "../../../utils/money";
+import KpiBox from "../../../components/ui/KpiBox";
+import { BadgeCheck, CircleCheck, UserCheck, UserX } from "lucide-react";
 
 // Where a designation came from. Rows created before this was tracked have no source.
 const SOURCE_LABELS = {
@@ -90,7 +91,6 @@ export default function DesignationList() {
   const [records, setRecords] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [holders, setHolders] = useState(null);        // people holding the designation open in the detail panel
-  const [assigning, setAssigning] = useState(null);     // the designation being given to people
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [showDetail, setShowDetail] = useState(false);
@@ -147,7 +147,6 @@ export default function DesignationList() {
   }, [settings.max_hierarchy_depth, formData.level]);
 
   const peopleCount = (n) => (n ? `${n} ${n === 1 ? "person" : "people"}` : "—");
-  const canAssign = (item) => (item.status || "active") === "active" && item.approval_status !== "pending";
 
   const openDetail = (item) => {
     setDetailItem(item);
@@ -156,17 +155,6 @@ export default function DesignationList() {
     getDesignationHolders(item.id)
       .then((rows) => setHolders(Array.isArray(rows) ? rows : rows?.data || []))
       .catch(() => setHolders([]));
-  };
-
-  const assignedDone = (res) => {
-    const n = res?.assigned ?? 0;
-    const same = res?.unchanged ? ` ${res.unchanged} already had it.` : "";
-    setNotice({ type: "success", text: `“${assigning.title}” given to ${n} ${n === 1 ? "person" : "people"}.${same}` });
-    const item = assigning;
-    setAssigning(null);
-    fetchRecords({ fresh: true });
-    notifyDesignationsUpdated();
-    if (showDetail && detailItem?.id === item.id) openDetail(item);
   };
 
   const fetchRecords = useCallback((opts = {}) => {
@@ -205,14 +193,6 @@ export default function DesignationList() {
     const ok = await fetchRecords({ fresh: true });
     if (ok) setNotice({ type: "success", text: "Designation list refreshed." });
     setRefreshing(false);
-  };
-
-  const handleOpenCreate = () => {
-    setEditingId(null);
-    setFormData({ ...initialForm, status: settings.default_status || "active" });
-    setNewPeople([]);
-    setModalError("");
-    setShowModal(true);
   };
 
   const handleOpenEdit = (item, e) => {
@@ -344,14 +324,6 @@ export default function DesignationList() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={handleOpenCreate}
-            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:from-blue-700 hover:to-indigo-700 transition-all active:scale-[0.98]"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Add Designation</span>
-          </button>
-          <button
-            type="button"
             onClick={handleRefresh}
             disabled={refreshing}
             aria-label="Refresh designations"
@@ -392,28 +364,22 @@ export default function DesignationList() {
         </div>
       )}
 
+      {/* where designations come from */}
+      <div role="note" className="mb-4 flex items-start gap-3 rounded-2xl border border-blue-200/80 bg-blue-50/70 px-4 py-3 text-sm text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-100">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-300" aria-hidden="true" />
+        <p>
+          <strong className="font-semibold">Designations fill in automatically from your employees&apos; job titles.</strong>{" "}
+          Every job title becomes a designation and each person is linked to theirs. Add or import employees, or change someone&apos;s
+          job title, and this list updates by itself. Use <strong>Edit</strong> to set a designation&apos;s level, salary range and description.
+        </p>
+      </div>
+
       {/* Metric Quick-Pills */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-xs">
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Total Roles</p>
-          <p className="text-2xl font-bold text-gray-900 mt-1">{totalRoles}</p>
-          <p className="text-xs text-gray-400 mt-0.5">{activeRoles} active in org</p>
-        </div>
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-xs">
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Active Status</p>
-          <p className="text-2xl font-bold text-emerald-600 mt-1">{activeRoles}</p>
-          <p className="text-xs text-gray-400 mt-0.5">{totalRoles - activeRoles} inactive or archived</p>
-        </div>
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-xs">
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Filled Roles</p>
-          <p className="text-2xl font-bold text-blue-600 mt-1">{filledRoles}</p>
-          <p className="text-xs text-gray-400 mt-0.5">Holding active staff</p>
-        </div>
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-xs">
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Unfilled Roles</p>
-          <p className="text-2xl font-bold text-amber-600 mt-1">{totalRoles - filledRoles}</p>
-          <p className="text-xs text-gray-400 mt-0.5">Zero current assignees</p>
-        </div>
+        <KpiBox tone="blue" icon={BadgeCheck} label="Total Roles" value={totalRoles} hint={`${activeRoles} active in org`} />
+        <KpiBox tone="green" icon={CircleCheck} label="Active Status" value={activeRoles} hint={`${totalRoles - activeRoles} inactive or archived`} />
+        <KpiBox tone="violet" icon={UserCheck} label="Filled Roles" value={filledRoles} hint="Holding active staff" />
+        <KpiBox tone="amber" icon={UserX} label="Unfilled Roles" value={totalRoles - filledRoles} hint="Zero current assignees" />
       </div>
 
       {/* Control Filter Bar */}
@@ -506,7 +472,7 @@ export default function DesignationList() {
           {loading && records.length === 0 && <li className="px-4 py-10 text-center text-sm text-gray-400" role="status">Loading designations...</li>}
           {!loading && visible.length === 0 && (
             <li className="px-4 py-10 text-center text-sm text-gray-500">
-              {records.length === 0 ? "No designations yet. Tap \"Add Designation\" to add one." : "No designations match your search or filter."}
+              {records.length === 0 ? "No designations yet. They appear as soon as employees with a job title are added." : "No designations match your search or filter."}
             </li>
           )}
           {visible.map((item) => (
@@ -531,8 +497,6 @@ export default function DesignationList() {
               </button>
               <div className="mt-2 flex gap-1">
                 <button type="button" onClick={(e) => handleOpenEdit(item, e)} className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-blue-600 hover:bg-blue-50">Edit</button>
-                <button type="button" onClick={(e) => { e.stopPropagation(); setAssigning(item); }} disabled={!canAssign(item)} aria-label={`Assign ${item.title} to employees`}
-                  className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-blue-600 hover:bg-blue-50 disabled:text-gray-300">Assign</button>
                 <button type="button" onClick={(e) => handleDelete(item.id, e)} disabled={item.employees_count > 0}
                   className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:text-gray-300">Delete</button>
               </div>
@@ -571,7 +535,7 @@ export default function DesignationList() {
                 <tr>
                   <td colSpan={5 + (settings.show_salary_range ? 1 : 0) + (settings.show_employee_count ? 1 : 0)} className="px-5 py-12 text-center text-sm text-gray-500">
                     {records.length === 0
-                      ? "No designations yet. Click \"Add Designation\" or upload employees with a Designation column."
+                      ? "No designations yet. They appear as soon as employees with a job title are added or imported."
                       : "No designations match your search or filter."}
                   </td>
                 </tr>
@@ -651,16 +615,6 @@ export default function DesignationList() {
                         className="px-2.5 py-1 text-xs font-semibold text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded-lg transition-colors"
                       >
                         Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); setAssigning(item); }}
-                        disabled={!canAssign(item)}
-                        aria-label={`Assign ${item.title} to employees`}
-                        title={canAssign(item) ? "Give this designation to existing employees" : "Only an active, approved designation can be assigned"}
-                        className="px-2.5 py-1 text-xs font-semibold text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded-lg transition-colors disabled:text-gray-300 disabled:hover:bg-transparent disabled:cursor-not-allowed"
-                      >
-                        Assign
                       </button>
                       <button
                         type="button"
@@ -745,15 +699,6 @@ export default function DesignationList() {
                     <h3 className="text-xs font-semibold text-gray-600 uppercase tracking-wider">
                       People with this designation
                     </h3>
-                    {canAssign(detailItem) && (
-                      <button
-                        type="button"
-                        onClick={() => setAssigning(detailItem)}
-                        className="text-xs font-semibold text-blue-600 hover:text-blue-800 hover:underline"
-                      >
-                        Assign to employees
-                      </button>
-                    )}
                   </div>
                   {holders === null ? (
                     <p className="text-sm text-gray-400 py-3" role="status">Loading...</p>
@@ -939,7 +884,7 @@ export default function DesignationList() {
                 <PeopleMultiPicker id="designation-new-people" label="Give it to employees (optional)" value={newPeople} onChange={setNewPeople} />
               ) : (
                 <p className="rounded-xl bg-gray-50 px-3.5 py-2.5 text-xs text-gray-600 border border-gray-100">
-                  {peopleCount(records.find((r) => r.id === editingId)?.employees_count)} hold this designation. Use <strong>Assign</strong> in the list to give it to more people.
+                  {peopleCount(records.find((r) => r.id === editingId)?.employees_count)} hold this designation. People get it from their job title: change an employee's job title to move them.
                 </p>
               )}
               <div>
@@ -972,9 +917,6 @@ export default function DesignationList() {
         </div>
       )}
 
-      {assigning && (
-        <AssignPeopleDialog designation={assigning} onClose={() => setAssigning(null)} onDone={assignedDone} />
-      )}
     </DesignationLayout>
   );
 }

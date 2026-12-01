@@ -147,3 +147,77 @@ def test_the_package_offer_letter_is_on_the_letterhead_and_the_other_documents_a
     assert "| HR" in _text(R.render_pdf("nda", nda_ctx)), "the agreements keep the running header"
     template_set = _text(P.template_set_pdf(world.db, 1))
     assert "+1-800-484-5574" in template_set, "the blank template set shows the offer letter on the letterhead too"
+
+
+# ── letters made before the letterhead ───────────────────────────────────────────────────────────────────────────────
+
+def _old_design_letter(world, monkeypatch):
+    """An approved offer whose letter was generated before offer letters were printed on the letterhead."""
+    from app.modules.doc_templates import service as doc_service
+    from tests.doc_templates.test_dt_recruitment import _ready_offer
+    assert world.put("a_admin", "/hr/recruitment/privacy-settings", json={"offer_letters_without_approval": False}).status_code == 200
+    _profile(world)
+    _cand, o = _ready_offer(world)
+    assert world.post("a_admin", f"/hr/recruitment/offers/{o['id']}/approve", json={"comment": "ok"}).status_code == 200
+    with monkeypatch.context() as m:
+        m.setattr(doc_service, "offer_brand", lambda ctx, info: None)
+        assert world.post("a_hr", f"/hr/recruitment/offers/{o['id']}/letter").status_code == 201
+    old = world.get("a_hr", f"/hr/recruitment/offers/{o['id']}/document")
+    return o, old
+
+
+def test_an_unsent_letter_from_before_the_letterhead_is_replaced_when_hr_opens_the_offer(world, monkeypatch):
+    from app.modules.doc_templates import service as doc_service
+    o, view = _old_design_letter(world, monkeypatch)
+    assert view.status_code == 200, view.text
+    letter = view.json()["letter"]
+    new = world.db.get(GeneratedDocument, letter["id"])
+    assert LD.HTML_MARK.encode() in doc_service.file_bytes(new, "html"), "the preview HR opens is on the letterhead"
+    assert letter["status"] == "HUMAN_APPROVED", "the offer's approval still covers the fresh letter"
+    replaced = [d for d in world.db.query(GeneratedDocument).filter(GeneratedDocument.source_ref == f"recruitment_offer:{o['id']}",
+                                                                   GeneratedDocument.status == "CANCELLED").all()
+                if "letterhead" in (d.cancel_reason or "")]
+    assert len(replaced) == 1, "the old-design letter is cancelled (it was never sent) and replaced"
+    assert LD.HTML_MARK.encode() not in doc_service.file_bytes(replaced[0], "html")
+    again = world.get("a_hr", f"/hr/recruitment/offers/{o['id']}/document").json()["letter"]
+    assert again["id"] == letter["id"], "a letter already on the letterhead is not regenerated again"
+    sent = world.post("a_hr", f"/hr/recruitment/offers/{o['id']}/letter/send")
+    assert sent.status_code == 200, sent.text
+    issued = world.db.get(GeneratedDocument, world.get("a_hr", f"/hr/recruitment/offers/{o['id']}/document").json()["letter"]["id"])
+    assert issued.status == "ISSUED" and LD.HTML_MARK.encode() in doc_service.file_bytes(issued, "html")
+    assert "+1-800-484-5574" in _text(doc_service.file_bytes(issued, "pdf"))
+
+
+def test_sending_an_old_design_letter_sends_it_on_the_letterhead_and_sent_letters_are_never_replaced(world, monkeypatch):
+    from app.modules.doc_templates import service as doc_service
+    from app.modules.hr import recruitment_documents as RD
+    from app.modules.hr.models import RecruitmentOffer
+    o, _view = _old_design_letter(world, monkeypatch)
+    # the dialog was opened before the upgrade: make the stored letter old again, then send straight away
+    offer = world.db.get(RecruitmentOffer, o["id"])
+    current = world.db.get(GeneratedDocument, offer.document_id)
+    monkeypatch.setattr(RD, "_on_letterhead", lambda db, doc: doc.id != current.id)
+    assert world.post("a_hr", f"/hr/recruitment/offers/{o['id']}/letter/send").status_code == 200
+    world.db.expire_all()
+    offer = world.db.get(RecruitmentOffer, o["id"])
+    issued = world.db.get(GeneratedDocument, offer.document_id)
+    assert issued.id != current.id and issued.status == "ISSUED"
+    # once sent, an old-design letter stays exactly as it is
+    monkeypatch.setattr(RD, "_on_letterhead", lambda db, doc: False)
+    before = issued.pdf_sha256
+    assert world.get("a_hr", f"/hr/recruitment/offers/{o['id']}/document").json()["letter"]["id"] == issued.id
+    world.db.expire_all()
+    assert world.db.get(GeneratedDocument, issued.id).pdf_sha256 == before
+
+
+def test_if_the_fresh_letter_cannot_be_made_now_the_old_one_is_kept(world, monkeypatch):
+    from app.modules.doc_templates import preflight
+    from app.modules.hr import recruitment_documents as RD
+    o, view = _old_design_letter(world, monkeypatch)
+    letter_id = view.json()["letter"]["id"]
+    monkeypatch.setattr(RD, "_on_letterhead", lambda db, doc: False)            # the stored letter counts as old
+    real = preflight.run_preflight
+    monkeypatch.setattr(preflight, "run_preflight", lambda *a, **k: SimpleNamespace(**{**vars(real(*a, **k)), "allowed": False}))
+    after = world.get("a_hr", f"/hr/recruitment/offers/{o['id']}/document")
+    assert after.status_code == 200 and after.json()["letter"]["id"] == letter_id
+    assert after.json()["letter"]["status"] == "HUMAN_APPROVED", "kept as it was, never left cancelled"

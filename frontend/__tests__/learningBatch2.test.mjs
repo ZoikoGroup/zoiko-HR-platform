@@ -85,8 +85,9 @@ test("L9: the course list asks the server for one page and shows catalog-wide fi
   await settle();
   assert.deepEqual(asked[0], { page: 1, per_page: 8, search: undefined, category: undefined });
   const text = document.body.textContent;
-  assert.match(text, /Total: 140/);
-  assert.match(text, /Categories: 3/);
+  assert.match(text, /Courses in catalogs*140/);       // catalog-wide, not this page's rows or the search total (130)
+  assert.match(text, /Categoriess*3/);
+  assert.match(text, /Need detailss*4/);
   assert.match(text, /4 incomplete courses/);
   assert.match(text, /Page 1 of 17/);
   fireEvent.click(screen.getByRole("button", { name: "Next" }));

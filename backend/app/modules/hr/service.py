@@ -6038,6 +6038,9 @@ def get_designations(db: Session, organization_id: int = None) -> list:
     from sqlalchemy import func
 
     from app.modules.hr.models import Designation
+    if organization_id is not None:
+        from app.modules.hr.designation_sync import sync_organization
+        sync_organization(db, organization_id)        # built from the employees' job titles
     query = db.query(Designation)
     if organization_id is not None:
         query = query.filter(Designation.organization_id == organization_id)
@@ -6085,6 +6088,8 @@ def get_designation_report(db: Session, organization_id: int, months: int = 12) 
     Nothing here is a placeholder: counts come from designations and from the ACTIVE employees
     holding them; the two trends come from `designations.created_at` and `employees.date_of_joining`.
     """
+    from app.modules.hr.designation_sync import sync_organization
+    sync_organization(db, organization_id)            # built from the employees' job titles
     from sqlalchemy import func
 
     from app.modules.hr.models import Designation
@@ -6352,8 +6357,11 @@ def update_designation(db: Session, designation_id: int, data: DesignationUpdate
     if "level" in changes and changes["level"] != obj.level:
         # only a level that is being changed is checked, so older designations stay editable
         _check_level_depth(changes["level"], get_designation_settings(db, organization_id))
+    old_title = obj.title
     for field, value in changes.items():
         setattr(obj, field, value)
+    from app.modules.hr.designation_sync import rename_holders
+    rename_holders(db, obj, old_title)              # holders' job titles follow a renamed designation
     db.commit()
     db.refresh(obj)
     return obj

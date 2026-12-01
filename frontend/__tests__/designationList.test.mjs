@@ -138,11 +138,10 @@ test("a delete the server refuses shows the reason", async (t) => {
 });
 
 test("a save the server refuses (duplicate title) is shown in the form", async (t) => {
-  await open(t, { createDesignation: async () => { throw new Error("Designation with this title already exists."); } });
-  fireEvent.click(screen.getByRole("button", { name: /Add Designation/ }));
+  await open(t, { updateDesignation: async () => { throw new Error("Designation with this title already exists."); } });
+  fireEvent.click(within(screen.getByText("Analyst").closest("tr")).getByRole("button", { name: "Edit" }));
   const form = document.querySelector("form");
-  fireEvent.change(form.querySelector('input[type="text"]'), { target: { value: "Analyst" } });
-  fireEvent.change(form.querySelector("select"), { target: { value: "Eng" } });
+  fireEvent.change(form.querySelector('input[type="text"]'), { target: { value: "Staff Engineer" } });
   fireEvent.submit(form);
   await settle();
   assert.ok(within(form).getByRole("alert").textContent.includes("already exists"));
@@ -165,22 +164,11 @@ test("the designation code is not shown anywhere on the list", async (t) => {
   assert.ok(within(screen.getByText("Staff Engineer").closest("tr")).getByText("2 people"));
 });
 
-test("Assign gives the designation to several people at once", async (t) => {
+test("designations come from job titles: no Add or Assign, and the page says so (2026-12-01)", async (t) => {
   await open(t);
-  fireEvent.click(screen.getByRole("button", { name: "Assign Analyst to employees" }));
-  const dlg = screen.getByRole("dialog", { name: "Assign Analyst" });
-  await pick("Ravi Shah");
-  await pick("Meena Iyer");
-  assert.ok(within(dlg).getByRole("button", { name: "Remove Ravi Shah" }));
-  fireEvent.click(within(dlg).getByRole("button", { name: "Assign 2" }));
-  await settle();
-  assert.deepEqual(calls.assigned, [[2, { employee_ids: [21, 22], sync_job_title: true }]]);
-  assert.ok(screen.getByText(/given to 2 people/));
-});
-
-test("an inactive designation cannot be assigned", async (t) => {
-  await open(t, { getDesignations: async () => ({ data: [ROW({ id: 7, title: "Retired Role", status: "inactive" })] }) });
-  assert.equal(screen.getByRole("button", { name: "Assign Retired Role to employees" }).disabled, true);
+  assert.equal(screen.queryByRole("button", { name: /Add Designation/ }), null);
+  assert.equal(screen.queryByRole("button", { name: /^Assign/ }), null);
+  assert.match(screen.getByRole("note").textContent, /fill in automatically from your employees.? job titles/);
 });
 
 test("the detail panel lists who holds the designation, current people first", async (t) => {
@@ -193,19 +181,3 @@ test("the detail panel lists who holds the designation, current people first", a
   assert.ok(within(list).getByText("resigned"));
 });
 
-test("a new designation needs no department or level and can be given to people straight away", async (t) => {
-  const created = [];
-  await open(t, { createDesignation: async (p) => { created.push(p); return { data: { id: 9, status: "active" } }; } });
-  fireEvent.click(screen.getByRole("button", { name: /Add Designation/ }));
-  const form = document.querySelector("form");
-  fireEvent.change(form.querySelector('input[type="text"]'), { target: { value: "Team Lead" } });
-  fireEvent.change(screen.getByLabelText("Hierarchy Level"), { target: { value: "" } });
-  await pick("Ravi Shah");
-  fireEvent.submit(form);
-  await settle();
-  assert.equal(created[0].department_name, null);
-  assert.equal(created[0].level, null);
-  assert.equal("designation_code" in created[0], false);
-  assert.deepEqual(calls.assigned, [[9, { employee_ids: [21], sync_job_title: true }]]);
-  assert.ok(screen.getByText(/Given to 1 person/));
-});

@@ -174,17 +174,22 @@ def test_the_exit_case_lists_open_learning_and_the_exit_stops_it(api, _clock):
     assert place.status == "withdrawn"
 
 
-def test_an_asset_given_to_a_leaver_joins_recovery_and_returning_it_on_the_assets_page_records_it(api):
-    cid = _approved_case(api)
+def test_nothing_new_is_given_to_a_leaver_and_returning_what_they_hold_on_the_assets_page_records_it(api):
+    """User rule (2026-12-01): an offboarded person (exit approved) is never handed anything new. What they already hold is
+    on their Asset recovery list, and a Return on the Assets page records it there."""
+    held = Asset(organization_id=1, name="Laptop", asset_tag="LT-1", status=AssetStatus.ASSIGNED, employee_id=api.people["emp"].id)
     spare = Asset(organization_id=1, name="Monitor", asset_tag="MON-1", status=AssetStatus.AVAILABLE)
-    api.db.add(spare)
+    api.db.add_all([held, spare])
     api.db.commit()
+    cid = _approved_case(api)
     api.as_("hr")
-    assert api.put(f"/hr/assets/{spare.id}/assign", json={"employee_id": api.people["emp"].id}).status_code == 200
-    row = api.db.query(OffboardingAssetReturn).filter_by(case_id=cid, asset_id=spare.id).one()
-    assert row.status == "pending", "listed straight away, no manual re-sync"
+    r = api.put(f"/hr/assets/{spare.id}/assign", json={"employee_id": api.people["emp"].id})
+    assert r.status_code == 409 and "leaving the organization" in r.text
+    assert api.db.query(OffboardingAssetReturn).filter_by(case_id=cid, asset_id=spare.id).count() == 0
+    row = api.db.query(OffboardingAssetReturn).filter_by(case_id=cid, asset_id=held.id).one()
+    assert row.status == "pending", "what they hold is listed for recovery"
 
-    assert api.put(f"/hr/assets/{spare.id}/return", json={"reason": "Leaving", "condition": "good"}).status_code == 200
+    assert api.put(f"/hr/assets/{held.id}/return", json={"reason": "Leaving", "condition": "good"}).status_code == 200
     api.db.expire_all()
     row = api.db.get(OffboardingAssetReturn, row.id)
     assert row.status == "returned" and row.resolved_at is not None

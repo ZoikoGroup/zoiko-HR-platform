@@ -151,9 +151,10 @@ def test_onboarding_section_counts_new_hires_tasks_documents_and_checklists(env)
     db = env.db
     a = OnboardingNewHire(organization_id=1, candidate_name="Nia New", email="nia@x.test", position="Engineer", status="in_progress",
                           joining_date=TODAY + timedelta(days=5), manager_id=env.interviewer.id, created_at=NOW - timedelta(days=2))
+    # completed this calendar month (the card counts the current month): on the 1st, "yesterday" was last month
+    done_at = datetime.combine(TODAY.replace(day=1), datetime.min.time()) + timedelta(hours=12)
     b = OnboardingNewHire(organization_id=1, candidate_name="Old Joiner", email="old@x.test", position="Analyst", status="completed",
-                          # completed today, not yesterday: "completed" counts this month, and on the 1st yesterday is last month
-                          joining_date=TODAY - timedelta(days=40), completed_at=NOW, created_at=NOW - timedelta(days=50))
+                          joining_date=TODAY - timedelta(days=40), completed_at=done_at, created_at=NOW - timedelta(days=50))
     db.add_all([a, b]); db.flush()
     cl = OnboardingChecklist(organization_id=1, onboarding_new_hire_id=a.id, name="Day one")
     db.add(cl); db.flush()

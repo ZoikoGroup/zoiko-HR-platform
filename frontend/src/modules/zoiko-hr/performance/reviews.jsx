@@ -11,6 +11,8 @@ import {
   getDefaultReviewers,
 } from "../../../service/hrService";
 import { formatDate as formatDateUtil } from "../../../utils/dateTime";
+import KpiBox from "../../../components/ui/KpiBox";
+import { Hourglass, Loader, ListChecks } from "lucide-react";
 
 function StatusBadge({ status }) {
   const m = { pending: "bg-yellow-100 text-yellow-800", in_progress: "bg-blue-100 text-blue-800", completed: "bg-green-100 text-green-800", approved: "bg-green-100 text-green-800", rejected: "bg-red-100 text-red-800", cancelled: "bg-gray-100 text-gray-600" };
@@ -235,22 +237,10 @@ export default function PerformanceReviews({ embedded = false }) {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div className="bg-blue-50 rounded-xl border border-blue-200 p-4">
-                <p className="text-xs text-blue-600 font-medium">Pending</p>
-                <p className="text-2xl font-bold text-blue-700">{filteredReviews.filter((r) => r.status === "pending").length}</p>
-              </div>
-              <div className="bg-blue-50 rounded-xl border border-blue-200 p-4">
-                <p className="text-xs text-blue-600 font-medium">In Progress</p>
-                <p className="text-2xl font-bold text-blue-700">{filteredReviews.filter((r) => r.status === "in_progress").length}</p>
-              </div>
-              <div className="bg-green-50 rounded-xl border border-green-200 p-4">
-                <p className="text-xs text-green-600 font-medium">Completed</p>
-                <p className="text-2xl font-bold text-green-700">{filteredReviews.filter((r) => r.status === "completed" || r.status === "approved").length}</p>
-              </div>
-              <div className="bg-blue-50 rounded-xl border border-blue-200 p-4">
-                <p className="text-xs text-blue-600 font-medium">Total</p>
-                <p className="text-2xl font-bold text-blue-700">{filteredReviews.length}</p>
-              </div>
+              <KpiBox tone="amber" icon={Hourglass} label="Pending" value={filteredReviews.filter((r) => r.status === "pending").length} />
+              <KpiBox tone="blue" icon={Loader} label="In Progress" value={filteredReviews.filter((r) => r.status === "in_progress").length} />
+              <KpiBox tone="green" icon={CheckCircle} label="Completed" value={filteredReviews.filter((r) => r.status === "completed" || r.status === "approved").length} />
+              <KpiBox tone="violet" icon={ListChecks} label="Total" value={filteredReviews.length} />
             </div>
 
             <div className="bg-white rounded-xl border border-gray-200 overflow-x-auto">

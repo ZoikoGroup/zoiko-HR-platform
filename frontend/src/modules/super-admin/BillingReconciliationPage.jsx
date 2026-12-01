@@ -7,6 +7,8 @@ import PageHeader from "../../components/PageHeader";
 import OrgPicker from "../../components/OrgPicker";
 import { billingService } from "../../service/billingService";
 import { formatDate, formatDateTime } from "../../utils/dateTime";
+import KpiBox from "../../components/ui/KpiBox";
+import { toneFromColor } from "../../components/ui/kpiTheme";
 
 const BLUE = "#3B82F6";
 const BLUE_DEEP = "#2563EB";
@@ -36,18 +38,8 @@ function statusMeta(status) {
   return STATUS_META[status] || { label: status, color: SLATE, bg: SLATE_100, Icon: Scale };
 }
 
-function StatTile({ icon: Icon, color, bg, label, value }) {
-  return (
-    <div className="rounded-2xl border bg-white p-4 shadow-[0_1px_2px_rgba(10,17,40,0.04),0_8px_24px_-12px_rgba(37,99,235,0.10)]" style={{ borderColor: LINE }}>
-      <div className="flex items-center gap-2.5 mb-2">
-        <div className="w-8 h-8 rounded-[9px] flex items-center justify-center" style={{ background: bg }}>
-          <Icon className="w-4 h-4" strokeWidth={2.5} style={{ color }} />
-        </div>
-        <span className="text-[11.5px] font-semibold" style={{ color: INK_SOFT }}>{label}</span>
-      </div>
-      <p className="text-[22px] font-bold tracking-[-0.01em]" style={{ color: INK }}>{value}</p>
-    </div>
-  );
+function StatTile({ icon: Icon, color, bg, label, value, tone }) {
+  return <KpiBox tone={tone || toneFromColor(color)} icon={Icon} label={label} value={value} />;
 }
 
 function StatusBadge({ status }) {

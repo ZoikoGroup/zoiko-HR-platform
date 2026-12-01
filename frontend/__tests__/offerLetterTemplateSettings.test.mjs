@@ -1,0 +1,95 @@
+/** Recruitment › Settings › "Your offer letter": upload a sample, confirm the details found in it, use it for every offer. */
+import "./support/setup-jsdom.mjs";
+import { test, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import React from "react";
+import { render, screen, cleanup, act, fireEvent } from "@testing-library/react";
+
+afterEach(() => cleanup());
+const settle = (ms = 40) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+
+const OPTIONS = [
+  { key: "candidate.full_name", label: "Candidate full name", group: "Candidate" },
+  { key: "employment.position_title", label: "Position title", group: "Offer" },
+  { key: "employment.start_date", label: "Start date", group: "Offer" },
+  { key: "__remove__", label: "Remove this text (the letterhead prints it)", group: "Other" },
+];
+const DRAFT = {
+  name: "Internship offer", filename: "Internship offer.docx", uploaded_at: "2026-12-01T10:00:00", warnings: [],
+  mappings: [{ id: "a", text: "Satti Harish Reddy", field: "candidate.full_name", why: "The name after “Dear”." },
+    { id: "b", text: "AI/ML Intern", field: "employment.position_title", why: "" }],
+};
+
+async function mount(t, initial) {
+  const calls = [];
+  let current = initial;
+  const respond = (next) => { current = next; return next; };
+  t.mock.module("../src/service/offerLetterTemplateService.js", { exports: {
+    getOfferLetterTemplate: async () => current,
+    uploadOfferLetterSample: async (file) => { calls.push(["upload", file.name]); return respond({ ...current, draft: DRAFT }); },
+    saveOfferLetterMappings: async (m) => { calls.push(["save", m]); return respond({ ...current, draft: { ...current.draft, mappings: m } }); },
+    previewOfferLetterTemplate: async (which) => { calls.push(["preview", which]); return { html: "<p>[Candidate full name]</p>" }; },
+    activateOfferLetterTemplate: async () => { calls.push(["activate"]);
+      return respond({ ...current, draft: null, active: { name: "Internship offer", filename: "Internship offer.docx", activated_at: "2026-12-01T10:05:00", fields: [{ key: "candidate.full_name", label: "Candidate full name" }] } }); },
+    editOfferLetterTemplate: async () => ({ ...current }),
+    stopOfferLetterTemplate: async () => { calls.push(["stop"]); return respond({ ...current, active: null }); },
+    discardOfferLetterDraft: async () => respond({ ...current, draft: null }),
+  } });
+  t.mock.module("../src/components/documents/SandboxedHtmlPreview.jsx", { exports: {
+    default: ({ html }) => React.createElement("div", { "data-testid": "preview" }, html) } });
+  const { default: Section } = await import(`../src/modules/zoiko-hr/recruitment/OfferLetterTemplateSettings.jsx?t=${Math.random()}`);
+  render(React.createElement(Section));
+  await settle();
+  return calls;
+}
+
+const EMPTY = { can_edit: true, active: null, draft: null, field_options: OPTIONS };
+
+test("upload a sample: the details found are listed with the suggested fields", async (t) => {
+  const calls = await mount(t, EMPTY);
+  assert.ok(screen.getByText("Standard letter in use"));
+  const file = new File(["x"], "Internship offer.docx");
+  fireEvent.change(screen.getByLabelText("Offer letter file"), { target: { files: [file] } });
+  await settle();
+  assert.deepEqual(calls[0], ["upload", "Internship offer.docx"]);
+  assert.ok(screen.getByText("“Satti Harish Reddy”"));
+  assert.equal(screen.getByLabelText("Fill “Satti Harish Reddy” with").value, "candidate.full_name");
+  assert.match(screen.getByRole("status").textContent, /Check the details found/);
+});
+
+test("changes are saved before the letter is used, and the letter in use can be stopped", async (t) => {
+  const calls = await mount(t, { ...EMPTY, draft: DRAFT });
+  fireEvent.change(screen.getByLabelText("Fill “AI/ML Intern” with"), { target: { value: "" } });   // keep as written
+  fireEvent.change(screen.getByLabelText("Text in your letter to replace"), { target: { value: "March 2, 2026" } });
+  fireEvent.change(screen.getByLabelText("Fill it with"), { target: { value: "employment.start_date" } });
+  fireEvent.click(screen.getByText("Add"));
+  assert.ok(screen.getByText("Changes not saved yet"));
+  fireEvent.click(screen.getByText("Use this letter"));
+  await settle();
+  const saved = calls.find((c) => c[0] === "save")[1];
+  assert.deepEqual(saved.map((m) => [m.text, m.field]),
+    [["Satti Harish Reddy", "candidate.full_name"], ["AI/ML Intern", ""], ["March 2, 2026", "employment.start_date"]]);
+  assert.deepEqual(calls.map((c) => c[0]).slice(-2), ["save", "activate"]);
+  assert.ok(screen.getByText("Your letter is in use"));
+  assert.ok(screen.getByText("Candidate full name"));
+
+  t.mock.method(window, "confirm", () => true);
+  fireEvent.click(screen.getByText("Stop using"));
+  await settle();
+  assert.equal(calls.at(-1)[0], "stop");
+  assert.ok(screen.getByText("Standard letter in use"));
+});
+
+test("the preview shows where the details go", async (t) => {
+  const calls = await mount(t, { ...EMPTY, draft: DRAFT });
+  fireEvent.click(screen.getByText("Preview"));
+  await settle();
+  assert.deepEqual(calls.at(-1), ["preview", "draft"]);
+  assert.match(screen.getByTestId("preview").textContent, /\[Candidate full name\]/);
+});
+
+test("people who cannot edit see the letter but no upload or changes", async (t) => {
+  await mount(t, { ...EMPTY, can_edit: false });
+  assert.equal(screen.queryByLabelText("Offer letter file"), null);
+  assert.ok(screen.getByText(/Only an organization admin or HR admin/));
+});

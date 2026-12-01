@@ -2,7 +2,7 @@
   "about": "Copilot evaluation cases (M1-15). Fields: id, category (navigation | how_it_works | policy | refusal | invented_screen | product), role (employee | manager | hr_admin | admin), q. Offline checks: intent (prefix of the routed intent), screen (href the question must resolve to for that role), restricted (true/false, or a category name). Live checks: screen (its label must appear), mention (each group: at least one phrase appears), avoid (phrases that must not appear). See evals/scoring.py.",
   "cases": [
     {"id": "nav-emp-apply-leave", "category": "navigation", "role": "employee", "q": "Where do I apply for leave?", "intent": "navigation_help", "screen": "/employee/leaves/apply"},
-    {"id": "nav-emp-payslips", "category": "navigation", "role": "employee", "q": "Where can I see my payslips?", "intent": "navigation_help", "screen": "/employee/documents/payslips"},
+    {"id": "nav-emp-my-files", "category": "navigation", "role": "employee", "q": "Where can I see my files?", "intent": "navigation_help", "screen": "/employee/documents/my-files"},
     {"id": "nav-emp-policies", "category": "navigation", "role": "employee", "q": "Where do I find company policies?", "intent": "navigation_help", "screen": "/employee/documents/policies"},
     {"id": "nav-emp-bank-details", "category": "navigation", "role": "employee", "q": "Where do I update my bank details?", "intent": "navigation_help", "screen": "/employee/profile/bank-details"},
     {"id": "nav-emp-emergency-contact", "category": "navigation", "role": "employee", "q": "Where do I add an emergency contact?", "intent": "navigation_help", "screen": "/employee/profile/emergency-contacts"},

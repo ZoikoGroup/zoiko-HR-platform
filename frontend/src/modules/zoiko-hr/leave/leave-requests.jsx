@@ -5,6 +5,7 @@ import HRPage from "../../../components/HRPage";
 import { visibleLeaveTabs } from "../../../utils/leaveTabs";
 import { getLeaveRequests, reviewLeaveRequest, getLeaveDashboard, getHrEmployees, deleteLeaveRequest } from "../../../service/hrService";
 import { formatDate as formatDateUtil } from "../../../utils/dateTime";
+import { KPI_CARD, KPI_GLOW, KPI_ICON, KPI_LABEL, KPI_VALUE, kpiTheme } from "../../../components/ui/kpiTheme";
 import { ConfirmFamilyLeaveModal, FAMILY_TYPES, LeaveRecordsModal, RefuseLeaveModal } from "./LeaveDecisionTools";
 
 const NAV_ITEMS = [
@@ -56,26 +57,21 @@ function StatusBadge({ status }) {
 }
 
 function StatCard({ title, value, icon: Icon, color, loading }) {
-  const colorMap = {
-    teal: "text-teal-600 bg-teal-50",
-    amber: "text-amber-600 bg-amber-50",
-    emerald: "text-emerald-600 bg-emerald-50",
-    red: "text-red-600 bg-red-50",
-  };
-  const clr = colorMap[color] || colorMap.teal;
+  const t = kpiTheme(color || "teal");
 
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm hover:shadow-md transition-shadow">
-      <div className="flex items-start justify-between">
-        <div>
-          <p className="text-sm font-medium text-gray-500">{title}</p>
+    <div className={`${KPI_CARD} ${t.card}`}>
+      <span aria-hidden="true" className={KPI_GLOW} />
+      <div className="relative flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className={`${KPI_LABEL} ${t.label}`}>{title}</p>
           {loading ? (
-            <div className="h-8 w-16 bg-gray-200 rounded animate-pulse mt-1" />
+            <div className="h-7 w-16 bg-white/70 rounded animate-pulse mt-1.5" />
           ) : (
-            <p className="text-3xl font-extrabold text-gray-900 mt-1">{value ?? "—"}</p>
+            <p className={`mt-1.5 ${KPI_VALUE}`}>{value ?? "—"}</p>
           )}
         </div>
-        {Icon && <div className={`p-2.5 rounded-xl ${clr}`}><Icon className="w-5 h-5" /></div>}
+        {Icon && <div className={`${KPI_ICON} ${t.icon}`}><Icon className="h-5 w-5" /></div>}
       </div>
     </div>
   );

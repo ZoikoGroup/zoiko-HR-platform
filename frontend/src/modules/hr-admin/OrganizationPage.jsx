@@ -19,6 +19,7 @@ import { getOrganizationDetails } from "../../service/orgAdminService";
 import DelinquencyBanner from "../../components/DelinquencyBanner";
 import { formatDate } from "../../utils/dateTime";
 import { HrAdminLayout } from "./ui";
+import KpiBox from "../../components/ui/KpiBox";
 
 const cardClass = "rounded-2xl border border-slate-200/80 bg-white shadow-sm shadow-slate-900/[0.03]";
 
@@ -58,20 +59,7 @@ function Field({ icon: Icon, label, value, href }) {
 }
 
 function SummaryCard({ icon: Icon, label, value, detail, tone }) {
-  const toneClasses = {
-    blue: "bg-blue-50 text-blue-700",
-    teal: "bg-teal-50 text-teal-700",
-    violet: "bg-violet-50 text-violet-700",
-    amber: "bg-amber-50 text-amber-700",
-  };
-  return (
-    <div className={`${cardClass} p-4 sm:p-5`}>
-      <span className={`grid h-10 w-10 place-items-center rounded-xl ${toneClasses[tone] || toneClasses.blue}`}><Icon className="h-5 w-5" aria-hidden="true" /></span>
-      <p className="mt-4 text-sm font-medium text-slate-500">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">{value ?? "—"}</p>
-      {detail && <p className="mt-1 text-xs text-slate-500">{detail}</p>}
-    </div>
-  );
+  return <KpiBox tone={tone || "blue"} icon={Icon} label={label} value={value ?? "—"} hint={detail} />;
 }
 
 function Section({ title, description, children }) {

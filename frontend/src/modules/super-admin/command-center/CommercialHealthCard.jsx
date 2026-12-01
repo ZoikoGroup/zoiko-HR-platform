@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import { formatCurrencyFromCents, formatCompactNumber, BLUE, EMERALD, INK, INK_SOFT } from "./format";
+import KpiBox from "../../../components/ui/KpiBox";
 
 // The chart library (recharts) is not part of the dashboard's own code: it is fetched as its own chunk. The fetch starts
 // as soon as this card's module loads, so it runs alongside the card's data request instead of after it.
@@ -74,18 +75,5 @@ export default function CommercialHealthCard({ data, loading, pricingConfigured 
 }
 
 function StatBox({ label, value, sub, tone, loading }) {
-  const toneText = tone === "red" ? "text-red-600" : tone === "amber" ? "text-amber-600" : "";
-  return (
-    <div className="min-w-0 p-3 rounded-2xl bg-slate-50 border border-slate-100">
-      <p className="text-[10.5px] font-semibold text-slate-500 uppercase tracking-wide leading-tight break-words">{label}</p>
-      {loading ? (
-        <div className="h-5 w-16 bg-slate-200 rounded mt-1.5 animate-pulse" />
-      ) : (
-        <>
-          <p className={`text-lg font-extrabold mt-1 break-words ${toneText}`} style={!tone ? { color: "#0A1128" } : undefined}>{value}</p>
-          {sub && <p className="text-[10.5px] text-slate-400 mt-0.5">{sub}</p>}
-        </>
-      )}
-    </div>
-  );
+  return <KpiBox tone={tone || "blue"} label={label} value={value} hint={sub} loading={loading} valueClassName="!text-lg break-words" className="!p-3" />;
 }

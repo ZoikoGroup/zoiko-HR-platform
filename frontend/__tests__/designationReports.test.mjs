@@ -43,7 +43,7 @@ async function open(t, impl = async () => REPORT) {
 
 test("the stat cards come from the report", async (t) => {
   await open(t);
-  const card = (title) => screen.getByText(title).closest("div.bg-white");
+  const card = (title) => screen.getByText(title).closest("[data-kpi]");
   assert.ok(within(card("Total Designations")).getByText("3") && within(card("Total Designations")).getByText("2 active · 1 inactive"));
   assert.ok(within(card("Total Headcount")).getByText("5") && within(card("Total Headcount")).getByText("1 designation with no employees"));
   assert.ok(within(card("Salary Budget")).getByText("$340K - $520K"));
