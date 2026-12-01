@@ -94,8 +94,8 @@ def _platform_titles_replaced(own_policy_ids: set[str]) -> set[str]:
     """Titles of platform documents superseded by the organization's own published policies."""
     if not own_policy_ids:
         return set()
-    from app.modules.hr.policy_documents import LEGACY_KB_TITLES
-    return {title for title, ids in LEGACY_KB_TITLES.items() if own_policy_ids & set(ids)}
+    from app.modules.assistant.adapters.zoiko_hr import platform as hr_platform
+    return {title for title, ids in hr_platform.legacy_kb_titles().items() if own_policy_ids & set(ids)}
 
 
 def eligible_version_ids(
@@ -163,8 +163,8 @@ def eligible_version_ids(
         if canonical is None and title in SPEC_DOC_TITLES and not settings.ASSISTANT_USE_SPEC_DOCS:
             continue
         if audience and (audience.get("type") or "all") != "all":
-            from app.modules.hr.policy_documents import audience_includes
-            if employee is None or not audience_includes(employee, audience):
+            from app.modules.assistant.adapters.zoiko_hr import platform as hr_platform
+            if employee is None or not hr_platform.audience_includes(employee, audience):
                 continue
         out.append(version_id)
     return out

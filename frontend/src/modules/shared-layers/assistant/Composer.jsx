@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { Send, Paperclip, X, Loader2, FileText } from "lucide-react";
+import { Send, Paperclip, X, Loader2, FileText, Mic, Square } from "lucide-react";
 
 const ACCEPTED = ".pdf,.txt,.doc,.docx,.png,.jpg,.jpeg";
 const MAX_LINES_HEIGHT = 120; // 5 lines × 24px (wireframe CH-07: 1–5 line auto-expanding)
@@ -15,6 +15,7 @@ const FOCUS_RING =
 export default function Composer({
   value, onChange, onSubmit, disabled, busy = false, placeholder,
   pendingAttachment, attachmentUploading, onAttachFile, onClearAttachment,
+  voice = null, // M4: { listening, onToggle, error, onDismissError } — absent when voice is off or unsupported
 }) {
   const fileInputRef = useRef(null);
   const textareaRef = useRef(null);
@@ -47,6 +48,21 @@ export default function Composer({
             </>
           )}
         </div>
+      )}
+      {voice?.listening && (
+        <p role="status" className="mb-1.5 flex w-fit items-center gap-2 rounded-full bg-red-50 px-3 py-1 text-[12px] font-semibold text-red-700">
+          <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-400 opacity-75" />
+            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-600" />
+          </span>
+          Listening… speak, then check the text and press send
+        </p>
+      )}
+      {voice?.error && !voice.listening && (
+        <p role="alert" className="mb-1.5 flex w-fit max-w-full items-start gap-2 rounded-xl bg-amber-50 px-3 py-1.5 text-[12px] text-amber-800">
+          <span className="flex-1">{voice.error}</span>
+          <button type="button" onClick={voice.onDismissError} aria-label="Dismiss" className="shrink-0"><X className="h-3.5 w-3.5" /></button>
+        </p>
       )}
       <form onSubmit={(e) => { e.preventDefault(); send(); }}>
         <input
@@ -92,6 +108,21 @@ export default function Composer({
             disabled={disabled}
             className="max-h-[120px] min-h-[24px] flex-1 resize-none self-center bg-transparent py-2 text-[15px] leading-6 text-[var(--zhr-chat-navy)] outline-none placeholder:text-[var(--zhr-text-muted)] disabled:opacity-60"
           />
+          {voice && (
+            <button
+              type="button"
+              onClick={voice.onToggle}
+              disabled={disabled}
+              aria-pressed={voice.listening}
+              aria-label={voice.listening ? "Stop listening" : "Speak your question"}
+              title={voice.listening ? "Stop listening" : "Speak your question"}
+              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-50 ${FOCUS_RING} ${
+                voice.listening ? "bg-red-600 text-white hover:bg-red-700" : "text-[var(--zhr-text-muted)] hover:text-[var(--zhr-chat-blue)]"
+              }`}
+            >
+              {voice.listening ? <Square className="h-4 w-4 fill-current" /> : <Mic className="h-5 w-5" />}
+            </button>
+          )}
           <button
             type="submit"
             disabled={!canSend}

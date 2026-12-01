@@ -1,4 +1,4 @@
-import { AlertCircle, AlertTriangle, Clock, ShieldAlert, Loader2, UserCircle2 } from "lucide-react";
+import { AlertCircle, AlertTriangle, Clock, ShieldAlert, Loader2, UserCircle2, Volume2, Pause, Play, Square } from "lucide-react";
 import zoikoHrIcon from "../../../assets/zoikohr-icon-svg.svg";
 import SourceChip from "./SourceChip";
 import FeedbackControl from "./FeedbackControl";
@@ -22,7 +22,39 @@ export function UserMessage({ text }) {
   );
 }
 
-export default function AssistantAnswer({ turn, streamingText, isStreaming, conversationId, onWorkflowExecuted }) {
+const READ_BTN =
+  "inline-flex min-h-[28px] items-center gap-1 rounded-full px-2 text-[12px] font-semibold text-[var(--zhr-text-muted)] hover:bg-[var(--zhr-chat-surface-alt)] hover:text-[var(--zhr-chat-blue)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--zhr-chat-blue)]";
+
+/** M4: hear an answer — read aloud, pause, resume, stop. Only shown where the browser can speak. */
+function ReadAloudControls({ turn, readAloud }) {
+  if (!readAloud?.supported || !turn.answer_text) return null;
+  const active = readAloud.speakingId === turn.id;
+  if (!active) {
+    return (
+      <button type="button" className={READ_BTN} onClick={() => readAloud.speak(turn.id, turn.answer_text)} aria-label="Read this answer aloud">
+        <Volume2 className="h-3.5 w-3.5" aria-hidden="true" /> Read aloud
+      </button>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-0.5" role="group" aria-label="Reading aloud">
+      {readAloud.paused ? (
+        <button type="button" className={READ_BTN} onClick={readAloud.resume} aria-label="Resume reading">
+          <Play className="h-3.5 w-3.5" aria-hidden="true" /> Resume
+        </button>
+      ) : (
+        <button type="button" className={READ_BTN} onClick={readAloud.pause} aria-label="Pause reading">
+          <Pause className="h-3.5 w-3.5" aria-hidden="true" /> Pause
+        </button>
+      )}
+      <button type="button" className={READ_BTN} onClick={readAloud.stop} aria-label="Stop reading">
+        <Square className="h-3 w-3 fill-current" aria-hidden="true" /> Stop
+      </button>
+    </span>
+  );
+}
+
+export default function AssistantAnswer({ turn, streamingText, isStreaming, conversationId, onWorkflowExecuted, readAloud }) {
   const inProgress = !turn.completed_at && !streamingText && turn.status !== "failed";
 
   if (inProgress && !isStreaming) {
@@ -106,8 +138,9 @@ export default function AssistantAnswer({ turn, streamingText, isStreaming, conv
         )}
 
         {turn.status === "completed" && !isStreaming && (
-          <div className="mt-2">
+          <div className="mt-2 flex flex-wrap items-center gap-2">
             <FeedbackControl turnId={turn.id} />
+            <ReadAloudControls turn={turn} readAloud={readAloud} />
           </div>
         )}
       </div>

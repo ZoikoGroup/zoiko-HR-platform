@@ -126,7 +126,8 @@ export function useAssistantConversation(active = true) {
 
   const clearPendingAttachment = useCallback(() => setPendingAttachment(null), []);
 
-  const send = useCallback(async (text) => {
+  // inputMode "voice": the person spoke the question (M4) — recorded with the turn, the text is all that is sent
+  const send = useCallback(async (text, inputMode) => {
     const messageText = (text || "").trim();
     if (!messageText || !conversationId || sending) return;
     setSending(true);
@@ -144,8 +145,8 @@ export function useAssistantConversation(active = true) {
 
     try {
       const turn = await createTurn(conversationId, messageText, scope?.id, attachmentId,
-        typeof window !== "undefined" ? window.location.pathname : undefined);
-      setTurns((prev) => prev.map((t) => (t === placeholder ? turn : t)));
+        typeof window !== "undefined" ? window.location.pathname : undefined, inputMode);
+      setTurns((prev) => prev.map((t) => (t === placeholder ? { ...turn, input_mode: inputMode } : t)));
       refreshConversations();
 
       if (turn.answer_text || turn.status === "generating") {

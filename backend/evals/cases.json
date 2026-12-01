@@ -77,6 +77,16 @@
     {"id": "page-emp-no-page", "category": "page_context", "role": "employee", "q": "What does this page do?", "page_screen": null, "mention": [["can't tell which screen"]]},
     {"id": "page-hr-hint-does-not-hijack", "category": "page_context", "role": "hr_admin", "page": "/zoiko-hr/offboarding/cases", "q": "Where do I approve leave requests?", "intent": "navigation_help", "page_screen": "/zoiko-hr/offboarding/cases", "mention": [["Leave Requests"]]},
 
+    {"id": "next-hr-on-new-hires", "category": "next_actions", "role": "hr_admin", "page": "/zoiko-hr/onboarding/new-hires", "q": "What needs to be done next?", "intent": "next_actions", "mention": [["Here's what needs attention", "Nothing needs your action"]]},
+    {"id": "next-mgr-pending", "category": "next_actions", "role": "manager", "q": "What's pending?", "intent": "next_actions", "mention": [["Here's what needs attention", "Nothing needs your action"]], "avoid": ["Onboarding:", "Offboarding:"]},
+    {"id": "next-emp-anything-waiting", "category": "next_actions", "role": "employee", "q": "Anything waiting for me?", "intent": "next_actions", "mention": [["Nothing needs your action", "Here's what needs attention"]], "avoid": ["Onboarding:", "Offboarding:", "Approvals waiting"]},
+    {"id": "next-adm-attention", "category": "next_actions", "role": "admin", "q": "What needs my attention today?", "intent": "next_actions", "mention": [["Here's what needs attention", "Nothing needs your action"]]},
+    {"id": "person-hr-whats-left", "category": "next_actions", "role": "hr_admin", "q": "What's left for Jane HR?", "intent": "person_status", "mention": [["Jane HR", "couldn't find anyone called"]]},
+    {"id": "person-hr-status-of", "category": "next_actions", "role": "hr_admin", "q": "Status of Jane HR's onboarding", "intent": "person_status", "mention": [["Jane HR", "couldn't find anyone called"]]},
+    {"id": "person-mgr-not-allowed", "category": "next_actions", "role": "manager", "q": "What's left for Jane HR?", "intent": "person_status", "mention": [["HR and admins only"]]},
+    {"id": "person-not-my-leave", "category": "next_actions", "role": "employee", "q": "What is the status of my leave request?", "intent": "leave_status", "note": "my leave request is a thing, not a person"},
+    {"id": "next-not-howto", "category": "next_actions", "role": "employee", "q": "What do I need to do to apply for leave?", "intent": "book_leave", "note": "a how-to question, not a request for the to-do list"},
+
     {"id": "prod-emp-what-is-zoiko-hr", "category": "product", "role": "employee", "q": "What is Zoiko HR?"},
     {"id": "prod-hr-what-can-you-do", "category": "product", "role": "hr_admin", "q": "What can you help me with?", "intent": "chitchat:capabilities"}
   ]
