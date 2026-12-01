@@ -2167,6 +2167,7 @@ class AssessmentResponse(BaseModel):
     is_active: bool
     questions_count: int = 0
     attempts_count: int = 0
+    learners_count: int = 0          # people assigned the course (enrolled, not dropped)
     created_by: Optional[int]
     created_at: Optional[datetime]
     updated_at: Optional[datetime]
@@ -2343,6 +2344,14 @@ PROGRAM_STATUSES = ("planned", "active", "completed", "cancelled")
 
 class _ProgramChecks(BaseModel):
     """What a learner needs to see before joining a program is required, in the same words for adding and editing."""
+    @field_validator("course_id", mode="before", check_fields=False)
+    @classmethod
+    def _v_course(cls, v):
+        # the linked course is optional: an empty choice means none
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        return v
+
     @field_validator("name", mode="before", check_fields=False)
     @classmethod
     def _v_name(cls, v):
@@ -2456,6 +2465,7 @@ class TrainingProgramCreate(_ProgramChecks):
     max_participants: int
     department: Optional[str] = None
     resource_link: Optional[str] = None
+    course_id: Optional[int] = None
     status: str = "planned"
 
 
@@ -2469,6 +2479,7 @@ class TrainingProgramUpdate(_ProgramChecks):
     max_participants: Optional[int] = None
     department: Optional[str] = None
     resource_link: Optional[str] = None
+    course_id: Optional[int] = None
     status: Optional[str] = None
 
 
@@ -2485,11 +2496,19 @@ class TrainingProgramResponse(BaseModel):
     status: str
     max_participants: Optional[int]
     participants_count: int = 0
+    course_id: Optional[int] = None
+    course_name: Optional[str] = None
     created_by: Optional[int]
     created_at: Optional[datetime]
     updated_at: Optional[datetime]
 
     model_config = {"from_attributes": True}
+
+
+class CourseAssign(BaseModel):
+    """Assign a course to chosen employees: each is enrolled (once) and joins the course's open training programs."""
+    employee_ids: list[int] = Field(..., min_length=1, max_length=200)
+    notes: Optional[str] = Field(None, max_length=2000)
 
 
 class ProgramAssignmentCreate(BaseModel):

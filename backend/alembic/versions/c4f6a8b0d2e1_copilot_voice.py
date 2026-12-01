@@ -1,7 +1,7 @@
 """assistant: voice (M4) — whether a question was spoken, and the organization's voice switch
 
 Revision ID: c4f6a8b0d2e1
-Revises: 9a3d5f7b1c28
+Revises: d4a9b2c6e831
 Create Date: 2026-11-30
 
 - chat_turns.input_mode and copilot_events.input_mode: "voice" when the question was spoken, else "text" / empty.
@@ -14,7 +14,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision = "c4f6a8b0d2e1"
-down_revision = "9a3d5f7b1c28"
+down_revision = "d4a9b2c6e831"
 branch_labels = None
 depends_on = None
 

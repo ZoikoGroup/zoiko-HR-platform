@@ -11,7 +11,7 @@ from typing import Optional
 
 from sqlalchemy import (
     Column, Integer, String, Numeric, Boolean, Date, DateTime,
-    Text, Enum, ForeignKey, Float, JSON, Time, UniqueConstraint, Index,
+    Text, Enum, ForeignKey, Float, JSON, Time, UniqueConstraint, Index, LargeBinary,
 )
 from sqlalchemy.orm import Session, relationship
 from sqlalchemy.sql import func, text
@@ -420,6 +420,9 @@ class LeaveTypeConfig(Base):
     is_active           = Column(Boolean, default=True)
     color               = Column(String(7), nullable=True)
     icon                = Column(String(50), nullable=True)
+    # rules from the organisation's leave policy beyond the columns above (Leave Policy page): eligible_after_months,
+    # applies_to_gender, half_day_allowed, document_required_after_days, accrual, paid, encashable, notes
+    rules               = Column(JSON, nullable=True)
     created_at          = Column(DateTime, server_default=func.now())
     updated_at          = Column(DateTime, server_default=func.now(), onupdate=func.now())
 
@@ -439,8 +442,32 @@ class LeaveSetting(Base):
     notification_on_submit  = Column(Boolean, default=True)
     notification_on_approve = Column(Boolean, default=True)
     notification_on_reject  = Column(Boolean, default=True)
+    # organisation-wide rules from the leave policy (Leave Policy page): exclude_non_working_days (weekends and holidays
+    # inside a leave do not count), sandwich_rule, other_rules [text], source_import_id
+    policy_rules        = Column(JSON, nullable=True)
     created_at          = Column(DateTime, server_default=func.now())
     updated_at          = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class LeavePolicyImport(Base):
+    """An uploaded leave policy / handbook, what the AI read from it (draft) and what HR applied (applied)."""
+    __tablename__ = "leave_policy_imports"
+
+    id              = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    filename        = Column(String(255), nullable=False)
+    content_type    = Column(String(120), nullable=True)
+    size_bytes      = Column(Integer, nullable=True)
+    file_data       = Column(LargeBinary, nullable=True)            # the handbook itself, downloadable from the page
+    text_chars      = Column(Integer, nullable=True)
+    status          = Column(String(20), nullable=False, default="draft", server_default="draft")   # draft | applied | discarded
+    draft           = Column(JSON, nullable=True)                   # what the AI proposed (reviewed and edited before applying)
+    applied         = Column(JSON, nullable=True)                   # what was applied, and the counts
+    ai_model        = Column(String(80), nullable=True)
+    created_by      = Column(Integer, nullable=True)
+    applied_by      = Column(Integer, nullable=True)
+    created_at      = Column(DateTime, server_default=func.now())
+    applied_at      = Column(DateTime, nullable=True)
 
 
 class LeaveBalance(Base):
@@ -1258,6 +1285,27 @@ class Appraisal(Base):
     finalised_at         = Column(DateTime, nullable=True)
     finalised_by         = Column(Integer, ForeignKey("employees.id"), nullable=True)
     document_id          = Column(Integer, nullable=True)  # the HR-PRF-007 record
+    # the review cycle this appraisal belongs to (Performance → Reviews & Appraisals); `cycle` keeps its name
+    cycle_id             = Column(Integer, ForeignKey("performance_cycles.id", ondelete="SET NULL"), nullable=True, index=True)
+
+
+class PerformanceCycle(Base):
+    """A review cycle HR launches (annual, mid-year, quarterly …): every person in it gets an appraisal that moves through
+    self-assessment → manager assessment → (calibration) → final, and the cycle shows where everyone is."""
+    __tablename__ = "performance_cycles"
+
+    id                 = Column(Integer, primary_key=True, index=True)
+    organization_id    = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    name               = Column(String(50), nullable=False)
+    kind               = Column(String(20), nullable=False, default="annual")      # annual | mid_year | quarterly | other
+    period_start       = Column(Date, nullable=True)
+    period_end         = Column(Date, nullable=True)
+    self_review_due    = Column(Date, nullable=True)
+    manager_review_due = Column(Date, nullable=True)
+    status             = Column(String(20), nullable=False, default="active")      # active | closed
+    created_by         = Column(Integer, nullable=True)
+    created_at         = Column(DateTime, server_default=func.now())
+    closed_at          = Column(DateTime, nullable=True)
 
 
 class RecruitmentCandidateStatus(str, enum.Enum):
@@ -1945,12 +1993,16 @@ class LearningTrainingProgram(Base):
     max_participants = Column(Integer, nullable=True)
     department       = Column(String(100), nullable=True)
     resource_link    = Column(String(500), nullable=True)
+    # the course the program is built around (optional): assigning the course puts people in its open programs, and
+    # adding someone to the program enrolls them in the course
+    course_id        = Column(Integer, ForeignKey("learning_courses.id", ondelete="SET NULL"), nullable=True, index=True)
     created_by       = Column(Integer, ForeignKey("employees.id"), nullable=True)
     organization_id  = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
     created_at       = Column(DateTime, server_default=func.now())
     updated_at       = Column(DateTime, onupdate=func.now())
 
     assignments      = relationship("LearningTrainingProgramAssignment", back_populates="program")
+    course           = relationship("LearningCourse", foreign_keys=[course_id])
     instructor       = relationship("Employee", foreign_keys=[instructor_id])
 
 

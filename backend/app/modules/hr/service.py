@@ -167,6 +167,7 @@ def login_employee(db: Session, data: LoginRequest) -> dict:
 # E-mail identity is scoped PER ORGANIZATION (app/modules/employee/identity.py, shared with employee/service.py). There is no
 # cross-organization uniqueness check any more: the same address may hold one account in each organization.
 from app.modules.employee import identity  # noqa: E402
+from app.modules.employee.ownership import filter_ids  # noqa: E402  (performance lists scoped to a team)
 
 
 def refresh_access_token(db: Session, refresh_token_str: str) -> dict:
@@ -1566,9 +1567,13 @@ def check_leave_application(db: Session, data: LeaveRequestCreate, org_id: int) 
     from app.modules.hr import leave_documents
     if leave_documents.reason_required(data.leave_type) and len((data.reason or "").strip()) < 10:
         raise BadRequestException("Give a reason of at least 10 characters.")
-    days = _compute_leave_days(data.start_date, data.end_date)
-    if days > 365:
+    from app.modules.hr import leave_policy
+    days = leave_policy.leave_days(db, org_id, data.start_date, data.end_date)   # weekends / holidays out when the policy says so
+    if (data.end_date - data.start_date).days + 1 > 365:
         raise BadRequestException("A single leave request cannot be longer than a year.")
+    # the leave type's rules from the organisation's leave policy: offered, notice, longest stretch, eligibility
+    leave_policy.check_application(db, org_id, db.query(Employee).filter(Employee.id == data.employee_id).first(),
+                                   data.leave_type, data.start_date, days)
 
     clash = db.query(LeaveRequest).filter(
         LeaveRequest.employee_id == data.employee_id,
@@ -1597,7 +1602,8 @@ def check_leave_application(db: Session, data: LeaveRequestCreate, org_id: int) 
 
 
 def create_leave_request(db: Session, data: LeaveRequestCreate, org_id: int, actor=None) -> LeaveRequest:
-    days = _compute_leave_days(data.start_date, data.end_date)
+    from app.modules.hr import leave_policy
+    days = leave_policy.leave_days(db, org_id, data.start_date, data.end_date)
     record = LeaveRequest(
         employee_id=data.employee_id,
         organization_id=org_id,
@@ -1800,7 +1806,8 @@ def update_leave_request(db: Session, leave_id: int, data: LeaveRequestUpdate, o
         update_data["start_date"], update_data["end_date"] = start, end
         _check_leave_move(db, record, start, end)              # leave calendar "Edit" (bug 27)
         moved = (start, end) != (record.start_date, record.end_date)
-        update_data["days"] = _compute_leave_days(start, end)
+        from app.modules.hr import leave_policy
+        update_data["days"] = leave_policy.leave_days(db, org_id, start, end)
     from app.modules.hr import leave_documents
     decision = update_data.get("status") if update_data.get("status") in (RequestStatus.APPROVED, RequestStatus.REJECTED) else None
     if decision is not None:
@@ -4301,7 +4308,8 @@ def get_onboarding_document_by_id(db: Session, document_id: int, organization_id
 # PERFORMANCE REVIEW SERVICE
 # ════════════════════════════════════════════════════════════════════════════
 
-def get_performance_dashboard(db: Session, organization_id: Optional[int] = None, employee_id: Optional[int] = None) -> dict:
+def get_performance_dashboard(db: Session, organization_id: Optional[int] = None, employee_id: Optional[int] = None,
+        employee_ids: Optional[list[int]] = None) -> dict:
     from app.modules.hr.models import (
         PerformanceReview, PerformanceGoal, PerformanceFeedback,
         Appraisal, RequestStatus, GoalStatus
@@ -4323,6 +4331,11 @@ def get_performance_dashboard(db: Session, organization_id: Optional[int] = None
         query_feedback = query_feedback.filter(PerformanceFeedback.employee_id == employee_id)
         query_appraisal = query_appraisal.filter(Appraisal.employee_id == employee_id)
 
+    if employee_ids is not None:                                   # a manager's team (performance_access)
+        query_review = filter_ids(query_review, PerformanceReview.employee_id, employee_ids)
+        query_goal = filter_ids(query_goal, PerformanceGoal.employee_id, employee_ids)
+        query_feedback = filter_ids(query_feedback, PerformanceFeedback.employee_id, employee_ids)
+        query_appraisal = filter_ids(query_appraisal, Appraisal.employee_id, employee_ids)
     total_reviews = query_review.count()
     pending_reviews = query_review.filter(PerformanceReview.status == RequestStatus.PENDING).count()
     in_progress_reviews = query_review.filter(PerformanceReview.status == RequestStatus.IN_PROGRESS).count()
@@ -4353,12 +4366,14 @@ def create_performance_goal(db: Session, data: PerformanceGoalCreate, organizati
     return goal
 
 
-def get_performance_goals(db: Session, organization_id: Optional[int] = None, employee_id: Optional[int] = None, page: Optional[int] = None, per_page: Optional[int] = None):
+def get_performance_goals(db: Session, organization_id: Optional[int] = None, employee_id: Optional[int] = None, page: Optional[int] = None, per_page: Optional[int] = None,
+        employee_ids: Optional[list[int]] = None):
     q = db.query(PerformanceGoal)
     if organization_id:
         q = q.filter(PerformanceGoal.organization_id == organization_id)
     if employee_id:
         q = q.filter(PerformanceGoal.employee_id == employee_id)
+    q = filter_ids(q, PerformanceGoal.employee_id, employee_ids)
     return list_or_page(q.order_by(PerformanceGoal.created_at.desc()), page, per_page, label="/hr/performance/goals")
 
 
@@ -4395,7 +4410,8 @@ def create_performance_kpi(db: Session, data: PerformanceKpiCreate, organization
     return kpi
 
 
-def get_performance_kpis(db: Session, organization_id: Optional[int] = None, goal_id: Optional[int] = None, employee_id: Optional[int] = None, page: Optional[int] = None, per_page: Optional[int] = None):
+def get_performance_kpis(db: Session, organization_id: Optional[int] = None, goal_id: Optional[int] = None, employee_id: Optional[int] = None, page: Optional[int] = None, per_page: Optional[int] = None,
+        employee_ids: Optional[list[int]] = None):
     q = db.query(PerformanceKpi)
     if organization_id:
         q = q.filter(PerformanceKpi.organization_id == organization_id)
@@ -4403,6 +4419,7 @@ def get_performance_kpis(db: Session, organization_id: Optional[int] = None, goa
         q = q.filter(PerformanceKpi.goal_id == goal_id)
     if employee_id:
         q = q.filter(PerformanceKpi.employee_id == employee_id)
+    q = filter_ids(q, PerformanceKpi.employee_id, employee_ids)
     return list_or_page(q.order_by(PerformanceKpi.created_at.desc()), page, per_page, label="/hr/performance/kpis")
 
 
@@ -4447,8 +4464,13 @@ def get_performance_feedback(
     review_id: Optional[int] = None,
     page: Optional[int] = None,
     per_page: Optional[int] = None,
+    employee_ids: Optional[list[int]] = None,
+    or_reviewer_id: Optional[int] = None,
 ):
     q = db.query(PerformanceFeedback)
+    if employee_ids is not None:                    # feedback about the people the caller may see, or written by the caller
+        cond = PerformanceFeedback.employee_id.in_(employee_ids or [0])
+        q = q.filter(or_(cond, PerformanceFeedback.reviewer_id == or_reviewer_id) if or_reviewer_id else cond)
     if organization_id:
         q = q.filter(PerformanceFeedback.organization_id == organization_id)
     if employee_id:
@@ -4494,12 +4516,14 @@ def create_appraisal(db: Session, data: AppraisalCreate, organization_id: Option
     return appraisal
 
 
-def get_appraisals(db: Session, organization_id: Optional[int] = None, employee_id: Optional[int] = None, page: Optional[int] = None, per_page: Optional[int] = None):
+def get_appraisals(db: Session, organization_id: Optional[int] = None, employee_id: Optional[int] = None, page: Optional[int] = None, per_page: Optional[int] = None,
+        employee_ids: Optional[list[int]] = None):
     q = db.query(Appraisal)
     if organization_id:
         q = q.filter(Appraisal.organization_id == organization_id)
     if employee_id:
         q = q.filter(Appraisal.employee_id == employee_id)
+    q = filter_ids(q, Appraisal.employee_id, employee_ids)
     return list_or_page(q.order_by(Appraisal.created_at.desc()), page, per_page, label="/hr/performance/appraisals")
 
 
@@ -4544,7 +4568,8 @@ def delete_appraisal(db: Session, appraisal_id: int, organization_id: Optional[i
     db.commit()
 
 
-def get_performance_analytics(db: Session, organization_id: Optional[int] = None, employee_id: Optional[int] = None) -> dict:
+def get_performance_analytics(db: Session, organization_id: Optional[int] = None, employee_id: Optional[int] = None,
+        employee_ids: Optional[list[int]] = None) -> dict:
     from app.modules.hr.models import (
         PerformanceReview, PerformanceGoal, PerformanceFeedback,
         Appraisal, RequestStatus, GoalStatus
@@ -4563,6 +4588,11 @@ def get_performance_analytics(db: Session, organization_id: Optional[int] = None
         base_goals = base_goals.filter(PerformanceGoal.employee_id == employee_id)
         base_feedback = base_feedback.filter(PerformanceFeedback.employee_id == employee_id)
         base_appraisals = base_appraisals.filter(Appraisal.employee_id == employee_id)
+    if employee_ids is not None:                                   # a manager's team (performance_access)
+        base_reviews = filter_ids(base_reviews, PerformanceReview.employee_id, employee_ids)
+        base_goals = filter_ids(base_goals, PerformanceGoal.employee_id, employee_ids)
+        base_feedback = filter_ids(base_feedback, PerformanceFeedback.employee_id, employee_ids)
+        base_appraisals = filter_ids(base_appraisals, Appraisal.employee_id, employee_ids)
     total_reviews = base_reviews.count()
     completed_reviews = base_reviews.filter(PerformanceReview.status.in_([RequestStatus.COMPLETED, RequestStatus.APPROVED])).count()
     # Scores are out of 5. Anything outside 1-5 (entered before the form checked it) is left out of the averages

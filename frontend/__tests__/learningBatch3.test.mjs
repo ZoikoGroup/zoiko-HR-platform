@@ -14,7 +14,7 @@ const keys = (tabs) => tabs.map((t) => t.key);
 
 test("L16: admins see every Learning tab; a manager gets no admin-only links", () => {
   for (const role of ["admin", "hr_admin"]) {
-    assert.deepEqual(keys(learningTabsFor({ role })), ["dashboard", "courses", "enrollments", "training-programs", "assessments", "certifications", "skills", "reports"]);
+    assert.deepEqual(keys(learningTabsFor({ role })), ["dashboard", "courses", "enrollments", "training-programs", "assessments", "certifications"]);
   }
   const manager = learningTabsFor({ role: "manager" });
   assert.deepEqual(keys(manager), ["courses", "training-programs", "assessments"]);
@@ -22,15 +22,16 @@ test("L16: admins see every Learning tab; a manager gets no admin-only links", (
   assert.equal(activeLearningTab("/zoiko-hr/learning", "", manager), "courses");
   assert.equal(activeLearningTab("/zoiko-hr/learning", "?tab=reports", manager), "courses");
   const all = learningTabsFor({ role: "hr_admin" });
-  assert.equal(activeLearningTab("/hr-admin/learning", "?tab=skills", all), "skills");
+  assert.equal(activeLearningTab("/hr-admin/learning", "?tab=certifications", all), "certifications");
+  assert.equal(activeLearningTab("/hr-admin/learning", "?tab=skills", all), "dashboard", "a removed tab opens the dashboard");
   assert.equal(activeLearningTab("/zoiko-hr/learning/assessments", "", all), "assessments");
   assert.equal(activeLearningTab("/hr-admin/learning", "", all), "dashboard");
   // the HR admin portal has one route, so its tabs are query tabs; /zoiko-hr keeps its own paths
   assert.equal(learningTabHref("/hr-admin/learning", "courses"), "/hr-admin/learning?tab=courses");
-  assert.equal(learningTabHref("/zoiko-hr/learning/courses", "reports"), "/zoiko-hr/learning/reports");
+  assert.equal(learningTabHref("/zoiko-hr/learning/courses", "assessments"), "/zoiko-hr/learning/assessments");
   assert.equal(learningTabHref("/zoiko-hr/learning", "dashboard"), "/zoiko-hr/learning");
   assert.equal(learningTabHref("/zoiko-hr/learning/courses", "enrollments"), "/zoiko-hr/learning/enrollments");
-  assert.equal(learningTabHref("/zoiko-hr/learning", "skills"), "/zoiko-hr/learning/skills");
+  assert.equal(learningTabHref("/zoiko-hr/learning", "certifications"), "/zoiko-hr/learning/certifications");
   assert.equal(activeLearningTab("/zoiko-hr/learning/certifications", "", all), "certifications");
 });
 
@@ -55,7 +56,7 @@ async function learningPage(t, role, path) {
 test("L16: the HR admin portal shows a tab bar that opens every sub-page", async (t) => {
   await learningPage(t, "hr_admin", "/hr-admin/learning");
   const tabs = screen.getAllByRole("tab").map((b) => b.textContent);
-  assert.deepEqual(tabs, ["Dashboard", "Courses", "Enrollments", "Training Programs", "Assessments", "Certifications", "Skills", "Reports"]);
+  assert.deepEqual(tabs, ["Dashboard", "Courses", "Enrollments", "Training Programs", "Assessments", "Certifications"]);
   assert.ok(screen.getByText("Dashboard page"));
   fireEvent.click(screen.getByRole("tab", { name: "Enrollments" }));
   await settle();

@@ -35,6 +35,7 @@ const ZoikoHRLeaveDashboard = lazyRoute(() => import("../modules/zoiko-hr/leave/
 const ZoikoHRLeaveRequests = lazyRoute(() => import("../modules/zoiko-hr/leave/leave-requests.jsx"));
 const ZoikoHRLeaveCalendar = lazyRoute(() => import("../modules/zoiko-hr/leave/leave-calendar.jsx"));
 const ZoikoHRLeaveReports = lazyRoute(() => import("../modules/zoiko-hr/leave/reports.jsx"));
+const ZoikoHRLeavePolicy = lazyRoute(() => import("../modules/zoiko-hr/leave/leave-policy.jsx"));
 
 const ZoikoHRDepartmentsDashboard = lazyRoute(() => import("../modules/zoiko-hr/departments/dashboard.jsx"));
 const ZoikoHRDepartmentsDepartmentList = lazyRoute(() => import("../modules/zoiko-hr/departments/department-list.jsx"));
@@ -46,11 +47,9 @@ const ZoikoHRDesignationList = lazyRoute(() => import("../modules/zoiko-hr/desig
 const ZoikoHRDesignationStructure = lazyRoute(() => import("../modules/zoiko-hr/designations/designation-structure.jsx"));
 const ZoikoHRDesignationReports = lazyRoute(() => import("../modules/zoiko-hr/designations/reports.jsx"));
 
-const PerformanceDashboard = lazyRoute(() => import("../modules/zoiko-hr/performance/dashboard.jsx"));
+const PerformanceOverview = lazyRoute(() => import("../modules/zoiko-hr/performance/overview.jsx"));
 const GoalsOKRs = lazyRoute(() => import("../modules/zoiko-hr/performance/goals.jsx"));
-const PerformanceReviews = lazyRoute(() => import("../modules/zoiko-hr/performance/reviews.jsx"));
-const Appraisals = lazyRoute(() => import("../modules/zoiko-hr/performance/appraisals.jsx"));
-const PerformanceAnalytics = lazyRoute(() => import("../modules/zoiko-hr/performance/analytics.jsx"));
+const ReviewsAndAppraisals = lazyRoute(() => import("../modules/zoiko-hr/performance/reviews-appraisals.jsx"));
 const RecruitmentDashboard = lazyRoute(() => import("../modules/zoiko-hr/recruitment/dashboard.jsx"));
 const JobRequisitions = lazyRoute(() => import("../modules/zoiko-hr/recruitment/job-requisitions.jsx"));
 const Candidates = lazyRoute(() => import("../modules/zoiko-hr/recruitment/candidates.jsx"));
@@ -288,6 +287,7 @@ const routeOverrides = {
   "/zoiko-hr/leave/requests": <ZoikoHRLeaveRequests />,
   "/zoiko-hr/leave/calendar": <ZoikoHRLeaveCalendar />,
   "/zoiko-hr/leave/reports": <ZoikoHRLeaveReports />,
+  "/zoiko-hr/leave/policy": <ZoikoHRLeavePolicy />,
   // Attendance
   "/zoiko-hr/attendance": <ZoikoHRAttendanceDashboard />,
   "/zoiko-hr/attendance/approvals": <AttendanceApprovals />,
@@ -297,7 +297,7 @@ const routeOverrides = {
   "/zoiko-hr/attendance/time-requests": <ZoikoHRTimeRequests />,
   "/zoiko-hr/attendance/holidays": <ZoikoHRAttendanceHolidays />,
   "/zoiko-hr/attendance/analytics": <ZoikoHRAttendanceAnalytics />,
-  "/zoiko-hr/performance": <PlanGate featureKey="hr.performance.cycles" title="Performance management"><PerformanceDashboard /></PlanGate>,
+  "/zoiko-hr/performance": <PlanGate featureKey="hr.performance.cycles" title="Performance management"><PerformanceOverview /></PlanGate>,
   "/zoiko-hr/recruitment": <RecruitmentDashboard />,
   // Recruitment → Settings (privacy, retention, offer approval): HR and organisation admins
   "/zoiko-hr/recruitment/settings": <RecruitmentSettings />,
@@ -333,10 +333,10 @@ const routeOverrides = {
   "/zoiko-hr/learning/courses": <ZoikoHRLearning />,
   "/zoiko-hr/learning/training-programs": <ZoikoHRLearning />,
   "/zoiko-hr/learning/assessments": <ZoikoHRLearning />,
-  "/zoiko-hr/learning/reports": <ZoikoHRLearning />,
+  "/zoiko-hr/learning/reports": <Navigate to="/zoiko-hr/learning" replace />,     // Skills and Reports were removed
   "/zoiko-hr/learning/enrollments": <ZoikoHRLearning />,
   "/zoiko-hr/learning/certifications": <ZoikoHRLearning />,
-  "/zoiko-hr/learning/skills": <ZoikoHRLearning />,
+  "/zoiko-hr/learning/skills": <Navigate to="/zoiko-hr/learning" replace />,
   // Compensation
   "/zoiko-hr/compensation": <ZoikoHRCompDashboard />,
   "/zoiko-hr/compensation/salary-structures": <ZoikoHRCompSalaryStructures />,
@@ -380,9 +380,10 @@ const routeOverrides = {
   "/zoiko-hr/recruitment/offers-issued": <OffersIssued />,
   // Performance
   "/zoiko-hr/performance/goals": <PlanGate featureKey="hr.performance.cycles" title="Performance management"><GoalsOKRs /></PlanGate>,
-  "/zoiko-hr/performance/reviews": <PlanGate featureKey="hr.performance.cycles" title="Performance management"><PerformanceReviews /></PlanGate>,
-  "/zoiko-hr/performance/appraisals": <PlanGate featureKey="hr.performance.cycles" title="Performance management"><Appraisals /></PlanGate>,
-  "/zoiko-hr/performance/analytics": <PlanGate featureKey="hr.performance.cycles" title="Performance management"><PerformanceAnalytics /></PlanGate>,
+  "/zoiko-hr/performance/reviews": <PlanGate featureKey="hr.performance.cycles" title="Performance management"><ReviewsAndAppraisals /></PlanGate>,
+  // Appraisals and Analytics became part of Reviews & Appraisals and the Overview
+  "/zoiko-hr/performance/appraisals": <Navigate to="/zoiko-hr/performance/reviews" replace />,
+  "/zoiko-hr/performance/analytics": <Navigate to="/zoiko-hr/performance" replace />,
   // Documents
   "/zoiko-hr/documents": <DocumentsDashboard />,
   "/zoiko-hr/documents/company-documents": <CompanyDocuments />,
@@ -405,8 +406,8 @@ const routeOverrides = {
   "/zoiko-hr/documents/policy-distributions": <PolicyDistributionsPage />,
   "/zoiko-hr/documents/policies": <PolicyLibraryPage />,
   "/zoiko-hr/documents/centre": <DocumentCentrePage />,
-  "/zoiko-hr/performance/probation": <ZoikoHRPerformanceDocuments />,
-  "/zoiko-hr/performance/pips": <ZoikoHRPerformanceDocuments />,
+  "/zoiko-hr/performance/probation": <PlanGate featureKey="hr.performance.cycles" title="Probation & PIPs"><ZoikoHRPerformanceDocuments /></PlanGate>,
+  "/zoiko-hr/performance/pips": <PlanGate featureKey="hr.performance.cycles" title="Probation & PIPs"><ZoikoHRPerformanceDocuments /></PlanGate>,
   "/zoiko-hr/employee-changes": <ZoikoHREmployeeChanges />,
   "/employee/documents/to-action": <EmployeeDocumentsToAction />,
   "/employee/performance": <EmployeeMyPerformance />,
@@ -445,7 +446,7 @@ const routeOverrides = {
   "/hr-admin/leave": <ZoikoHRLeaveDashboard />,
   "/hr-admin/onboarding": <ZoikoHROnboardingDashboard />,
   "/hr-admin/recruitment": <RecruitmentDashboard />,
-  "/hr-admin/performance": <PerformanceDashboard />,
+  "/hr-admin/performance": <PlanGate featureKey="hr.performance.cycles" title="Performance management"><PerformanceOverview /></PlanGate>,
   "/hr-admin/assets": <AssetsDashboard />,
   "/hr-admin/learning": <ZoikoHRLearning />,
   "/hr-admin/documents": <DocumentsDashboard />,

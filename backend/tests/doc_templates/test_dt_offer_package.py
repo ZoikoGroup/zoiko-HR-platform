@@ -676,7 +676,10 @@ def test_only_the_onboarding_settings_supply_company_information(world):
         text = " ".join(_text(pdf).split())
         html = R.render_html(cat, ctx)
         for out, what in ((text, "pdf"), (html, "html")):
-            assert "BRIGHTWAVE ANALYTICS LTD | HR" in out, (cat, what)
+            if cat in R.LETTERHEAD_CATEGORIES:     # the offer letter is printed on the organisation's branded letterhead
+                assert "Brightwave Analytics Ltd" in out and "| HR" not in out, (cat, what)
+            else:
+                assert "BRIGHTWAVE ANALYTICS LTD | HR" in out, (cat, what)
             for banned in ("Tenant A", "TENANT A", "ZOIKO", "Zoiko Group", "ZG-ENG", "ZHR-1042", "insert approved asset",
                            "Legal risk level", "Sensitivity level", "{{"):
                 assert banned not in out, (cat, what, banned)

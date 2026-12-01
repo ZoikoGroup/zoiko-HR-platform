@@ -376,6 +376,9 @@ export const getAssetDashboard = () => api.get("/hr/assets/dashboard");
 export const getAssets = (params = {}) => api.get("/hr/assets", { params });
 export const getAssetById = (id) => api.get(`/hr/assets/${id}`);
 export const createAsset = (payload) => api.post("/hr/assets", payload);
+// The next free tag for a prefix (LAP -> LAP-0003) and the organisation's own asset names (for the Add Asset dropdowns)
+export const getNextAssetTag = (prefix) => api.get("/hr/assets/next-tag", { params: { prefix } });
+export const getOrgAssetNames = () => api.get("/hr/assets/requestable-types");
 export const updateAsset = (id, payload) => api.put(`/hr/assets/${id}`, payload);
 export const deleteAsset = (id) => api.delete(`/hr/assets/${id}`);
 
@@ -452,6 +455,9 @@ export const deleteCourse = (id) => api.delete(`/hr/learning/courses/${id}`);
 export const getEnrollments = (params = {}) => api.get("/hr/learning/enrollments", { params });
 /** An admin may name anyone in the organization; anyone else is always enrolled themselves. */
 export const createEnrollment = (courseId, employeeId) => api.post("/hr/learning/enrollments", { course_id: courseId, employee_id: employeeId });
+// Assign a course to chosen employees: enrolls each once and adds them to the course's open training programs
+export const assignCourse = (courseId, employeeIds, notes) =>
+  api.post(`/hr/learning/courses/${courseId}/assign`, { employee_ids: employeeIds, notes: notes || undefined });
 export const updateEnrollment = (id, payload) => api.put(`/hr/learning/enrollments/${id}`, payload);
 export const deleteEnrollment = (id) => api.delete(`/hr/learning/enrollments/${id}`);
 
@@ -757,6 +763,17 @@ export const getLeaveCalendar = (params = {}) => {
   return api.get(`/hr/leaves/calendar${qs ? `?${qs}` : ""}`);
 };
 export const getLeaveStatistics = () => api.get("/hr/leaves/statistics");
+// Leave → Leave Policy: upload the leave policy / handbook, the AI drafts the set-up, HR reviews and applies it
+export const getLeavePolicy = () => api.get("/hr/leaves/policy");
+export const analyzeLeavePolicy = (file) => {
+  const fd = new FormData();
+  fd.append("file", file);
+  return api.post("/hr/leaves/policy/analyze", fd, { timeoutMs: 180000 });   // the AI reads the whole policy
+};
+export const getLeavePolicyImport = (id) => api.get(`/hr/leaves/policy/imports/${id}`);
+export const applyLeavePolicy = (id, body) => api.post(`/hr/leaves/policy/imports/${id}/apply`, body);
+export const discardLeavePolicy = (id) => api.post(`/hr/leaves/policy/imports/${id}/discard`);
+export const downloadLeavePolicyFile = (id, name) => fetchDocumentFile(`/hr/leaves/policy/imports/${id}/file`, name || "leave-policy");
 export const getLeaveTypeConfigs = () => api.get("/hr/leaves/type-configs");
 export const createLeaveTypeConfig = (payload) => api.post("/hr/leaves/type-configs", payload);
 export const updateLeaveTypeConfig = (id, payload) => api.put(`/hr/leaves/type-configs/${id}`, payload);

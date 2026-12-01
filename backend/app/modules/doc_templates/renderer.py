@@ -55,6 +55,8 @@ class RenderInput:
     author: str = ""
     landscape: bool = False                      # wide engine records (registers with many columns)
     visual_profile: str = "standard"             # presentation only; never changes template wording or data
+    brand: Optional[object] = None               # letterhead_design.Brand: offer letters print on the organisation's
+                                                 # branded letterhead (logo, name, background mark, contact footer)
 
 
 # ── layout ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -273,16 +275,33 @@ def _html_signatures(data: dict) -> str:
     return f'<div style="margin:28px 0 8px;">{"".join(cols)}</div>'
 
 
+def _tint(hex_colour: str, keep: float) -> str:
+    """hex_colour mixed with white: keep=1 -> the colour, keep=0 -> white."""
+    h = hex_colour.lstrip("#")
+    rgb = [int(h[i:i + 2], 16) for i in (0, 2, 4)]
+    return "#" + "".join(f"{round(255 - (255 - v) * keep):02x}" for v in rgb)
+
+
+def _branded_palette(brand) -> dict:
+    """The offer design's fixed teal palette, recoloured with the organisation's primary colour."""
+    p = brand.primary.lower()
+    return {"#0f4c5c": p, "#102a43": p, "#f1f7f8": _tint(p, 0.07), "#d7e8e9": _tint(p, 0.2), "#cbdde0": _tint(p, 0.25),
+            "#f6fafb": _tint(p, 0.05), "background:#f8fafc;": "background:transparent;"}
+
+
 def render_html(inp: RenderInput, elements: Optional[list] = None) -> str:
     elements = layout(inp) if elements is None else elements
     offer_design = inp.visual_profile == "offer_letter"
+    branded = offer_design and inp.brand is not None
     parts: list[str] = []
     lists = {"bullet": "ul", "number": "ol", "check": "ul"}
     offer_roles = _offer_roles(elements) if offer_design else {}
-    if offer_design:
+    if offer_design and not branded:
         parts.append('<div aria-hidden="true" style="height:5px;background:#0f4c5c;border-radius:3px;margin:0 0 24px;"></div>')
     for el in elements:
         k = el.kind
+        if k == "letterhead" and branded:
+            continue                                     # the letterhead's header already names the organisation
         if k == "letterhead":
             d = el.data
             letterhead_style = (_CSS["lh"] + "border-bottom-color:#0f4c5c;padding-bottom:16px;margin-bottom:22px;") if offer_design else _CSS["lh"]
@@ -302,7 +321,11 @@ def render_html(inp: RenderInput, elements: Optional[list] = None) -> str:
         elif k == "heading":
             lvl = el.data.get("level", 1)
             heading_style = _CSS["h" + str(lvl)]
-            if offer_design and lvl == 1:
+            if branded and lvl == 1:
+                heading_style += "font-size:17px;line-height:1.3;color:#102a43;letter-spacing:.4px;text-transform:uppercase;margin:22px 0 12px;"
+            elif branded and lvl == 2:
+                heading_style += "font-size:15px;line-height:1.35;color:#102a43;margin:20px 0 8px;"
+            elif offer_design and lvl == 1:
                 heading_style += "font-size:29px;line-height:1.2;color:#102a43;letter-spacing:-.6px;margin:26px 0 14px;"
             elif offer_design and lvl == 2:
                 heading_style += "font-size:15px;line-height:1.35;color:#0f4c5c;border-left:3px solid #0f4c5c;background:#f1f7f8;padding:7px 10px;margin:22px 0 10px;"
@@ -382,6 +405,14 @@ def render_html(inp: RenderInput, elements: Optional[list] = None) -> str:
     if inp.verify_url and not offer_design:          # offer letters carry no verification line
         footer.append(f"Verify at {_E(inp.verify_url)}")
     body = "".join(parts)
+    if branded:
+        from app.modules.doc_templates import letterhead_design
+        for old, new in _branded_palette(inp.brand).items():
+            body = body.replace(old, new)
+        footnote = " · ".join(([f"Document {inp.document_number}"] if inp.document_number else [])
+                              + (["Confidential"] if inp.confidential else []))
+        return letterhead_design.html_page(inp.brand, body, title=inp.title, lang=inp.language or "en",
+                                           direction=text_direction(inp.language), footnote=footnote)
     foot = f'<div style="{_CSS["footer"]}">{" · ".join(footer)}</div>' if footer else ""
     lang = _E(inp.language or "en")
     direction = text_direction(inp.language)
@@ -469,6 +500,7 @@ def render_pdf(inp: RenderInput, elements: Optional[list] = None) -> bytes:
 
     elements = layout(inp) if elements is None else elements
     offer_design = inp.visual_profile == "offer_letter"
+    brand = inp.brand if offer_design else None
     f = _fonts()
     from reportlab.lib.enums import TA_RIGHT
     align = TA_RIGHT if text_direction(inp.language) == "rtl" else TA_LEFT
@@ -488,35 +520,49 @@ def render_pdf(inp: RenderInput, elements: Optional[list] = None) -> bytes:
         "decl": ParagraphStyle("decl", parent=base, borderColor=colors.HexColor("#9ca3af"), borderWidth=0.6, borderPadding=7,
                                spaceBefore=8, spaceAfter=12),
     }
+    # the offer design's colours: a fixed teal, or the organisation's own on its branded letterhead
+    teal_hex = brand.primary if brand is not None else "#0f4c5c"
+    ink_hex = brand.primary if brand is not None else "#102a43"
+    tint = (lambda keep: colors.HexColor(_tint(teal_hex, keep))) if brand is not None else None
     if offer_design:
         st["h1"] = ParagraphStyle("offer_h1", parent=st["h1"], fontSize=21, leading=27,
-                                   textColor=colors.HexColor("#102a43"), spaceBefore=15, spaceAfter=12)
+                                   textColor=colors.HexColor(ink_hex), spaceBefore=15, spaceAfter=12)
         st["offer_h2"] = ParagraphStyle("offer_h2", parent=st["h2"], fontSize=11, leading=14, spaceBefore=0, spaceAfter=0,
-                                         textColor=colors.HexColor("#0f4c5c"))
+                                         textColor=colors.HexColor(teal_hex))
         st["offer_meta"] = ParagraphStyle("offer_meta", parent=st["small"], fontSize=8.5, leading=12,
                                            textColor=colors.HexColor("#64748b"), spaceAfter=10)
         st["offer_to"] = ParagraphStyle("offer_to", parent=base, fontName=f["bold"], fontSize=10.5, leading=14,
-                                         textColor=colors.HexColor("#102a43"))
+                                         textColor=colors.HexColor(ink_hex))
         st["offer_addr"] = ParagraphStyle("offer_addr", parent=base, fontSize=9, leading=12.5,
                                            textColor=colors.HexColor("#52677a"))
         st["offer_value"] = ParagraphStyle("offer_value", parent=st["cell_b"], fontSize=9.5, leading=13,
-                                            textColor=colors.HexColor("#102a43"))
+                                            textColor=colors.HexColor(ink_hex))
         st["offer_table_header"] = ParagraphStyle("offer_table_header", parent=st["cell_b"], fontSize=9, leading=12,
                                                    textColor=colors.white)
         st["offer_pay"] = ParagraphStyle("offer_pay", parent=base, fontName=f["bold"], fontSize=11.5, leading=16,
-                                         textColor=colors.HexColor("#102a43"))
+                                         textColor=colors.HexColor(ink_hex))
         st["offer_decl"] = ParagraphStyle("offer_decl", parent=base, fontSize=10, leading=14,
-                                           textColor=colors.HexColor("#102a43"))
+                                           textColor=colors.HexColor(ink_hex))
         st["lh_name"] = ParagraphStyle("offer_lh_name", parent=st["lh_name"], fontSize=16, leading=20,
-                                        textColor=colors.HexColor("#102a43"))
+                                        textColor=colors.HexColor(ink_hex))
+    if brand is not None:              # the letterhead's plainer type: a capitalised title and unshaded section headings
+        st["h1"] = ParagraphStyle("brand_h1", parent=st["h1"], fontSize=13, leading=17, spaceBefore=12, spaceAfter=9)
+        st["brand_h2"] = ParagraphStyle("brand_h2", parent=st["h2"], fontSize=11, leading=14.5, spaceBefore=9, spaceAfter=5,
+                                         textColor=colors.HexColor(ink_hex))
     story = []
     grid = TableStyle([("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#d1d5db")),
                        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f9fafb")),
                        ("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4)])
     page = _landscape(A4) if inp.landscape else A4
-    width = page[0] - 40 * mm
+    if brand is not None:
+        from app.modules.doc_templates import letterhead_design
+        margins = letterhead_design.pdf_margins(brand, page)
+    else:
+        margins = {"left": 20 * mm, "right": 20 * mm, "top": 23 * mm if offer_design else 18 * mm, "bottom": 22 * mm}
+    width = page[0] - margins["left"] - margins["right"]
     offer_roles = _offer_roles(elements) if offer_design else {}
-    teal, ink = colors.HexColor("#0f4c5c"), colors.HexColor("#102a43")
+    teal, ink = colors.HexColor(teal_hex), colors.HexColor(ink_hex)
+    pale = tint(0.07) if tint else colors.HexColor("#f1f7f8")
 
     def band(content, *, size_style, bg, accent, pad=7, after=8, before=0):
         """A full-width shaded row with an accent bar: the same left edge as the text and tables around it."""
@@ -528,6 +574,8 @@ def render_pdf(inp: RenderInput, elements: Optional[list] = None) -> bytes:
 
     for el in elements:
         k = el.kind
+        if k == "letterhead" and brand is not None:
+            continue                                     # printed by the letterhead itself, on every page
         if k == "letterhead":
             d = el.data
             rows = [Paragraph(_xml(d.get("legal_name") or ""), st["lh_name"])]
@@ -559,8 +607,12 @@ def render_pdf(inp: RenderInput, elements: Optional[list] = None) -> bytes:
             story += [t, Spacer(1, 10)]
         elif k == "heading":
             level = el.data.get("level", 1)
-            if offer_design and level == 2:
-                parts = band(_xml_runs(el.runs), size_style=st["offer_h2"], bg=colors.HexColor("#f1f7f8"), accent=teal,
+            if brand is not None:
+                heading = Paragraph(_xml_runs(el.runs), st["brand_h2" if level == 2 else "h" + str(level)])
+                heading.keepWithNext = True
+                story.append(heading)
+            elif offer_design and level == 2:
+                parts = band(_xml_runs(el.runs), size_style=st["offer_h2"], bg=pale, accent=teal,
                              pad=5, after=7, before=8)
                 parts[1].keepWithNext = True
                 parts[-1].keepWithNext = True
@@ -580,7 +632,7 @@ def render_pdf(inp: RenderInput, elements: Optional[list] = None) -> bytes:
                     story.append(Paragraph(_xml(address), st["offer_addr"]))
                 story.append(Spacer(1, 4))
             elif offer_design and paragraph_text.lstrip().startswith("Pay:"):
-                story += band(_xml_runs(el.runs), size_style=st["offer_pay"], bg=colors.HexColor("#f1f7f8"), accent=teal,
+                story += band(_xml_runs(el.runs), size_style=st["offer_pay"], bg=pale, accent=teal,
                               pad=8, after=10, before=4)
             else:
                 story.append(Paragraph(_xml_runs(el.runs), st["p" if style == "normal" else style]))
@@ -601,9 +653,9 @@ def render_pdf(inp: RenderInput, elements: Optional[list] = None) -> bytes:
             t = Table(data, colWidths=[width / max(len(cols), 1)] * len(cols), repeatRows=1)
             if offer_design:
                 t.setStyle(TableStyle([
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#102a43")),
+                    ("BACKGROUND", (0, 0), (-1, 0), ink),
                     ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                    ("LINEBELOW", (0, 0), (-1, 0), 1.5, colors.HexColor("#0f4c5c")),
+                    ("LINEBELOW", (0, 0), (-1, 0), 1.5, teal),
                     ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
                     ("LINEBELOW", (0, 1), (-1, -1), 0.35, colors.HexColor("#e2e8f0")),
                     ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#d7e2e8")),
@@ -625,9 +677,10 @@ def render_pdf(inp: RenderInput, elements: Optional[list] = None) -> bytes:
                         for fd in el.data["fields"]]
             t = Table(data, colWidths=[width * 0.38, width * 0.62])
             if offer_design and k == "kv":
-                t.setStyle(TableStyle([
+                # on the branded letterhead the cells stay clear, so the background mark shows through
+                t.setStyle(TableStyle(([] if brand is not None else [
                     ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f8fafc")),
-                    ("BACKGROUND", (1, 0), (1, -1), colors.white),
+                    ("BACKGROUND", (1, 0), (1, -1), colors.white)]) + [
                     ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#d7e2e8")),
                     ("LINEBELOW", (0, 0), (-1, -1), 0.35, colors.HexColor("#e2e8f0")),
                     ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -648,7 +701,7 @@ def render_pdf(inp: RenderInput, elements: Optional[list] = None) -> bytes:
                 story.append(Paragraph(box + _xml(it["label"] + extra + (f" — {note}" if note else "")), st["p"]))
         elif k == "declaration":
             if offer_design:
-                story += band(_xml_runs(el.runs), size_style=st["offer_decl"], bg=colors.HexColor("#f6fafb"), accent=teal,
+                story += band(_xml_runs(el.runs), size_style=st["offer_decl"], bg=tint(0.05) if tint else colors.HexColor("#f6fafb"), accent=teal,
                               pad=9, after=4, before=6)
             else:
                 story.append(Paragraph(_xml_runs(el.runs), st["decl"]))
@@ -688,6 +741,13 @@ def render_pdf(inp: RenderInput, elements: Optional[list] = None) -> bytes:
 
         def _footer(self, total):
             self.saveState()
+            if brand is not None:                       # the letterhead draws the page furniture; only a small reference
+                self.setFont(f["regular"], 7.5)
+                self.setFillColor(colors.HexColor("#7B8794"))
+                bits = footer_bits + (["Confidential"] if confidential else []) + [f"Page {self._pageNumber} of {total}"]
+                self.drawRightString(page[0] - margins["right"], margins["bottom"] - 10, "  ·  ".join(bits))
+                self.restoreState()
+                return
             if offer_design:
                 self.setStrokeColor(colors.HexColor("#0f4c5c"))
                 self.setLineWidth(1.7)
@@ -707,13 +767,18 @@ def render_pdf(inp: RenderInput, elements: Optional[list] = None) -> bytes:
     buf = io.BytesIO()
     # The frame pads its content by 6pt on each side: the margins absorb that, so text, tables and the header/footer rules
     # all start at 20 mm (full-width tables used to be 12pt wider than the frame and sat 6pt left of the text).
-    doc = SimpleDocTemplate(buf, pagesize=page, leftMargin=20 * mm - 6, rightMargin=20 * mm - 6,
-                            topMargin=23 * mm if offer_design else 18 * mm, bottomMargin=22 * mm,
+    doc = SimpleDocTemplate(buf, pagesize=page, leftMargin=margins["left"] - 6, rightMargin=margins["right"] - 6,
+                            topMargin=margins["top"], bottomMargin=margins["bottom"],
                             title=inp.title, author=inp.author or "", subject=inp.document_number or "",
                             creator="Zoiko HR document engine", producer="Zoiko HR", keywords="", invariant=1)
     if not story:
         story = [Spacer(1, 1)]
-    doc.build(story, canvasmaker=_Numbered)
+    if brand is not None:
+        def _letterhead(canv, _doc):
+            letterhead_design.draw_pdf_page(canv, brand, page)
+        doc.build(story, onFirstPage=_letterhead, onLaterPages=_letterhead, canvasmaker=_Numbered)
+    else:
+        doc.build(story, canvasmaker=_Numbered)
     return buf.getvalue()
 
 

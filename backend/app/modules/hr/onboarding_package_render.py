@@ -32,6 +32,8 @@ from reportlab.platypus import (BaseDocTemplate, CondPageBreak, Flowable, Frame,
 from app.modules.hr import onboarding_package_content as C
 
 MARGIN = 2.54 * cm
+LETTERHEAD_CATEGORIES = frozenset({"offer_letter"})       # documents printed on the organisation's branded letterhead
+LETTERHEAD = "letterhead"                                 # page template id of the letterhead pages
 HIGHLIGHT = "#FFF176"
 GREY_TEXT = "#5F6B7A"
 BORDER = colors.HexColor("#C8CED6")
@@ -77,6 +79,12 @@ class RenderContext:
     source: Optional[dict] = None                              # which template version `content` is (variant id/version/checksum)
     meta: Optional[dict] = None                                # the document's description (title, template id, orientation…)
                                                                # None -> onboarding_package_content.DOCS[category]
+    brand: Optional[object] = None                             # letterhead_design.Brand: the offer letter is printed on the
+                                                               # organisation's branded letterhead (LETTERHEAD_CATEGORIES)
+
+    def letterhead_for(self, category: Optional[str]) -> bool:
+        """Is this document printed on the branded letterhead (instead of the running "LABEL | HR" header)?"""
+        return self.brand is not None and category in LETTERHEAD_CATEGORIES
 
     @property
     def header_text(self) -> str:
@@ -434,6 +442,19 @@ def _decorate(c, info: dict, page: int, total: int, ctx_for: dict) -> None:
         c.drawCentredString(0, -18, WATERMARK)
         c.rotate(-35)
         c.translate(-w / 2, -h / 2)
+    if info.get("letterhead"):
+        from app.modules.doc_templates import letterhead_design as LD
+        right = w - w * LD.SIDE_RIGHT
+        y = ctx.brand.bottom_space() - 10
+        c.setFillColor(colors.HexColor("#7B8794"))
+        c.setFont(FONT_R(), 7.5)
+        ref = (ctx.values or {}).get("document.reference") if ctx.mode == "issue" else None
+        c.drawRightString(right, y, "  ·  ".join(([ref] if ref else [])
+                                                 + [f"{info.get('template_id', 'HR-PKG')} | v{ctx.version}", f"Page {page} of {total}"]))
+        if info.get("initials") and page < total:
+            c.drawString(w * LD.SIDE_LEFT, y, "Initials: ____________")
+        c.restoreState()
+        return
     # header
     top = h - MARGIN + 30
     c.setFillColor(primary)
@@ -565,11 +586,15 @@ class PdfBuilder:
     def width(self) -> float:
         if self._width_override:
             return self._width_override
+        if self._current_orient == LETTERHEAD:
+            from app.modules.doc_templates import letterhead_design as LD
+            m = LD.pdf_margins(self.ctx.brand, self._page_size(LETTERHEAD))
+            return self._page_size(LETTERHEAD)[0] - m["left"] - m["right"]
         return self._page_size(self._current_orient)[0] - 2 * MARGIN
 
     def _page_size(self, orient: str):
         base = LETTER if self.ctx.paper == "LETTER" else A4
-        return landscape(base) if orient == "landscape" else portrait(base)
+        return landscape(base) if orient == "landscape" else portrait(base)     # LETTERHEAD pages are portrait
 
     def _choice_grid(self, opts: list) -> Table:
         """Tick-box options laid out in even columns: each box always stays on the same line as its own label."""
@@ -635,6 +660,9 @@ class PdfBuilder:
     # blocks
     def add_document(self, d: dict, blocks: list[dict], *, draft: Optional[bool] = None) -> None:
         orient = d.get("orientation", "portrait")
+        letterhead = self.ctx.letterhead_for(d.get("category")) and orient == "portrait"
+        if letterhead:
+            orient = LETTERHEAD
         if self.first_orientation is None:
             self.first_orientation = orient
         else:
@@ -642,7 +670,8 @@ class PdfBuilder:
         self._current_orient = orient
         self._anchor_prefix = d.get("category", "doc")
         self.story.append(_DocMarker({"key": d.get("category"), "title": d["title"], "template_id": d["template_id"],
-                                      "draft": self.ctx.draft if draft is None else draft, "initials": d.get("initials", False)}))
+                                      "draft": self.ctx.draft if draft is None else draft, "initials": d.get("initials", False),
+                                      "letterhead": letterhead}))
         if d.get("control", True) and self.ctx.show_placeholders:
             self.story += [self._control_block(d), Spacer(1, 4 if orient == "landscape" else 10)]
         self.story += self._flow(blocks)
@@ -762,6 +791,8 @@ class PdfBuilder:
             for ln in lines[1:]:
                 out += self._para(ln, "cover_sub")
             return out + [PageBreak()]
+        if t == "letterhead" and self._current_orient == LETTERHEAD:
+            return []                                    # printed by the letterhead page itself
         if t == "letterhead":
             left = (self._para(f"**{b.get('name', '{{employer.legal_name}}')}**", "h3")
                     + self._para(b.get("address", "{{employer.registered_address}}"), "small"))
@@ -914,10 +945,20 @@ class PdfBuilder:
     def build(self) -> bytes:
         buf = io.BytesIO()
         first = self.first_orientation or "portrait"
-        order = [first] + [o for o in ("portrait", "landscape") if o != first]
+        kinds = ("portrait", "landscape") + ((LETTERHEAD,) if self.ctx.brand is not None else ())
+        order = [first] + [o for o in kinds if o != first]
         templates = []
         for o in order:
             size = self._page_size(o)
+            if o == LETTERHEAD:
+                from app.modules.doc_templates import letterhead_design as LD
+                m = LD.pdf_margins(self.ctx.brand, size)
+                frame = Frame(m["left"], m["bottom"], size[0] - m["left"] - m["right"], size[1] - m["top"] - m["bottom"],
+                              id=f"f-{o}", leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
+                brand = self.ctx.brand
+                templates.append(PageTemplate(id=o, frames=[frame], pagesize=size,
+                                              onPage=lambda canv, _doc, _s=size: LD.draw_pdf_page(canv, brand, _s)))
+                continue
             frame = Frame(MARGIN, MARGIN, size[0] - 2 * MARGIN, size[1] - 2 * MARGIN, id=f"f-{o}",
                           leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
             templates.append(PageTemplate(id=o, frames=[frame], pagesize=size))
@@ -1036,6 +1077,7 @@ def render_template_set(ctx: RenderContext) -> bytes:
 def render_html(category: str, ctx: RenderContext, *, document_number: str = "") -> str:
     d = doc_meta(category, ctx)
     hx = _Html(ctx)
+    hx.letterhead = ctx.letterhead_for(category) and d.get("orientation", "portrait") == "portrait"
     body = "".join(hx.block(b) for b in blocks(category, ctx))
     status = ctx.status_text or DRAFT_STATUS
     ctrl = "" if not ctx.show_placeholders else "".join(f"<tr><th>{_html.escape(k)}</th><td>{_html.escape(v)}</td></tr>" for k, v in [
@@ -1044,6 +1086,8 @@ def render_html(category: str, ctx: RenderContext, *, document_number: str = "")
         ("Effective date", ctx.effective_date or "—"), ("Status", status)])
     wm = f'<div class="wm">{WATERMARK}</div>' if ctx.draft and ctx.mode == "template" else ""
     p, a = ctx.primary, ctx.accent
+    if hx.letterhead:
+        return _letterhead_html(ctx, d, body, ctrl, wm, document_number)
     return f"""<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{_html.escape(d['title'])}</title><style>
 body{{font-family:'Noto Sans',Calibri,Arial,Helvetica,sans-serif;font-size:11pt;line-height:1.15;color:#1F2933;margin:0;background:#fff}}
@@ -1072,9 +1116,34 @@ mark.ph{{background:{HIGHLIGHT};padding:0 2px}} .note{{font-style:italic;color:{
 </div></body></html>"""
 
 
+def _letterhead_html(ctx: RenderContext, d: dict, body: str, ctrl: str, wm: str, document_number: str) -> str:
+    """The offer letter as the candidate reads it: the organisation's branded letterhead around the same blocks."""
+    from app.modules.doc_templates import letterhead_design as LD
+    p = ctx.primary
+    # the package's class-based styles, scoped to the letter's text (the letterhead itself uses inline styles only)
+    css = (f"<style>.lh-body h1{{font-size:17px;color:{ctx.brand.primary};margin:18px 0 10px;text-transform:uppercase;letter-spacing:.4px}}"
+           f".lh-body h2{{font-size:15px;color:{ctx.brand.primary};margin:16px 0 6px}} .lh-body h3{{font-size:14px;margin:12px 0 4px}}"
+           ".lh-body p{margin:0 0 8px} .lh-body table{border-collapse:collapse;width:100%;margin:4px 0 10px;font-size:13px}"
+           ".lh-body td,.lh-body th{border:.5pt solid #C8CED6;padding:4pt;vertical-align:top;text-align:left}"
+           f".lh-body table.grid thead th{{background:{p};color:#fff}} .lh-body table.kv th{{width:30%}}"
+           f".lh-body mark.ph{{background:{HIGHLIGHT};padding:0 2px}} .lh-body .note,.lh-body .ex{{font-style:italic;color:{GREY_TEXT};font-size:12px}}"
+           f".lh-body .notice{{border:1px solid {ctx.brand.accent};padding:10px 12px;margin:8px 0 12px;font-size:13px}}"
+           ".lh-body .box{border:.5pt solid #C8CED6;min-height:20px;padding:3px 6px}"
+           ".lh-body .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 14px;margin-bottom:8px}"
+           ".lh-body .lbl{font-weight:bold;font-size:13px;margin-bottom:2px} .lh-body .clause{margin-left:30px;text-indent:-30px}"
+           ".lh-body .indent{margin-left:30px} .lh-body .center{text-align:center;font-weight:bold;font-size:18px}"
+           ".lh-body table.ctrl{width:auto;font-size:11px}"
+           ".wm{position:fixed;top:45%;left:50%;transform:translate(-50%,-50%) rotate(-35deg);font-size:60px;font-weight:bold;"
+           "color:rgba(140,148,158,.15);pointer-events:none;white-space:nowrap;z-index:2}</style>")
+    inner = (css + wm + '<div class="lh-body">' + (f'<table class="ctrl">{ctrl}</table>' if ctrl else "") + body + "</div>")
+    ref = " · ".join(x for x in (document_number, f"{d['template_id']} | v{ctx.version}") if x)
+    return LD.html_page(ctx.brand, inner, title=d["title"], footnote=ref)
+
+
 class _Html:
     def __init__(self, ctx):
         self.ctx = ctx
+        self.letterhead = False
 
     def il(self, text):
         markup, notes = inline(text, self.ctx, "html")
@@ -1200,6 +1269,8 @@ class _Html:
             lines = b["lines"]
             return (f'<div style="text-align:center;padding:40px 0"><h1 style="font-size:26pt">{self.il(lines[0])}</h1>' +
                     "".join(f"<p>{self.il(ln)}</p>" for ln in lines[1:]) + "</div>")
+        if t == "letterhead" and self.letterhead:
+            return ""                                    # the branded letterhead around the letter already prints it
         if t == "letterhead":
             return (f'<div style="display:flex;justify-content:space-between;border-bottom:1px solid {ctx.primary};padding-bottom:8px;margin-bottom:10px">'
                     f'<div><h3 style="margin:0">{self.il(b.get("name", "{{employer.legal_name}}"))}</h3><div>{self.il(b.get("address", "{{employer.registered_address}}"))}</div></div>'

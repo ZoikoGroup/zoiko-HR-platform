@@ -95,11 +95,19 @@ def get_courses(
         _blank(LearningCourse.course_type), LearningCourse.duration_hours.is_(None), LearningCourse.duration_hours <= 0,
     )).count()
 
+    counts = dict(db.query(LearningEnrollment.course_id, func.count(LearningEnrollment.id))
+                  .filter(LearningEnrollment.course_id.in_([c.id for c in courses] or [0]), LearningEnrollment.status != "dropped")
+                  .group_by(LearningEnrollment.course_id).all()) if courses else {}
+    items = []
+    for c in courses:
+        row = {col.name: getattr(c, col.name) for col in LearningCourse.__table__.columns}
+        row["learners_count"] = counts.get(c.id, 0)                # enrolled / assigned, not dropped
+        items.append(row)
     return {
         "total": total,
         "page": page,
         "per_page": per_page,
-        "items": courses,
+        "items": items,
         # catalog-wide figures, so a paged list can still show every category and the incomplete count
         "catalog_total": scope.count(),
         "categories": categories,
@@ -563,6 +571,9 @@ def _assessment_dict(db: Session, a: LearningAssessment) -> dict:
         "resource_link": a.resource_link,
         "is_active": bool(a.is_active),
         "questions_count": db.query(LearningAssessmentQuestion).filter(LearningAssessmentQuestion.assessment_id == a.id).count(),
+        # people assigned the course (enrolled, not dropped): the quiz is on their Assessments page
+        "learners_count": db.query(LearningEnrollment.id).filter(LearningEnrollment.course_id == a.course_id,
+                                                                 LearningEnrollment.status != "dropped").count(),
         "attempts_count": db.query(LearningQuizAttempt).filter(LearningQuizAttempt.assessment_id == a.id).count(),
         "created_by": a.created_by,
         "created_at": a.created_at,
@@ -1109,6 +1120,8 @@ def _program_dict(program: LearningTrainingProgram) -> dict:
         "status": program.status,
         "max_participants": program.max_participants,
         "participants_count": len(program.assignments) if program.assignments else 0,
+        "course_id": program.course_id,
+        "course_name": program.course.course_name if program.course_id and program.course else None,
         "created_by": program.created_by,
         "created_at": program.created_at,
         "updated_at": program.updated_at,
@@ -1135,8 +1148,14 @@ def _check_program(db: Session, organization_id, name=None, instructor_id=None, 
         raise BadRequestException("The end date cannot be before the start date.")
 
 
+def _check_program_course(db: Session, organization_id, course_id) -> None:
+    if course_id is not None:
+        get_course_by_id(db, course_id, organization_id)             # 404 for another organisation's course
+
+
 def create_training_program(db: Session, data: TrainingProgramCreate, created_by: int, organization_id: Optional[int] = None) -> dict:
     _check_program(db, organization_id, data.name, data.instructor_id, data.start_date, data.end_date)
+    _check_program_course(db, organization_id, data.course_id)
     _reject_future_completion(data.status, data.end_date)
     program = LearningTrainingProgram(**data.model_dump(), created_by=created_by)
     if organization_id is not None:
@@ -1155,6 +1174,7 @@ def get_training_programs(
     organization_id: Optional[int] = None,
     hide_cancelled: bool = False,
     search: Optional[str] = None,
+    viewer_id: Optional[int] = None,
 ) -> dict:
     per_page = min(per_page, MAX_LIST_PAGE)                         # was a silent 100 under a router limit of 200 (audit L9)
     query = db.query(LearningTrainingProgram)
@@ -1193,11 +1213,23 @@ def get_training_programs(
         LearningTrainingProgram.max_participants <= 0,
     )).count()
     return {
-        "total": total, "page": page, "per_page": per_page, "items": [_program_dict(p) for p in programs],
+        "total": total, "page": page, "per_page": per_page, "items": _with_my_status(db, [_program_dict(p) for p in programs], viewer_id),
         # figures over every program (not just this page), so a paged list keeps honest totals
         "summary": {"total": sum(by_status.values()), "incomplete": incomplete,
                     **{s: by_status.get(s, 0) for s in ("planned", "active", "completed", "cancelled")}},
     }
+
+
+def _with_my_status(db: Session, items: list[dict], viewer_id: Optional[int]) -> list[dict]:
+    """For a learner's list: their own place in each program ("assigned", "attended", ... or None)."""
+    if viewer_id is None or not items:
+        return items
+    mine = dict(db.query(LearningTrainingProgramAssignment.program_id, LearningTrainingProgramAssignment.status)
+                .filter(LearningTrainingProgramAssignment.employee_id == viewer_id,
+                        LearningTrainingProgramAssignment.program_id.in_([p["id"] for p in items])).all())
+    for p in items:
+        p["my_status"] = mine.get(p["id"])
+    return items
 
 
 def get_training_program_by_id(db: Session, program_id: int, organization_id: Optional[int] = None) -> dict:
@@ -1206,6 +1238,8 @@ def get_training_program_by_id(db: Session, program_id: int, organization_id: Op
 
 def update_training_program(db: Session, program_id: int, data: TrainingProgramUpdate, organization_id: Optional[int] = None) -> dict:
     program = _program_row(db, program_id, organization_id)
+    if "course_id" in data.model_fields_set:
+        _check_program_course(db, organization_id, data.course_id)
     update_data = data.model_dump(exclude_unset=True)
     check_program_transition(program.status, update_data.get("status"))
     effective_status = update_data.get("status", program.status)
@@ -1261,9 +1295,129 @@ def assign_program(db: Session, data: ProgramAssignmentCreate, organization_id: 
     if organization_id is not None:
         assignment.organization_id = organization_id
     db.add(assignment)
+    # a program built around a course: its participants are enrolled in the course too (Enrollments, the learner's
+    # Courses and the course's Assessments then show it)
+    newly_enrolled = _ensure_enrollment(db, program.course_id, data.employee_id, program.organization_id) if program.course_id else None
     db.commit()
     db.refresh(assignment)
+    if newly_enrolled is not None:
+        sync_learner_progress(db, newly_enrolled.course_id, newly_enrolled.employee_id)
+    from app.modules.hr.hr_notifications import notify_employee
+    notify_employee(db, program.organization_id, [data.employee_id], "learning.program_assigned", title=program.name,
+                    link="/employee/learning/training-programs")
     return assignment
+
+
+OPEN_PROGRAM_STATUSES = ("planned", "active")
+
+
+def _ensure_enrollment(db: Session, course_id: int, employee_id: int, organization_id: int, notes: Optional[str] = None):
+    """Enroll someone in a course unless they already are (a dropped enrollment is taken up again). Returns the new or
+    re-opened enrollment, or None when they were already enrolled. Not committed."""
+    row = (db.query(LearningEnrollment)
+             .filter(LearningEnrollment.course_id == course_id, LearningEnrollment.employee_id == employee_id).first())
+    if row is not None:
+        if row.status != "dropped":
+            return None
+        row.status = "enrolled"
+        row.completed_at = None
+        return row
+    row = LearningEnrollment(course_id=course_id, employee_id=employee_id, organization_id=organization_id,
+                             status="enrolled", notes=notes)
+    db.add(row)
+    db.flush()
+    return row
+
+
+def assign_course(db: Session, course_id: int, employee_ids: list[int], organization_id: int, notes: Optional[str] = None) -> dict:
+    """Assign a course to chosen employees in one step. Each person is enrolled once (Enrollments; their Courses and the
+    course's Assessments), and joins the course's open training programs that still have room (Training Programs).
+    Returns who was enrolled, who already was, and the programs each joined."""
+    course = get_course_by_id(db, course_id, organization_id)
+    if course.status != "active":
+        raise BadRequestException("Only an active course can be assigned. Set the course to Active first.")
+    ids = list(dict.fromkeys(int(i) for i in employee_ids))
+    people = {i: get_org_employee_or_404(db, organization_id, i) for i in ids}      # 404 for anyone outside the organisation
+    programs = (db.query(LearningTrainingProgram)
+                  .filter(LearningTrainingProgram.organization_id == organization_id,
+                          LearningTrainingProgram.course_id == course.id,
+                          LearningTrainingProgram.status.in_(OPEN_PROGRAM_STATUSES)).all())
+    enrolled, already, joined, full = [], [], [], []
+    fresh = []
+    for emp_id in ids:
+        row = _ensure_enrollment(db, course.id, emp_id, organization_id, notes)
+        (enrolled if row is not None else already).append(emp_id)
+        if row is not None:
+            fresh.append(row)
+        for p in programs:
+            q = db.query(LearningTrainingProgramAssignment).filter(LearningTrainingProgramAssignment.program_id == p.id)
+            if q.filter(LearningTrainingProgramAssignment.employee_id == emp_id).first():
+                continue
+            if p.max_participants and q.count() >= p.max_participants:
+                full.append({"employee_id": emp_id, "program_id": p.id, "program_name": p.name})
+                continue
+            db.add(LearningTrainingProgramAssignment(program_id=p.id, employee_id=emp_id, organization_id=organization_id,
+                                                     status="assigned"))
+            db.flush()
+            joined.append({"employee_id": emp_id, "program_id": p.id, "program_name": p.name})
+    db.commit()
+    for row in fresh:
+        sync_learner_progress(db, row.course_id, row.employee_id)    # quizzes already passed still count
+    from app.modules.hr.hr_notifications import notify_employee
+    if enrolled:
+        notify_employee(db, organization_id, enrolled, "learning.course_assigned", title=course.course_name,
+                        link="/employee/learning/courses")
+    name = lambda i: getattr(people[i], "full_name", None) or f"Employee #{i}"
+    return {
+        "course_id": course.id, "course_name": course.course_name,
+        "enrolled": [{"employee_id": i, "employee_name": name(i)} for i in enrolled],
+        "already_enrolled": [{"employee_id": i, "employee_name": name(i)} for i in already],
+        "programs_joined": [{**j, "employee_name": name(j["employee_id"])} for j in joined],
+        "programs_full": [{**f, "employee_name": name(f["employee_id"])} for f in full],
+    }
+
+
+def withdraw_employee_learning(db: Session, organization_id: int, employee_id: int) -> dict:
+    """Offboarding: someone leaving stops their open learning. Unfinished enrollments are marked dropped and upcoming /
+    running program places withdrawn; completed courses, certifications and attended sessions stay on record.
+    Committed. Returns the counts."""
+    dropped = (db.query(LearningEnrollment)
+                 .filter(LearningEnrollment.organization_id == organization_id, LearningEnrollment.employee_id == employee_id,
+                         LearningEnrollment.status.in_(("enrolled", "in_progress"))).all())
+    for e in dropped:
+        e.status = "dropped"
+    open_places = (db.query(LearningTrainingProgramAssignment)
+                     .join(LearningTrainingProgram, LearningTrainingProgram.id == LearningTrainingProgramAssignment.program_id)
+                     .filter(LearningTrainingProgramAssignment.organization_id == organization_id,
+                             LearningTrainingProgramAssignment.employee_id == employee_id,
+                             LearningTrainingProgramAssignment.status == "assigned",
+                             LearningTrainingProgram.status.in_(OPEN_PROGRAM_STATUSES)).all())
+    for a in open_places:
+        a.status = "withdrawn"
+    db.commit()
+    return {"enrollments_dropped": len(dropped), "programs_withdrawn": len(open_places)}
+
+
+def employee_learning_summary(db: Session, organization_id: int, employee_id: int) -> dict:
+    """What someone has open in Learning (for the offboarding clearance): unfinished courses and program places."""
+    courses = (db.query(LearningEnrollment.id, LearningCourse.course_name, LearningEnrollment.status, LearningEnrollment.progress_pct)
+                 .join(LearningCourse, LearningCourse.id == LearningEnrollment.course_id)
+                 .filter(LearningEnrollment.organization_id == organization_id, LearningEnrollment.employee_id == employee_id,
+                         LearningEnrollment.status.in_(("enrolled", "in_progress"))).all())
+    places = (db.query(LearningTrainingProgramAssignment.id, LearningTrainingProgram.name, LearningTrainingProgram.status)
+                .join(LearningTrainingProgram, LearningTrainingProgram.id == LearningTrainingProgramAssignment.program_id)
+                .filter(LearningTrainingProgramAssignment.organization_id == organization_id,
+                        LearningTrainingProgramAssignment.employee_id == employee_id,
+                        LearningTrainingProgramAssignment.status == "assigned",
+                        LearningTrainingProgram.status.in_(OPEN_PROGRAM_STATUSES)).all())
+    completed = (db.query(func.count(LearningEnrollment.id))
+                   .filter(LearningEnrollment.organization_id == organization_id, LearningEnrollment.employee_id == employee_id,
+                           LearningEnrollment.status == "completed").scalar() or 0)
+    return {
+        "open_courses": [{"enrollment_id": i, "course_name": n, "status": s, "progress_pct": p or 0} for i, n, s, p in courses],
+        "open_programs": [{"assignment_id": i, "program_name": n, "program_status": s} for i, n, s in places],
+        "completed_courses": int(completed),
+    }
 
 
 def _assignment_row(db: Session, assignment_id: int, organization_id: Optional[int], program_id: Optional[int]) -> LearningTrainingProgramAssignment:

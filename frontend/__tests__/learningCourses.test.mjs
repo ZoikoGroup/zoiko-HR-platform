@@ -44,6 +44,7 @@ async function load(t, over = {}) {
     createCourse: async (p) => { calls.create.push(p); if (over.createError) throw over.createError; return {}; },
     updateCourse: async (id, p) => { calls.update.push([id, p]); if (over.updateError) throw over.updateError; return {}; },
     deleteCourse: async () => ({}),
+    searchLearningPeople: async () => ({ items: [] }), assignCourse: async () => ({}),     // Courses → Assign
   };
   t.mock.module("../src/components/HRPage.jsx", { exports: { default: ({ children }) => React.createElement("div", null, children) } });
   t.mock.module("../src/service/hrService.js", { exports: svc });

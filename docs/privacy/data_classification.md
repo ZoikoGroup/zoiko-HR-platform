@@ -648,11 +648,16 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 
 ## `learning_training_programs` (default PERSONAL_BASIC; most sensitive column rank 2)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
-- **PERSONAL_BASIC**: `name`, `description`, `instructor_id`, `start_date`, `end_date`, `status`, `max_participants`, `department`, `resource_link`, `created_by`
+- **PERSONAL_BASIC**: `name`, `description`, `instructor_id`, `start_date`, `end_date`, `status`, `max_participants`, `department`, `resource_link`, `course_id`, `created_by`
 
 ## `leave_balances` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
 - **PERSONAL_CONFIDENTIAL**: `employee_id`, `leave_type`, `total_days`, `used_days`, `pending_days`, `year`
+
+## `leave_policy_imports` (default TENANT_FILE; most sensitive column rank 3)
+- **PLATFORM_META**: `id`, `organization_id`, `created_at`
+- **PERSONAL_BASIC**: `created_by`
+- **TENANT_FILE**: `filename`, `content_type`, `size_bytes`, `file_data`, `text_chars`, `status`, `draft`, `applied`, `ai_model`, `applied_by`, `applied_at`
 
 ## `leave_requests` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 5)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
@@ -662,11 +667,11 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 
 ## `leave_settings` (default PERSONAL_BASIC; most sensitive column rank 2)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
-- **PERSONAL_BASIC**: `working_days`, `leave_year_start`, `max_consecutive_days`, `carry_forward_limit`, `approval_workflow`, `escalation_days`, `auto_approve_days`, `notification_on_submit`, `notification_on_approve`, `notification_on_reject`
+- **PERSONAL_BASIC**: `working_days`, `leave_year_start`, `max_consecutive_days`, `carry_forward_limit`, `approval_workflow`, `escalation_days`, `auto_approve_days`, `notification_on_submit`, `notification_on_approve`, `notification_on_reject`, `policy_rules`
 
 ## `leave_type_configs` (default PERSONAL_BASIC; most sensitive column rank 2)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
-- **PERSONAL_BASIC**: `name`, `code`, `default_days_per_year`, `carry_forward_allowed`, `carry_forward_max_days`, `min_notice_days`, `max_consecutive_days`, `requires_approval`, `is_active`, `color`, `icon`
+- **PERSONAL_BASIC**: `name`, `code`, `default_days_per_year`, `carry_forward_allowed`, `carry_forward_max_days`, `min_notice_days`, `max_consecutive_days`, `requires_approval`, `is_active`, `color`, `icon`, `rules`
 
 ## `notification_templates` (default PLATFORM_META; most sensitive column rank 0)
 - **PLATFORM_META**: `id`, `organization_id`, `key`, `channel`, `subject`, `body`, `locale`, `is_active`, `updated_by`, `updated_at`
@@ -802,9 +807,13 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 
 ## `performance_appraisals` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 4)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`
-- **PERSONAL_BASIC**: `reviewer_id`, `hr_reviewer_id`, `admin_reviewer_id`, `document_id`
+- **PERSONAL_BASIC**: `reviewer_id`, `hr_reviewer_id`, `admin_reviewer_id`, `document_id`, `cycle_id`
 - **PERSONAL_CONFIDENTIAL**: `employee_id`, `cycle`, `self_score`, `manager_score`, `final_score`, `recommendation`, `comments`, `status`, `reviewed_at`, `goals_assessment`, `competencies`, `overall_rating_label`, `manager_summary`, `employee_comments`, `development_priorities`, `self_assessment`, `self_submitted_at`, `manager_assessment`, `manager_submitted_at`, `calibrated_by`, `calibrated_at`, `finalised_at`, `finalised_by`
 - **FINANCIAL**: `salary_hike`
+
+## `performance_cycles` (default PERSONAL_BASIC; most sensitive column rank 2)
+- **PLATFORM_META**: `id`, `organization_id`, `created_at`
+- **PERSONAL_BASIC**: `name`, `kind`, `period_start`, `period_end`, `self_review_due`, `manager_review_due`, `status`, `created_by`, `closed_at`
 
 ## `performance_feedback` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `organization_id`

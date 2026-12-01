@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import PerformanceTabs from "./PerformanceTabs.jsx";
 import { NavLink } from "react-router-dom";
 import { Plus, X, Edit2, Trash2, BarChart3, Search, ChevronLeft, ChevronRight, Save } from "lucide-react";
 import HRPage from "../../../components/HRPage";
@@ -9,29 +10,7 @@ import {
 } from "../../../service/hrService";
 import { formatDate as formatDateUtil } from "../../../utils/dateTime";
 
-const NAV_ITEMS = [
-  { label: "Dashboard", href: "/zoiko-hr/performance" },
-  { label: "Goals & OKRs", href: "/zoiko-hr/performance/goals" },
-  { label: "Performance Reviews", href: "/zoiko-hr/performance/reviews" },
-  { label: "Appraisals", href: "/zoiko-hr/performance/appraisals" },
-  { label: "Performance Analytics", href: "/zoiko-hr/performance/analytics" },
-];
 const PAGE_SIZE = 5;
-
-function SubNav() {
-  return (
-    <div className="flex gap-1 overflow-x-auto pb-1 mb-6 border-b border-gray-100">
-      {NAV_ITEMS.map((item) => (
-        <NavLink key={item.href} to={item.href} end={item.href === "/zoiko-hr/performance"}
-          className={({ isActive }) =>
-            `whitespace-nowrap px-3 py-2 text-sm font-medium rounded-t-lg transition-colors ${isActive ? "text-blue-600 border-b-2 border-blue-600 bg-blue-50/50" : "text-gray-500 hover:text-gray-700 hover:bg-gray-50"}`
-          }>
-          {item.label}
-        </NavLink>
-      ))}
-    </div>
-  );
-}
 
 function StatusBadge({ status }) {
   const m = { not_started: "bg-gray-100 text-gray-800", on_track: "bg-green-100 text-green-800", at_risk: "bg-red-100 text-red-800", completed: "bg-blue-100 text-blue-800" };
@@ -176,11 +155,11 @@ export default function GoalsOKRs() {
   const safePage = Math.min(page, totalPages);
   const paged = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
-  if (loading) return <HRPage title="Goals & OKRs" subtitle="Track team objectives and key results"><SubNav /><div className="p-6 text-gray-400">Loading...</div></HRPage>;
+  if (loading) return <HRPage title="Goals & OKRs" subtitle="Track team objectives and key results"><PerformanceTabs /><div className="p-6 text-gray-400">Loading...</div></HRPage>;
 
   return (
     <HRPage title="Goals & OKRs" subtitle="Track team objectives and key results">
-      <SubNav />
+      <PerformanceTabs />
       <div className="space-y-6">
         <div className="flex items-center justify-between">
           <h1 className="text-2xl font-bold text-gray-900">Goals & OKRs</h1>

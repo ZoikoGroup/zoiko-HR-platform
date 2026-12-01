@@ -67,6 +67,8 @@ TABLES: dict[str, Level] = {
     # time and leave
     "attendance_records": L.PERSONAL_CONFIDENTIAL, "leave_requests": L.PERSONAL_CONFIDENTIAL, "leave_balances": L.PERSONAL_CONFIDENTIAL,
     "shifts": L.PERSONAL_BASIC, "holidays": L.PERSONAL_BASIC, "leave_settings": L.PERSONAL_BASIC, "leave_type_configs": L.PERSONAL_BASIC,
+    "leave_policy_imports": L.TENANT_FILE,          # the uploaded leave policy / handbook and what was read from it
+    "performance_cycles": L.PERSONAL_BASIC,         # review cycles (names and dates; the appraisals hold the people)
     # organisation structure and tenant configuration
     "departments": L.PERSONAL_BASIC, "department_settings": L.PERSONAL_BASIC,
     "designations": L.PERSONAL_BASIC, "designation_settings": L.PERSONAL_BASIC,

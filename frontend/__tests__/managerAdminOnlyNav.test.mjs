@@ -9,7 +9,7 @@ const walk = (items) => items.flatMap((i) => [i, ...(i.children ? walk(i.childre
 const hrefs = (role) => walk(filterSectionsForRole(sections, role, ["hr"]).flatMap((s) => s.items)).map((i) => i.href).filter(Boolean);
 
 const ADMIN_ONLY = ["/zoiko-hr/learning", "/zoiko-hr/learning/enrollments", "/zoiko-hr/learning/certifications",
-  "/zoiko-hr/learning/skills", "/zoiko-hr/learning/reports", "/zoiko-hr/travel"];
+  "/zoiko-hr/travel"];          // Learning Skills and Reports were removed
 const MANAGER_KEEPS = ["/zoiko-hr/learning/courses", "/zoiko-hr/learning/training-programs", "/zoiko-hr/learning/assessments",
   "/zoiko-hr/travel/requests", "/zoiko-hr/travel/approvals", "/zoiko-hr/travel/expenses", "/zoiko-hr/travel/settings"];
 
@@ -19,10 +19,18 @@ test("a manager's menu leaves out the admin-only Learning and Travel pages and k
   for (const h of MANAGER_KEEPS) assert.ok(mine.includes(h), `${h} missing for manager`);
 });
 
-test("org admin and HR admin still see them", () => {
-  for (const role of [ROLES.ADMIN, ROLES.HR_ADMIN]) {
-    const theirs = hrefs(role);
-    for (const h of ADMIN_ONLY) assert.ok(theirs.includes(h), `${h} missing for ${role}`);
+test("HR admin still sees the admin-only Learning and Travel pages", () => {
+  const theirs = hrefs(ROLES.HR_ADMIN);
+  for (const h of ADMIN_ONLY) assert.ok(theirs.includes(h), `${h} missing for HR admin`);
+});
+
+test("org admin's Learning menu has no Assessments or Certifications", () => {
+  const theirs = hrefs(ROLES.ADMIN);
+  for (const h of ["/zoiko-hr/learning/assessments", "/zoiko-hr/learning/certifications"]) {
+    assert.ok(!theirs.includes(h), `${h} still shown to org admin`);
+  }
+  for (const h of ADMIN_ONLY.filter((x) => x !== "/zoiko-hr/learning/certifications")) {
+    assert.ok(theirs.includes(h), `${h} missing for org admin`);
   }
 });
 

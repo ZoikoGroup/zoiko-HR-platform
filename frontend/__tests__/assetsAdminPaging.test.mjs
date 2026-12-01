@@ -33,6 +33,8 @@ const proxyApi = {
 const hr = {
   getAssets: (params = {}) => proxyApi.get("/hr/assets", { params }),
   createAsset: (payload) => proxyApi.post("/hr/assets", payload),
+  getNextAssetTag: async (prefix) => ({ asset_tag: `${prefix}-0001` }),
+  getOrgAssetNames: async () => ({ items: [] }),
   getAssetCategories: () => proxyApi.get("/hr/assets/categories"),
   getAssetDashboard: () => proxyApi.get("/hr/assets/dashboard"),
   assignAsset: (id, payload) => proxyApi.put(`/hr/assets/${id}/assign`, payload),

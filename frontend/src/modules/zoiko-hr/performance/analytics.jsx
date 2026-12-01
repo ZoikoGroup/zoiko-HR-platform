@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import PerformanceTabs from "./PerformanceTabs.jsx";
 import { NavLink } from "react-router-dom";
 import { Download, BarChart, PieChart, TrendingUp, Target, CheckCircle, Star, Users, FileText, Printer } from "lucide-react";
 import HRPage from "../../../components/HRPage";
@@ -42,29 +43,6 @@ const extractArray = (data) => {
   return [];
 };
 
-const NAV_ITEMS = [
-  { label: "Dashboard", href: "/zoiko-hr/performance" },
-  { label: "Goals & OKRs", href: "/zoiko-hr/performance/goals" },
-  { label: "Performance Reviews", href: "/zoiko-hr/performance/reviews" },
-  { label: "Appraisals", href: "/zoiko-hr/performance/appraisals" },
-  { label: "Performance Analytics", href: "/zoiko-hr/performance/analytics" },
-];
-
-function SubNav() {
-  return (
-    <div className="flex gap-1 overflow-x-auto pb-1 mb-6 border-b border-gray-100">
-      {NAV_ITEMS.map((item) => (
-        <NavLink key={item.href} to={item.href} end={item.href === "/zoiko-hr/performance"}
-          className={({ isActive }) =>
-            `whitespace-nowrap px-3 py-2 text-sm font-medium rounded-t-lg transition-colors ${isActive ? "text-blue-600 border-b-2 border-blue-600 bg-blue-50/50" : "text-gray-500 hover:text-gray-700 hover:bg-gray-50"}`
-          }>
-          {item.label}
-        </NavLink>
-      ))}
-    </div>
-  );
-}
-
 function StatsCard({ title, value, icon: Icon, subtitle, color }) {
   return (
     <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
@@ -82,7 +60,12 @@ function printPage() {
   window.print();
 }
 
-export default function PerformanceAnalytics() {
+function AnalyticsShell({ embedded, children }) {
+  if (embedded) return <>{children}</>;
+  return <HRPage title="Performance Analytics" subtitle="Key performance metrics and trends"><PerformanceTabs />{children}</HRPage>;
+}
+
+export default function PerformanceAnalytics({ embedded = false }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -100,9 +83,9 @@ export default function PerformanceAnalytics() {
     return () => { mounted = false; };
   }, []);
 
-  if (loading) return <HRPage title="Performance Analytics" subtitle="Key performance metrics and trends"><SubNav /><div className="p-6 text-center text-gray-400">Loading analytics...</div></HRPage>;
+  if (loading) return <AnalyticsShell embedded={embedded}><div className="p-6 text-center text-gray-400">Loading analytics...</div></AnalyticsShell>;
 
-  if (error) return <HRPage title="Performance Analytics" subtitle="Key performance metrics and trends"><SubNav /><div className="p-6 text-center text-red-500 bg-red-50 rounded-lg m-4">Error: {error}</div></HRPage>;
+  if (error) return <AnalyticsShell embedded={embedded}><div className="p-6 text-center text-red-500 bg-red-50 rounded-lg m-4">Error: {error}</div></AnalyticsShell>;
 
   const d = data || {};
 
@@ -124,9 +107,8 @@ export default function PerformanceAnalytics() {
     { name: "Pending", value: d.pending_reviews ?? 0, color: "#F59E0B" },
   ] : [];
   return (
-    <div ref={analyticsRef} className="min-h-screen bg-gray-50">
-      <HRPage title="Performance Analytics" subtitle="Key performance metrics and trends">
-        <SubNav />
+    <div ref={analyticsRef} className={embedded ? "" : "min-h-screen bg-gray-50"}>
+      <AnalyticsShell embedded={embedded}>
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -307,7 +289,7 @@ export default function PerformanceAnalytics() {
             </div>
           </div>
         </div>
-      </HRPage>
+      </AnalyticsShell>
     </div>
   );
 }

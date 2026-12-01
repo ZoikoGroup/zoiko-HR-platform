@@ -158,7 +158,7 @@ def list_assets(
     status_code=status.HTTP_201_CREATED,
     summary="Create a new asset",
 )
-@limiter.limit("30/hour")
+@limiter.limit("300/hour")         # an admin entering a whole inventory is not throttled after 30 (QA: "cannot add assets")
 def create_asset(request: Request, data: AssetCreate, db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
     return asset_service.create_asset(db, data, organization_id=current_user.organization_id, created_by=current_user.id)
 
@@ -377,6 +377,19 @@ def list_asset_categories(
     current_user=Depends(get_current_user),
 ):
     return asset_service.get_asset_categories(db, current_user.organization_id)
+
+
+@asset_router.get(
+    "/next-tag",
+    summary="Suggest the next free asset tag for a prefix",
+    description="LAP -> LAP-0001, LAP-0002 ... one past the highest number already used with that prefix in the organization.",
+)
+def suggest_asset_tag(
+    prefix: str = Query("AST", max_length=12),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_admin),
+):
+    return {"asset_tag": asset_service.next_asset_tag(db, current_user.organization_id, prefix)}
 
 
 @asset_router.get(
