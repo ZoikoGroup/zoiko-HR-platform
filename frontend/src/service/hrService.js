@@ -96,19 +96,9 @@ export const getCandidates = (params = {}) => api.get("/hr/recruitment/candidate
 export async function parseCV(file) {
   const formData = new FormData();
   formData.append("file", file);
-  const token = getAccessToken();
-  const res = await fetch(`${API_BASE_URL}/hr/recruitment/candidates/parse-cv`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
-    body: formData,
-  });
-  if (!res.ok) {
-    const detail = await res.json().catch(() => ({}));
-    const err = new Error(`CV parse failed: ${res.status}`);
-    err.response = { data: detail };
-    throw err;
-  }
-  return res.json();
+  // apiRequest lets the browser set the multipart boundary, attaches the bearer token, refreshes an expired
+  // session once, applies a timeout and turns the server's detail into a readable message.
+  return api.post("/hr/recruitment/candidates/parse-cv", formData, { timeoutMs: 120000 });
 }
 export const getCandidateById = (id) => api.get(`/hr/recruitment/candidates/${id}`);
 export const createCandidate = (payload) => api.post("/hr/recruitment/candidates", payload);

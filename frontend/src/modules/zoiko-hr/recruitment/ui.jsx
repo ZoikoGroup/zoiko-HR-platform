@@ -9,6 +9,7 @@ import { getStoredUser } from "../../../service/api";
 import { ArrowDownRight, ArrowUpRight, Briefcase, SlidersHorizontal, Calendar, ChevronDown, ChevronRight, FileCheck2, LayoutDashboard, Search, Send,
   Users, X } from "lucide-react";
 import { useCachedLoad } from "../../../hooks/useCachedLoad";
+import { KPI_CARD, KPI_GLOW, KPI_ICON, KPI_LABEL, KPI_VALUE, kpiTheme } from "../../../components/ui/kpiTheme";
 
 export const NAV_ITEMS = [
   { label: "Dashboard", href: "/zoiko-hr/recruitment", icon: LayoutDashboard },
@@ -72,7 +73,7 @@ export function ModuleLayout({ module, items = [], pageOfTitle = {}, title, brea
   const home = sectionItems[0]?.href;
   return (
     <div className="min-h-screen bg-slate-50">
-      <header className={`relative overflow-hidden rounded-b-3xl shadow-sm sm:rounded-3xl ${plain ? "border border-slate-200 bg-white text-slate-900" : "bg-gradient-to-r from-[#070D1E] via-[#0E1B38] to-[#142850] text-white shadow-[0_12px_36px_rgba(4,7,20,0.25)]"}`}>
+      <header className={`relative overflow-hidden rounded-b-3xl shadow-sm sm:rounded-3xl ${plain ? "border border-slate-200 bg-white text-slate-900" : "zhr-band bg-gradient-to-r from-[var(--zhr-band-from)] via-[var(--zhr-band-via)] to-[var(--zhr-band-to)] text-white shadow-[0_12px_36px_rgba(4,7,20,0.25)]"}`}>
         <div aria-hidden="true" className={`pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full blur-3xl ${plain ? "bg-blue-100/80" : "bg-blue-500/10"}`} />
         <div className={`relative mx-auto max-w-[1600px] px-4 sm:px-6 lg:px-8 ${sectionItems.length > 0 ? "pt-5 pb-0" : "py-6 sm:py-8 flex flex-col justify-center min-h-[140px]"}`}>
           <nav aria-label="Breadcrumb" className={`flex items-center gap-1.5 text-xs ${plain ? "text-slate-500" : "text-slate-400"}`}>
@@ -99,7 +100,7 @@ export function ModuleLayout({ module, items = [], pageOfTitle = {}, title, brea
                 <NavLink key={item.href} to={item.href} end={item.href === home}
                   className={({ isActive }) => `inline-flex items-center gap-2 whitespace-nowrap rounded-t-xl px-4 py-2.5 text-sm font-medium transition-colors ${
                     isActive
-                      ? plain ? "bg-blue-50 text-blue-800 ring-1 ring-inset ring-blue-100" : "bg-slate-50 text-[#0A1128] shadow-[0_-2px_8px_rgba(0,0,0,0.08)]"
+                      ? plain ? "bg-blue-50 text-blue-800 ring-1 ring-inset ring-blue-100" : "bg-slate-50 text-[var(--zhr-ink)] shadow-[0_-2px_8px_rgba(0,0,0,0.08)]"
                       : plain ? "text-slate-600 hover:bg-slate-100 hover:text-slate-900" : "text-slate-300 hover:bg-white/10 hover:text-white"}`}>
                   <Icon className="h-4 w-4" aria-hidden="true" />{item.label}
                   {item.count > 0 && (
@@ -188,43 +189,43 @@ export function Trend({ kpi }) {
   const pct = kpi.change_pct;
   const label = WINDOW_TEXT[kpi.window] || "vs previous period";
   if (pct == null) {
-    return <p className="mt-1 text-xs text-gray-400" title="Nothing to compare with in the previous period">No comparison yet</p>;
+    return <p className="truncate text-xs text-slate-500 dark:text-slate-400" title="Nothing to compare with in the previous period">No comparison yet</p>;
   }
   const up = pct >= 0;
   const good = kpi.better === "down" ? !up : up;
   const Icon = up ? ArrowUpRight : ArrowDownRight;
   const title = `${kpi.current ?? "–"} now vs ${kpi.previous ?? "–"} (${label.replace(/^vs /, "")})`;
   return (
-    <p className="mt-1 flex items-center gap-1 text-xs" title={title}>
+    <p className="flex min-w-0 items-center gap-1 text-xs" title={title}>
       <span className={`inline-flex items-center font-semibold ${pct === 0 ? "text-gray-500" : good ? "text-emerald-600" : "text-rose-600"}`}>
         <Icon className="h-3.5 w-3.5" />{Math.abs(pct)}%
       </span>
-      <span className="text-gray-400">{label}</span>
+      <span className="truncate text-slate-500 dark:text-slate-400">{label}</span>
     </p>
   );
 }
 
 export function KpiCard({ label, icon: Icon, tone = "blue", kpi, format = (v) => v, loading }) {
-  const t = TONES[tone] || TONES.blue;
+  const t = kpiTheme(tone);
   const value = kpi?.value;
   return (
-    <div className="group relative overflow-hidden flex h-full min-w-0 flex-col rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_2px_10px_rgba(10,17,40,0.04)] hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(10,17,40,0.12)] hover:border-blue-200/70 transition-all duration-300">
-      <div className="absolute inset-x-0 top-0 h-1 transition-all duration-300 group-hover:h-1.5" style={{ background: t.line }} />
-      <div className="flex items-start gap-3">
+    <div className={`${KPI_CARD} ${t.card}`}>
+      <span aria-hidden="true" className={KPI_GLOW} />
+      <div className="relative flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className={`${KPI_LABEL} ${t.label}`} title={label}>{label}</p>
+          <p className={`mt-1.5 ${KPI_VALUE}`}>
+            {loading ? <span className="inline-block h-6 w-12 animate-pulse rounded bg-white/70" /> : value == null ? "–" : format(value)}
+          </p>
+        </div>
         {Icon && (
-          <div className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl shadow-xs transition-transform duration-300 group-hover:scale-105 ${t.tile}`}>
+          <div className={`${KPI_ICON} ${t.icon}`}>
             <Icon className="h-5 w-5" />
           </div>
         )}
-        <div className="min-w-0">
-          <p className="text-xs font-medium leading-snug text-slate-500 truncate" title={label}>{label}</p>
-          <p className="mt-1 font-['Sora',system-ui,sans-serif] text-2xl font-bold tracking-tight text-slate-900">
-            {loading ? <span className="inline-block h-6 w-12 animate-pulse rounded bg-slate-100" /> : value == null ? "–" : format(value)}
-          </p>
-          {!loading && <Trend kpi={kpi} />}
-        </div>
       </div>
-      <div className="mt-auto pt-2.5"><Sparkline points={kpi?.series} color={t.line} /></div>
+      <div className="relative mt-1 min-h-[18px]">{!loading && <Trend kpi={kpi} />}</div>
+      <div className="relative mt-auto pt-2"><Sparkline points={kpi?.series} color={t.line} /></div>
     </div>
   );
 }

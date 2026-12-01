@@ -959,7 +959,7 @@ export default function NewHires() {
       const [, deps, emps] = await Promise.allSettled([
         fetchRecords(),
         getDepartments(),
-        getEmployees({ per_page: 200, include_all_roles: true, status: "active" }),
+        getEmployees({ per_page: 200, include_all_roles: true, status: "active", selectable: true }),
       ]);
       if (!mounted) return;
       if (deps.status === "fulfilled") {

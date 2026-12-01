@@ -832,7 +832,7 @@ export default function JobRequisitions() {
   const loadPeople = () => {
     if (people.length || peopleLoading) return;
     setPeopleLoading(true);
-    getEmployees({ per_page: 200, include_all_roles: true, status: "active" })
+    getEmployees({ per_page: 200, include_all_roles: true, status: "active", selectable: true })
       .then((d) => setPeople((Array.isArray(d) ? d : d?.items || []).map((e) => ({ id: e.id, name: personName(e),
         sub: [e.job_title || e.jobTitle, e.department?.name || e.department_name || e.departmentName].filter(Boolean).join(" · ") }))
         .filter((p) => p.name).sort((a, b) => a.name.localeCompare(b.name))))

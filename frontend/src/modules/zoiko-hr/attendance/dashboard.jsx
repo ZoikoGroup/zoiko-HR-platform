@@ -4,35 +4,20 @@ import HRPage from "../../../components/HRPage";
 import { getAttendanceDashboard, exportAttendanceCsv, exportAttendanceExcel } from "../../../service/hrService";
 import SubNav from "./components/AttendanceSubNav";
 import TodayPanel from "./components/TodayPanel";
+import KpiBox, { KpiTrend } from "../../../components/ui/KpiBox";
 
 
 
-function StatCard({ title, value, icon: Icon, change, trend }) {
-  const TrendIcon = trend === "up" ? TrendingUp : trend === "down" ? TrendingDown : Minus;
-  const trendColor = trend === "up" ? "text-emerald-600" : trend === "down" ? "text-red-600" : "text-gray-400";
-  const trendBg = trend === "up" ? "bg-emerald-50" : trend === "down" ? "bg-red-50" : "bg-gray-50";
+const ATTENDANCE_TONES = {
+  "Present Today": "green", "Absent Today": "red", "Late Arrivals": "amber", "Early Departures": "pink",
+  "On Leave": "violet", "Remote Work": "sky", "Overtime (hrs)": "teal", "Attendance %": "blue",
+};
 
+function StatCard({ title, value, icon: Icon, change, trend, tone }) {
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm hover:shadow-md transition-all hover:-translate-y-0.5 group">
-      <div className="flex items-start justify-between">
-        <div>
-          <p className="text-xs text-gray-500 font-bold uppercase tracking-wider">{title}</p>
-          <p className="text-3xl font-extrabold text-gray-900 mt-1.5">{value}</p>
-        </div>
-        <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-orange-50 to-orange-100 flex items-center justify-center group-hover:scale-110 transition-transform">
-          <Icon size={24} className="text-orange-600" />
-        </div>
-      </div>
-      {change != null && (
-        <div className="flex items-center gap-1.5 mt-4">
-          <div className={`flex items-center gap-0.5 px-2 py-0.5 rounded-md ${trendBg}`}>
-            <TrendIcon className={`w-3.5 h-3.5 ${trendColor}`} />
-            <span className={`text-xs font-bold ${trendColor}`}>{change > 0 ? "+" : ""}{change}%</span>
-          </div>
-          <span className="text-xs font-medium text-gray-400">vs yesterday</span>
-        </div>
-      )}
-    </div>
+    <KpiBox tone={tone || ATTENDANCE_TONES[title] || "blue"} icon={Icon} label={title} value={value}>
+      {change != null ? <KpiTrend change={change} trend={trend === "flat" ? "flat" : trend} label="vs yesterday" /> : null}
+    </KpiBox>
   );
 }
 

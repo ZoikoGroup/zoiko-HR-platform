@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { NavLink } from "react-router-dom";
 import { Calendar, Clock, FileText, User } from "lucide-react";
 import HRPage from "../../../components/HRPage";
+import KpiBox from "../../../components/ui/KpiBox";
 import { api } from "../../../service/api";
 
 const NAV_ITEMS = [
@@ -126,29 +127,8 @@ export default function EssDashboard() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
-          <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4 flex items-center justify-between">
-            <div>
-              <p className="text-xs text-gray-400 font-medium uppercase tracking-wider">Leave Balance</p>
-              <p className="text-2xl font-bold text-gray-800 mt-1">{dashboard.totalLeaveBalance} days</p>
-            </div>
-            <div className="w-10 h-10 rounded-lg bg-blue-50 flex items-center justify-center">
-              <svg className="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-              </svg>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4 flex items-center justify-between">
-            <div>
-              <p className="text-xs text-gray-400 font-medium uppercase tracking-wider">Pending Requests</p>
-              <p className="text-2xl font-bold text-gray-800 mt-1">{dashboard.pendingRequests}</p>
-            </div>
-            <div className="w-10 h-10 rounded-lg bg-amber-50 flex items-center justify-center">
-              <svg className="w-5 h-5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-              </svg>
-            </div>
-          </div>
+          <KpiBox tone="blue" icon={Calendar} label="Leave Balance" value={`${dashboard.totalLeaveBalance} days`} />
+          <KpiBox tone="amber" icon={Clock} label="Pending Requests" value={dashboard.pendingRequests} />
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

@@ -27,15 +27,22 @@ test("navigation.js no longer references the dead /zoiko-hr/ess/documents/* grou
   assert.doesNotMatch(navSource, /href:\s*["']\/zoiko-hr\/ess\/documents\//);
 });
 
-test("navigation.js still defines the working /employee/documents/* section (the one kept and redesigned)", () => {
+test("navigation.js still defines the working /employee/documents/* tabs", () => {
   for (const route of [
     "/employee/documents/company",
     "/employee/documents/my-files",
+  ]) {
+    assert.match(navSource, new RegExp(route.replace(/\//g, "\\/")));
+  }
+});
+
+test("navigation.js no longer links Payslips, Offer & Contracts or Tax & Compliance", () => {
+  for (const route of [
     "/employee/documents/payslips",
     "/employee/documents/contracts",
     "/employee/documents/tax",
   ]) {
-    assert.match(navSource, new RegExp(route.replace(/\//g, "\\/")));
+    assert.doesNotMatch(navSource, new RegExp(route.replace(/\//g, "\\/")));
   }
 });
 

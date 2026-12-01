@@ -15,6 +15,8 @@ import { formatDate } from "../../utils/dateTime";
 import { requestPricing } from "../../service/pricingService";
 import { COMPANY_SIZES, EMPTY_FORM, TIMELINES, validatePricingForm, buildPricingPayload, serverFieldErrors } from "../../utils/pricingRequestForm";
 import { REGISTRATION_COUNTRIES } from "../../utils/registrationRegions";
+import KpiBox from "../../components/ui/KpiBox";
+import { toneFromColor } from "../../components/ui/kpiTheme";
 
 const BLUE = "#3B82F6";
 const EMERALD = "#10B981";
@@ -52,19 +54,8 @@ function fmtDate(value) {
     : formatDate(d);
 }
 
-function StatTile({ icon: Icon, color, bg, label, value, sub }) {
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="flex items-center gap-2.5 mb-2">
-        <div className="w-[32px] h-[32px] rounded-[9px] flex items-center justify-center" style={{ background: bg || BLUE_100 }}>
-          <Icon className="w-4 h-4" strokeWidth={2.5} style={{ color: color || BLUE }} />
-        </div>
-        <span className="text-[11.5px] font-semibold" style={{ color: INK_SOFT }}>{label}</span>
-      </div>
-      <p className="text-[20px] font-bold tracking-[-0.01em] capitalize" style={{ color: INK }}>{value}</p>
-      {sub ? <p className="text-[11px] mt-0.5" style={{ color: INK_SOFT }}>{sub}</p> : null}
-    </div>
-  );
+function StatTile({ icon: Icon, color, bg, label, value, sub, tone }) {
+  return <KpiBox tone={tone || toneFromColor(color || BLUE)} icon={Icon} label={label} value={value} hint={sub} valueClassName="capitalize" />;
 }
 
 function ActionButton({ Icon, label, color, bg, onClick, disabled, busy, title }) {

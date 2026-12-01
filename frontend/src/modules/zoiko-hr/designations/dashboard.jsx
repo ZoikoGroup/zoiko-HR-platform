@@ -16,6 +16,7 @@ import DesignationLayout from "./DesignationLayout";
 import { getDesignations } from "../../../service/hrService";
 import { formatDate } from "../../../utils/dateTime";
 import { formatOrgMoney } from "../../../utils/money";
+import KpiBox from "../../../components/ui/KpiBox";
 
 const LEVELS = Array.from({ length: 10 }, (_, i) => `L${i + 1}`);
 
@@ -39,23 +40,13 @@ const bandFor = (level) => {
 // salaries in the organization's currency (compact: £300K), never a fixed "$"
 const money = (n) => (n == null || !Number.isFinite(Number(n)) ? "—" : formatOrgMoney(Number(n), { compact: true }));
 
-function StatCard({ title, value, icon: Icon, subtitle }) {
-  return (
-    <div className="bg-white rounded-2xl border border-gray-200/90 p-5 shadow-xs hover:shadow-md transition-all">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">{title}</p>
-          <p className="text-2xl font-bold text-gray-900 mt-1.5">{value}</p>
-          {subtitle ? <p className="text-xs text-gray-400 mt-1">{subtitle}</p> : null}
-        </div>
-        {Icon && (
-          <div className="h-10 w-10 shrink-0 rounded-xl flex items-center justify-center bg-blue-50 text-blue-600 border border-blue-100/60">
-            <Icon className="w-5 h-5 stroke-[2.2]" aria-hidden="true" />
-          </div>
-        )}
-      </div>
-    </div>
-  );
+const DESIGNATION_TONES = {
+  "Total Designations": "blue", "Active Designations": "green", "Departments Covered": "violet", "Departments": "violet",
+  "Salary Range": "amber", "Salary Budget": "amber", "Employees in Designations": "teal", "Total Headcount": "teal",
+};
+
+function StatCard({ title, value, icon: Icon, subtitle, tone }) {
+  return <KpiBox tone={tone || DESIGNATION_TONES[title] || "blue"} icon={Icon} label={title} value={value} hint={subtitle} />;
 }
 
 export default function DesignationsDashboard() {

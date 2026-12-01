@@ -11,6 +11,8 @@ import { Plus, Search, Edit3, Trash2, X, ClipboardCheck } from "lucide-react";
 import {
   EMPTY_HEADCOUNT, headcountToForm, validateHeadcount, headcountPayload, serverHeadcountErrors, headcountRefusalField, departmentText,
 } from "../../../utils/headcountForm";
+import KpiBox from "../../../components/ui/KpiBox";
+import { ClipboardCheck as KpiApproved, UserCheck as KpiFilled, UserX as KpiVacant, UserPlus as KpiPlanned, Wallet as KpiCost } from "lucide-react";
 
 const NAV_ITEMS = [
   { label: "Dashboard", href: "/zoiko-hr/workforce-planning" },
@@ -223,26 +225,11 @@ export default function HeadcountPlanning() {
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
-        <div className="bg-white rounded-xl border border-gray-200 p-4">
-          <p className="text-xs text-gray-400 uppercase tracking-wider">Approved</p>
-          <p className="text-xl font-bold text-blue-600 mt-1">{aggregated.approved}</p>
-        </div>
-        <div className="bg-white rounded-xl border border-gray-200 p-4">
-          <p className="text-xs text-gray-400 uppercase tracking-wider">Filled</p>
-          <p className="text-xl font-bold text-green-600 mt-1">{aggregated.filled}</p>
-        </div>
-        <div className="bg-white rounded-xl border border-gray-200 p-4">
-          <p className="text-xs text-gray-400 uppercase tracking-wider">Vacant</p>
-          <p className="text-xl font-bold text-orange-600 mt-1">{aggregated.vacant}</p>
-        </div>
-        <div className="bg-white rounded-xl border border-gray-200 p-4">
-          <p className="text-xs text-gray-400 uppercase tracking-wider">Planned Hires</p>
-          <p className="text-xl font-bold text-teal-600 mt-1">{aggregated.planned}</p>
-        </div>
-        <div className="bg-white rounded-xl border border-gray-200 p-4">
-          <p className="text-xs text-gray-400 uppercase tracking-wider">Projected Cost</p>
-          <p className="text-xl font-bold text-gray-900 mt-1">{formatCurrency(aggregated.cost)}</p>
-        </div>
+        <KpiBox tone="blue" icon={KpiApproved} label="Approved" value={aggregated.approved} />
+        <KpiBox tone="green" icon={KpiFilled} label="Filled" value={aggregated.filled} />
+        <KpiBox tone="amber" icon={KpiVacant} label="Vacant" value={aggregated.vacant} />
+        <KpiBox tone="teal" icon={KpiPlanned} label="Planned Hires" value={aggregated.planned} />
+        <KpiBox tone="violet" icon={KpiCost} label="Projected Cost" value={formatCurrency(aggregated.cost)} />
       </div>
 
       <div className="flex flex-wrap items-center gap-3 mb-6">

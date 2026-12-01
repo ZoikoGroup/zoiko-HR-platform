@@ -241,3 +241,7 @@ _Index("uq_employees_org_lower_email", Employee.organization_id, _func.lower(Emp
        postgresql_where=_text("organization_id IS NOT NULL"), sqlite_where=_text("organization_id IS NOT NULL"))
 _Index("uq_employees_platform_lower_email", _func.lower(Employee.email), unique=True,
        postgresql_where=_text("organization_id IS NULL"), sqlite_where=_text("organization_id IS NULL"))
+
+
+# designations follow the employees' job titles (registers a session before_flush hook)
+from app.modules.hr import designation_sync as _designation_sync  # noqa: E402,F401

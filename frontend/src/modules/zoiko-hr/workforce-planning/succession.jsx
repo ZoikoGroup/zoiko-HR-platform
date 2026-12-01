@@ -11,6 +11,8 @@ import { employeeOptions } from "../../../utils/employeeOptions";
 import {
   READINESS_LEVELS, RISK_LEVELS, EMPTY_SUCCESSION, successionToForm, validateSuccession, successionPayload, serverSuccessionErrors, refusalField,
 } from "../../../utils/successionForm";
+import KpiBox from "../../../components/ui/KpiBox";
+import { toneFromColor } from "../../../components/ui/kpiTheme";
 
 const NAV_ITEMS = [
   { label: "Dashboard", href: "/zoiko-hr/workforce-planning" },
@@ -55,20 +57,8 @@ const RISK_COLORS = {
 };
 
 
-function StatCard({ title, value, icon: Icon, color }) {
-  return (
-    <div className="bg-white rounded-xl border border-gray-200 p-4">
-      <div className="flex items-center gap-3">
-        <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${color ? color.replace("text-", "bg-").replace("600", "50") : "bg-gray-50"}`}>
-          <Icon size={18} className={color || "text-gray-600"} />
-        </div>
-        <div>
-          <p className="text-xs text-gray-400 uppercase tracking-wider">{title}</p>
-          <p className={`text-xl font-bold ${color || "text-gray-900"}`}>{value}</p>
-        </div>
-      </div>
-    </div>
-  );
+function StatCard({ title, value, icon: Icon, color, tone }) {
+  return <KpiBox tone={tone || toneFromColor(color, "slate")} icon={Icon} label={title} value={value} />;
 }
 
 export default function SuccessionPlanning() {

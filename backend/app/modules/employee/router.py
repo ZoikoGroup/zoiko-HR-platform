@@ -1136,11 +1136,16 @@ def list_employees(
     department_id: Optional[int] = Query(None, description="Filter by department ID"),
     status: Optional[EmployeeStatus] = Query(None, description="Filter by status"),
     include_all_roles: bool = Query(False, description="Include admin/HR-admin roles (e.g. for performance reviewer pickers)"),
+    include_former: bool = Query(False, description="Also list people who have left or whose exit is approved (records "
+                                                     "screens). Pickers leave it off: offboarded people are never offered."),
 ):
     # By default, filter out administrative roles — only HR staff, managers, and employees.
     # Some callers (e.g. performance goal/review/appraisal pickers) need every org member.
     visible_roles = None if include_all_roles else [UserRole.EMPLOYEE]
-    return service.get_all_employees(db, page, per_page, search, department_id, status, current_user.organization_id, visible_roles)
+    # This list feeds the pickers across the product: offboarded people (left, or exit approved) are left out unless the
+    # caller asks for them or for a specific status.
+    return service.get_all_employees(db, page, per_page, search, department_id, status, current_user.organization_id, visible_roles,
+                                     selectable_only=not include_former and status is None)
 
 
 @employee_router.get(
@@ -1292,12 +1297,14 @@ def list_employees_mgmt(
     status:             Optional[EmployeeStatus]    = Query(None, description="Filter by status"),
     employment_type:    Optional[EmploymentType]    = Query(None, description="Filter by employment type"),
     include_all_roles: bool = Query(False, description="Include admin/HR-admin roles (e.g. for performance reviewer pickers)"),
+    selectable: bool = Query(False, description="A picker's list: leave out offboarded people (left, or exit approved)"),
 ):
     # Only show actual employees, exclude administrative roles, unless the caller opts in.
     # get_employees() treats a falsy visible_roles as "use the restrictive default", so
     # opting in means passing every role explicitly rather than None.
     visible_roles = list(UserRole) if include_all_roles else [UserRole.EMPLOYEE]
-    return service.get_employees(db, page, per_page, search, department_id, status, employment_type, current_user.organization_id, visible_roles)
+    return service.get_employees(db, page, per_page, search, department_id, status, employment_type, current_user.organization_id,
+                                 visible_roles, selectable_only=selectable)
 
 
 @employee_router.get(

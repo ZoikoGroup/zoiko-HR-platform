@@ -56,14 +56,14 @@ export default function AssignCourseDialog({ course, onClose, onAssigned }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div role="dialog" aria-label="Assign course" className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-xl bg-white shadow-xl dark:bg-[#1e293b]">
-        <div className="flex items-start justify-between border-b border-gray-100 px-6 py-4 dark:border-[#334155]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+      <div role="dialog" aria-label="Assign course" className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-black/5 dark:bg-[#1e293b]">
+        <div className="flex items-start justify-between gap-3 bg-gradient-to-r from-[var(--zhr-band-from)] via-[var(--zhr-band-via)] to-[var(--zhr-band-to)] px-6 py-4 text-white">
           <div className="min-w-0">
-            <h2 className="text-lg font-bold text-gray-800 dark:text-[#f1f5f9]">Assign course</h2>
-            <p className="truncate text-xs text-gray-500 dark:text-[#94a3b8]">{course.course_name}</p>
+            <h2 className="text-lg font-bold text-white">Assign course</h2>
+            <p className="truncate text-xs text-slate-300">{course.course_name}</p>
           </div>
-          <button type="button" aria-label="Close" onClick={onClose} className="text-xl leading-none text-gray-400 hover:text-gray-600"><X size={18} /></button>
+          <button type="button" aria-label="Close" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white"><X size={18} /></button>
         </div>
 
         {result ? (

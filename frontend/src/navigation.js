@@ -211,7 +211,6 @@ const products = {
           { label: "Reviews & Appraisals",  href: "/zoiko-hr/performance/reviews",      icon: ClipboardCheck },
           { label: "Probation & PIPs",      href: "/zoiko-hr/performance/probation",    icon: Award, featureKey: "hr.performance.cycles" },
         ]},
-        { label: "Employment Changes", href: "/zoiko-hr/employee-changes",         icon: Users },
         { label: "Recruitment",        icon: UserPlus, children: [
           { label: "Dashboard",              href: "/zoiko-hr/recruitment",              icon: LayoutDashboard, featureKey: "hr.recruitment.core" },
           { label: "Job Requisitions",       href: "/zoiko-hr/recruitment/job-requisitions", icon: Briefcase, featureKey: "hr.recruitment.core" },
@@ -339,7 +338,6 @@ const employeeWorkspace = {
         { label: "Dashboard",   href: "/employee/ess",            icon: LayoutDashboard },
         { label: "Attendance",  href: "/employee/ess/attendance", icon: Clock },
         { label: "Time Requests", href: "/employee/ess/time-requests", icon: Clock },
-        { label: "My Compensation", href: "/employee/compensation", icon: WalletCards },
         { label: "My Performance", href: "/employee/performance", icon: Target },
         { label: "Offboarding Tasks", href: "/employee/ess/offboarding-tasks", icon: ClipboardCheck, featureKey: "hr.lifecycle.offboarding" },
         { label: "Settings",    href: "/employee/ess/settings",   icon: SlidersHorizontal },
@@ -384,9 +382,6 @@ const employeeWorkspace = {
         { label: "Company Policies",  href: "/employee/documents/policies",       icon: BookOpen },
         { label: "Awaiting My Signature", href: "/employee/documents/signatory-queue", icon: FileSignature },
         { label: "My Files",          href: "/employee/documents/my-files",       icon: FolderOpen },
-        { label: "Payslips",          href: "/employee/documents/payslips",        icon: Receipt },
-        { label: "Offer & Contracts", href: "/employee/documents/contracts",       icon: FileSignature },
-        { label: "Tax & Compliance",  href: "/employee/documents/tax",             icon: ShieldCheck },
       ],
     },
 

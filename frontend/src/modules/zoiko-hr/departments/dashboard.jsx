@@ -27,72 +27,16 @@ const formatNumber = (n, { compact = false } = {}) =>
   formatOrgMoney(n == null || !Number.isFinite(Number(n)) ? 0 : Number(n), { compact });
 import { formatDate } from "../../../utils/dateTime";
 import { formatOrgMoney } from "../../../utils/money";
+import KpiBox from "../../../components/ui/KpiBox";
+import { kpiTheme } from "../../../components/ui/kpiTheme";
 
 function MetricCard({ title, value, subtitle, icon: Icon, tone = "blue", badge, trend }) {
-  const tones = {
-    blue: {
-      bg: "bg-blue-50 text-blue-600 ring-blue-100",
-      pill: "bg-blue-50 text-blue-700 ring-blue-200/60",
-      accent: "from-blue-500 to-indigo-600",
-    },
-    emerald: {
-      bg: "bg-green-50 text-green-600 ring-green-100",
-      pill: "bg-green-50 text-green-700 ring-green-200/60",
-      accent: "from-green-500 to-teal-600",
-    },
-    violet: {
-      bg: "bg-blue-50 text-blue-600 ring-blue-100",
-      pill: "bg-blue-50 text-blue-700 ring-blue-200/60",
-      accent: "from-blue-500 to-indigo-600",
-    },
-    amber: {
-      bg: "bg-amber-50 text-amber-600 ring-amber-100",
-      pill: "bg-amber-50 text-amber-700 ring-amber-200/60",
-      accent: "from-amber-500 to-orange-600",
-    },
-    rose: {
-      bg: "bg-rose-50 text-rose-600 ring-rose-100",
-      pill: "bg-rose-50 text-rose-700 ring-rose-200/60",
-      accent: "from-rose-500 to-pink-600",
-    },
-  };
-
-  const style = tones[tone] || tones.blue;
-
+  const k = kpiTheme(tone);
   return (
-    <div className="group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition-all hover:border-slate-300 hover:shadow-md">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <span className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
-            {title}
-          </span>
-          <p className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-            {value}
-            {badge && (
-              <span className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-semibold tracking-normal ring-1 ring-inset ${style.pill}`}>
-                {badge}
-              </span>
-            )}
-          </p>
-          {subtitle && (
-            <p className="mt-1 text-xs font-medium text-slate-500">
-              {subtitle}
-            </p>
-          )}
-        </div>
-        <div
-          data-testid="stat-icon"
-          className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ring-1 ${style.bg} transition-transform group-hover:scale-105`}
-        >
-          <Icon className="h-5 w-5" strokeWidth={2.2} />
-        </div>
-      </div>
-      {trend && (
-        <div className="mt-3.5 flex items-center gap-1.5 border-t border-slate-100 pt-3 text-xs text-slate-600">
-          {trend}
-        </div>
-      )}
-    </div>
+    <KpiBox tone={tone} icon={Icon} iconTestId="stat-icon" label={title} value={value} hint={subtitle}
+      badge={badge ? <span className={`inline-flex items-center rounded-md bg-white/70 px-1.5 py-0.5 text-[10px] font-semibold ring-1 ring-inset ring-black/5 dark:bg-white/10 ${k.accent}`}>{badge}</span> : null}>
+      {trend ? <div className="flex items-center gap-1.5 border-t border-black/5 pt-3 text-xs text-slate-600 dark:border-white/10 dark:text-slate-300">{trend}</div> : null}
+    </KpiBox>
   );
 }
 

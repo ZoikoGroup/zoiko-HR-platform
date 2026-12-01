@@ -17,6 +17,7 @@ import {
 import EmployeePageShell from "../../../../components/employee/EmployeePageShell";
 import EmployeeStatusBadge from "../../../../components/employee/EmployeeStatusBadge";
 import DocumentActionsWidget from "../../../../components/documents/DocumentActionsWidget";
+import { kpiTheme, toneFromClass, KPI_CARD, KPI_ICON, KPI_LABEL, KPI_VALUE, KPI_HINT, KPI_GLOW } from "../../../../components/ui/kpiTheme";
 import {
   getMyProfile,
   getLeaveBalances,
@@ -48,22 +49,25 @@ const ok = (settled) => (settled.status === "fulfilled" ? settled.value : null);
 const card = "bg-white dark:bg-[#1e293b] rounded-2xl border border-slate-200 dark:border-[#334155] shadow-sm";
 
 function Kpi({ icon: Icon, tint, label, children, foot }) {
+  const t = kpiTheme(toneFromClass(tint));
   return (
-    <div className={`${card} p-6 hover:shadow-md transition group`}>
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-[#94a3b8]">{label}</span>
-        <div className={`p-2.5 rounded-xl group-hover:scale-110 transition ${tint}`}><Icon className="w-5 h-5" /></div>
+    <div className={`${KPI_CARD} ${t.card}`}>
+      <span aria-hidden="true" className={KPI_GLOW} />
+      <div className="relative flex items-start justify-between gap-3">
+        <span className={`${KPI_LABEL} ${t.label}`}>{label}</span>
+        <div className={`${KPI_ICON} ${t.icon}`}><Icon className="w-5 h-5" /></div>
       </div>
-      <div className="mt-4">{children}</div>
-      {foot}
+      <div className="relative mt-3">{children}</div>
+      {foot ? <div className="relative mt-auto">{foot}</div> : null}
     </div>
   );
 }
 
-function Bar({ pct, color }) {
+function Bar({ pct, tone }) {
+  const t = kpiTheme(tone);
   return (
-    <div className="w-full bg-slate-100 dark:bg-[#0f172a] rounded-full h-2 mt-3 overflow-hidden" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-      <div className={`${color} h-2 rounded-full transition-all duration-500`} style={{ width: `${pct}%` }} />
+    <div className={`w-full ${t.track} rounded-full h-2 mt-3 overflow-hidden`} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+      <div className={`${t.bar} h-2 rounded-full transition-all duration-500`} style={{ width: `${pct}%` }} />
     </div>
   );
 }
@@ -246,25 +250,25 @@ export default function EssDashboard() {
         {/* KPI cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
           <Kpi icon={Calendar} tint="bg-blue-50 dark:bg-blue-500/20 text-blue-600 dark:text-blue-300" label="Leave Balance"
-            foot={<Bar pct={leave.pct} color="bg-blue-600" />}>
-            <div className="flex items-baseline gap-2">
-              <span className="text-3xl font-extrabold text-slate-900 dark:text-[#f1f5f9]">{leave.remaining}</span>
-              <span className="text-xs font-semibold text-slate-500 dark:text-[#94a3b8]">{leave.total ? `/ ${leave.total} days available` : "days available"}</span>
+            foot={<Bar pct={leave.pct} tone="blue" />}>
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <span className={KPI_VALUE}>{leave.remaining}</span>
+              <span className={`${KPI_HINT} font-semibold`}>{leave.total ? `/ ${leave.total} days available` : "days available"}</span>
             </div>
           </Kpi>
 
           <Kpi icon={Clock} tint="bg-emerald-50 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-300" label="Attendance"
-            foot={<Bar pct={att.pct ?? 0} color="bg-emerald-500" />}>
-            <div className="flex items-baseline gap-2">
-              <span className="text-3xl font-extrabold text-slate-900 dark:text-[#f1f5f9]">{att.pct == null ? "-" : `${att.pct}%`}</span>
-              <span className="text-xs font-semibold text-slate-500 dark:text-[#94a3b8]">{att.recorded ? `${att.present} of ${att.recorded} days this month` : "No days recorded this month"}</span>
+            foot={<Bar pct={att.pct ?? 0} tone="green" />}>
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <span className={KPI_VALUE}>{att.pct == null ? "-" : `${att.pct}%`}</span>
+              <span className={`${KPI_HINT} font-semibold`}>{att.recorded ? `${att.present} of ${att.recorded} days this month` : "No days recorded this month"}</span>
             </div>
           </Kpi>
 
           <Kpi icon={AlertCircle} tint="bg-amber-50 dark:bg-amber-500/20 text-amber-600 dark:text-amber-300" label="Pending Requests"
-            foot={<p className="text-xs text-slate-500 dark:text-[#94a3b8] mt-3">Leave, travel and expense requests</p>}>
-            <div className="flex items-baseline gap-2">
-              <span className="text-3xl font-extrabold text-slate-900 dark:text-[#f1f5f9]">{waiting}</span>
+            foot={<p className={`${KPI_HINT} mt-3`}>Leave, travel and expense requests</p>}>
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <span className={KPI_VALUE}>{waiting}</span>
               <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${waiting > 0 ? "text-amber-600 bg-amber-50 dark:bg-amber-500/20 dark:text-amber-300" : "text-emerald-600 bg-emerald-50 dark:bg-emerald-500/20 dark:text-emerald-300"}`}>
                 {waiting > 0 ? "Awaiting decision" : "All clear"}
               </span>
@@ -272,10 +276,10 @@ export default function EssDashboard() {
           </Kpi>
 
           <Kpi icon={Award} tint="bg-indigo-50 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300" label="Next Holiday"
-            foot={next ? <p className="text-xs font-semibold text-indigo-600 dark:text-indigo-300 mt-2">{formatDate(next.date)} · {inDaysText(next.inDays)}</p> : null}>
+            foot={next ? <p className={`text-xs font-semibold ${kpiTheme("violet").accent} mt-2`}>{formatDate(next.date)} · {inDaysText(next.inDays)}</p> : null}>
             {next
-              ? <span className="text-xl font-bold text-slate-900 dark:text-[#f1f5f9]">{next.name}</span>
-              : <span className="text-sm font-medium text-slate-500 dark:text-[#94a3b8]">No upcoming holidays listed</span>}
+              ? <span className="font-['Sora',system-ui,sans-serif] text-xl font-bold leading-tight tracking-tight text-slate-900 dark:text-white">{next.name}</span>
+              : <span className="text-sm font-medium text-slate-500 dark:text-slate-400">No upcoming holidays listed</span>}
           </Kpi>
         </div>
 
@@ -369,7 +373,7 @@ export default function EssDashboard() {
               )}
             </section>
 
-            <section className="bg-gradient-to-br from-[#0A192F] to-[#1E3A8A] text-white rounded-2xl p-6 shadow-md" aria-labelledby="ess-attendance">
+            <section className="bg-gradient-to-br from-[var(--zhr-band-from)] to-[var(--zhr-band-to)] text-white rounded-2xl p-6 shadow-md" aria-labelledby="ess-attendance">
               <div className="flex items-center justify-between">
                 <h4 id="ess-attendance" className="font-bold text-sm">Attendance Summary</h4>
                 <span className="text-xs text-blue-300">This Month</span>

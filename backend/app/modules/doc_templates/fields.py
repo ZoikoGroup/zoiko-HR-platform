@@ -333,7 +333,19 @@ register("employment.probation_end_date", "Probation end date", "date", L.PERSON
 register("employment.work_pattern", "Work pattern", "text", L.PERSONAL_BASIC,
          lambda c: _attr(_offer_src(c), "work_pattern") or c.extra.get("employment.work_pattern"),
          "Monday to Friday, 37.5 hours per week")
-register("employment.pay_summary", "Pay summary", "text", L.FINANCIAL, _extra("employment.pay_summary"), "GBP 42,000.00 per year")
+def _pay_summary(ctx):
+    """What a module supplies; for an offer, its own pay as the standard offer letter prints it ("42,000.00 GBP per year")."""
+    given = ctx.extra.get("employment.pay_summary")
+    if given or _offer_src(ctx) is None:
+        return given
+    try:
+        parts = [ctx.formatted(k) for k in ("offer.pay_amount", "offer.currency", "offer.pay_period_label")]
+    except Exception:
+        return None
+    return " ".join(p for p in parts if p) or None if parts[0] else None
+
+
+register("employment.pay_summary", "Pay summary", "text", L.FINANCIAL, _pay_summary, "GBP 42,000.00 per year")
 
 # document
 register("document.number", "Document number", "text", L.PLATFORM_META, _doc("number"), "EX-2026-000123")

@@ -954,7 +954,7 @@ export default function Interviews() {
     Promise.all([
       getInterviews({ per_page: 100 }),
       getCandidates({ per_page: 100 }).catch(() => ({ items: [] })),
-      getEmployees({ per_page: 200, include_all_roles: true, status: "active" }).catch(() => ({ items: [] })),
+      getEmployees({ per_page: 200, include_all_roles: true, status: "active", selectable: true }).catch(() => ({ items: [] })),
     ]).then(([d, c, e]) => {
       const list = Array.isArray(d) ? d : d?.items || d?.data || [];
       // upcoming first (soonest at the top), then past interviews, most recent first

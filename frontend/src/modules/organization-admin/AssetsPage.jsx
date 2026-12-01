@@ -326,7 +326,7 @@ export default function OrgAdminAssetsPage() {
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm" role="dialog" aria-label="Add asset">
           <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl dark:bg-[#1e293b]">
-            <div className="relative overflow-hidden bg-gradient-to-r from-[#070D1E] via-[#0E1B38] to-[#142850] px-6 py-5 text-white">
+            <div className="relative overflow-hidden bg-gradient-to-r from-[var(--zhr-band-from)] via-[var(--zhr-band-via)] to-[var(--zhr-band-to)] px-6 py-5 text-white">
               <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-16 h-40 w-40 rounded-full bg-blue-500/20 blur-2xl" />
               <div className="relative flex items-start justify-between gap-4">
                 <div className="flex items-center gap-3">

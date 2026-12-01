@@ -10,6 +10,8 @@ import PageHeader from "../../components/PageHeader";
 import OrgPicker from "../../components/OrgPicker";
 import { billingService } from "../../service/billingService";
 import { formatDate, formatDateTime } from "../../utils/dateTime";
+import KpiBox from "../../components/ui/KpiBox";
+import { toneFromColor } from "../../components/ui/kpiTheme";
 
 const STATUS_TONES = {
   paid: "bg-emerald-50 text-emerald-700 border-emerald-200",
@@ -74,19 +76,8 @@ function formatCents(cents, currency = "USD") {
   }).format((cents || 0) / 100);
 }
 
-function StatCard({ label, value, icon: Icon, color, sub }) {
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="flex items-center justify-between mb-2">
-        <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${color}`}>
-          <Icon className="w-5 h-5 text-white" />
-        </div>
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{label}</span>
-      </div>
-      <p className="text-2xl font-extrabold text-slate-900">{value}</p>
-      {sub && <p className="mt-1 text-xs text-slate-400 font-medium">{sub}</p>}
-    </div>
-  );
+function StatCard({ label, value, icon: Icon, color, sub, tone }) {
+  return <KpiBox tone={tone || toneFromColor(color)} icon={Icon} label={label} value={value} hint={sub} />;
 }
 
 export default function BillingInvoicesPage() {

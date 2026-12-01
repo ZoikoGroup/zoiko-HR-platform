@@ -21,7 +21,8 @@ from app.modules.hr.schemas import (
 from app.core.exceptions import NotFoundException, AlreadyExistsException, BadRequestException, ZoikoException
 from app.core.sanitize import sanitize_input, sanitize_dict
 from app.core.spreadsheet import safe_cell, safe_row
-from app.modules.employee.ownership import WORKING_STATUSES, filter_ids, get_org_employee_or_404
+from app.modules.employee.ownership import (LEAVING_MESSAGE, WORKING_STATUSES, filter_ids, get_org_employee_or_404,
+                                            is_departing, selectable_employee_criteria)
 from app.modules.hr.asset_uniqueness import category_name_conflict, commit_or_conflict, tag_conflict
 
 logger = logging.getLogger(__name__)
@@ -51,6 +52,8 @@ def _working_employee(db: Session, organization_id: Optional[int], employee_id: 
         raise AssetConflict(
             f"{employee.full_name} is no longer an active employee (status: {status or 'unknown'}); "
             "assets can only be given to active staff.")
+    if is_departing(db, employee):
+        raise AssetConflict(LEAVING_MESSAGE.format(name=employee.full_name))
     return employee
 
 
@@ -102,8 +105,8 @@ def get_assignable_employees(db: Session, organization_id: Optional[int], search
     if organization_id is None:
         return []
     q = db.query(Employee).filter(Employee.organization_id == organization_id)
-    if not include_inactive:
-        q = q.filter(Employee.status.in_(list(WORKING_STATUSES)))
+    if not include_inactive:                       # offboarded people (left, or exit approved) are never offered
+        q = q.filter(*selectable_employee_criteria(db, organization_id))
     if search and search.strip():
         term = f"%{search.strip()}%"
         q = q.filter(Employee.first_name.ilike(term) | Employee.last_name.ilike(term) | Employee.email.ilike(term)

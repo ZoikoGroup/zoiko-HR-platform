@@ -18,7 +18,6 @@ from app.modules.assistant import orchestration_service as orch
 
 @pytest.mark.parametrize("role,question,href", [
     ("employee", "Where do I apply for leave?", "/employee/leaves/apply"),
-    ("employee", "where can I see my payslip", "/employee/documents/payslips"),
     ("employee", "how do I change my password", "/employee/profile/settings"),
     ("employee", "where do I submit a travel expense", "/employee/travel/expenses"),
     ("employee", "where do I raise a travel request", "/employee/travel/requests"),
@@ -128,9 +127,8 @@ def test_code_identifiers_from_specs_become_plain_words():
     assert orch._plain_identifiers("Plain text stays.") == "Plain text stays."
 
 
-def test_payslip_question_does_not_land_on_salary_structures():
-    screen, _ = guide.find_screen("Where can I see my payslip?", "admin")
-    assert screen["href"] == "/employee/documents/payslips"
+def test_payslip_question_no_longer_points_at_a_menu_screen():
+    assert guide.find_screen("Where can I see my payslip?", "admin") == (None, False)
 
 
 def test_every_answer_gets_role_aware_screens():
@@ -147,7 +145,6 @@ def test_prompt_screens_are_only_ones_the_user_can_open():
 
 @pytest.mark.parametrize("question,intent", [
     ("how many leavs do i hav left", "leave_balance"),          # typos
-    ("wher is my payslp", "navigation_help"),
     ("what can you help me with?", "chitchat:capabilities"),
     ("What can you do", "chitchat:capabilities"),
     ("Where can I see attendance reports?", "navigation_help"),  # a screen, not my attendance record
@@ -298,7 +295,6 @@ def test_an_exact_answer_covers_the_whole_ask():
 
 @pytest.mark.parametrize("question,href", [
     ("Where do I apply for leave?", "/employee/leaves/apply"),
-    ("I need to see my payslip", "/employee/documents/payslips"),
     ("where do I submit a travel expense", "/employee/travel/expenses"),
 ])
 def test_existing_features_still_get_instant_answers(question, href):

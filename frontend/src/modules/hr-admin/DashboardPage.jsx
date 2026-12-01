@@ -31,14 +31,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-
-const TONES = {
-  blue: "bg-blue-50 text-blue-600",
-  teal: "bg-teal-50 text-teal-600",
-  violet: "bg-violet-50 text-violet-600",
-  amber: "bg-amber-50 text-amber-600",
-  slate: "bg-slate-100 text-slate-600",
-};
+import KpiBox from "../../components/ui/KpiBox";
+import SetupGuide from "../../components/SetupGuide";
 
 const cardClass = "rounded-2xl border border-slate-200/80 bg-white shadow-sm shadow-slate-900/[0.03]";
 
@@ -87,30 +81,10 @@ function greeting() {
 }
 
 function MetricCard({ icon: Icon, label, value, detail, tone = "blue", to, compact = false }) {
-  const content = (
-    <>
-      <div className="flex items-start justify-between gap-3">
-        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${TONES[tone] || TONES.blue}`}>
-          <Icon className="h-5 w-5" aria-hidden="true" />
-        </span>
-        {to && <ArrowRight className="mt-1 h-4 w-4 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-blue-600" aria-hidden="true" />}
-      </div>
-      <div className={compact ? "mt-4" : "mt-5"}>
-        <p className="text-sm font-medium text-slate-500">{label}</p>
-        <p className={`${compact ? "mt-1 text-2xl" : "mt-1.5 text-3xl"} font-semibold tracking-tight text-slate-950`}>{value}</p>
-        {detail && <p className="mt-1 text-xs leading-5 text-slate-500">{detail}</p>}
-      </div>
-    </>
+  return (
+    <KpiBox tone={tone} icon={Icon} label={label} value={value} hint={detail} to={to} linkAs={NavLink}
+      valueClassName={compact ? "" : "sm:text-3xl"} />
   );
-
-  if (to) {
-    return (
-      <NavLink to={to} className={`${cardClass} group block p-4 transition hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md ${compact ? "sm:p-4" : "sm:p-5"}`}>
-        {content}
-      </NavLink>
-    );
-  }
-  return <div className={`${cardClass} p-4 ${compact ? "sm:p-4" : "sm:p-5"}`}>{content}</div>;
 }
 
 function PanelHeading({ title, description, action }) {
@@ -199,6 +173,7 @@ export default function HrAdminDashboardPage() {
       actions={headerActions}
     >
       <div className="space-y-7">
+        <SetupGuide />
         {error && (
           <div role="alert" className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
             <Activity className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />

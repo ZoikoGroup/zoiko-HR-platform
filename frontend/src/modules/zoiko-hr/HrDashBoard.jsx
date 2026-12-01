@@ -23,6 +23,8 @@ import { ROLES } from "../../config/roles";
 import { getStoredUser } from "../../service/api";
 import MyOnboardingTasks from "./onboarding/MyOnboardingTasks";
 import zoikoIcon from "../../assets/zoikohr-icon-svg.svg";
+import { KPI_CARD, KPI_GLOW, KPI_HINT, KPI_ICON, KPI_LABEL, KPI_VALUE, kpiTheme } from "../../components/ui/kpiTheme";
+import SetupGuide from "../../components/SetupGuide";
 
 const NAVY = "#0A1128";
 const BLUE = "#3B82F6";
@@ -142,16 +144,22 @@ function Field({ label, required, error, children }) {
   );
 }
 
-function StatCard({ icon: Icon, tint, color, label, value, sub, trend, trendLabel }) {
+// the dashboard's colour constants → the shared KPI tones
+const TONE_BY_COLOR = { [BLUE]: "blue", [EMERALD]: "green", [RED]: "red", [NAVY]: "violet" };
+
+// `tint` is still accepted (callers pass it); the shared theme supplies the fill now
+function StatCard({ icon: Icon, color, label, value, sub, trend, trendLabel }) {
+  const t = kpiTheme(TONE_BY_COLOR[color] || "blue");
   return (
-    <div className="rounded-2xl p-4.5 transition hover:-translate-y-0.5" style={{ background: "#fff", border: `1px solid ${LINE}`, boxShadow: cardShadow }}>
-      <div className="flex items-center justify-between mb-3.5">
-        <div className="w-9 h-9 rounded-[10px] flex items-center justify-center" style={{ background: tint, color }}><Icon size={17} /></div>
+    <div className={`${KPI_CARD} ${t.card}`}>
+      <span aria-hidden="true" className={KPI_GLOW} />
+      <div className="relative flex items-center justify-between gap-3 mb-3">
+        <div className={`${KPI_ICON} ${t.icon}`}><Icon className="h-5 w-5" /></div>
         <TrendBadge trend={trend} label={trendLabel} />
       </div>
-      <div className="text-xs font-medium mb-1" style={{ color: INK_SOFT }}>{label}</div>
-      <div className="text-2xl font-bold tracking-tight" style={{ fontFamily: "'JetBrains Mono', monospace" }}>{value ?? "—"}</div>
-      {sub && <div className="text-[11px] mt-1" style={{ color: INK_SOFT }}>{sub}</div>}
+      <div className={`relative mb-1 ${KPI_LABEL} ${t.label}`}>{label}</div>
+      <div className={`relative ${KPI_VALUE}`}>{value ?? "—"}</div>
+      {sub && <div className={`relative mt-1 ${KPI_HINT}`}>{sub}</div>}
     </div>
   );
 }
@@ -485,6 +493,7 @@ export default function HrDashBoard() {
         </div>
       )}
 
+      <SetupGuide className="mb-5" />
       <div className="flex items-center gap-3 mb-4 pb-4" style={{ borderBottom: `1px solid ${LINE}` }}>
         <img src={zoikoIcon} alt="ZoikoHR" className="w-10 h-10" />
         <div>
@@ -553,49 +562,16 @@ export default function HrDashBoard() {
           {activeTab === "Executive" && (
             <>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-5">
-            <div className="rounded-2xl p-4.5 transition hover:-translate-y-0.5" style={{ background: "#fff", border: `1px solid ${LINE}`, boxShadow: cardShadow }}>
-              <div className="flex items-center justify-between mb-3.5">
-                <div className="w-9 h-9 rounded-[10px] flex items-center justify-center" style={{ background: BLUE_100, color: BLUE }}><Users size={17} /></div>
-                <TrendBadge trend={totalEmployees != null ? "up" : null} label={totalEmployees != null ? "active" : null} />
-              </div>
-              <div className="text-xs font-medium mb-1" style={{ color: INK_SOFT }}>Total Employees</div>
-              <div className="text-2xl font-bold tracking-tight" style={{ fontFamily: "'JetBrains Mono', monospace" }}>{totalEmployees ?? "—"}</div>
-              <div className="text-[11px] mt-1" style={{ color: INK_SOFT }}>{activeEmployees != null ? `${activeEmployees} active` : "—"}</div>
-            </div>
-            <div className="rounded-2xl p-4.5 transition hover:-translate-y-0.5" style={{ background: "#fff", border: `1px solid ${LINE}`, boxShadow: cardShadow }}>
-              <div className="flex items-center justify-between mb-3.5">
-                <div className="w-9 h-9 rounded-[10px] flex items-center justify-center" style={{ background: EMERALD_100, color: EMERALD }}><Building2 size={17} /></div>
-                <TrendBadge trend={deptCount != null ? "flat" : null} label={deptCount != null ? String(deptCount) : null} />
-              </div>
-              <div className="text-xs font-medium mb-1" style={{ color: INK_SOFT }}>Active Departments</div>
-              <div className="text-2xl font-bold tracking-tight" style={{ fontFamily: "'JetBrains Mono', monospace" }}>{deptCount ?? "—"}</div>
-            </div>
-            <div className="rounded-2xl p-4.5 transition hover:-translate-y-0.5" style={{ background: "#fff", border: `1px solid ${LINE}`, boxShadow: cardShadow }}>
-              <div className="flex items-center justify-between mb-3.5">
-                <div className="w-9 h-9 rounded-[10px] flex items-center justify-center" style={{ background: RED_100, color: RED }}><Clock size={17} /></div>
-                <TrendBadge trend={pendingLeaves != null ? (pendingLeaves > 0 ? "down" : "flat") : null} label={pendingLeaves != null ? `${pendingLeaves} req` : null} />
-              </div>
-              <div className="text-xs font-medium mb-1" style={{ color: INK_SOFT }}>Pending Requests</div>
-              <div className="text-2xl font-bold tracking-tight" style={{ fontFamily: "'JetBrains Mono', monospace" }}>{pendingLeaves ?? "—"}</div>
-              <div className="text-[11px] mt-1" style={{ color: INK_SOFT }}>Leave & asset approvals</div>
-            </div>
-            <div className="rounded-2xl p-4.5 transition hover:-translate-y-0.5" style={{ background: "#fff", border: `1px solid ${LINE}`, boxShadow: cardShadow }}>
-              <div className="flex items-center justify-between mb-3.5">
-                <div className="w-9 h-9 rounded-[10px] flex items-center justify-center" style={{ background: EMERALD_100, color: EMERALD }}><CheckCircle2 size={17} /></div>
-                <TrendBadge trend={avgAttendance != null ? (avgAttendance >= 90 ? "up" : avgAttendance > 0 ? "down" : "flat") : null} label={avgAttendance != null ? `${avgAttendance}%` : null} />
-              </div>
-              <div className="text-xs font-medium mb-1" style={{ color: INK_SOFT }}>Avg. Attendance</div>
-              <div className="text-2xl font-bold tracking-tight" style={{ fontFamily: "'JetBrains Mono', monospace" }}>{avgAttendance != null ? `${avgAttendance}%` : "—"}</div>
-              <div className="text-[11px] mt-1" style={{ color: INK_SOFT }}>Last 14 working days</div>
-            </div>
-            <div className="rounded-2xl p-4.5 transition hover:-translate-y-0.5" style={{ background: "#fff", border: `1px solid ${LINE}`, boxShadow: cardShadow }}>
-              <div className="flex items-center justify-between mb-3.5">
-                <div className="w-9 h-9 rounded-[10px] flex items-center justify-center" style={{ background: NAVY_100, color: NAVY }}><Target size={17} /></div>
-                <TrendBadge trend={openPositions != null ? (openPositions > 0 ? "up" : "flat") : null} label={openPositions != null ? `${openPositions} open` : null} />
-              </div>
-              <div className="text-xs font-medium mb-1" style={{ color: INK_SOFT }}>Open Positions</div>
-              <div className="text-2xl font-bold tracking-tight" style={{ fontFamily: "'JetBrains Mono', monospace" }}>{openPositions ?? "—"}</div>
-            </div>
+            <StatCard icon={Users} tint={BLUE_100} color={BLUE} label="Total Employees" value={totalEmployees} sub={activeEmployees != null ? `${activeEmployees} active` : "—"}
+              trend={totalEmployees != null ? "up" : null} trendLabel={totalEmployees != null ? "active" : null} />
+            <StatCard icon={Building2} tint={EMERALD_100} color={EMERALD} label="Active Departments" value={deptCount}
+              trend={deptCount != null ? "flat" : null} trendLabel={deptCount != null ? String(deptCount) : null} />
+            <StatCard icon={Clock} tint={RED_100} color={RED} label="Pending Requests" value={pendingLeaves} sub="Leave & asset approvals"
+              trend={pendingLeaves != null ? (pendingLeaves > 0 ? "down" : "flat") : null} trendLabel={pendingLeaves != null ? `${pendingLeaves} req` : null} />
+            <StatCard icon={CheckCircle2} tint={EMERALD_100} color={EMERALD} label="Avg. Attendance" value={avgAttendance != null ? `${avgAttendance}%` : null} sub="Last 14 working days"
+              trend={avgAttendance != null ? (avgAttendance >= 90 ? "up" : avgAttendance > 0 ? "down" : "flat") : null} trendLabel={avgAttendance != null ? `${avgAttendance}%` : null} />
+            <StatCard icon={Target} tint={NAVY_100} color={NAVY} label="Open Positions" value={openPositions}
+              trend={openPositions != null ? (openPositions > 0 ? "up" : "flat") : null} trendLabel={openPositions != null ? `${openPositions} open` : null} />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-4.5 mt-5">

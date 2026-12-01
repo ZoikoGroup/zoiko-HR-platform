@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getCertifications, createCertification, updateCertification, deleteCertification } from "../../../service/hrService";
 import EmployeePicker from "./EmployeePicker.jsx";
+import { initialsOf } from "../../../components/ui/moduleKit";
 import { Banner, Dialog, DialogButtons, Pager, Table, asPage, inputCls, PER_PAGE } from "./recordsKit.jsx";
 
 export const CERT_STATUSES = ["active", "expired", "revoked"];
@@ -72,11 +73,11 @@ export default function LearningCertifications() {
     <div className="space-y-4">
       <Banner message={error} onClose={() => setError("")} />
       <Banner message={notice} tone="ok" onClose={() => setNotice("")} />
-      <div className="flex flex-wrap items-end gap-3">
+      <div className={`flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-[0_2px_12px_rgba(10,17,40,0.04)] dark:border-[#334155] dark:bg-[#1e293b]`}>
         <div className="w-72">
           <EmployeePicker id="cert-filter" label="Show one person" value={who} onChange={(p) => { setWho(p); setPage(1); }} />
         </div>
-        <button type="button" onClick={() => setEditing({})} className="ml-auto bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-4 py-2 rounded-lg">+ Add Certification</button>
+        <button type="button" onClick={() => setEditing({})} className="ml-auto bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-sm font-semibold px-4 py-2 rounded-xl shadow-sm">+ Add Certification</button>
       </div>
 
       <Table headers={["Employee", "Certification", "Issued by", "Issued", "Expires", "Status", "Actions"]}
@@ -85,8 +86,8 @@ export default function LearningCertifications() {
           <Pager page={page} total={total} onPage={setPage} />
         </>}>
         {rows.map((r) => (
-          <tr key={r.id} className="hover:bg-gray-50 dark:hover:bg-[#0f172a]">
-            <td className="px-4 py-3 font-medium text-gray-800 dark:text-[#f1f5f9]">{r.employee_name || `Employee #${r.employee_id}`}</td>
+          <tr key={r.id} className="hover:bg-blue-50/40 dark:hover:bg-[#0f172a] transition-colors">
+            <td className="px-4 py-3 font-medium text-gray-800 dark:text-[#f1f5f9]"><span className="flex items-center gap-2.5"><span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#142850] to-[#2b4a8a] text-[11px] font-bold text-white">{initialsOf(r.employee_name || `Employee #${r.employee_id}`)}</span><span>{r.employee_name || `Employee #${r.employee_id}`}</span></span></td>
             <td className="px-4 py-3 text-gray-700 dark:text-[#e2e8f0]">{r.certification_name}</td>
             <td className="px-4 py-3 text-gray-500 dark:text-[#94a3b8]">{r.issuing_organization || "-"}</td>
             <td className="px-4 py-3 text-xs text-gray-500 dark:text-[#94a3b8]">{r.issue_date || "-"}</td>

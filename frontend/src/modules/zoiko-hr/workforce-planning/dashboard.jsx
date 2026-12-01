@@ -3,6 +3,8 @@ import { NavLink } from "react-router-dom";
 import HRPage from "../../../components/HRPage";
 import { getWorkforceDashboard } from "../../../service/hrService";
 import { Users, Target, DollarSign, UserCheck, AlertTriangle, TrendingUp, BarChart3 } from "lucide-react";
+import KpiBox from "../../../components/ui/KpiBox";
+import { toneFromColor } from "../../../components/ui/kpiTheme";
 
 const NAV_ITEMS = [
   { label: "Dashboard", href: "/zoiko-hr/workforce-planning" },
@@ -41,18 +43,8 @@ const formatCurrency = (v) =>
 const formatNumber = (v) =>
   new Intl.NumberFormat("en-US").format(v || 0);
 
-function StatCard({ title, value, icon: Icon, color }) {
-  return (
-    <div className="bg-white rounded-xl border border-gray-200 p-5 flex items-start justify-between shadow-sm hover:shadow-md transition-shadow">
-      <div>
-        <p className="text-xs font-medium text-gray-400 uppercase tracking-wider">{title}</p>
-        <p className={`text-2xl font-bold mt-1 ${color || "text-gray-900"}`}>{value}</p>
-      </div>
-      <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${color ? color.replace("text-", "bg-").replace("900", "50").replace("600", "50") : "bg-gray-50"}`}>
-        <Icon size={20} className={color || "text-gray-600"} />
-      </div>
-    </div>
-  );
+function StatCard({ title, value, icon: Icon, color, tone }) {
+  return <KpiBox tone={tone || toneFromColor(color, "slate")} icon={Icon} label={title} value={value} />;
 }
 
 function SimpleBar({ label, value, max, color }) {

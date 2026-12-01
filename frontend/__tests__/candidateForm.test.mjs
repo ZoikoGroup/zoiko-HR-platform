@@ -55,7 +55,7 @@ async function load(t, over = {}) {
     getRequisitions: async () => (over.requisitions ? over.requisitions() : { items: [] }),
     createCandidate: async (p) => { calls.create.push(p); if (over.createError) throw over.createError; return {}; },
     updateCandidate: async () => ({}), deleteCandidate: async () => ({}), updateCandidateStatus: async () => ({}),
-    parseCV: async () => ({}), getRegions: async () => ({ countries: [{ code: "IN", name: "India", currency: "INR" }], currencies: [] }), getBusinessFormats: async () => ({ countries: {}, default: null }), lookupBusiness: async () => ({}),
+    parseCV: over.parse || (async () => ({})), getRegions: async () => ({ countries: [{ code: "IN", name: "India", currency: "INR" }], currencies: [] }), getBusinessFormats: async () => ({ countries: {}, default: null }), lookupBusiness: async () => ({}),
   };
   t.mock.module("react-router-dom", { exports: {
     NavLink: ({ children }) => React.createElement("a", null, typeof children === "function" ? children({ isActive: false }) : children),
@@ -96,6 +96,39 @@ test("a server refusal appears under its own field and the page behind it stays"
   assert.equal(calls.create.length, 1);
   assert.match(document.querySelector(".fixed").textContent, /Enter a valid email address/);
   assert.ok(screen.getAllByRole("heading", { name: "Candidates" }).length >= 1, "the list page is still there");
+});
+
+// ── CV import: the uploaded file fills the form, and a bad file never leaves the user stuck
+const cv = (name = "resume.txt", body = "Jane Doe") => new File([body], name, { type: "text/plain" });
+
+test("Import CV on the page opens the form filled from the uploaded file", async (t) => {
+  await load(t, { parse: async () => ({ name: "Jane Doe", email: "jane@x.com", phone: "+91 98765 43210", position: "Senior Engineer", location: "Pune", experience: 5 }) });
+  fireEvent.change(document.getElementById("cv-import-input"), { target: { files: [cv()] } });
+  await settle();
+  assert.equal(document.getElementById("cand-name").value, "Jane Doe");
+  assert.equal(document.getElementById("cand-email").value, "jane@x.com");
+  assert.equal(document.getElementById("cand-position").value, "Senior Engineer");
+  assert.equal(document.getElementById("cand-city").value, "Pune");
+  assert.equal(document.getElementById("cand-exp").value, "5");
+  assert.match(document.querySelector(".fixed").textContent, /Filled \d+ fields from resume\.txt/);
+});
+
+test("a CV that cannot be read still opens the form with the server's message", async (t) => {
+  await load(t, { parse: async () => { throw new Error("No text could be read from this PDF. It may be a scan."); } });
+  fireEvent.change(document.getElementById("cv-import-input"), { target: { files: [cv("scan.pdf", "%PDF")] } });
+  await settle();
+  const text = document.querySelector(".fixed").textContent;
+  assert.match(text, /No text could be read from this PDF/);
+  assert.ok(document.getElementById("cand-name"), "the form is open so details can be typed or the CV retried");
+});
+
+test("a file that is not a CV is refused before it is sent", async (t) => {
+  let sent = 0;
+  await load(t, { parse: async () => { sent += 1; return {}; } });
+  fireEvent.change(document.getElementById("cv-import-input"), { target: { files: [cv("setup.exe", "MZ")] } });
+  await settle();
+  assert.equal(sent, 0);
+  assert.match(document.querySelector(".fixed").textContent, /Upload a PDF, Word/);
 });
 
 // ── ZHR-65: what was entered is shown

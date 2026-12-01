@@ -1,44 +1,41 @@
 import React from 'react';
-import { TrendingUp } from 'lucide-react';
+import { KPI_CARD, KPI_GLOW, KPI_ICON, KPI_LABEL, KPI_VALUE, kpiTheme } from './ui/kpiTheme';
 
-const colorMap = {
-  teal:     { bg: 'bg-[#10B981]/10',    icon: 'text-[#10B981]' },
-  green:    { bg: 'bg-[#10B981]/10',    icon: 'text-[#10B981]' },
-  emerald:  { bg: 'bg-[#10B981]/10',    icon: 'text-[#10B981]' },
-  payroll:  { bg: 'bg-[#10B981]/10',    icon: 'text-[#10B981]' },
-  blue:     { bg: 'bg-[#3B82F6]/10',    icon: 'text-[#3B82F6]' },
-  employee: { bg: 'bg-[#3B82F6]/10',    icon: 'text-[#3B82F6]' },
-  orange:   { bg: 'bg-[#F59E0B]/10',    icon: 'text-[#F59E0B]' },
-  amber:    { bg: 'bg-[#F59E0B]/10',    icon: 'text-[#F59E0B]' },
-  tax:      { bg: 'bg-[#F59E0B]/10',    icon: 'text-[#F59E0B]' },
-  purple:   { bg: 'bg-[#0A1128]/10',    icon: 'text-[#0A1128]' },
-  finance:  { bg: 'bg-[#0A1128]/10',    icon: 'text-[#0A1128]' },
-  rose:     { bg: 'bg-[#0A1128]/10',    icon: 'text-[#0A1128]' },
-  pink:     { bg: 'bg-[#0A1128]/10',    icon: 'text-[#0A1128]' },
-  alert:    { bg: 'bg-[#EF4444]/10',    icon: 'text-[#EF4444]' },
+// the card's colour names → the shared KPI tones (components/ui/kpiTheme.js)
+const TONE = {
+  teal: 'teal', green: 'green', emerald: 'green', payroll: 'green',
+  blue: 'blue', employee: 'blue',
+  orange: 'amber', amber: 'amber', tax: 'amber',
+  purple: 'violet', finance: 'violet', rose: 'pink', pink: 'pink',
+  alert: 'red',
 };
 
 export default function StatCard({ icon: Icon, title, value, loading, color = 'teal', trend, suffix }) {
-  const c = colorMap[color] || colorMap.teal;
+  const t = kpiTheme(TONE[color] || color);
   return (
-    <div className="bg-white dark:bg-[#221D1A] border border-[#E5E0D9] dark:border-[#38312D] rounded-[18px] p-5 shadow-[0_1px_3px_rgba(0,0,0,0.04)] transition-all duration-200 hover:shadow-[0_8px_24px_rgba(0,0,0,0.06)] dark:hover:shadow-[0_8px_24px_rgba(0,0,0,0.3)] hover:-translate-y-0.5 flex items-start gap-4">
-      <div className={`p-3 rounded-[14px] ${c.bg} flex items-center justify-center flex-shrink-0`}>
-        {Icon && <Icon className={`w-5 h-5 ${c.icon}`} />}
-      </div>
-      <div className="flex-1 min-w-0">
-        <p className="text-[11px] font-bold uppercase tracking-widest text-[#9E9690] mb-1 truncate">{title}</p>
-        {loading ? (
-          <div className="w-16 h-7 bg-[#E5E0D9] dark:bg-[#38312D] rounded-[10px] animate-pulse" />
-        ) : (
-          <p className="text-[26px] font-extrabold text-[#1A1816] dark:text-[#F0EDE8] leading-none">
-            {value ?? '—'}
-            {suffix && <span className="text-[14px] font-bold text-[#9E9690] ml-1">{suffix}</span>}
-          </p>
-        )}
-        {trend && !loading && (
-          <div className="flex items-center gap-1 mt-1.5">
-            <div className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
-            <span className="text-[11px] font-bold text-[#10B981]">{trend}</span>
+    <div className={`${KPI_CARD} ${t.card}`}>
+      <span aria-hidden="true" className={KPI_GLOW} />
+      <div className="relative flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <p className={`${KPI_LABEL} ${t.label}`} title={typeof title === 'string' ? title : undefined}>{title}</p>
+          {loading ? (
+            <div className="mt-1.5 h-7 w-16 animate-pulse rounded-[10px] bg-white/70 dark:bg-white/10" />
+          ) : (
+            <p className={`mt-1.5 ${KPI_VALUE}`}>
+              {value ?? '—'}
+              {suffix && <span className="ml-1 text-sm font-bold text-slate-500 dark:text-slate-400">{suffix}</span>}
+            </p>
+          )}
+          {trend && !loading && (
+            <div className="mt-1.5 flex items-center gap-1">
+              <div className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">{trend}</span>
+            </div>
+          )}
+        </div>
+        {Icon && (
+          <div className={`${KPI_ICON} ${t.icon}`}>
+            <Icon className="h-5 w-5" />
           </div>
         )}
       </div>

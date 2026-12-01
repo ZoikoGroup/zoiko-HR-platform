@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import HRPage from "../../../components/HRPage";
+import { AlertTriangle, CalendarClock, CheckCircle2, GraduationCap, PlayCircle } from "lucide-react";
+import { Notice, StatTile } from "../../../components/ui/moduleKit";
 import {
   getTrainingPrograms,
   createTrainingProgram,
@@ -63,11 +65,11 @@ function ProgramForm({ title, form, setForm, errors, setErrors, instructors, ins
     : [{ id: form.instructor_id, name: (editing && String(editing.instructor_id) === String(form.instructor_id) && editing.instructor_name) || `Employee #${form.instructor_id}` }, ...instructors];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-      <div className="bg-white dark:bg-[#1e293b] rounded-xl shadow-xl w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto">
-        <div className="flex justify-between items-center px-6 py-4 border-b border-gray-100 dark:border-[#334155]">
-          <h2 className="text-lg font-bold text-gray-800 dark:text-[#f1f5f9]">{title}</h2>
-          <button type="button" aria-label="Close" onClick={onCancel} className="text-gray-400 dark:text-[#94a3b8] hover:text-gray-600 text-xl leading-none">&times;</button>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm">
+      <div className="bg-white dark:bg-[#1e293b] rounded-2xl shadow-2xl ring-1 ring-black/5 overflow-hidden w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto">
+        <div className="flex justify-between items-center gap-3 px-6 py-4 bg-gradient-to-r from-[var(--zhr-band-from)] via-[var(--zhr-band-via)] to-[var(--zhr-band-to)] text-white">
+          <h2 className="text-lg font-bold text-white">{title}</h2>
+          <button type="button" aria-label="Close" onClick={onCancel} className="grid h-8 w-8 place-items-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white text-xl leading-none">&times;</button>
         </div>
         <form noValidate onSubmit={onSubmit} className="p-6 space-y-4">
           {errors.submit && <div role="alert" className="px-3 py-2 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-sm rounded-lg">{errors.submit}</div>}
@@ -332,19 +334,23 @@ export default function TrainingPrograms({ isTab }) {
       )}
 
       <div className="space-y-6">
-        <div className="flex flex-wrap justify-between items-center gap-4">
-          <div className="flex flex-wrap gap-3">
-            <div className="bg-white dark:bg-[#1e293b] px-4 py-2 border border-gray-100 dark:border-[#334155] rounded-lg shadow-sm text-sm"><span className="text-gray-400 dark:text-[#94a3b8]">Total: </span><span className="font-bold text-gray-800 dark:text-[#f1f5f9]">{stats.total}</span></div>
-            <div className="bg-white dark:bg-[#1e293b] px-4 py-2 border border-yellow-100 rounded-lg shadow-sm text-sm"><span className="text-gray-400 dark:text-[#94a3b8]">Planned: </span><span className="font-bold text-yellow-600">{stats.planned}</span></div>
-            <div className="bg-white dark:bg-[#1e293b] px-4 py-2 border border-green-100 rounded-lg shadow-sm text-sm"><span className="text-gray-400 dark:text-[#94a3b8]">Active: </span><span className="font-bold text-green-600">{stats.active}</span></div>
-            <div className="bg-white dark:bg-[#1e293b] px-4 py-2 border border-blue-100 rounded-lg shadow-sm text-sm"><span className="text-gray-400 dark:text-[#94a3b8]">Completed: </span><span className="font-bold text-blue-600">{stats.completed}</span></div>
-            {stats.incomplete > 0 && (
-              <div className="bg-amber-50 dark:bg-amber-900/20 px-4 py-2 border border-amber-200 dark:border-amber-800 rounded-lg shadow-sm text-sm text-amber-800 dark:text-amber-300">
-                <span className="font-bold">{stats.incomplete}</span> incomplete program{stats.incomplete === 1 ? "" : "s"}, edit to fill in the missing details
-              </div>
-            )}
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          <StatTile label="Programs" value={stats.total} icon={GraduationCap} tone="slate" hint="every training program" />
+          <StatTile label="Planned" value={stats.planned} of={stats.total || undefined} icon={CalendarClock} tone="amber" />
+          <StatTile label="Active" value={stats.active} of={stats.total || undefined} icon={PlayCircle} tone="green" />
+          <StatTile label="Completed" value={stats.completed} of={stats.total || undefined} icon={CheckCircle2} tone="blue" />
+        </div>
+        {stats.incomplete > 0 && (
+          <Notice tone="amber" icon={AlertTriangle}>
+            <span className="font-bold">{stats.incomplete}</span> incomplete program{stats.incomplete === 1 ? "" : "s"}, edit to fill in the missing details
+          </Notice>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Training sessions</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Open a program for its schedule, trainer and participants.</p>
           </div>
-          <button onClick={openCreate} className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors">
+          <button onClick={openCreate} className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-sm font-semibold px-4 py-2 rounded-xl shadow-sm transition-colors">
             + Add Program
           </button>
         </div>
@@ -356,12 +362,12 @@ export default function TrainingPrograms({ isTab }) {
               placeholder="Search by name, instructor or department..."
               value={search}
               onChange={(e) => { setSearch(e.target.value); setCurrentPage(1); }}
-              className="border border-gray-200 dark:border-[#334155] rounded-lg px-3 py-2 text-sm w-64 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-[#0f172a] dark:text-[#f1f5f9]"
+              className="border border-slate-200 dark:border-[#334155] rounded-xl px-3 py-2 text-sm bg-white dark:bg-[#0f172a] w-64 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-[#0f172a] dark:text-[#f1f5f9]"
             />
             <select
               value={statusFilter}
               onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }}
-              className="border border-gray-200 dark:border-[#334155] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-[#0f172a] dark:text-[#f1f5f9]"
+              className="border border-slate-200 dark:border-[#334155] rounded-xl px-3 py-2 text-sm bg-white dark:bg-[#0f172a] focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-[#0f172a] dark:text-[#f1f5f9]"
             >
               <option value="">All Statuses</option>
               {PROGRAM_STATUSES.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
@@ -370,31 +376,31 @@ export default function TrainingPrograms({ isTab }) {
         )}
 
         {programs.length === 0 && !loading ? (
-          <div className="text-center py-16 bg-white dark:bg-[#1e293b] rounded-xl border border-gray-100 dark:border-[#334155] shadow-sm">
-            <div className="text-4xl mb-3">🎓</div>
+          <div className="text-center py-16 bg-white dark:bg-[#1e293b] rounded-2xl border border-slate-200/80 dark:border-[#334155] shadow-[0_2px_12px_rgba(10,17,40,0.04)]">
+            <span className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-blue-50 to-indigo-100 text-blue-500 dark:from-slate-700 dark:to-slate-800"><GraduationCap className="h-7 w-7" aria-hidden="true" /></span>
             <p className="text-gray-500 dark:text-[#94a3b8] font-medium">
               {!filtering && !anyPrograms ? "No training programs yet. Add your first program to get started." : "No programs match your search criteria."}
             </p>
           </div>
         ) : (
           <>
-            <div className="bg-white dark:bg-[#1e293b] rounded-xl border border-gray-100 dark:border-[#334155] shadow-sm overflow-hidden">
+            <div className="bg-white dark:bg-[#1e293b] rounded-2xl border border-slate-200/80 dark:border-[#334155] shadow-[0_2px_12px_rgba(10,17,40,0.04)] overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead className="bg-gray-50 dark:bg-[#0f172a] border-b border-gray-100 dark:border-[#334155]">
+                  <thead className="bg-slate-50/80 dark:bg-[#0f172a] border-b border-slate-100 dark:border-[#334155]">
                     <tr>
                       {["Name", "Course", "Department", "Instructor", "Start Date", "End Date", "Status"].map((h) => (
-                        <th key={h} className="text-left px-4 py-3 font-semibold text-gray-600 dark:text-[#cbd5e1]">{h}</th>
+                        <th key={h} className="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">{h}</th>
                       ))}
-                      <th className="text-center px-4 py-3 font-semibold text-gray-600 dark:text-[#cbd5e1]">Participants</th>
-                      <th className="text-right px-4 py-3 font-semibold text-gray-600 dark:text-[#cbd5e1]">Actions</th>
+                      <th className="text-center px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">Participants</th>
+                      <th className="text-right px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-50 dark:divide-[#334155]">
                     {paginated.map((p) => {
                       const gaps = missingProgramDetails(p);
                       return (
-                        <tr key={p.id} className="hover:bg-gray-50 dark:hover:bg-[#0f172a] transition-colors">
+                        <tr key={p.id} className="hover:bg-blue-50/40 dark:hover:bg-[#0f172a] transition-colors">
                           <td className="px-4 py-3 font-medium text-gray-800 dark:text-[#f1f5f9]">
                             <button onClick={() => openDetail(p.id)} className="text-blue-600 hover:text-blue-800 hover:underline font-medium text-left">{p.name}</button>
                             {gaps.length > 0 && (
@@ -457,14 +463,14 @@ export default function TrainingPrograms({ isTab }) {
       )}
 
       {detailItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setDetailItem(null)}>
-          <div role="dialog" aria-label="Program details" className="bg-white dark:bg-[#1e293b] rounded-xl shadow-xl w-full max-w-2xl mx-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-            <div className="flex justify-between items-start px-6 py-4 border-b border-gray-100 dark:border-[#334155]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm" onClick={() => setDetailItem(null)}>
+          <div role="dialog" aria-label="Program details" className="bg-white dark:bg-[#1e293b] rounded-2xl shadow-2xl ring-1 ring-black/5 overflow-hidden w-full max-w-2xl mx-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="flex justify-between items-start gap-3 px-6 py-4 bg-gradient-to-r from-[var(--zhr-band-from)] via-[var(--zhr-band-via)] to-[var(--zhr-band-to)] text-white">
               <div>
-                <h2 className="text-lg font-bold text-gray-800 dark:text-[#f1f5f9]">{detailItem.name}</h2>
+                <h2 className="text-lg font-bold text-white">{detailItem.name}</h2>
                 <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-xs font-medium capitalize ${STATUS_COLORS[detailItem.status] || STATUS_COLORS.planned}`}>{detailItem.status}</span>
               </div>
-              <button aria-label="Close" onClick={() => setDetailItem(null)} className="text-gray-400 dark:text-[#94a3b8] hover:text-gray-600 text-xl leading-none">&times;</button>
+              <button aria-label="Close" onClick={() => setDetailItem(null)} className="grid h-8 w-8 place-items-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white text-xl leading-none">&times;</button>
             </div>
             <div className="p-6 space-y-4 text-sm">
               {missingProgramDetails(detailItem).length > 0 && (
@@ -501,7 +507,7 @@ export default function TrainingPrograms({ isTab }) {
               </div>
               <div className="flex justify-end gap-3 pt-2">
                 <button onClick={() => setDetailItem(null)} className="px-4 py-2 text-sm border border-gray-200 dark:border-[#334155] rounded-lg hover:bg-gray-50 dark:hover:bg-[#0f172a]">Close</button>
-                <button onClick={() => { const item = detailItem; setDetailItem(null); openEdit(item); }} className="px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors">Edit Program</button>
+                <button onClick={() => { const item = detailItem; setDetailItem(null); openEdit(item); }} className="px-4 py-2 text-sm bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl font-semibold shadow-sm transition-colors">Edit Program</button>
               </div>
             </div>
           </div>
