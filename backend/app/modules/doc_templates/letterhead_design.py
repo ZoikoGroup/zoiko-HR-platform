@@ -41,6 +41,8 @@ PLATFORM_DEFAULT_ACCENT = "#00A3E0"
 _HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 TEXT_COLOUR = "#1F2933"
+# carried by every letterhead HTML page: tells an offer letter rendered on the letterhead from one rendered before it existed
+HTML_MARK = 'data-zhr-letterhead="1"'
 WATERMARK_ALPHA = 0.1        # how strongly the background logo shows (0..1)
 
 # geometry, in points, for a portrait page (A4 595 x 842; US Letter 612 x 792)
@@ -491,7 +493,7 @@ def html_page(brand: Brand, body: str, *, title: str = "", lang: str = "en", dir
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{_E(title)}</title></head>'
             '<body><div style="margin:-8px;padding:0;background:#EEF1F4;min-height:100vh;">'
-            '<div style="max-width:794px;margin:0 auto;background:#ffffff;position:relative;overflow:hidden;'
+            f'<div {HTML_MARK} style="max-width:794px;margin:0 auto;background:#ffffff;position:relative;overflow:hidden;'
             "font-family:'Noto Sans',Arial,Helvetica,sans-serif;color:#1F2933;\">"
             + head
             + f'<div dir="{_E(direction)}" style="{bg}padding:4px 9.5% 24px 11.5%;font-size:14px;line-height:1.6;min-height:560px;">'

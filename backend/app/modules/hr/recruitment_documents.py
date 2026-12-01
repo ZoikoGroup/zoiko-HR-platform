@@ -827,6 +827,59 @@ def _require_offer_information(db: Session, actor, offer: RecruitmentOffer, cano
                               "message": f"The offer letter cannot be sent yet: the {', '.join(names)} {'is' if len(names) == 1 else 'are'} missing." + where})
 
 
+def _on_letterhead(db, doc: GeneratedDocument) -> bool:
+    """Was this letter rendered on the organisation's branded letterhead? (Unreadable files count as yes: never churn.)"""
+    from app.modules.doc_templates import letterhead_design
+    if not doc.rendered_html_path:
+        return True
+    try:
+        return letterhead_design.HTML_MARK.encode() in doc_service.file_bytes(doc, "html")
+    except Exception:
+        logger.warning("offer letter %s: stored HTML could not be read", doc.id)
+        return True
+
+
+def _can_remake(db, actor, offer: RecruitmentOffer, doc: GeneratedDocument) -> bool:
+    """Would a fresh letter for this offer be made right now? Checked BEFORE the old one is replaced (changes nothing)."""
+    from app.modules.doc_templates import starters
+    if doc.release_mode in ("STARTER_PREVIEW", SENDABLE_OFFER_STARTER):
+        return bool(preflight.templates_enabled(db, actor.organization_id) and preflight.entitled(db, actor.organization_id)
+                    and starters.latest(db, doc.canonical_id) is not None
+                    and (offer.work_country or "").upper() in DRAFT_PREVIEW_COUNTRIES)
+    if offer.status != OfferStatus.APPROVED:
+        return False
+    try:
+        r = preflight.run_preflight(db, organization_id=actor.organization_id, actor=actor, canonical_id=doc.canonical_id,
+                                    subject_type="candidate", subject_id=offer.candidate_id,
+                                    source_ref=_ref("recruitment_offer", offer.id), entity_id=offer.employer_entity_id,
+                                    organization=actor.organization)
+    except Exception:
+        return False
+    return bool(r.allowed)
+
+
+def refresh_outdated_letter(db, actor, offer: RecruitmentOffer) -> Optional[GeneratedDocument]:
+    """An offer letter made before offer letters were printed on the organisation's letterhead, and NOT yet sent, is
+    replaced by a fresh one (same template, terms and approval rules) so HR previews and sends the current design.
+    Sent letters are final and are never touched; when a fresh letter could not be made now, the old one is kept."""
+    current = _letter(db, offer)
+    if (current is None or current.status not in OFFER_IN_PROGRESS or offer.issued_at
+            or current.canonical_id not in OFFER_LETTERS or _on_letterhead(db, current)
+            or not _can_remake(db, actor, offer, current)):
+        return current
+    kind, cid = current.release_mode, current.canonical_id
+    doc_service.cancel(db, current, actor, "Replaced by the same letter on the organisation's letterhead.",
+                       system_trigger="recruitment_offer.letterhead")
+    offer.document_id = None
+    db.commit()
+    if kind in ("STARTER_PREVIEW", SENDABLE_OFFER_STARTER):
+        fresh = generate_unreviewed_offer_draft(db, actor, offer, cid, sendable=kind == SENDABLE_OFFER_STARTER)
+    else:
+        fresh = generate_offer_letter(db, actor, offer, waive_approval=offer_letters_without_approval(db, actor.organization_id))
+    logger.info("offer %s: letter %s replaced by %s on the letterhead", offer.id, current.id, getattr(fresh, "id", None))
+    return fresh
+
+
 def send_offer_letter(db: Session, actor, offer: RecruitmentOffer) -> GeneratedDocument:
     """Prepare, approve when configured, issue and synchronously email an offer's candidate signing link."""
     access.require_hr(actor)
@@ -850,6 +903,8 @@ def send_offer_letter(db: Session, actor, offer: RecruitmentOffer) -> GeneratedD
     _require_offer_information(db, actor, offer, canonical_id)
 
     automatic_approval = _approve_offer_for_sending(db, actor, offer)
+    refresh_outdated_letter(db, actor, offer)          # an unsent letter from before the letterhead is sent on it
+    offer = db.get(RecruitmentOffer, offer.id)
     current = _letter(db, offer)
     if current is not None and current.status in ("ISSUED", "EXECUTED"):
         raise HTTPException(409, "This offer letter has already been issued. Use Resend to send a fresh signing link.")
@@ -1384,6 +1439,12 @@ def offer_document(offer_id: int, db: Session = Depends(get_db), user=Depends(ge
     access.require_hr(user)
     offer = _offer(db, user, offer_id)
     previous_document_id = offer.document_id
+    try:
+        refresh_outdated_letter(db, user, offer)       # HR previews (and then sends) the letter on the letterhead
+    except Exception:
+        db.rollback()
+        logger.exception("offer %s: outdated letter check failed", offer_id)
+    offer = _offer(db, user, offer_id)
     view = _offer_view(db, offer)
     # Persist legacy-link repair so subsequent issue/signing actions and refreshed pages use this same letter.
     if offer.document_id != previous_document_id:
