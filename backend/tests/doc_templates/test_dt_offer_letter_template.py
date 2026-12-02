@@ -439,13 +439,14 @@ def test_a_letter_already_made_on_the_standard_letterhead_is_remade_on_the_uploa
     assert "data:image/jpeg;base64," in storage.get_store().get(doc.rendered_html_path).decode(), "made on the uploaded design"
 
     # a letter made on the standard letterhead (as before this fix) and never sent is replaced when the offer is opened
+    from app.core.cache_middleware import invalidate_org_reads
     from app.modules.doc_templates import letterhead_design
-    storage.get_store().put(doc.organization_id, "old-letter.html",
-                            f'<div {letterhead_design.HTML_MARK}>old</div>'.encode(), encrypt=bool(doc.files_encrypted))
     doc.rendered_html_path = storage.get_store().put(doc.organization_id, "old-letter.html",
                                                      f'<div {letterhead_design.HTML_MARK}>old</div>'.encode(),
                                                      encrypt=bool(doc.files_encrypted))
     world.db.commit()
+    # changed straight in the database, not through the API: the cached offer reads (Redis, as in CI) must not answer
+    invalidate_org_reads(doc.organization_id, "/hr/recruitment")
     second = world.get("a_hr", f"/hr/recruitment/offers/{o['id']}/document").json()["letter"]["id"]
     assert second != first
     redone = world.db.get(GeneratedDocument, second)
