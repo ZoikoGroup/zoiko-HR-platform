@@ -184,3 +184,13 @@ def test_capabilities_list_only_category_a_and_carry_the_label(world, released):
     caps = policy.capabilities(db, 1, p["hr"])
     assert caps["enabled"] and {t["type_id"] for t in caps["types"]} == {t.type_id for t in registry.category_a()}
     assert caps["label"] == "AI-ASSISTED DRAFT — NOT APPROVED FOR ISSUE"
+
+
+def test_cors_preflight_allows_if_match():
+    """Every draft change sends If-Match. If CORS does not allow it, the browser blocks the request ("Failed to fetch")."""
+    from fastapi.testclient import TestClient
+    r = TestClient(app.main.app).options("/api/v1/assistant/drafts/1/submit", headers={
+        "Origin": "http://localhost:5173", "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "authorization,content-type,if-match"})
+    assert r.status_code == 200
+    assert "if-match" in r.headers["access-control-allow-headers"].lower()

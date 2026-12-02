@@ -272,13 +272,15 @@ app.add_middleware(
     # on the hard-delete DELETE call (two-step confirmation, Prompt 5). Missing them here
     # made the CORS preflight fail, so the browser blocked the real DELETE before it was
     # ever sent — the super-admin "delete organization" button silently did nothing.
-    allow_headers=["Authorization", "Content-Type", "Accept", "Idempotency-Key", "X-Confirmation-Id", "X-Confirmation-Token"],
+    # If-Match: sent by copilotDraftsService on every AI-draft change (submit, edit, approve, cancel, hand off). Missing it
+    # here made the preflight fail and the browser reported "Failed to fetch".
+    allow_headers=["Authorization", "Content-Type", "Accept", "Idempotency-Key", "If-Match", "X-Confirmation-Id", "X-Confirmation-Token"],
     # Content-Disposition isn't on the CORS response-header safelist, so
     # without this, frontend `fetch()` calls against /hr/documents/{id}/file
     # (frontend and backend run on different origins/ports) can never read
     # the real filename off the response — every document view/download
     # silently falls back to a generic "document-{id}" name.
-    expose_headers=["Content-Disposition", "X-Query-Count", "X-DB-Time", "X-Pool-Checkouts"],
+    expose_headers=["Content-Disposition", "ETag", "X-Query-Count", "X-DB-Time", "X-Pool-Checkouts"],
 )
 
 app.state.limiter = limiter
