@@ -44,8 +44,12 @@ class ConversationRename(BaseModel):
 
 # ── Turns ─────────────────────────────────────────────────────────────────────
 
-class VoiceConsentUpdate(BaseModel):
-    given: bool
+class VoiceAcknowledgment(BaseModel):
+    """D10: the person's choice about one voice mode, against the notice version they were shown. No audio, no text."""
+    mode: Literal["input", "playback"]
+    notice_version: str = Field(..., max_length=60)
+    locale: str = Field("", max_length=35)
+    choice: Literal["accepted", "declined", "revoked"]
 
 
 class TurnCreate(BaseModel):
@@ -108,6 +112,8 @@ class TurnResponse(BaseModel):
     workflow_id: Optional[int] = None
     subject_employee_id: Optional[int] = None
     subject_name: Optional[str] = None
+    # D10: may this answer be read aloud (general guidance only; never personal or pay data)
+    read_aloud_allowed: bool = False
     created_at: datetime
     completed_at: Optional[datetime] = None
 

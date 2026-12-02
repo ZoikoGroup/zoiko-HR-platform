@@ -67,16 +67,6 @@ def is_actions_enabled(db: Session, organization_id: int, employee_id: int | Non
     return True
 
 
-def is_voice_enabled(db: Session, organization_id: int, employee_id: int | None = None) -> bool:
-    """M4: voice is on unless the organization (or the platform) turned it off, or the person restricted processing.
-    Voice is only a way of typing: it never widens what the assistant may answer or do."""
-    if _kill_switch_on(db, organization_id, ControlType.VOICE_KILL_SWITCH):
-        return False
-    if employee_id is not None and is_employee_processing_restricted(db, employee_id):
-        return False
-    return True
-
-
 def is_employee_processing_restricted(db: Session, employee_id: int) -> bool:
     """A completed 'restrict' data-subject request stops further assistant
     processing for that employee — toggleable via lift_employee_restriction()

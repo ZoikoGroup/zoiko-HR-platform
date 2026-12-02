@@ -27,7 +27,8 @@ const READ_BTN =
 
 /** M4: hear an answer — read aloud, pause, resume, stop. Only shown where the browser can speak. */
 function ReadAloudControls({ turn, readAloud }) {
-  if (!readAloud?.supported || !turn.answer_text) return null;
+  // D10: on request only, and only for answers the server marks safe to speak (no personal or pay data)
+  if (!readAloud?.supported || !turn.answer_text || !turn.read_aloud_allowed) return null;
   const active = readAloud.speakingId === turn.id;
   if (!active) {
     return (

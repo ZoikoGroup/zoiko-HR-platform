@@ -102,7 +102,9 @@ class HandoffStatus(str, enum.Enum):
 class ControlType(str, enum.Enum):
     GENERATION_KILL_SWITCH = "generation_kill_switch"
     ACTION_KILL_SWITCH = "action_kill_switch"
-    VOICE_KILL_SWITCH = "voice_kill_switch"           # M4: the organization turns voice off
+    VOICE_KILL_SWITCH = "voice_kill_switch"           # M4: voice off (platform-wide or the organization's), overrides the two below
+    VOICE_INPUT_ENABLED = "voice_input_enabled"       # D10: the organization turns on-device speech input ON (default off)
+    VOICE_PLAYBACK_ENABLED = "voice_playback_enabled" # D10: the organization turns on-device read aloud ON (default off)
 
 
 class PrivacyRequestType(str, enum.Enum):

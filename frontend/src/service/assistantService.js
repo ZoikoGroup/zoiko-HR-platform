@@ -42,8 +42,10 @@ export const liftRestriction = () => api.post("/assistant/privacy-requests/unres
 
 // ── Capabilities / feedback / handoff ───────────────────────────────────────
 export const getCapabilities = () => api.get("/assistant/capabilities");
-// M4: agree to (or withdraw from) voice input — kept as audit evidence; no audio is ever sent
-export const setVoiceConsent = (given) => api.post("/assistant/voice/consent", { given });
+// D10: the person's choice for one voice mode ("input" | "playback"): "accepted" | "declined" | "revoked", against the
+// notice version they were shown. Audit evidence only; no audio or transcript is ever sent. Returns the voice capabilities.
+export const recordVoiceAcknowledgment = (mode, noticeVersion, locale, choice) =>
+  api.post("/assistant/voice/acknowledgments", { mode, notice_version: noticeVersion, locale: locale || "", choice });
 export const submitFeedback = (turnId, rating, reasonCode, comment) =>
   api.post("/assistant/feedback", { turn_id: turnId, rating, reason_code: reasonCode, comment });
 export const createHandoff = (conversationId, turnId, reason, issueSummary) =>
