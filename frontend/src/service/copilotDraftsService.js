@@ -1,0 +1,76 @@
+// D9 Copilot drafting API (backend app/modules/assistant/drafting/router.py). HR only; off unless the organization turned it
+// on. Every change sends If-Match with the draft's etag (from its last read); errors carry .status and .code.
+import { api } from "./api";
+
+const base = "/assistant/drafts";
+
+export const getDraftingCapabilities = () => api.get(`${base}/capabilities`);
+export const listDrafts = (state) => api.get(base, state ? { params: { state } } : undefined);
+export const getDraft = (id) => api.get(`${base}/${id}`);
+export const getDraftRevisions = (id) => api.get(`${base}/${id}/revisions`);
+
+export const createDraft = (body, idempotencyKey) =>
+  api.post(base, body, { headers: { "Idempotency-Key": idempotencyKey } });
+
+const ifMatch = (etag) => ({ headers: { "If-Match": etag } });
+export const editDraft = (draft, slots) => api.patch(`${base}/${draft.id}`, { slots }, ifMatch(draft.etag));
+export const submitDraft = (draft) => api.post(`${base}/${draft.id}/submit`, {}, ifMatch(draft.etag));
+export const decideDraft = (draft, decision, extra = {}) =>
+  api.post(`${base}/${draft.id}/decisions`, {
+    decision, revision_id: draft.revision.id, content_hash: draft.revision.content_hash, ...extra,
+  }, ifMatch(draft.etag));
+export const cancelDraft = (draft, reason) => api.post(`${base}/${draft.id}/cancel`, reason ? { reason } : {}, ifMatch(draft.etag));
+export const handoffDraft = (draft) => api.post(`${base}/${draft.id}/handoff`, {}, ifMatch(draft.etag));
+
+// What each refusal means for the person, in plain words (no policy internals).
+const MESSAGES = {
+  POLICY_DENIED: "Drafting is not available to you right now.",
+  CATEGORY_B_DISABLED: "This kind of document (offers, contracts, pay or statutory letters) cannot be drafted by the Copilot yet. Use the document templates.",
+  CATEGORY_C_DENIED: "The Copilot does not prepare this kind of document (for example warnings, dismissals, PIPs, grievance findings or legal opinions). Please handle it with the right specialist.",
+  TYPE_NOT_REGISTERED: "This document type is not available for drafting.",
+  JURISDICTION_UNRESOLVED: "The employee's employing entity or work country is missing or does not match. Fix the employee record, then try again.",
+  MISSING_FACTS: "Some required details are missing from the employee record.",
+  SUBJECT_RESTRICTED: "This employee has restricted processing of their data, so the Copilot cannot draft about them.",
+  NOT_FOUND: "That draft or employee was not found.",
+  LIMIT_EXCEEDED: "A draft is already being prepared. Wait for it to finish, then try again.",
+  IDEMPOTENCY_CONFLICT: "This request was already sent with different details. Start a new draft.",
+  PRECONDITION_REQUIRED: "Please reload the draft and try again.",
+  STALE_VERSION: "Someone changed this draft in the meantime. It has been reloaded; check it and try again.",
+  STALE_REVISION: "The draft changed since you opened it. It has been reloaded; review the latest version.",
+  SOURCE_CHANGED: "The employee record changed since this was approved. The draft was updated with the current details and needs a fresh review.",
+  SEPARATION_OF_DUTIES: "Someone other than the requester (and the last editor) has to review this draft.",
+  INVALID_STATE: "This action is not possible in the draft's current state.",
+  LOCKED_FIELD: "Facts from the employee record cannot be edited here. Change the record instead.",
+  RESTRICTED_TERM: "The text contains something a Category A draft may not contain (pay, amounts, dates not given in the request, or restricted content).",
+  UNSAFE_MARKUP: "The text contains markup or links, which drafts cannot contain.",
+  VALIDATION_FAILED: "Some details are missing or invalid.",
+  APPROVAL_INVALID: "The approval no longer matches the current draft. It needs a fresh review.",
+  INTEGRITY_FAILED: "The stored draft failed its integrity check. Do not use it; start a new draft.",
+  HANDOFF_NOT_INTEGRATED: "Handoff to the document workflow is not available.",
+  NO_TEMPLATE_FOR_TYPE: "There is no document template for this type, so it cannot be handed off. Copy the reviewed text if you need it.",
+  HANDOFF_REFUSED: "The document workflow refused the request. Check the template setup in Generated documents.",
+  DEPENDENCY_UNAVAILABLE: "A service is temporarily unavailable. Try again shortly.",
+};
+
+// Why generation failed (draft.failure_code)
+const FAILURES = {
+  NO_APPROVED_SOURCES: "No published policy covers this, so nothing could be cited.",
+  MODEL_REFUSED: "The request was outside what this document type allows.",
+  SCHEMA_INVALID: "The AI's answer could not be used. Try again or rephrase the request.",
+  UNKNOWN_SLOT: "The AI's answer could not be used. Try again.",
+  UNKNOWN_SOURCE: "The AI cited something that was not an approved source, so the answer was discarded.",
+  UNSUPPORTED_CLAIM: "The AI wrote something without citing an approved source, so the answer was discarded.",
+  RESTRICTED_TERM: "The AI's answer contained something a Category A draft may not contain, so it was discarded.",
+  UNSAFE_MARKUP: "The AI's answer contained markup, so it was discarded.",
+  MISSING_FACTS: "The AI said information was missing.",
+  DEPENDENCY_UNAVAILABLE: "The AI service was unavailable. Try again shortly.",
+  POLICY_REVOKED: "Drafting was switched off while the draft was being prepared.",
+};
+
+export function draftErrorText(e) {
+  return MESSAGES[e?.code] || e?.message || "Something went wrong.";
+}
+
+export function failureText(code) {
+  return FAILURES[code] || "The draft could not be prepared.";
+}

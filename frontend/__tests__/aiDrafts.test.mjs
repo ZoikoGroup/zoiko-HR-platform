@@ -1,0 +1,98 @@
+/**
+ * __tests__/aiDrafts.test.mjs
+ * ----------------------------
+ * D9 AI-assisted drafts page: shows why drafting is off; every draft view carries the label; the requester cannot approve
+ * their own draft (no Approve button, a clear message); another HR reviewer approves the exact revision; handoff is shown
+ * only when the document workflow can take it, otherwise the reason is given.
+ */
+import "./support/setup-jsdom.mjs";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import React from "react";
+import { MemoryRouter } from "react-router-dom";
+import { render, screen, cleanup, act, fireEvent } from "@testing-library/react";
+
+async function waitForCondition(predicate, { timeout = 3000, interval = 20 } = {}) {
+  const start = Date.now();
+  for (;;) {
+    if (predicate()) return;
+    if (Date.now() - start > timeout) throw new Error("condition not met");
+    await act(async () => { await new Promise((r) => setTimeout(r, interval)); });
+  }
+}
+
+const LABEL = "AI-ASSISTED DRAFT — NOT APPROVED FOR ISSUE";
+const draft = (over = {}) => ({
+  id: 5, type_id: "hr_communication", title: "General HR communication", category: "A", state: "in_review",
+  etag: '"d5-v4"', label: LABEL, label_detail: "Review all facts.", requester_id: 1, subject_employee_id: null,
+  failure_code: null, created_at: "2026-12-02T10:00:00", revision: { id: 9, seq: 1, author_kind: "model", content_hash: "a".repeat(64) },
+  can_review: false, handoff: null, handoff_disabled_reason: null, editable_slots: ["subject_line", "body"],
+  content: { facts: {}, slots: { subject_line: "Hi", body: "Hello all" }, citations: {}, sources: [] },
+  preview_html: `<article>${LABEL}</article>`, ...over,
+});
+
+async function renderPage(t, { caps, drafts = [], one, me = { id: 1 } }) {
+  const calls = { decide: [], handoff: [] };
+  t.mock.module("../src/service/copilotDraftsService.js", {
+    exports: {
+      getDraftingCapabilities: async () => caps,
+      listDrafts: async () => drafts,
+      getDraft: async () => one,
+      getDraftRevisions: async () => [],
+      createDraft: async () => one,
+      editDraft: async () => one,
+      submitDraft: async () => one,
+      decideDraft: async (d, decision, extra) => { calls.decide.push([d.revision.id, decision, extra]); return { ...one, state: "approved_for_handoff" }; },
+      cancelDraft: async () => one,
+      handoffDraft: async (d) => { calls.handoff.push(d.id); return one; },
+      draftErrorText: (e) => (e?.code === "NO_TEMPLATE_FOR_TYPE" ? "There is no document template for this type" : "error"),
+      failureText: () => "failed",
+    },
+  });
+  t.mock.module("../src/context/AuthContext.jsx", { exports: { useAuth: () => ({ user: me }) } });
+  const mod = await import(`../src/modules/zoiko-hr/documents/generated/AiDraftsPage.jsx?t=${Date.now()}-${Math.random()}`);
+  render(React.createElement(MemoryRouter, null, React.createElement(mod.default)));
+  await waitForCondition(() => screen.queryByText("Loading…") === null);
+  return calls;
+}
+
+const ON = { enabled: true, reason: null, label: LABEL, types: [{ type_id: "hr_communication", title: "General HR communication", needs_subject: false, editable_slots: ["subject_line", "body"] }] };
+
+test("drafting off for the organization says so and shows no form", async (t) => {
+  await renderPage(t, { caps: { enabled: false, reason: "DRAFTING_NOT_ENABLED", label: LABEL, types: [] } });
+  assert.ok(screen.getByText(/has not turned on AI-assisted drafting/));
+  assert.equal(screen.queryByText("Prepare draft"), null);
+  cleanup();
+});
+
+test("the requester sees the label and cannot approve their own draft", async (t) => {
+  const d = draft();
+  await renderPage(t, { caps: ON, drafts: [d], one: d, me: { id: 1 } });
+  fireEvent.click(screen.getByText("General HR communication", { selector: "span" }).closest("button"));
+  await waitForCondition(() => screen.queryByRole("note") !== null);
+  assert.match(screen.getByRole("note").textContent, /AI-ASSISTED DRAFT — NOT APPROVED FOR ISSUE/);
+  assert.equal(screen.queryByText("Approve for handoff"), null);
+  assert.ok(screen.getByText(/you asked for this draft, so you cannot approve it/));
+  cleanup();
+});
+
+test("another HR reviewer approves the exact revision", async (t) => {
+  const d = draft({ can_review: true, requester_id: 1 });
+  const calls = await renderPage(t, { caps: ON, drafts: [d], one: d, me: { id: 2 } });
+  fireEvent.click(screen.getByText("General HR communication", { selector: "span" }).closest("button"));
+  await waitForCondition(() => screen.queryByText("Approve for handoff") !== null);
+  await act(async () => { fireEvent.click(screen.getByText("Approve for handoff")); });
+  assert.deepEqual(calls.decide, [[9, "approved", undefined]]);
+  cleanup();
+});
+
+test("handoff is offered only when the document workflow can take it", async (t) => {
+  const d = draft({ state: "approved_for_handoff", handoff_disabled_reason: "NO_TEMPLATE_FOR_TYPE" });
+  const calls = await renderPage(t, { caps: ON, drafts: [d], one: d, me: { id: 2 } });
+  fireEvent.click(screen.getByText("General HR communication", { selector: "span" }).closest("button"));
+  await waitForCondition(() => screen.queryByRole("note") !== null);
+  assert.equal(screen.queryByText("Hand off to Generated documents"), null);
+  assert.ok(screen.getByText(/There is no document template for this type/));
+  assert.deepEqual(calls.handoff, []);
+  cleanup();
+});

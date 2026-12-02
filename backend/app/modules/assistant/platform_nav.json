@@ -164,6 +164,20 @@
    "section": "PRODUCTS",
    "path": [
     "Zoiko HR",
+    "Documents",
+    "AI Drafts"
+   ],
+   "href": "/zoiko-hr/documents/ai-drafts",
+   "roles": [
+    "hr_admin",
+    "admin"
+   ],
+   "about": "AI-assisted draft preview · Edit the text · Revisions (oldest first) · First drafts of low-risk HR documents, reviewed and approved by people before anything is issued. · Drafting is off · Names, job title and dates come from the employee record, never from the AI. · 0 && draft.content && ( · Saving creates a new revision. Any review or approval of the earlier revision no longer counts. · Save as new revision · Submit for review · Hand off to Generated documents · Check every fact against the record and the wording against policy before approving. · Approve for handoff · Offers, contracts, pay letters, warnings, dismissals and similar documents are not drafted by the Copilot."
+  },
+  {
+   "section": "PRODUCTS",
+   "path": [
+    "Zoiko HR",
     "Departments",
     "Dashboard"
    ],
@@ -1857,7 +1871,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Assistant Knowledge Admin · Author and publish the seven knowledge categories the HR assistant retrieves answers from — Policy, FAQs, SOPs, Compliance, Handbook, Guide and Forms — and control its kill switches. · Visible on zoikohr.com · Suspend (reversible — publish again to reactivate) · Edit title / type / tier · Add new version · Visible on zoikohr.com (public, unauthenticated assistant) · AI assistant usage today · New knowledge source · Permanently delete this draft source? This cannot be undone. · Disable AI answers · Disable actions (bookings) · Disable voice (overrides the two voice options) · Allow speech input (on-device only) · Allow read aloud (on-device only)"
+   "about": "Assistant Knowledge Admin · Author and publish the seven knowledge categories the HR assistant retrieves answers from — Policy, FAQs, SOPs, Compliance, Handbook, Guide and Forms — and control its kill switches. · Visible on zoikohr.com · Suspend (reversible — publish again to reactivate) · Edit title / type / tier · Add new version · Visible on zoikohr.com (public, unauthenticated assistant) · AI assistant usage today · New knowledge source · Permanently delete this draft source? This cannot be undone. · Could not change the control. Please try again. · Disable AI answers · Disable actions (bookings) · Disable voice (overrides the two voice options) · Allow speech input (on-device only)"
   },
   {
    "section": "USER MANAGEMENT",

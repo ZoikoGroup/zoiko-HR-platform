@@ -10,6 +10,7 @@ const DOCUMENTS_NAV = [
   { label: "Employee Documents", href: "/zoiko-hr/documents/employees", icon: Users },
   { label: "Company Documents", href: "/zoiko-hr/documents/company-documents", icon: Building2 },
   { label: "Approval Workflow", href: "/zoiko-hr/documents/approvals", icon: ClipboardCheck },
+  { label: "AI Drafts", href: "/zoiko-hr/documents/ai-drafts", icon: FileText },
 ];
 
 const PAGE_OF_TITLE = {
@@ -17,6 +18,7 @@ const PAGE_OF_TITLE = {
   "Employee Documents": "Employee Documents",
   "Company Documents": "Company Documents",
   "Approval Workflow": "Approval Workflow",
+  "AI-assisted drafts": "AI Drafts",
   "Document governance": "Governance",
   Dashboard: "Dashboard",
 };

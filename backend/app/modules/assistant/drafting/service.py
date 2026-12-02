@@ -468,7 +468,9 @@ def serialize(db: Session, user, d: ChatDraft, *, with_content: bool = False) ->
         "can_review": user.id != d.requester_id and d.state == S.IN_REVIEW.value
                       and not (rev and rev.author_kind == "person" and rev.author_id == user.id),
         "handoff": d.handoff_reference,
-        "handoff_disabled_reason": None if d.handoff_reference else handoff_status(db, user, d),
+        # only asked once it matters (it runs the document engine's dry-run preflight)
+        "handoff_disabled_reason": handoff_status(db, user, d)
+        if d.state == S.APPROVED_FOR_HANDOFF.value and not d.handoff_reference else None,
         "editable_slots": list(registry.TYPES[d.type_id].editable_slots),
     }
     if with_content and rev:

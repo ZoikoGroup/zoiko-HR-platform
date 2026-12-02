@@ -123,6 +123,7 @@ const ClauseLibraryPage = lazyRoute(() => import("../modules/zoiko-hr/documents/
 const JurisdictionPacksPage = lazyRoute(() => import("../modules/zoiko-hr/documents/templates/JurisdictionPacksPage.jsx"));
 const GeneratedDocumentsPage = lazyRoute(() => import("../modules/zoiko-hr/documents/generated/GeneratedDocumentsPage.jsx"));
 const PolicyDistributionsPage = lazyRoute(() => import("../modules/zoiko-hr/documents/generated/PolicyDistributionsPage.jsx"));
+const AiDraftsPage = lazyRoute(() => import("../modules/zoiko-hr/documents/generated/AiDraftsPage.jsx"));
 const SignatoryQueuePage = lazyRoute(() => import("../modules/zoiko-hr/ess/SignatoryQueuePage.jsx"));
 const CandidateSignPage = lazyRoute(() => import("../pages/public/CandidateSignPage.jsx"));
 const VerifyDocumentPage = lazyRoute(() => import("../pages/public/VerifyDocumentPage.jsx"));
@@ -404,6 +405,7 @@ const routeOverrides = {
   "/zoiko-hr/documents/jurisdiction-packs": <JurisdictionPacksPage />,
   "/zoiko-hr/documents/generated": <GeneratedDocumentsPage />,
   "/zoiko-hr/documents/policy-distributions": <PolicyDistributionsPage />,
+  "/zoiko-hr/documents/ai-drafts": <AiDraftsPage />,
   "/zoiko-hr/documents/policies": <PolicyLibraryPage />,
   "/zoiko-hr/documents/centre": <DocumentCentrePage />,
   "/zoiko-hr/performance/probation": <PlanGate featureKey="hr.performance.cycles" title="Probation & PIPs"><ZoikoHRPerformanceDocuments /></PlanGate>,

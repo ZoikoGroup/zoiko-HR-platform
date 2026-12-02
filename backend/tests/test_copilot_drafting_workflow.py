@@ -55,7 +55,14 @@ def model(monkeypatch):
 @pytest.fixture
 def world(monkeypatch):
     monkeypatch.setattr(settings, "COPILOT_DRAFTING_RELEASED", True)
-    eng = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    import os
+    url = os.environ.get("D9_TEST_DATABASE_URL")          # optional: a throwaway PostgreSQL database (locks, JSON)
+    eng = create_engine(url) if url else create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False},
+                                                       poolclass=StaticPool)
+    if url:                                                  # a clean schema for every test
+        from sqlalchemy import text
+        with eng.begin() as c:
+            c.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public; CREATE EXTENSION IF NOT EXISTS vector"))
     Base.metadata.create_all(eng)
     db = sessionmaker(bind=eng, expire_on_commit=False)()
     for i in (1, 2):
@@ -471,3 +478,104 @@ def test_rendering_is_deterministic_and_escaped():
     a, b = content.render(m), content.render(m)
     assert a == b and "A &amp; B &lt;Ltd&gt;" in a and "<ul><li>one</li><li>two</li></ul>" in a
     assert "<script" not in a and "href" not in a and "src=" not in a
+
+
+# ── API (IMP-08, Assurance D-15) ─────────────────────────────────────────────
+
+@pytest.fixture
+def api(world):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.core.dependencies import get_current_user
+    from app.database import get_db
+    from app.modules.assistant.router import assistant_router
+    db, p = world
+    app_ = FastAPI()
+    app_.include_router(assistant_router)
+    box = {"user": p["hr"]}
+    app_.dependency_overrides[get_db] = lambda: db
+    app_.dependency_overrides[get_current_user] = lambda: box["user"]
+    return TestClient(app_, raise_server_exceptions=False), box, db, p
+
+
+def test_api_full_flow_with_etags_and_problem_details(api, model, handoff):
+    client, box, db, p = api
+    r = client.post("/assistant/drafts", json={"type_id": "experience_letter", "subject_employee_id": p["leaver"].id,
+                                               "purpose": "on request"}, headers={"Idempotency-Key": "abc"})
+    assert r.status_code == 201 and r.headers["cache-control"] == "no-store"
+    body, tag = r.json(), r.headers["etag"]
+    assert body["label"] == "AI-ASSISTED DRAFT — NOT APPROVED FOR ISSUE" and body["state"] == "draft"
+    did = body["id"]
+    assert client.post(f"/assistant/drafts/{did}/submit").status_code == 428
+    assert client.post(f"/assistant/drafts/{did}/submit", headers={"If-Match": '"stale"'}).status_code == 412
+    r = client.post(f"/assistant/drafts/{did}/submit", headers={"If-Match": tag})
+    assert r.status_code == 200 and r.json()["state"] == "in_review"
+    rev = r.json()["revision"]
+    decision = {"decision": "approved", "revision_id": rev["id"], "content_hash": rev["content_hash"]}
+    r = client.post(f"/assistant/drafts/{did}/decisions", json=decision, headers={"If-Match": r.headers["etag"]})
+    assert r.status_code == 403 and r.json()["code"] == "SEPARATION_OF_DUTIES"
+    assert r.headers["content-type"].startswith("application/problem+json")
+    assert set(r.json()) <= {"type", "title", "status", "code", "fields"}           # nothing else leaks
+    box["user"] = p["hr2"]
+    tag = client.get(f"/assistant/drafts/{did}").headers["etag"]
+    r = client.post(f"/assistant/drafts/{did}/decisions", json=decision, headers={"If-Match": tag})
+    assert r.status_code == 200 and r.json()["state"] == "approved_for_handoff"
+    r = client.post(f"/assistant/drafts/{did}/handoff", headers={"If-Match": r.headers["etag"]})
+    assert r.status_code == 200 and r.json()["handoff"]["document_id"] == 77
+
+
+def test_api_preview_is_isolated_and_labelled(api, model):
+    client, box, db, p = api
+    did = client.post("/assistant/drafts", json={"type_id": "experience_letter",
+                                                 "subject_employee_id": p["leaver"].id}).json()["id"]
+    r = client.get(f"/assistant/drafts/{did}/preview")
+    assert r.status_code == 200 and "AI-ASSISTED DRAFT — NOT APPROVED FOR ISSUE" in r.text
+    assert "sandbox" in r.headers["content-security-policy"] and r.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize("payload", [
+    {"type_id": "experience_letter", "unexpected": 1},
+    {"type_id": "x" * 41},
+    {"type_id": "hr_faq", "instructions": "y" * 2001},
+    {"type_id": "hr_faq", "locale": "<script>"},
+])
+def test_api_rejects_invalid_input(api, model, payload):
+    client, *_ = api
+    assert client.post("/assistant/drafts", json=payload).status_code == 422
+    assert model.calls == []
+
+
+def test_api_guessed_ids_and_other_organizations_get_not_found(api, model):
+    client, box, db, p = api
+    did = client.post("/assistant/drafts", json={"type_id": "experience_letter",
+                                                 "subject_employee_id": p["leaver"].id}).json()["id"]
+    assert client.get("/assistant/drafts/99999").status_code == 404
+    db.add(ChatOperationalControl(organization_id=2, control_type=ControlType.DRAFTING_ENABLED, is_enabled=True))
+    db.commit()
+    box["user"] = p["other_hr"]
+    r = client.get(f"/assistant/drafts/{did}")
+    assert r.status_code == 404 and r.json()["code"] == "NOT_FOUND"
+    assert client.get("/assistant/drafts").json() == []
+
+
+def test_api_employees_and_switched_off_organizations_are_refused(api, model):
+    client, box, db, p = api
+    box["user"] = p["employee"]
+    assert client.post("/assistant/drafts", json={"type_id": "hr_faq"}).status_code == 403
+    assert client.get("/assistant/drafts/capabilities").json()["enabled"] is False
+    box["user"] = p["hr"]
+    db.add(ChatOperationalControl(organization_id=1, control_type=ControlType.DRAFTING_KILL_SWITCH, is_enabled=True))
+    db.commit()
+    r = client.get("/assistant/drafts")
+    assert r.status_code == 403 and r.json()["code"] == "POLICY_DENIED"
+
+
+@pytest.mark.parametrize("type_id", ["welcome_letter", "job_description", "hr_communication"])
+def test_a_stored_manifest_renders_to_the_same_bytes(type_id):
+    """The stored manifest is key-sorted JSON; the preview (and its hash) must not depend on key order."""
+    from app.modules.assistant.drafting import registry
+    dt_ = registry.TYPES[type_id]
+    m = content.manifest(dt_, facts={"organization_name": "X", "full_name": "Y"},
+                         slots={s: f"text for {s}" for s in dt_.editable_slots}, citations={}, sources=[], locale="en")
+    assert content.render(m) == content.render(json.loads(content.canonical(m)))

@@ -585,3 +585,4 @@ def platform_country_demand(db: Session = Depends(get_db), admin=Depends(get_cur
 
 
 from app.modules.doc_templates import mira as _mira  # noqa: E402,F401  (registers Mira's read-only answers)
+from app.modules.doc_templates import copilot_drafts as _copilot_drafts  # noqa: E402,F401  (D9 handoff adapter)

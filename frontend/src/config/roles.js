@@ -276,6 +276,7 @@ export const ROLE_DISALLOWED_PREFIXES = {
     "/zoiko-hr/documents/settings",
     "/zoiko-hr/documents/company-documents",
     "/zoiko-hr/documents/approvals",
+    "/zoiko-hr/documents/ai-drafts",        // D9: HR and organization admins only
   ],
 };
 

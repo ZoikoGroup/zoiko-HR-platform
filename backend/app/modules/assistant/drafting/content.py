@@ -182,9 +182,14 @@ def render(m: dict) -> str:
               f'<span>{e(LABEL_DETAIL)}</span></div>')
     parts = [banner, f'<h1>{e(m["title"])}</h1>']
     if m["facts"]:
-        rows = "".join(f"<tr><th>{e(FACT_LABELS.get(k, k))}</th><td>{e(str(v))}</td></tr>" for k, v in m["facts"].items())
+        rows = "".join(f"<tr><th>{e(FACT_LABELS.get(k, k))}</th><td>{e(str(m['facts'][k]))}</td></tr>"
+                       for k in sorted(m["facts"]))
         parts.append(f'<table class="zhr-draft-facts"><tbody>{rows}</tbody></table>')
-    for sid, text in m["slots"].items():
+    # a fixed order (the type's slot order), never dict order: the stored manifest is key-sorted
+    dt_ = registry.TYPES.get(m["type_id"])
+    order = [s for s in (dt_.editable_slots if dt_ else ()) if s in m["slots"]] +             sorted(s for s in m["slots"] if not dt_ or s not in dt_.editable_slots)
+    for sid in order:
+        text = m["slots"][sid]
         parts.append(f'<section data-slot="{e(sid)}">{_paragraphs(text)}')
         refs = m["citations"].get(sid) or []
         if refs:

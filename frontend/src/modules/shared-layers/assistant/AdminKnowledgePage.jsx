@@ -350,6 +350,8 @@ export default function AdminKnowledgePage() {
                   voice_kill_switch: "Disable voice (overrides the two voice options)",
                   voice_input_enabled: "Allow speech input (on-device only)",
                   voice_playback_enabled: "Allow read aloud (on-device only)",
+                  drafting_enabled: "Allow AI-assisted drafts (Category A, HR only)",
+                  drafting_kill_switch: "Disable AI-assisted drafts (overrides the option above)",
                 }[c.control_type] || c.control_type}
               </span>
             </label>
