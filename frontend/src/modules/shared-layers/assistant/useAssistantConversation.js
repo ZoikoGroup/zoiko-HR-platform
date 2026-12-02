@@ -166,7 +166,9 @@ export function useAssistantConversation(active = true) {
         stopStreamRef.current = stop;
       }
     } catch (e) {
-      setTurns((prev) => prev.map((t) => (t === placeholder ? { ...t, status: "failed", error_message: e.message } : t)));
+      // A server fault (5xx, or no response) is never shown as-is: its text may carry internal details.
+      const shown = e?.status && e.status < 500 ? e.message : "The assistant is temporarily unavailable. Please try again shortly.";
+      setTurns((prev) => prev.map((t) => (t === placeholder ? { ...t, status: "failed", error_message: shown } : t)));
     } finally {
       setSending(false);
     }

@@ -17,7 +17,8 @@ REFUSAL = ("I can't open, draft, approve, issue or sign documents, and I can't s
 
 _OPERATION_RE = re.compile(
     r"\b(approve|reject|issue|sign|countersign|generate|draft|write|create|send|withdraw|cancel|edit|change|amend)\b.{0,40}"
-    r"\b(document|letter|offer|contract|policy|notice|record|appraisal|pip|plan|statement|certificate)s?\b", re.I)
+    r"\b(document|offer[- ]?letter|letter|offer|contract|policy|notice|record|appraisal|pip|plan|statement|certificate)s?\b",
+    re.I)
 _CONTENT_RE = re.compile(
     r"\b(show|open|read|display|give|send|what does|what's in|whats in|contents? of|summari[sz]e|copy of)\b.{0,60}"
     r"\b(offer letter|salary letter|contract|appraisal|pip|improvement plan|warning|letter|document|statement|review)\b", re.I)

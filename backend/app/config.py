@@ -185,6 +185,9 @@ class Settings(BaseSettings):
     # named menus that don't exist. Off: they are never used as evidence (retrieval_service.SPEC_DOC_TITLES).
     ASSISTANT_USE_SPEC_DOCS: bool = Field(default=False, validation_alias="HR_ASSISTANT_USE_SPEC_DOCS")
     EMBEDDING_MODEL: str = Field(default="BAAI/bge-small-en-v1.5", validation_alias="HR_EMBEDDING_MODEL")
+    # Where the embedding model files are kept. Blank = fastembed's default (the system temp folder, which Windows and
+    # some hosts clean out, leaving a broken model). Set a durable folder to avoid re-downloads and broken caches.
+    EMBEDDING_CACHE_DIR: str = Field(default="", validation_alias="HR_EMBEDDING_CACHE_DIR")
 
     # ── Copilot limits (M1-10) ──────────────────────────────────────────────
     # Questions per signed-in user, and per organization, on the chat endpoint (slowapi syntax, ";" separates limits).
