@@ -1,9 +1,9 @@
 /*
- * Recruitment › Settings › "Your offer letter". An organisation uploads its own sample offer letter (Word or PDF); the
+ * Recruitment › Settings › "Your offer letter". An organisation uploads its own offer letter (PDF, Word or a picture); the
  * details of the person it was written for (name, address, dates, role, pay, the company's name) are found and a fill-in
- * field is suggested for each. HR confirms or changes them, previews the letter on the letterhead and uses it: every offer
- * letter is then generated from that wording, filled from the offer and the candidate. "Stop using" returns to the standard
- * letter. Letters already sent never change.
+ * field is suggested for each. HR confirms or changes them, previews the letter and uses it: every offer letter is then made
+ * on exactly that design, filled from the offer and the candidate. There is no default letter (2026-12-02): until a letter
+ * is in use, no offer letter can be made. Letters already sent never change.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -41,12 +41,12 @@ function Steps({ current, dark = false }) {
   );
 }
 
-/** How the uploaded letter is used: its page kept exactly (picture / PDF), or its wording on the letterhead (Word). */
+/** How the uploaded letter is used: always its own design (letters set up before 2026-12-02 may still say "wording"). */
 function ModeTag({ mode }) {
   if (mode === "keep_design") {
     return <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">Your design is kept exactly</span>;
   }
-  return <span title="To keep your letter's exact design (background, logo, fonts), upload it as a PDF or a picture." className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 ring-1 ring-inset ring-slate-200">Your wording on your letterhead</span>;
+  return <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">Your design is used</span>;
 }
 
 function FieldSelect({ value, onChange, options, label }) {
@@ -149,7 +149,7 @@ export default function OfferLetterTemplateSettings() {
           </div>
           <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset ${active ? "bg-emerald-400/15 text-emerald-200 ring-emerald-300/30" : "bg-white/10 text-slate-200 ring-white/20"}`}>
             <span className={`h-1.5 w-1.5 rounded-full ${active ? "bg-emerald-400" : "bg-slate-400"}`} aria-hidden="true" />
-            {active ? "Your letter is in use" : "Standard letter in use"}
+            {active ? "Your letter is in use" : "No offer letter yet: upload yours"}
           </span>
         </div>
         <div className="relative mt-4 rounded-xl bg-white/5 px-3 py-2 ring-1 ring-inset ring-white/10"><Steps current={step} dark /></div>
@@ -181,7 +181,7 @@ export default function OfferLetterTemplateSettings() {
               )}
               {canEdit && (
                 <button type="button" disabled={Boolean(busy)}
-                  onClick={() => { if (window.confirm("Stop using your letter? New offer letters will use the standard letter again. Letters already sent are not changed.")) run("stop", stopOfferLetterTemplate, "The standard offer letter is used again."); }}
+                  onClick={() => { if (window.confirm("Stop using your letter? No new offer letter can be made until you upload a letter again. Letters already sent are not changed.")) run("stop", stopOfferLetterTemplate, "Your letter is no longer used. Upload a letter to make offer letters again."); }}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50">
                   <RotateCcw className="h-4 w-4" />Stop using
                 </button>
@@ -194,7 +194,7 @@ export default function OfferLetterTemplateSettings() {
           <label className="group flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-blue-200 bg-blue-50/40 px-6 py-8 text-center transition hover:border-blue-300 hover:bg-blue-50">
             {busy === "upload" ? <Loader2 className="h-8 w-8 animate-spin text-blue-500" /> : <span className="grid h-12 w-12 place-items-center rounded-2xl bg-white text-blue-600 shadow-sm ring-1 ring-blue-100"><FileUp className="h-6 w-6" /></span>}
             <span className="text-sm font-bold text-gray-900">{busy === "upload" ? "Reading your letter…" : active ? "Upload a different letter" : "Upload your offer letter"}</span>
-            <span className="max-w-md text-xs text-gray-500">A PDF, or a photo or screenshot of your letter (PNG, JPG), is kept exactly as designed (background, logo, fonts): only the person's details change. A Word (.docx) file uses your wording on your letterhead. A letter you have already sent to someone is fine: their details are found and replaced with fill-in fields.</span>
+            <span className="max-w-md text-xs text-gray-500">Your letter is used exactly as designed (background, logo, fonts): only the person's details change. A PDF keeps the design best; a Word (.docx) file or a clear photo or screenshot (PNG, JPG) works too. There is no default letter: offer letters are only made from the one you upload here. A letter you have already sent to someone is fine: their details are found and replaced with fill-in fields.</span>
             <input ref={fileRef} type="file" accept=".docx,.pdf,.png,.jpg,.jpeg,.webp" className="sr-only" aria-label="Offer letter file" disabled={Boolean(busy)}
               onChange={(e) => onFile(e.target.files?.[0])} />
           </label>

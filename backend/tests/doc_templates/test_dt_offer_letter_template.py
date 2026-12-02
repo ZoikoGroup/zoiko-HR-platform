@@ -11,11 +11,24 @@ from app.modules.hr import offer_letter_template as T
 BASE = "/hr/recruitment/offer-letter-template"
 
 
+def _text_pdf(data: bytes) -> bytes:
+    """Stands in for LibreOffice / Word: a PDF of the Word file's paragraphs (one line each), so its text can be read."""
+    import docx
+    from reportlab.pdfgen import canvas
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf)
+    for i, p in enumerate(docx.Document(io.BytesIO(data)).paragraphs):
+        c.drawString(40, 800 - i * 14, p.text)
+    c.save()
+    return buf.getvalue()
+
+
 @pytest.fixture(autouse=True)
-def _no_word_converter(monkeypatch):
-    """Word files are tested in their wording mode unless a test supplies a converter (servers may have none)."""
+def _word_converter(monkeypatch):
+    """Only the uploaded letter's own design is used (2026-12-02): Word files need a converter, supplied here."""
     from app.modules.hr import offer_letter_overlay as O
-    monkeypatch.setattr(O, "docx_converter_available", lambda: False)
+    monkeypatch.setattr(O, "docx_converter_available", lambda: True)
+    monkeypatch.setattr(O, "docx_to_pdf", _text_pdf)
 
 
 def _sample_docx() -> bytes:
@@ -52,7 +65,8 @@ def test_uploading_a_sample_finds_its_details_and_suggests_fields(world):
     assert found["document.date"] == "February 21, 2026" and found["employment.start_date"] == "March 2, 2026"
     assert found["employment.position_title"] == "AI/ML Intern (Generative AI)"
     assert found["employment.pay_summary"] == "INR 25,000 per month"
-    assert "info@zoikoindustries.com" in found[T.REMOVE], "letterhead contact lines are offered for removal"
+    assert T.REMOVE not in found, "the letter is kept exactly as designed: its own letterhead lines stay"
+    assert v["draft"]["mode"] == "keep_design"
     assert v["active"] is None and v["can_edit"] is True
     assert {"key": "candidate.full_name", "label": "Candidate full name", "group": "Candidate"} in v["field_options"]
 
@@ -65,13 +79,19 @@ def test_only_hr_and_admins_set_it_up_and_other_files_are_refused(world):
     assert world.get("b_admin", BASE).json()["draft"] is None, "another organisation never sees the draft"
 
 
-def test_the_preview_shows_fill_in_spots_and_never_the_sample_persons_details(world):
+def test_the_preview_shows_fill_in_spots_and_never_the_sample_persons_details(world, monkeypatch):
+    from app.modules.hr import offer_letter_overlay as O
+    filled = []
+    monkeypatch.setattr(O, "docx_to_pdf", lambda data: (filled.append(data), _text_pdf(data))[1])
     _upload(world)
     html = world.get("a_admin", f"{BASE}/preview").json()["html"]
-    assert "Priya Sharma" in html and "Data Analyst" in html and "INR 12,00,000 per year" in html, "an example candidate"
-    assert "[" not in html.split("<body", 1)[1], "never a bracketed placeholder"
-    assert "Satti Harish Reddy" not in html and "Meghana" not in html and "info@zoikoindustries.com" not in html
-    assert "INTERNSHIP OFFER LETTER" in html
+    assert "data:image/jpeg;base64," in html and 'data-zhr-letterhead' not in html, "the uploaded design, not the letterhead"
+    import docx
+    text = " | ".join(p.text for p in docx.Document(io.BytesIO(filled[-1])).paragraphs)
+    assert "Priya Sharma" in text and "Data Analyst" in text, "an example candidate"
+    assert "[" not in text, "never a bracketed placeholder"
+    assert "Satti Harish Reddy" not in text and "Meghana" not in text
+    assert "INTERNSHIP OFFER LETTER" in text
 
 
 def test_a_letter_must_say_where_the_name_goes_and_mappings_are_validated(world):
@@ -134,8 +154,10 @@ def test_an_unsent_letter_follows_the_wording_in_use_and_stopping_returns_to_the
     assert world.post("a_admin", f"{BASE}/activate").status_code == 200
     second = world.get("a_hr", f"/hr/recruitment/offers/{o['id']}/document").json()["letter"]["id"]
     assert second != first, "the standard-wording letter (never sent) is replaced by one in the organisation's wording"
-    html = world.get("a_hr", f"/hr/generated-documents/{second}/preview").json()["html"]
-    assert "INTERNSHIP OFFER LETTER" in html
+    from app.modules.doc_templates.models import GeneratedDocument
+    made = world.db.get(GeneratedDocument, second)
+    assert "INTERNSHIP OFFER LETTER" in renderer.pdf_text(storage.get_store().get(made.pdf_path))
+    assert "data:image/jpeg;base64," in storage.get_store().get(made.rendered_html_path).decode(), "on the uploaded design"
 
     assert world.delete("a_admin", f"{BASE}/active").json()["active"] is None
     third = world.get("a_hr", f"/hr/recruitment/offers/{o['id']}/document").json()["letter"]["id"]
@@ -192,20 +214,32 @@ def _png() -> bytes:
     return buf.getvalue()
 
 
-def test_a_picture_of_the_letter_is_read_and_its_letterhead_lines_are_offered_for_removal(world, monkeypatch):
-    from app.modules.hr import docs_setup
+def _layout_of_text(text: str) -> dict:
+    """The page layout text recognition would give for these lines (one word box after another, one line per row)."""
+    words = []
+    for row, line in enumerate(text.splitlines()):
+        x = 20
+        for w in line.split():
+            words.append({"t": w, "x0": x, "y0": 20 + row * 22, "x1": x + 9 * len(w), "y1": 36 + row * 22, "line": f"1-1-{row}"})
+            x += 9 * len(w) + 8
+    return {"kind": "image", "pages": [{"w": 900, "h": 40 + 22 * len(text.splitlines()), "words": words}]}
+
+
+def test_a_picture_of_the_letter_is_read_and_kept_as_designed(world, monkeypatch):
+    from PIL import Image
+    from app.modules.hr import docs_setup, offer_letter_overlay as O
     monkeypatch.setattr(docs_setup, "ocr_image", lambda data: OCR_TEXT)
-    r = _upload(world, data=_png(), name="offer.png")
+    monkeypatch.setattr(O, "layout_from_image", lambda data: _layout_of_text(OCR_TEXT))
+    buf = io.BytesIO()
+    Image.new("RGB", (900, 40 + 22 * len(OCR_TEXT.splitlines())), "white").save(buf, "PNG")
+    r = _upload(world, data=buf.getvalue(), name="offer.png")
     assert r.status_code == 200, r.text
     v = r.json()
+    assert v["draft"]["mode"] == "keep_design" and v["draft"]["kind"] == "image"
     found = _by_field(v)
     assert found["candidate.full_name"] == "Satti Harish Reddy" and found["document.date"] == "February 21, 2026"
-    removed = [m["text"] for m in v["draft"]["mappings"] if m["field"] == T.REMOVE]
-    assert {"ZOiKO", "INDUSTRIES"} <= set(removed), "the logo read as text sits above the date"
-    assert any(t.startswith("9 | 17, 2nd floor") for t in removed), "the footer address next to its icon"
-    assert any("read from a picture" in w for w in v["draft"]["warnings"])
     html = world.get("a_admin", f"{BASE}/preview").json()["html"]
-    assert "INTERNSHIP OFFER LETTER" in html and "ZOiKO" not in html and "Indiranagar" not in html and "2nd floor" not in html
+    assert "data:image/jpeg;base64," in html and 'data-zhr-letterhead' not in html, "the picture itself, not the letterhead"
 
 
 def test_a_picture_is_refused_clearly_when_text_recognition_is_not_installed(world, monkeypatch):
@@ -378,3 +412,77 @@ def test_the_organisations_letter_is_never_sent_with_a_detail_missing(world):
     cand.location = "5 River Road, York"
     world.db.commit()
     assert world.post("a_hr", f"/hr/recruitment/offers/{o['id']}/letter/send").status_code == 200
+
+
+def test_only_the_uploaded_design_is_used_a_word_file_without_a_converter_is_refused(world, monkeypatch):
+    from app.modules.hr import offer_letter_overlay as O
+    monkeypatch.setattr(O, "docx_converter_available", lambda: False)
+    r = _upload(world)
+    assert r.status_code == 422 and "PDF" in r.text, "never turned into wording on the standard letterhead"
+
+
+def test_a_letter_already_made_on_the_standard_letterhead_is_remade_on_the_uploaded_design(world):
+    from app.modules.doc_templates.models import GeneratedDocument
+    from tests.doc_templates.test_dt_recruitment import _candidate, _offer
+    from tests.doc_templates.p2_support import activate, signatory
+    assert world.put("a_admin", "/hr/recruitment/privacy-settings", json={"offer_letters_without_approval": False}).status_code == 200
+    signatory(world)
+    activate(world.db, "HR-HIR-011")
+    activate(world.db, "HR-HIR-019")
+    _upload(world)
+    assert world.post("a_admin", f"{BASE}/activate").status_code == 200
+    o = _offer(world, _candidate(world))
+    assert world.post("a_admin", f"/hr/recruitment/offers/{o['id']}/approve", json={"comment": "ok"}).status_code == 200
+    assert world.post("a_hr", f"/hr/recruitment/offers/{o['id']}/letter").status_code == 201
+    first = world.get("a_hr", f"/hr/recruitment/offers/{o['id']}/document").json()["letter"]["id"]
+    doc = world.db.get(GeneratedDocument, first)
+    assert "data:image/jpeg;base64," in storage.get_store().get(doc.rendered_html_path).decode(), "made on the uploaded design"
+
+    # a letter made on the standard letterhead (as before this fix) and never sent is replaced when the offer is opened
+    from app.core.cache_middleware import invalidate_org_reads
+    from app.modules.doc_templates import letterhead_design
+    doc.rendered_html_path = storage.get_store().put(doc.organization_id, "old-letter.html",
+                                                     f'<div {letterhead_design.HTML_MARK}>old</div>'.encode(),
+                                                     encrypt=bool(doc.files_encrypted))
+    world.db.commit()
+    # changed straight in the database, not through the API: the cached offer reads (Redis, as in CI) must not answer
+    invalidate_org_reads(doc.organization_id, "/hr/recruitment")
+    second = world.get("a_hr", f"/hr/recruitment/offers/{o['id']}/document").json()["letter"]["id"]
+    assert second != first
+    redone = world.db.get(GeneratedDocument, second)
+    assert "data:image/jpeg;base64," in storage.get_store().get(redone.rendered_html_path).decode()
+
+
+def test_blank_lines_are_filled_from_their_labels_and_signing_lines_are_left():
+    m = {x["text"]: x["field"] for x in T.completed_mappings([], [
+        "Date: ________", "Name of the candidate ..........", "Signature: ________  Date: ______"])}
+    assert m["Date: ________"] == "keep|Date:|document.date"
+    assert m["Name of the candidate .........."] == "keep|Name of the candidate|candidate.full_name"
+    assert not any("Signature" in k for k in m), "the candidate signs and dates by hand"
+    out = T.apply_mapping([{"type": "paragraph", "text": "Date: ________"}], T.completed_mappings([], ["Date: ________"]))
+    assert out[0]["text"] == "Date: {{document.date}}"
+
+
+def test_the_amended_offer_letter_uses_the_organisations_letter_too():
+    assert "HR-HIR-017" in T.LETTER_IDS
+
+
+def test_there_is_no_default_offer_letter_only_the_uploaded_one(world, monkeypatch):
+    """With no uploaded letter, no offer letter is made, previewed or reported ready; once one is uploaded, it is used."""
+    from tests.doc_templates.test_dt_recruitment import _candidate, _offer
+    from tests.doc_templates.p2_support import activate, signatory
+    monkeypatch.setattr(T, "REQUIRE_OWN", True)
+    assert world.put("a_admin", "/hr/recruitment/privacy-settings", json={"offer_letters_without_approval": False}).status_code == 200
+    signatory(world)
+    activate(world.db, "HR-HIR-011")
+    activate(world.db, "HR-HIR-019")
+    o = _offer(world, _candidate(world))
+    assert world.post("a_admin", f"/hr/recruitment/offers/{o['id']}/approve", json={"comment": "ok"}).status_code == 200
+    r = world.post("a_hr", f"/hr/recruitment/offers/{o['id']}/letter")
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "OFFER_LETTER_TEMPLATE_REQUIRED", r.text
+    steps = {s["key"]: s for s in world.get("a_hr", f"/hr/recruitment/offers/{o['id']}/letter/readiness").json()["steps"]}
+    assert steps["wording"]["ok"] is False and steps["wording"]["fix"]["href"] == "/zoiko-hr/recruitment/settings"
+
+    _upload(world)
+    assert world.post("a_admin", f"{BASE}/activate").status_code == 200
+    assert world.post("a_hr", f"/hr/recruitment/offers/{o['id']}/letter").status_code == 201

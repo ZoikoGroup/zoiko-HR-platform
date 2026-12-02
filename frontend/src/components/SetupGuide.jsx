@@ -28,7 +28,7 @@ const STEPS = [
   {
     key: "offer", icon: FileSignature, title: "Set up your own offer letter",
     where: "Zoiko HR › Recruitment › Settings › Set up your offer letter",
-    what: "Upload a sample of your offer letter (Word, PDF or a picture). Confirm which parts are the candidate's details; every offer letter is then generated in your design with the candidate's details filled in.",
+    what: "Required before any offer letter can be made: there is no default letter. Upload your offer letter (PDF or Word). Confirm which parts are the candidate's details; every offer letter is then generated on exactly your design with those details filled in.",
     href: "/zoiko-hr/recruitment/settings", cta: "Set up offer letter",
   },
   {
