@@ -226,14 +226,17 @@ def offer_brand(ctx: fields.FieldContext, letterhead_info: dict):
 def _store_render(db, doc: GeneratedDocument, inp: renderer.RenderInput) -> None:
     own = None
     if doc.canonical_id in renderer.OFFER_LETTER_IDS:
-        # the organisation's own letter uploaded as a picture or PDF: its page is kept, only the details are redrawn
+        # the organisation's own letter kept as designed (picture, PDF or Word): its page is kept, only the details change
+        from app.modules.hr import offer_letter_template as own_letter
         try:
-            from app.modules.hr import offer_letter_template as own_letter
             own = own_letter.render_active(db, doc.organization_id, doc.canonical_id, inp.value_of, title=doc.title)
         except Exception:
-            logger.warning("document %s: the organisation's letter design could not be used; its wording is used instead",
-                           doc.document_number, exc_info=True)
+            logger.error("document %s: the organisation's letter design could not be used", doc.document_number, exc_info=True)
             own = None
+        if own is None and doc.canonical_id in own_letter.LETTER_IDS \
+                and own_letter.keeps_design(own_letter.active_template(db, doc.organization_id)):
+            # never a letter on another background: a design-keeping template that cannot be drawn stops the letter
+            raise HTTPException(409, {"code": "OFFER_LETTER_DESIGN_UNAVAILABLE", "message": "Your own offer letter design (Recruitment › Settings) could not be applied to this letter, so it was not made on a different design. Upload the sample again (a PDF keeps the design best) and try again."})
     if own is not None:
         pdf, html_text = own
         html_bytes = html_text.encode("utf-8")
@@ -263,6 +266,9 @@ def generate(db, actor, *, canonical_id: str, subject_type: str, subject_id: Opt
     approval chain), as [{"approver_id", "decided_at", "comment", "source"}]. Each is applied to the next pending step only if
     it passes the same separation-of-duties checks as a decision made here; otherwise the step stays pending."""
     org = actor.organization
+    if canonical_id in renderer.OFFER_LETTER_IDS:      # offer letters come only from the organisation's uploaded letter
+        from app.modules.hr import offer_letter_template as own_letter
+        own_letter.require_own(db, actor.organization_id, canonical_id)
     if idempotency_key:
         # a retried request (same key) gets the document the first request created, never a second one
         same = (db.query(GeneratedDocument).filter(GeneratedDocument.organization_id == actor.organization_id,

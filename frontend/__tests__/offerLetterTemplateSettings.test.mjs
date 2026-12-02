@@ -47,7 +47,7 @@ const EMPTY = { can_edit: true, active: null, draft: null, field_options: OPTION
 
 test("upload a sample: the details found are listed with the suggested fields", async (t) => {
   const calls = await mount(t, EMPTY);
-  assert.ok(screen.getByText("Standard letter in use"));
+  assert.ok(screen.getByText("No offer letter yet: upload yours"));
   const file = new File(["x"], "Internship offer.docx");
   fireEvent.change(screen.getByLabelText("Offer letter file"), { target: { files: [file] } });
   await settle();
@@ -77,7 +77,7 @@ test("changes are saved before the letter is used, and the letter in use can be 
   fireEvent.click(screen.getByText("Stop using"));
   await settle();
   assert.equal(calls.at(-1)[0], "stop");
-  assert.ok(screen.getByText("Standard letter in use"));
+  assert.ok(screen.getByText("No offer letter yet: upload yours"));
 });
 
 test("the preview shows where the details go", async (t) => {

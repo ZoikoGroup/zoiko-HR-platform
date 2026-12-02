@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import re
 import uuid
 from datetime import datetime
@@ -36,7 +37,7 @@ router = APIRouter(prefix="/hr/recruitment/offer-letter-template", tags=["Offer 
 
 CONFIG_KEY = "recruitment.custom_offer_letter"
 # the offer letters an organisation's own letter replaces (amendment, withdrawal and acceptance keep the standard wording)
-LETTER_IDS = ("HR-HIR-011", "HR-HIR-012", "HR-HIR-014", "HR-HIR-015", "HR-HIR-016")
+LETTER_IDS = ("HR-HIR-011", "HR-HIR-012", "HR-HIR-014", "HR-HIR-015", "HR-HIR-016", "HR-HIR-017")
 MAX_BYTES = 10 * 1024 * 1024
 MAX_MAPPINGS = 80
 REMOVE = "__remove__"                    # a mapping that drops the text (it is printed by the letterhead already)
@@ -272,12 +273,40 @@ def field_for_label(label: str, before: str = "") -> str:
     if "date" in low and re.search(r"\b(by|before|until)\s*$", (before or "").lower()):
         return "offer.response_deadline"            # "… return it by [Date]"
     for keys, field in _LABEL_FIELDS:
-        if any(k in low for k in keys):
+        # whole words from their start: "candidate" is not a "date", "personal" is not "person"
+        if any(re.search(r"(?<![a-z])" + re.escape(k), low) for k in keys):
             return field
     return ""
 
 
 BLANK = "__blank__"          # a placeholder whose label names no detail: it is removed from the letter
+KEEP = "keep|"               # "keep|<label>|<field>": a blank line after a label; the label stays, the blank gets the value
+
+# a label followed by a blank line to write on: "Date: ________", "Name of the candidate ..........", "Salary: …"
+_BLANK_LINE = re.compile(r"([A-Za-z][A-Za-z0-9 .'/&()\-]{1,48}?)\s*[:\-–]?\s*(_{3,}|\.{6,}|…{2,})")
+# lines that are for the candidate's own hand (signing, accepting): their blanks are left to write on
+_HAND = re.compile(r"\b(sign|signature|signed|accept|acceptance|witness|place)\b", re.I)
+
+
+def keep_field(key: str) -> tuple[str, str]:
+    """(label, field) of a "keep|label|field" key; ("", key) for any other key."""
+    if isinstance(key, str) and key.startswith(KEEP):
+        _k, label, field = key.split("|", 2)
+        return label, field
+    return "", key
+
+
+def _blank_lines(text: str):
+    """[(whole "Label: ____" text, label, field)] for each blank line in `text` whose label names a detail."""
+    out = []
+    if not text or _HAND.search(text):
+        return out
+    for m in _BLANK_LINE.finditer(text):
+        label = m.group(1).strip()
+        field = field_for_label(label, text[: m.start()])
+        if field:
+            out.append((m.group(0).strip(), text[m.start(): m.start(2)].rstrip(), field))
+    return out
 
 
 def completed_mappings(mappings: list[dict], texts) -> list[dict]:
@@ -292,6 +321,11 @@ def completed_mappings(mappings: list[dict], texts) -> list[dict]:
             label = next(g for g in m.groups() if g)
             out.append({"text": m.group(0), "field": field_for_label(label, (t or "")[: m.start()]) or BLANK, "auto": True})
             have.add(m.group(0).lower())
+        for whole, label, field in _blank_lines(t or ""):
+            if whole.lower() in have:
+                continue
+            out.append({"text": whole, "field": f"{KEEP}{label}|{field}", "auto": True})
+            have.add(whole.lower())
     return out
 
 
@@ -444,7 +478,8 @@ def apply_mapping(blocks: list, mappings: list[dict]) -> list:
                 if _clean(text) == needle:
                     return None
                 continue
-            text = re.sub(re.escape(needle), "{{" + m["field"] + "}}", text, flags=re.I)
+            label, field = keep_field(m["field"])
+            text = re.sub(re.escape(needle), lambda _m: (label + " " if label else "") + "{{" + field + "}}", text, flags=re.I)
         return text
 
     result = []
@@ -526,20 +561,64 @@ def _visual_lines(layout: dict) -> list:
     return out
 
 
-def _original(t: dict) -> Optional[bytes]:
+def _original(t: dict, key: str = "original_key") -> Optional[bytes]:
     from app.modules.doc_templates import storage
-    if not t.get("original_key"):
+    if not t.get(key):
         return None
     try:
-        return storage.get_store().get(t["original_key"])
+        return storage.get_store().get(t[key])
     except Exception:
-        logger.warning("offer letter template: the original file is missing", exc_info=True)
+        logger.warning("offer letter template: the stored %s file is missing", key, exc_info=True)
         return None
+
+
+def printed_fields(db, organization_id: Optional[int], canonical_id: Optional[str]) -> Optional[list]:
+    """Every detail the organisation's letter prints, in order (None: its letter is not in use for this type). The {{tokens}}
+    of its wording plus, for a letter kept as designed, each detail mapped onto the page (an address spread over several
+    lines included), so the send check sees every value the letter will show."""
+    blocks = blocks_for(db, organization_id, canonical_id)
+    if blocks is None:
+        return None
+    out = list(tokens_in(blocks))
+    active = active_template(db, organization_id)
+    if keeps_design(active):
+        texts = list(_texts(active.get("blocks") or [])) + (
+            [b["text"] for b in _visual_lines(active["layout"])] if active.get("layout") else [])
+        for m in completed_mappings(active.get("mappings") or [], texts):
+            _label, field = keep_field(m.get("field") or "")
+            if field and field not in (REMOVE, BLANK) and field not in out:
+                out.append(field)
+    return out
+
+
+# There is no default offer letter (2026-12-02): an organisation's offer letters are only ever made from the letter it uploaded
+# in Recruitment › Settings. Tests of the letter engine itself turn this off (tests/conftest.py).
+REQUIRE_OWN = os.getenv("HR_OFFER_LETTER_REQUIRE_OWN_TEMPLATE", "1") != "0"
+TEMPLATE_REQUIRED = {"code": "OFFER_LETTER_TEMPLATE_REQUIRED",
+                     "message": "Upload your offer letter in Recruitment › Settings first. Offer letters are only made from "
+                                "your own uploaded letter design.",
+                     "fix": {"label": "Set up your offer letter", "href": "/zoiko-hr/recruitment/settings"}}
+
+
+def required_missing(db, organization_id: Optional[int], canonical_id: Optional[str]) -> bool:
+    """Is this an offer letter the organisation cannot make yet (no uploaded letter in use)?"""
+    return REQUIRE_OWN and canonical_id in LETTER_IDS and active_template(db, organization_id) is None
+
+
+def require_own(db, organization_id: Optional[int], canonical_id: Optional[str]) -> None:
+    """409 OFFER_LETTER_TEMPLATE_REQUIRED unless the organisation's uploaded letter is in use (offer letters only)."""
+    if required_missing(db, organization_id, canonical_id):
+        raise HTTPException(409, TEMPLATE_REQUIRED)
+
+
+def keeps_design(t: Optional[dict]) -> bool:
+    """Is this template one whose own page design every letter must carry? Every uploaded letter is (2026-12-02)."""
+    return bool(t) and (t.get("mode") == "keep_design" or bool(t.get("original_key")))
 
 
 def _render_kept(t: dict, value_of, title: str) -> Optional[tuple]:
-    """(PDF, HTML) of a design-keeping template with its details filled by value_of, or None (then its wording is used)."""
-    if t.get("mode") != "keep_design":
+    """(PDF, HTML) of the uploaded letter on its own design with its details filled by value_of, or None (not drawable)."""
+    if not keeps_design(t):
         return None
     data = _original(t)
     if data is None:
@@ -549,12 +628,26 @@ def _render_kept(t: dict, value_of, title: str) -> Optional[tuple]:
     mappings = completed_mappings(t.get("mappings") or [], texts)
 
     def fill(key):
-        return "" if key == BLANK else (value_of(key) or "")
-    if t.get("kind") == "docx":                       # the Word file itself is filled and converted
-        return O.render_word(data, mappings, fill, title=title)
-    if not t.get("layout"):
+        if key == BLANK:
+            return ""
+        label, field = keep_field(key)
+        value = value_of(field) or ""
+        return f"{label} {value}".strip() if label else value
+    if t.get("kind") == "docx":
+        made = None
+        try:                                          # the Word file itself, filled and converted (best fidelity)
+            made = O.render_word(data, mappings, fill, title=title)
+        except Exception:
+            logger.warning("offer letter template: the Word file could not be filled and converted", exc_info=True)
+        if made is None and t.get("pdf_layout"):      # no converter here (or it failed): its PDF copy made at upload
+            pdf = _original(t, "pdf_key")
+            if pdf is not None:
+                made = O.render("pdf", pdf, t["pdf_layout"], mappings, fill, title=title)
+        return made
+    layout = t.get("layout") or (_layout_of(t.get("kind"), data) if t.get("kind") in KEEP_DESIGN_KINDS else None)
+    if not layout:
         return None
-    return O.render(t.get("kind"), data, t["layout"], mappings, fill, title=title)
+    return O.render(t.get("kind"), data, layout, mappings, fill, title=title)
 
 
 def render_active(db, organization_id: Optional[int], canonical_id: Optional[str], value_of, title: str = "Offer letter"):
@@ -631,15 +724,29 @@ def upload(db, actor, data: bytes, filename: str) -> dict:
         logger.warning("offer letter sample of org %s was not stored", actor.organization_id, exc_info=True)
     from app.modules.doc_templates import content
     state = _load(db, actor.organization_id)
-    layout = _layout_of(kind, data) if kind in KEEP_DESIGN_KINDS and key else None
-    mode = "keep_design" if layout and any(p.get("words") for p in layout["pages"]) else "wording"
-    if kind == "docx" and key:
+    # Only the uploaded letter's own design is ever used (2026-12-02): a file whose design cannot be kept is refused here
+    # with the reason, instead of becoming its wording on the standard letterhead.
+    if not key:
+        raise HTTPException(503, "Your letter could not be stored just now. Please upload it again.")
+    layout = _layout_of(kind, data) if kind in KEEP_DESIGN_KINDS else None
+    pdf_key = pdf_layout = None
+    if kind == "docx":
         from app.modules.hr import offer_letter_overlay as O
-        mode = "keep_design" if O.docx_converter_available() else "wording"
-        if mode == "wording":
-            warnings = warnings + ["This server cannot keep a Word file's own design (LibreOffice is not installed), so "
-                                   "your wording is set on your letterhead. To keep your exact design, save the letter "
-                                   "as a PDF in Word (File › Save As › PDF) and upload that."]
+        as_pdf = None
+        try:
+            as_pdf = O.docx_to_pdf(data) if O.docx_converter_available() else None
+        except Exception:
+            logger.warning("offer letter sample of org %s: the Word file could not be converted", actor.organization_id, exc_info=True)
+        pdf_layout = _layout_of("pdf", as_pdf) if as_pdf else None
+        if not pdf_layout:
+            raise HTTPException(422, "This Word file's design cannot be kept here. Save the letter as a PDF in Word "
+                                     "(File › Save As › PDF) and upload that PDF: it is used exactly as designed.")
+        pdf_key = storage.get_store().put(actor.organization_id, f"offer-letter-sample-{uuid.uuid4().hex[:12]}.pdf",
+                                          as_pdf, encrypt=True)
+    elif not (layout and any(p.get("words") for p in layout["pages"])):
+        raise HTTPException(422, "The text on this letter could not be read, so its details cannot be filled in on its own "
+                                 "design. Upload the letter as a PDF saved from Word or Google Docs (not a scan), or a sharper picture.")
+    mode = "keep_design"
     if mode == "keep_design":
         drop = ("layout", "headings", "letterhead", "header and footer", "images in the file", "columns")
         warnings = [w for w in warnings if not any(d in w for d in drop)] + [
@@ -654,7 +761,7 @@ def upload(db, actor, data: bytes, filename: str) -> dict:
     state["draft"] = {
         "id": uuid.uuid4().hex[:12], "name": re.sub(r"\.[A-Za-z0-9]+$", "", name) or "Offer letter", "filename": name,
         "kind": kind, "original_key": key, "blocks": blocks, "warnings": warnings, "mode": mode, "layout": layout,
-        "mappings": mappings,
+        "pdf_key": pdf_key, "pdf_layout": pdf_layout, "mappings": mappings,
         "uploaded_at": datetime.utcnow().isoformat(timespec="seconds"), "uploaded_by": actor.id,
         "uploaded_by_name": content._name(actor),
     }
@@ -704,6 +811,8 @@ def preview_html(db, actor, which: str = "draft") -> str:
     kept = _render_kept(t, value_of, t.get("name") or "Offer letter")
     if kept is not None:
         return kept[1]
+    if keeps_design(t):
+        raise HTTPException(409, "Your letter's design could not be drawn here. Upload it again (a PDF keeps the design best).")
 
     inp = renderer.RenderInput(blocks=blocks, value_of=value_of, raw_values={}, clause_text=lambda k: "", required_clause_keys=[],
                                title=t.get("name") or "Offer letter", visual_profile="offer_letter", brand=_brand(db, actor),
@@ -725,7 +834,8 @@ def activate(db, actor) -> dict:
     from app.modules.doc_templates import content
     checksum = hashlib.sha256(json.dumps(blocks, sort_keys=True).encode()).hexdigest()
     state["active"] = {**{k: draft.get(k) for k in ("id", "name", "filename", "kind", "original_key", "warnings",
-                                                    "uploaded_at", "uploaded_by", "uploaded_by_name", "mode", "layout")},
+                                                    "uploaded_at", "uploaded_by", "uploaded_by_name", "mode", "layout",
+                                                    "pdf_key", "pdf_layout")},
                        "blocks": blocks, "mappings": draft.get("mappings") or [], "checksum": checksum,
                        "activated_at": datetime.utcnow().isoformat(timespec="seconds"), "activated_by": actor.id,
                        "activated_by_name": content._name(actor)}

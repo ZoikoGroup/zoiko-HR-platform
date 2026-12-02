@@ -356,6 +356,7 @@ LETTER_FIX_LINKS = {
     "template": ("Release the template", "/zoiko-hr/documents/templates"),
     "clauses": ("Write and release the clauses", "/zoiko-hr/documents/clauses"),
     "approval": ("Recruitment settings (Candidates → Privacy settings)", "/zoiko-hr/recruitment/candidates"),
+    "wording": ("Set up your offer letter", "/zoiko-hr/recruitment/settings"),
 }
 
 
@@ -424,9 +425,10 @@ def offer_letter_missing_details(db, actor, offer: RecruitmentOffer, canonical_i
     contract = starter.get("field_contract") or {}
     printed, guarded = _printed_fields(starter.get("blocks") or starter.get("content"))
     from app.modules.hr import offer_letter_template as own_letter
-    own_blocks = own_letter.blocks_for(db, actor.organization_id, canonical_id)
-    if own_blocks is not None:            # the organisation's own letter: every detail it prints is worth filling in
-        toks = own_letter.tokens_in(own_blocks)                     # tables included
+    own_printed = own_letter.printed_fields(db, actor.organization_id, canonical_id)
+    own_blocks = own_printed                 # not None: the organisation's own letter is in use for this type
+    if own_printed is not None:           # the organisation's own letter: every detail it prints is worth filling in
+        toks = own_printed                                          # wording tokens and details mapped onto its design
         printed, guarded = set(toks), set()
         # the organisation's own letter prints each of these in its sentences: none may be left blank when it is sent
         contract = {"required": [k for k in toks if k not in OFFER_SYSTEM_FIELDS], "optional": []}
@@ -553,16 +555,20 @@ def offer_letter_readiness(db, actor, offer: RecruitmentOffer) -> dict:
     step("clauses", "Required clauses", variant is not None and not missing_clauses,
          ("All required clauses are released." if not missing_clauses else "Missing: " + ", ".join(missing_clauses)) if variant
          else ("Will be released automatically from the starter when you generate the letter."
-               if auto_setup_available else "Country-specific clause placeholders are shown in the preview; clauses are not legally released." if draft_preview_available
+               if auto_setup_available else "Country-specific clauses without released wording are left out of the preview; clauses are not legally released." if draft_preview_available
                else "Checked once the template is released."),
          automatic=auto_setup_available and (variant is None or bool(missing_clauses)),
          preview_only=draft_preview_available and (variant is None or bool(missing_clauses)) and not auto_setup_available)
 
     from app.modules.hr import offer_letter_template as own_letter
     own = own_letter.active_template(db, org) if cid in own_letter.LETTER_IDS else None
-    step("wording", "Offer letter wording", True,
-         f"Your organization's own letter “{own.get('name') or own.get('filename')}” is used, filled from this offer."
-         if own else "The standard offer letter is used. Set up your own in Recruitment › Settings.")
+    if own_letter.required_missing(db, org, cid):
+        step("wording", "Your offer letter", False,
+             "Upload your offer letter in Recruitment › Settings first: offer letters are only made from your own letter design.")
+    else:
+        step("wording", "Offer letter wording", True,
+             f"Your organization's own letter “{own.get('name') or own.get('filename')}” is used, filled from this offer."
+             if own else "The standard offer letter is used. Set up your own in Recruitment › Settings.")
     waived = offer_letters_without_approval(db, org)
     if waived:
         pending_auto_approval = offer.status != OfferStatus.APPROVED and not offer.issued_at
@@ -622,6 +628,8 @@ def generate_unreviewed_offer_draft(db, actor, offer: RecruitmentOffer, canonica
     required clause or required offer field has no starter value.
     """
     from datetime import timedelta
+    from app.modules.hr import offer_letter_template as own_letter
+    own_letter.require_own(db, actor.organization_id, canonical_id)
     from types import SimpleNamespace
     from app.modules.doc_templates import fields, renderer, service as doc_service, starters, state
     from app.modules.doc_templates.models import GeneratedDocument, TemplateDefinition
@@ -692,9 +700,7 @@ def generate_unreviewed_offer_draft(db, actor, offer: RecruitmentOffer, canonica
         elif key in mandatory and sendable:
             raise HTTPException(409, {"code": "OFFER_STARTER_CLAUSE_MISSING",
                                       "message": f"The selected offer template has no ready starter text for required clause '{key}'."})
-        elif key in mandatory:
-            clauses[key] = SimpleNamespace(text=f"[Unreviewed draft placeholder: jurisdiction-specific clause '{key}' is not configured.]")
-        # an optional clause with no wording is left out of the letter (never a placeholder)
+        # a clause with no wording (required in a preview-only draft, or optional) is left out: never a placeholder
     if sendable:
         missing = fields.required_missing(ctx, list((starter.get("field_contract") or {}).get("required") or []))
         if missing:
@@ -702,6 +708,7 @@ def generate_unreviewed_offer_draft(db, actor, offer: RecruitmentOffer, canonica
                                       "message": "The offer letter cannot be sent yet. Fill in: "
                                                  + ", ".join(fields.REGISTRY[k].label if k in fields.REGISTRY else k for k in missing) + ".",
                                       "missing": missing})
+    mandatory = [k for k in mandatory if k in clauses]
     inp = doc_service.build_input(ctx, blocks=own_blocks if own_blocks is not None else (starter.get("content") or []), clauses=clauses,
                                   required_clause_keys=mandatory, number=number, title=definition.title,
                                   sensitivity=definition.sensitivity, letterhead_info=doc_service.letterhead(entity, actor.organization),
@@ -877,6 +884,16 @@ def _uses_current_wording(db, offer: RecruitmentOffer, doc: GeneratedDocument) -
     return _template_checksum_of(db, doc) == (active.get("checksum") if active else None)
 
 
+def _is_current_design(db, offer: RecruitmentOffer, doc: GeneratedDocument) -> bool:
+    """Is this letter in the design the organisation uses now? With its own uploaded letter active, only a letter drawn on
+    that design is (a letter on the standard letterhead is outdated); otherwise the branded letterhead and current wording."""
+    from app.modules.hr import offer_letter_template as own_letter
+    active = own_letter.active_template(db, offer.organization_id) if doc.canonical_id in own_letter.LETTER_IDS else None
+    if own_letter.keeps_design(active):
+        return _uses_current_wording(db, offer, doc) and not _on_letterhead(db, doc)
+    return _on_letterhead(db, doc) and _uses_current_wording(db, offer, doc)
+
+
 def _on_letterhead(db, doc: GeneratedDocument) -> bool:
     """Was this letter rendered on the organisation's branded letterhead? (Unreadable files count as yes: never churn.)"""
     from app.modules.doc_templates import letterhead_design
@@ -915,7 +932,7 @@ def refresh_outdated_letter(db, actor, offer: RecruitmentOffer) -> Optional[Gene
     current = _letter(db, offer)
     if (current is None or current.status not in OFFER_IN_PROGRESS or offer.issued_at
             or current.canonical_id not in OFFER_LETTERS
-            or (_on_letterhead(db, current) and _uses_current_wording(db, offer, current))
+            or _is_current_design(db, offer, current)
             or not _can_remake(db, actor, offer, current)):
         return current
     kind, cid = current.release_mode, current.canonical_id
@@ -1537,13 +1554,15 @@ def offer_letter_draft_preview(offer_id: int, db: Session = Depends(get_db), use
     """Render an unissued starter preview for the supported countries without activating a legal pack.
 
     This is an ephemeral preview only: it creates no document, approval, or signature record, and cannot be issued.
-    Jurisdiction clauses without released text are rendered as explicit placeholders.
+    Jurisdiction clauses without released text are left out (never shown as placeholders).
     """
     access.require_hr(user)
     offer = _offer(db, user, offer_id)
     cid, blocked = select_offer_template(offer)
     if blocked or not cid or not offer.candidate_id:
         raise HTTPException(409, blocked or "Link the offer to a candidate before previewing the letter.")
+    from app.modules.hr import offer_letter_template as own_letter
+    own_letter.require_own(db, user.organization_id, cid)
     country = (offer.work_country or "").upper()
     if country not in DRAFT_PREVIEW_COUNTRIES:
         raise HTTPException(409, {"code": "DRAFT_PREVIEW_UNAVAILABLE", "message": f"Starter previews are available for {', '.join(sorted(DRAFT_PREVIEW_COUNTRIES))}."})
@@ -1585,8 +1604,8 @@ def offer_letter_draft_preview(offer_id: int, db: Session = Depends(get_db), use
                        if (found := preflight.find_clause(db, user.organization_id, key, pack.id, "en", date.today()))), None)
         if clause is not None:
             clauses[key] = clause
-        elif key in required:
-            clauses[key] = type("DraftClause", (), {"text": f"[Draft placeholder: jurisdiction-specific clause '{key}' has not been configured.]"})()
+        # a clause with no wording is left out of the preview: never a placeholder
+    required = [k for k in required if k in clauses]
     inp = service.build_input(
         ctx, blocks=own_blocks if own_blocks is not None else (starter.get("content") or []), clauses=clauses, required_clause_keys=required,
         number="DRAFT-PREVIEW", title=ctx.document["title"],
@@ -1594,6 +1613,8 @@ def offer_letter_draft_preview(offer_id: int, db: Session = Depends(get_db), use
         letterhead_info=service.letterhead(entity, user.organization),
         author=getattr(entity, "legal_name", None) or getattr(user.organization, "organization_name", ""))
     kept = own_letter.render_active(db, user.organization_id, cid, inp.value_of, title=ctx.document["title"])
+    if kept is None and cid in own_letter.LETTER_IDS and own_letter.keeps_design(own_letter.active_template(db, user.organization_id)):
+        raise HTTPException(409, {"code": "OFFER_LETTER_DESIGN_UNAVAILABLE", "message": "Your own offer letter design (Recruitment › Settings) could not be applied to this letter, so it was not made on a different design. Upload the sample again (a PDF keeps the design best) and try again."})
     html = kept[1] if kept is not None else renderer.render_html(inp)
     return {"html": html, "preview_only": True, "issuable": False, "jurisdiction": country,
             "jurisdiction_name": country_name(country) or country, "canonical_id": cid,

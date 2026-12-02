@@ -121,16 +121,155 @@ function AccentBar({ show }) {
   );
 }
 
+// ── sections and their pop-out page panel (desktop) ──────────────────────────────────────────────────────────────────
+// On desktop the sidebar lists the main sections; a section's pages open in a panel just outside the sidebar, lined up
+// with the section's row. A container whose children are themselves sections (a product such as Zoiko HR) stays inline.
+const Flyout = createContext(null);
+
+const visibleChildren = (item) => (item.children || []).filter((c) => c.sidebar !== false);
+/** A section whose pages open in the pop-out panel: it holds only pages. (Zoiko HR holds sections: it stays inline.) */
+function isSection(item) {
+  const kids = visibleChildren(item);
+  return kids.length > 0 && kids.every((c) => !c.children);
+}
+function findLabel(item, current) {
+  for (const c of visibleChildren(item)) {
+    if (c.href === current) return c.label;
+    const deeper = c.children ? findLabel(c, current) : null;
+    if (deeper) return deeper;
+  }
+  return null;
+}
+function countPages(item) {
+  return visibleChildren(item).reduce((n, c) => n + (c.children ? countPages(c) : 1), 0);
+}
+
+function SectionRow({ item, depth }) {
+  const current = useContext(CurrentHref);
+  const fly = useContext(Flyout);
+  const ref = useRef(null);
+  const active = containsCurrent(item, current);
+  const isOpen = fly.openKey === item.label;
+  const here = active ? findLabel(item, current) : null;
+  const open = (focusFirst = false) => fly.open(item, ref.current?.getBoundingClientRect(), focusFirst);
+  return (
+    <button ref={ref} type="button" aria-haspopup="menu" aria-expanded={isOpen} data-current={active ? "" : undefined}
+      onMouseEnter={() => fly.hover(() => open())} onMouseLeave={fly.leave}
+      onClick={() => (isOpen ? fly.close() : open())}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowRight" || e.key === "Enter" || e.key === " ") { e.preventDefault(); open(true); }
+        if (e.key === "Escape" || e.key === "ArrowLeft") fly.close();
+      }}
+      className={`${rowClass(false, depth)} ${isOpen ? "!translate-x-0 bg-white/[0.09] text-white ring-1 ring-inset ring-white/10" : ""}`}>
+      {depth === 0 && <AccentBar show={active} />}
+      {depth > 0 && (
+        <span aria-hidden="true" className={`absolute ${depth === 1 ? "-left-[13.5px]" : "-left-[11.5px]"} top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full transition-colors ${active ? "bg-[var(--zhr-accent-to)] shadow-[0_0_8px_var(--zhr-accent-glow)]" : "bg-white/15 group-hover:bg-white/40"}`} />
+      )}
+      <IconTile icon={item.icon} active={active || isOpen} depth={depth} />
+      <span className="min-w-0 flex-1">
+        <span className={`block truncate ${active ? "text-white" : ""}`}>{item.label}</span>
+        {here ? <span className="block truncate text-[11px] font-normal text-blue-200/80">{here}</span> : null}
+      </span>
+      <ChevronRight aria-hidden="true" className={`h-4 w-4 shrink-0 transition-all duration-200 ${isOpen ? "translate-x-0.5 text-white" : "text-slate-500 group-hover:translate-x-0.5 group-hover:text-slate-200"}`} />
+    </button>
+  );
+}
+
+function SectionFlyout({ state, asideRef, onEnter, onLeave, onClose }) {
+  const current = useContext(CurrentHref);
+  const panelRef = useRef(null);
+  const [pos, setPos] = useState(null);
+  const item = state?.item;
+
+  // lined up with the section's row, kept inside the window, its pointer at the row's middle
+  useLayoutEffect(() => {
+    if (!state) { setPos(null); return; }
+    const aside = asideRef.current?.getBoundingClientRect();
+    const h = panelRef.current?.offsetHeight || 0;
+    const rowMid = (state.rect?.top ?? 0) + (state.rect?.height ?? 0) / 2;
+    const top = Math.max(12, Math.min(rowMid - 34, window.innerHeight - h - 12));
+    setPos({ left: (aside?.right ?? 288) + 12, top, arrow: Math.max(18, Math.min(rowMid - top, h - 18)) });
+  }, [state, asideRef]);
+
+  useEffect(() => {
+    if (state?.focusFirst) panelRef.current?.querySelector("a")?.focus();
+  }, [state]);
+
+  if (!item) return null;
+  const rows = flatten(item.children);
+  const pages = countPages(item);
+  return (
+    <div ref={panelRef} role="menu" aria-label={`${item.label} pages`} onMouseEnter={onEnter} onMouseLeave={onLeave}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" || e.key === "ArrowLeft") { e.preventDefault(); onClose(true); }
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          const links = [...(panelRef.current?.querySelectorAll("a") || [])];
+          const i = links.indexOf(document.activeElement);
+          links[(i + (e.key === "ArrowDown" ? 1 : -1) + links.length) % links.length]?.focus();
+        }
+      }}
+      style={{ left: pos?.left ?? -9999, top: pos?.top ?? 0, maxHeight: "calc(100vh - 24px)" }}
+      className={`fixed z-[60] flex w-72 flex-col rounded-2xl bg-white shadow-[0_24px_60px_-12px_rgba(10,17,40,0.35),0_0_0_1px_rgba(10,17,40,0.06)] transition-[opacity,transform] duration-150 dark:bg-slate-900 dark:shadow-[0_24px_60px_-12px_rgba(0,0,0,0.7),0_0_0_1px_rgba(255,255,255,0.08)] ${
+        pos ? "translate-x-0 opacity-100" : "-translate-x-1 opacity-0"}`}>
+      {/* the pointer towards the section's row */}
+      <span aria-hidden="true" style={{ top: pos?.arrow ?? 24 }}
+        className="absolute -left-[7px] h-3.5 w-3.5 -translate-y-1/2 rotate-45 rounded-[3px] bg-white shadow-[-2px_2px_3px_rgba(10,17,40,0.06)] dark:bg-slate-900" />
+      <div className="relative overflow-hidden rounded-t-2xl bg-gradient-to-br from-[var(--zhr-band-from)] via-[var(--zhr-band-via)] to-[var(--zhr-band-to)] px-4 py-3.5 text-white">
+        <span aria-hidden="true" className="pointer-events-none absolute -right-6 -top-8 h-24 w-24 rounded-full bg-white/10 blur-xl" />
+        <div className="relative flex items-center gap-3">
+          {item.icon ? (
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/15 ring-1 ring-inset ring-white/20">
+              <item.icon className="h-[18px] w-[18px]" aria-hidden="true" />
+            </span>
+          ) : null}
+          <div className="min-w-0">
+            <p className="truncate text-sm font-bold">{item.label}</p>
+            <p className="text-[11px] text-white/70">{pages} page{pages === 1 ? "" : "s"}</p>
+          </div>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-2 [scrollbar-width:thin]">
+        {rows.map((r, i) => r.heading ? (
+          <p key={`h-${r.heading}-${i}`} className="px-2.5 pb-1 pt-3 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400 first:pt-1">{r.heading}</p>
+        ) : (
+          <NavLink key={`${r.href}-${i}`} to={r.href ?? "/"} {...prefetchProps(r.href)} end role="menuitem"
+            onClick={() => onClose(false)}
+            className={`group/item relative flex items-center gap-3 rounded-xl px-2.5 py-2 text-[13.5px] outline-none transition-all duration-150 focus-visible:ring-2 focus-visible:ring-blue-400/60 ${
+              current === r.href
+                ? "bg-blue-50 font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-200"
+                : "text-slate-700 hover:translate-x-0.5 hover:bg-slate-50 hover:text-slate-950 dark:text-slate-200 dark:hover:bg-white/[0.06] dark:hover:text-white"}`}>
+            {current === r.href && <span aria-hidden="true" className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-blue-600" />}
+            <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg transition-colors ${
+              current === r.href ? "bg-blue-600 text-white shadow-md shadow-blue-600/25"
+                : "bg-slate-100 text-slate-500 group-hover/item:bg-blue-100 group-hover/item:text-blue-700 dark:bg-white/[0.06] dark:text-slate-300"}`}>
+              {r.icon ? <r.icon className="h-4 w-4" aria-hidden="true" /> : <span className="text-[10px] font-bold">{r.label.slice(0, 2)}</span>}
+            </span>
+            <span className="min-w-0 flex-1 truncate">{r.label}</span>
+            {r.badge ? <Badge>{r.badge}</Badge> : (
+              <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 -translate-x-1 text-slate-300 opacity-0 transition-all group-hover/item:translate-x-0 group-hover/item:opacity-100" />
+            )}
+          </NavLink>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function MenuItem({ item, pathname, search, depth = 0 }) {
   const current = useContext(CurrentHref);
+  const fly = useContext(Flyout);
   const hasActiveChild = item.children ? item.children.some((child) => containsCurrent(child, current)) : false;
-  const [expanded, setExpanded] = useState(hasActiveChild);
+  // a product container (its children are sections) starts open, so its sections are always in sight
+  const [expanded, setExpanded] = useState(hasActiveChild || Boolean(fly && item.children && !isSection(item)));
 
   useEffect(() => {
     if (hasActiveChild) setExpanded(true);
   }, [hasActiveChild, pathname]);
 
   if (item.sidebar === false) return null;
+
+  if (item.children && fly && isSection(item)) return <SectionRow item={item} depth={depth} />;
 
   if (item.children) {
     return (
@@ -261,11 +400,53 @@ export default function Sidebar({ open, onClose }) {
   const [hover, setHover] = useState(null);
   const leaveTimer = useRef(null);
   const searchRef = useRef(null);
+  const asideRef = useRef(null);
+  const [section, setSection] = useState(null);         // the section whose pages are shown in the pop-out panel
+  const sectionTimer = useRef(null);
+  const sectionRowRef = useRef(null);
 
   // the rail only exists on desktop; the phone/tablet drawer is always full width
   const rail = collapsed && !open;
+  // on desktop (not the phone drawer, not the icon rail) a section's pages open beside the sidebar
+  const flyouts = !open && !rail;
 
-  useEffect(() => { setSearchQuery(""); setHover(null); }, [pathname]);
+  useEffect(() => { setSearchQuery(""); setHover(null); setSection(null); }, [pathname]);
+
+  const flyout = useMemo(() => ({
+    openKey: section?.item?.label || null,
+    open(item, rect, focusFirst = false) {
+      clearTimeout(sectionTimer.current);
+      sectionRowRef.current = document.activeElement;
+      setSection({ item, rect, focusFirst });
+    },
+    // a short pause before opening on hover, so passing over rows on the way somewhere doesn't flash panels
+    hover(fn) { clearTimeout(sectionTimer.current); sectionTimer.current = setTimeout(fn, section ? 60 : 120); },
+    leave() { clearTimeout(sectionTimer.current); sectionTimer.current = setTimeout(() => setSection(null), 220); },
+    close() { clearTimeout(sectionTimer.current); setSection(null); },
+  }), [section]);
+
+  // the panel closes on Escape, a click elsewhere, or when the menu scrolls (it would no longer line up)
+  useEffect(() => {
+    if (!section) return undefined;
+    const onKey = (e) => { if (e.key === "Escape") setSection(null); };
+    const onDown = (e) => {
+      if (asideRef.current?.contains(e.target) || e.target.closest?.('[role="menu"]')) return;
+      setSection(null);
+    };
+    const nav = navRef.current;
+    const onScroll = () => setSection(null);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("resize", onScroll);
+    nav?.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("resize", onScroll);
+      nav?.removeEventListener("scroll", onScroll);
+    };
+  }, [section]);
+  useEffect(() => { if (!flyouts) setSection(null); }, [flyouts]);
 
   // before paint, so a remembered icon rail doesn't flash the wide layout first
   useLayoutEffect(() => {
@@ -335,6 +516,7 @@ export default function Sidebar({ open, onClose }) {
       <div data-sidebar-backdrop="" aria-hidden={!open} className={`fixed inset-0 z-30 bg-slate-950/50 backdrop-blur-[2px] transition-opacity lg:hidden ${open ? "opacity-100" : "pointer-events-none opacity-0"}`} onClick={onClose} />
 
       <aside
+        ref={asideRef}
         aria-label="Main navigation"
         // Closed on a phone/tablet: off-canvas and invisible, so its links are not reachable with Tab while it cannot be
         // seen. Docked from lg up, full width or as an icon rail.
@@ -455,9 +637,11 @@ export default function Sidebar({ open, onClose }) {
                     <div className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${isFolded ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"}`}>
                       <div className="overflow-hidden">
                         <div className="space-y-0.5 pl-3" inert={isFolded}>
-                          {section.items.map((item) => (
-                            <MenuItem key={item.label} item={item} pathname={pathname} search={search} />
-                          ))}
+                          <Flyout.Provider value={flyouts ? flyout : null}>
+                            {section.items.map((item) => (
+                              <MenuItem key={item.label} item={item} pathname={pathname} search={search} />
+                            ))}
+                          </Flyout.Provider>
                         </div>
                       </div>
                     </div>
@@ -490,6 +674,14 @@ export default function Sidebar({ open, onClose }) {
       </aside>
 
       {rail && <RailFlyout hover={hover} onEnter={cancelLeave} onLeave={scheduleLeave} />}
+      {flyouts && (
+        <SectionFlyout state={section} asideRef={asideRef}
+          onEnter={() => clearTimeout(sectionTimer.current)} onLeave={flyout.leave}
+          onClose={(refocus) => {
+            setSection(null);
+            if (refocus) sectionRowRef.current?.focus?.();
+          }} />
+      )}
     </CurrentHref.Provider>
   );
 }
