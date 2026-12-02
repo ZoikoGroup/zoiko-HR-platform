@@ -293,9 +293,10 @@ class PublicAskResponse(BaseModel):
 # ── Operational controls ──────────────────────────────────────────────────────
 
 class OperationalControlUpdate(BaseModel):
-    # every switch the controls page lists (the AI and action switches, the voice switch and the two voice modes)
+    # every switch the controls page lists (AI and action switches, voice switch and the two voice modes, D9 drafting)
     control_type: Literal["generation_kill_switch", "action_kill_switch", "voice_kill_switch",
-                          "voice_input_enabled", "voice_playback_enabled"]
+                          "voice_input_enabled", "voice_playback_enabled",
+                          "drafting_enabled", "drafting_kill_switch"]
     is_enabled: bool
 
 

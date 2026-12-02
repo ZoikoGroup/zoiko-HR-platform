@@ -207,6 +207,12 @@ class Settings(BaseSettings):
     COPILOT_ALERT_FALLBACK_RATE_PCT: float = Field(default=10.0, validation_alias="HR_COPILOT_ALERT_FALLBACK_RATE_PCT")
     COPILOT_ALERT_PROVIDER_ERRORS: int = Field(default=5, validation_alias="HR_COPILOT_ALERT_PROVIDER_ERRORS")
     COPILOT_ALERT_DAILY_SPEND_USD: float = Field(default=5.0, validation_alias="HR_COPILOT_ALERT_DAILY_SPEND_USD")
+    # D9 controlled drafting: released in this environment at all (then each organization still turns it on). Default off.
+    COPILOT_DRAFTING_RELEASED: bool = Field(default=False, validation_alias="HR_COPILOT_DRAFTING_RELEASED")
+    # D9 pilot limits (IMP-12): drafts being generated at once, per person and per organization; days a draft stays open
+    COPILOT_DRAFT_CONCURRENT_PER_USER: int = Field(default=1, validation_alias="HR_COPILOT_DRAFT_CONCURRENT_PER_USER")
+    COPILOT_DRAFT_CONCURRENT_PER_ORG: int = Field(default=5, validation_alias="HR_COPILOT_DRAFT_CONCURRENT_PER_ORG")
+    COPILOT_DRAFT_EXPIRY_DAYS: int = Field(default=30, validation_alias="HR_COPILOT_DRAFT_EXPIRY_DAYS")
 
     # ── Real e-mail addresses only (app/core/email_quality.py, employee/service verification) ─────────
     # EMAIL_REAL_ONLY refuses placeholder and disposable addresses wherever an account or contact address is entered.
