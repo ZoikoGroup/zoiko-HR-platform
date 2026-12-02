@@ -17,10 +17,11 @@ export default function VoiceConsentPanel({ mode, notice, onAgree, onDecline, sa
           <X className="h-4 w-4" />
         </button>
       </div>
-      <div className="mb-3 space-y-2 text-[var(--zhr-text-secondary)]">
+      {/* The text scrolls inside the box, so the buttons stay in view in the small chat panel */}
+      <div tabIndex={0} aria-label="Voice notice" className="mb-3 max-h-[30vh] space-y-2 overflow-y-auto pr-1 text-[var(--zhr-text-secondary)]">
         {notice.paragraphs.map((p) => <p key={p.slice(0, 40)}>{p}</p>)}
+        <p className="text-[12px] text-[var(--zhr-text-muted)]">You can turn voice off again from the assistant menu (⋯).</p>
       </div>
-      <p className="mb-3 text-[12px] text-[var(--zhr-text-muted)]">You can turn voice off again from the assistant menu (⋯).</p>
       <div className="flex gap-2">
         <button
           type="button"
