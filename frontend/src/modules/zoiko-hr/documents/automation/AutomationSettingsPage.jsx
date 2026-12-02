@@ -16,10 +16,10 @@ export default function AutomationSettingsPage() {
     <OrganizationDocumentsLayout title="Documents Automation" subtitle="Rules that act on document events, their run history, notification wording and retention.">
       <div className="space-y-5">
         <DocsBreadcrumb items={[{ label: "Documents", to: "/zoiko-hr/documents" }, { label: "Automation" }]} />
-        <div role="tablist" aria-label="Automation" className="inline-flex rounded-lg border border-gray-200 bg-white p-1">
+        <div role="tablist" aria-label="Automation" className="inline-flex max-w-full overflow-x-auto rounded-lg border border-gray-200 bg-white p-1 [scrollbar-width:none]">
           {TABS.map(([v, l]) => (
             <button key={v} type="button" role="tab" aria-selected={tab === v} onClick={() => setTab(v)}
-              className={`rounded-md px-3 py-1.5 text-xs font-semibold ${tab === v ? "bg-blue-600 text-white" : "text-slate-600"}`}>{l}</button>
+              className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold ${tab === v ? "bg-blue-600 text-white" : "text-slate-600"}`}>{l}</button>
           ))}
         </div>
         {tab === "rules" && <RulesTab />}
