@@ -183,3 +183,10 @@ def test_no_audio_field_exists_anywhere():
     for table in Base.metadata.tables.values():
         for col in table.columns:
             assert "audio" not in col.name and "recording" not in col.name, f"{table.name}.{col.name}"
+
+
+@pytest.mark.parametrize("control_type", [ct.value for ct in ControlType])
+def test_every_switch_on_the_controls_page_can_be_changed(control_type):
+    """The controls page lists every ControlType; the update must accept each one (the voice switches were refused)."""
+    from app.modules.assistant.schemas import OperationalControlUpdate
+    assert OperationalControlUpdate(control_type=control_type, is_enabled=True).control_type == control_type

@@ -293,7 +293,9 @@ class PublicAskResponse(BaseModel):
 # ── Operational controls ──────────────────────────────────────────────────────
 
 class OperationalControlUpdate(BaseModel):
-    control_type: str = Field(..., pattern="^(generation_kill_switch|action_kill_switch)$")
+    # every switch the controls page lists (the AI and action switches, the voice switch and the two voice modes)
+    control_type: Literal["generation_kill_switch", "action_kill_switch", "voice_kill_switch",
+                          "voice_input_enabled", "voice_playback_enabled"]
     is_enabled: bool
 
 
