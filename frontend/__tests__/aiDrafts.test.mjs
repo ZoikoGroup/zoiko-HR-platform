@@ -31,13 +31,13 @@ const draft = (over = {}) => ({
   preview_html: `<article>${LABEL}</article>`, ...over,
 });
 
-async function renderPage(t, { caps, drafts = [], one, me = { id: 1 } }) {
-  const calls = { decide: [], handoff: [] };
+async function renderPage(t, { caps, drafts = [], one, me = { id: 1 }, url = "/" }) {
+  const calls = { decide: [], handoff: [], get: [] };
   t.mock.module("../src/service/copilotDraftsService.js", {
     exports: {
       getDraftingCapabilities: async () => caps,
       listDrafts: async () => drafts,
-      getDraft: async () => one,
+      getDraft: async (id) => { calls.get.push(id); return one; },
       getDraftRevisions: async () => [],
       createDraft: async () => one,
       editDraft: async () => one,
@@ -52,7 +52,7 @@ async function renderPage(t, { caps, drafts = [], one, me = { id: 1 } }) {
   });
   t.mock.module("../src/context/AuthContext.jsx", { exports: { useAuth: () => ({ user: me }) } });
   const mod = await import(`../src/modules/zoiko-hr/documents/generated/AiDraftsPage.jsx?t=${Date.now()}-${Math.random()}`);
-  render(React.createElement(MemoryRouter, null, React.createElement(mod.default)));
+  render(React.createElement(MemoryRouter, { initialEntries: [url] }, React.createElement(mod.default)));
   await waitForCondition(() => screen.queryByText("Loading…") === null);
   return calls;
 }
@@ -110,4 +110,12 @@ test("an engine reason for a disabled handoff is explained, never 'Something wen
   assert.match(handoffReasonText("NO_ACTIVE_VARIANT"), /not released for this employee's country/);
   assert.match(handoffReasonText("NO_TEMPLATE_FOR_TYPE"), /no document template for this type/);
   assert.match(handoffReasonText("SOMETHING_NEW"), /\(SOMETHING_NEW\)/);
+});
+
+test("a link from the Copilot chat (?draft=5) opens that draft", async (t) => {
+  const d = draft();
+  const calls = await renderPage(t, { caps: ON, drafts: [d], one: d, me: { id: 1 }, url: "/zoiko-hr/documents/ai-drafts?draft=5" });
+  await waitForCondition(() => screen.queryByRole("note") !== null);
+  assert.deepEqual(calls.get, [5]);
+  cleanup();
 });

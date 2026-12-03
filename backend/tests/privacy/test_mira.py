@@ -32,7 +32,8 @@ def test_D06_every_intent_the_assistant_can_route_has_a_registered_tool_or_calls
     for text, expected in PROMPTS.items():
         intent = orch.classify_intent(text)
         assert intent == expected, (text, intent)
-        assert intent in reg.NO_DATA_INTENTS or reg.tool_for(intent) is not None, intent
+        # draft_request authorizes itself with the drafting policy on every call (tests/test_copilot_chat_drafting.py)
+        assert intent in reg.NO_DATA_INTENTS or intent in reg.DELEGATED_INTENTS or reg.tool_for(intent) is not None, intent
     assert reg.authorize_intent(EMP, "an_unregistered_intent", organization_id=1).reason_code == p.UNKNOWN_RESOURCE, "unknown tools fail closed"
 
 

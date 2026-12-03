@@ -94,6 +94,7 @@ class NextAction(BaseModel):
     type: str
     label: str
     workflow_id: Optional[int] = None
+    route: Optional[str] = None          # an in-app path set by the server (e.g. "Open in AI Drafts"), never from model text
 
 
 class TurnResponse(BaseModel):

@@ -2,7 +2,7 @@
 // The Copilot never issues, sends or signs: an approved draft is handed to Generated documents, which keeps its own steps.
 // Every view carries the label "AI-ASSISTED DRAFT — NOT APPROVED FOR ISSUE".
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, FilePlus2, History, RefreshCw, Send, ShieldAlert, XCircle } from "lucide-react";
 import HRPage from "../../../../components/HRPage";
 import SandboxedHtmlPreview from "../../../../components/documents/SandboxedHtmlPreview";
@@ -289,6 +289,13 @@ export default function AiDraftsPage() {
   const open = async (id) => {
     try { setSelected(await getDraft(id)); } catch (err) { show(draftErrorText(err), "error"); }
   };
+  // "Open in AI Drafts" from the Copilot chat links here with ?draft=<id>: open that draft once drafting is known to be on
+  const [params] = useSearchParams();
+  const linked = Number(params.get("draft")) || null;
+  useEffect(() => {
+    if (caps?.enabled && linked) open(linked);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [caps?.enabled, linked]);
   const changed = (d) => {
     setSelected(d);
     setDrafts((list) => [d, ...list.filter((x) => x.id !== d.id)]);
