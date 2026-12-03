@@ -1104,9 +1104,16 @@ def update_my_profile(
         for err in exc.errors():
             problems.setdefault(str(err["loc"][-1]), str(err["msg"]).removeprefix("Value error, "))
         field_rules.raise_if_errors(problems)
-    return service.update_employee(
+    # BUG-33: admins and HR admins hear about a change to the employee's emergency contacts
+    contacts_sent = "emergency_contacts" in data.model_fields_set
+    before = list(current_user.emergency_contacts or []) if contacts_sent else None
+    saved = service.update_employee(
         db, current_user.id, update, current_user.organization_id, actor=current_user, extra_errors=problems,
     )
+    if contacts_sent:
+        from app.modules.employee.contact_change_notice import notify_admins
+        notify_admins(db, saved, before, list(saved.emergency_contacts or []))
+    return saved
 
 
 @employee_router.post(

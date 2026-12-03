@@ -132,6 +132,8 @@ def slots(layout: dict, mappings: list[dict], *, line_size: str = "max") -> list
             for run in _find(words, m["text"]):
                 if claimed & set(run):
                     continue
+                if str(m.get("field") or "").startswith("keep|") and _on_hand_line(words, by_line, run):
+                    continue                             # "Date: ____" beside a signature is the signer's own to fill
                 claimed |= set(run)
                 lines = []
                 for key in dict.fromkeys(words[i]["line"] for i in run):
@@ -154,6 +156,13 @@ def slots(layout: dict, mappings: list[dict], *, line_size: str = "max") -> list
                             # a value that took several lines keeps about the same shape; one line may run to the margin
                             "right": right if len(lines) == 1 else min(right, lines[0]["x0"] + widest * 1.15)})
     return out
+
+
+def _on_hand_line(words: list, by_line: dict, run: list) -> bool:
+    """Is this run on a line meant for the person's own hand (a signature or acceptance line)?"""
+    from app.modules.hr.offer_letter_template import _HAND
+    line = " ".join(words[i]["t"] for i in by_line[words[run[0]]["line"]])
+    return bool(_HAND.search(line))
 
 
 # ── drawing ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -299,23 +308,24 @@ def render_pdf_template(data: bytes, layout: dict, mappings: list[dict], value_o
             value = value_of(slot["field"]) or ""
             if _same(value, slot["sample"]):
                 continue
-            colour = (0.12, 0.12, 0.12)
-            try:                                                  # the detail's own text colour
+            colour, own_size = (0.12, 0.12, 0.12), None
+            try:                                                  # the detail's own text colour and font size
                 for b in page.get_text("dict", clip=fitz.Rect(*[slot["lines"][0][k] for k in ("x0", "y0", "x1", "y1")]))["blocks"]:
                     for line in b.get("lines", []):
                         for span in line.get("spans", []):
                             c = span.get("color", 0)
                             colour = ((c >> 16 & 255) / 255, (c >> 8 & 255) / 255, (c & 255) / 255)
+                            own_size = span.get("size") or None
                             raise StopIteration
             except StopIteration:
                 pass
             for ln in slot["lines"]:
                 page.add_redact_annot(fitz.Rect(ln["x0"] - 0.5, ln["y0"], ln["x1"] + 0.5, ln["y1"]), fill=False)
-            writes.append((slot, value, colour))
+            writes.append((slot, value, colour, own_size))
         page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE)
-        for slot, value, colour in writes:
+        for slot, value, colour, own_size in writes:
             text = _assemble(slot, value)
-            base = median(ln["size"] for ln in slot["lines"]) * 0.86
+            base = own_size or median(ln["size"] for ln in slot["lines"]) * 0.86     # the PDF's own size, when it says
             size, lines = _fit(text, slot, lambda s, z: fitz.get_text_length(s, fontname="helv", fontsize=z), base)
             step = (slot["lines"][1]["y0"] - slot["lines"][0]["y0"]) if len(slot["lines"]) > 1 else size * 1.4
             for i, line in enumerate(lines):
@@ -395,9 +405,9 @@ def _word_exe() -> Optional[str]:
 
 
 def docx_converter_available() -> bool:
-    """Can a Word file be turned into a PDF that keeps its design: LibreOffice (servers) or Microsoft Word (Windows)?"""
-    from app.modules.hr import onboarding_docx_master as M
-    return M.available() or _word_exe() is not None
+    """Can a Word file be turned into a PDF that keeps its design? Always (2026-12-03): LibreOffice or Microsoft Word
+    where installed, else the built-in drawing (app.modules.hr.docx_pdf), so Word letters work on every server."""
+    return True
 
 
 def _word_to_pdf(data: bytes) -> Optional[bytes]:
@@ -434,9 +444,10 @@ def _word_to_pdf(data: bytes) -> Optional[bytes]:
 
 
 def docx_to_pdf(data: bytes) -> Optional[bytes]:
-    from app.modules.hr import onboarding_docx_master as M
+    """The Word file as a PDF that keeps its design: LibreOffice, else Microsoft Word, else the built-in drawing."""
+    from app.modules.hr import docx_pdf, onboarding_docx_master as M
     pdf = M.to_pdf(data) if M.available() else None
-    return pdf or _word_to_pdf(data)
+    return pdf or _word_to_pdf(data) or docx_pdf.to_pdf(data)
 
 
 def _replace_in_paragraph(p, needle: str, value: str) -> bool:
@@ -473,12 +484,16 @@ def render_docx(data: bytes, mappings: list[dict], value_of: Callable[[str], str
     paragraphs = list(M._paragraphs(doc))
     ordered = sorted([m for m in mappings if m.get("field") and m.get("field") != "__remove__" and str(m.get("text") or "").strip()],
                      key=lambda m: len(str(m["text"])), reverse=True)
+    from app.modules.hr.offer_letter_template import _HAND
     for m in ordered:
         needle, value = " ".join(str(m["text"]).split()), value_of(m["field"]) or ""
         if _same(value, needle):
             continue
         hit = False
+        blank_line = str(m["field"]).startswith("keep|")
         for p in paragraphs:
+            if blank_line and _HAND.search(p.text or ""):
+                continue                                 # "Date: ____" beside a signature is the signer's own to fill
             if _replace_in_paragraph(p, needle, value):
                 hit = True
                 _drop_if_bare_label(p, not value)
@@ -498,21 +513,48 @@ def render_docx(data: bytes, mappings: list[dict], value_of: Callable[[str], str
                     if el.getparent() is not None:
                         el.getparent().remove(el)
                 break
-    # whatever placeholder is still there (not confirmed, kept as written, in a header or footer): filled from the detail
-    # its label names, or removed. A letter never prints "[Job Title]".
-    from app.modules.hr.offer_letter_template import PLACEHOLDER, field_for_label
+    _complete_leftovers(doc, value_of)
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def _complete_leftovers(doc, value_of: Callable[[str], str], token_value: Optional[Callable[[str], Optional[str]]] = None) -> None:
+    """Whatever fill-in spot is still in the Word document (not confirmed, kept as written, in a header or footer) is
+    filled from the detail its label names, or removed: a document never prints "[Job Title]", "{{x}}" or a bare
+    "Date: ______". Signing lines ("Signature: ______") are left to write on. `value_of` takes the label's field
+    (offer-letter names, see offer_letter_template.field_for_label); `token_value` a {{token}} left in the file."""
+    from app.modules.hr import onboarding_docx_master as M
+    from app.modules.hr.offer_letter_template import PLACEHOLDER, _blank_lines, field_for_label
+    token = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
     for p in list(M._paragraphs(doc)):
         text = "".join(r.text for r in p.runs) if p.runs else (p.text or "")
-        if not PLACEHOLDER.search(text):
-            continue
         emptied = False
+        if token_value is not None and token.search(text):
+            for m in list(token.finditer(text)):
+                value = token_value(m.group(1).strip()) or ""
+                emptied = emptied or not value
+                _replace_in_paragraph(p, m.group(0), value)
+            text = "".join(r.text for r in p.runs) if p.runs else (p.text or "")
         for m in list(PLACEHOLDER.finditer(text)):
             label = next(g for g in m.groups() if g)
             field = field_for_label(label, text[: m.start()])
             value = (value_of(field) or "") if field else ""
             emptied = emptied or not value
             _replace_in_paragraph(p, m.group(0), value)
+        text = "".join(r.text for r in p.runs) if p.runs else (p.text or "")
+        for whole, label, field in _blank_lines(text):
+            value = value_of(field) or ""
+            emptied = emptied or not value
+            _replace_in_paragraph(p, whole, f"{label} {value}".strip())
         _drop_if_bare_label(p, emptied)
+
+
+def fill_leftovers(data: bytes, value_of: Callable[[str], str], token_value: Optional[Callable[[str], Optional[str]]] = None) -> bytes:
+    """The Word file with every fill-in spot left in it filled or removed (see _complete_leftovers)."""
+    import docx
+    doc = docx.Document(io.BytesIO(data))
+    _complete_leftovers(doc, value_of, token_value)
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()

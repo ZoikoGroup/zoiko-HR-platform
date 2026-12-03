@@ -38,6 +38,7 @@ import {
   leaveTotals,
   attendanceSummary,
   pendingCount,
+  pendingTarget,
   upcomingHolidays,
   inDaysText,
   recentLeaves,
@@ -48,10 +49,15 @@ const ok = (settled) => (settled.status === "fulfilled" ? settled.value : null);
 
 const card = "bg-white dark:bg-[#1e293b] rounded-2xl border border-slate-200 dark:border-[#334155] shadow-sm";
 
-function Kpi({ icon: Icon, tint, label, children, foot }) {
+/** A summary card; with `onOpen` the whole card opens its module page (BUG-23): click, Enter or Space. */
+function Kpi({ icon: Icon, tint, label, children, foot, onOpen, openLabel }) {
   const t = kpiTheme(toneFromClass(tint));
+  const open = onOpen ? {
+    role: "link", tabIndex: 0, "aria-label": openLabel || `Open ${label}`, onClick: onOpen,
+    onKeyDown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } },
+  } : {};
   return (
-    <div className={`${KPI_CARD} ${t.card}`}>
+    <div {...open} className={`${KPI_CARD} ${t.card} ${onOpen ? "cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2" : ""}`}>
       <span aria-hidden="true" className={KPI_GLOW} />
       <div className="relative flex items-start justify-between gap-3">
         <span className={`${KPI_LABEL} ${t.label}`}>{label}</span>
@@ -59,6 +65,11 @@ function Kpi({ icon: Icon, tint, label, children, foot }) {
       </div>
       <div className="relative mt-3">{children}</div>
       {foot ? <div className="relative mt-auto">{foot}</div> : null}
+      {onOpen ? (
+        <span aria-hidden="true" className="relative mt-2 inline-flex items-center gap-1 self-end text-[11px] font-semibold text-slate-500 opacity-0 transition group-hover:opacity-100 dark:text-slate-300">
+          View <ChevronRight className="h-3.5 w-3.5" />
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -250,7 +261,7 @@ export default function EssDashboard() {
         {/* KPI cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
           <Kpi icon={Calendar} tint="bg-blue-50 dark:bg-blue-500/20 text-blue-600 dark:text-blue-300" label="Leave Balance"
-            foot={<Bar pct={leave.pct} tone="blue" />}>
+            foot={<Bar pct={leave.pct} tone="blue" />} onOpen={() => navigate("/employee/leaves")} openLabel="Open my leave">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <span className={KPI_VALUE}>{leave.remaining}</span>
               <span className={`${KPI_HINT} font-semibold`}>{leave.total ? `/ ${leave.total} days available` : "days available"}</span>
@@ -258,7 +269,7 @@ export default function EssDashboard() {
           </Kpi>
 
           <Kpi icon={Clock} tint="bg-emerald-50 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-300" label="Attendance"
-            foot={<Bar pct={att.pct ?? 0} tone="green" />}>
+            foot={<Bar pct={att.pct ?? 0} tone="green" />} onOpen={() => navigate("/employee/ess/attendance")} openLabel="Open my attendance">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <span className={KPI_VALUE}>{att.pct == null ? "-" : `${att.pct}%`}</span>
               <span className={`${KPI_HINT} font-semibold`}>{att.recorded ? `${att.present} of ${att.recorded} days this month` : "No days recorded this month"}</span>
@@ -266,7 +277,9 @@ export default function EssDashboard() {
           </Kpi>
 
           <Kpi icon={AlertCircle} tint="bg-amber-50 dark:bg-amber-500/20 text-amber-600 dark:text-amber-300" label="Pending Requests"
-            foot={<p className={`${KPI_HINT} mt-3`}>Leave, travel and expense requests</p>}>
+            foot={<p className={`${KPI_HINT} mt-3`}>Leave, travel and expense requests</p>}
+            onOpen={() => navigate(pendingTarget({ leaves: data.leaves, ess: data.ess, trips: data.trips, claims: data.claims }))}
+            openLabel="Open my pending requests">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <span className={KPI_VALUE}>{waiting}</span>
               <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${waiting > 0 ? "text-amber-600 bg-amber-50 dark:bg-amber-500/20 dark:text-amber-300" : "text-emerald-600 bg-emerald-50 dark:bg-emerald-500/20 dark:text-emerald-300"}`}>
@@ -276,6 +289,7 @@ export default function EssDashboard() {
           </Kpi>
 
           <Kpi icon={Award} tint="bg-indigo-50 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300" label="Next Holiday"
+            onOpen={() => navigate("/employee/leaves/calendar")} openLabel="Open the holiday and leave calendar"
             foot={next ? <p className={`text-xs font-semibold ${kpiTheme("violet").accent} mt-2`}>{formatDate(next.date)} · {inDaysText(next.inDays)}</p> : null}>
             {next
               ? <span className="font-['Sora',system-ui,sans-serif] text-xl font-bold leading-tight tracking-tight text-slate-900 dark:text-white">{next.name}</span>

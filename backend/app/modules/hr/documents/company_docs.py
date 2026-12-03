@@ -261,8 +261,8 @@ def _on_visibility_changed(db: Session, cat) -> None:
 def delete_category(db: Session, actor, category_id: int, ctx=None) -> None:
     HrDocument, *_ = _doc_models()
     cat = _category(db, actor.organization_id, category_id)
-    if cat.is_system:
-        raise errors.DocError(409, "DOC_SYSTEM_CATEGORY", "Built-in categories can't be deleted.")
+    # BUG-41: built-in categories can be deleted too (an organization may not use "Payslip Templates" at all). Like a
+    # custom one it must be empty first; the row is only deactivated, so the seeder never brings it back.
     if db.query(HrDocument.id).filter(HrDocument.company_category_id == cat.id, HrDocument.is_deleted.is_(False)).first():
         raise errors.DocError(409, "DOC_CATEGORY_NOT_EMPTY", "Move or delete the files in this category first.")
     from app.modules.hr.models import HrDocumentFolder
@@ -270,7 +270,8 @@ def delete_category(db: Session, actor, category_id: int, ctx=None) -> None:
         raise errors.DocError(409, "DOC_CATEGORY_NOT_EMPTY", "Delete the folders in this category first.")
     cat.is_active = False
     audit_service.record(db, org_id=actor.organization_id, actor=actor, action="category_changed", target_type="category",
-                         target_id=cat.id, ctx=ctx, after={"deactivated": True})
+                         target_id=cat.id, ctx=ctx, before={"name": cat.name, "built_in": bool(cat.is_system)},
+                         after={"deactivated": True})
     db.commit()
 
 

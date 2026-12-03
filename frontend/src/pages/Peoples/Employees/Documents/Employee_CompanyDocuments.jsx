@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { BookOpen, CheckCircle2, ClipboardList, FileText, Folder, GraduationCap, RefreshCw, Scale, Search, ShieldCheck } from "lucide-react";
+import { AlertCircle, BookOpen, CheckCircle2, ClipboardList, FileText, Folder, GraduationCap, RefreshCw, Scale, Search, ShieldCheck, X } from "lucide-react";
 import { EmployeeDocumentsLayout } from "../../../../modules/zoiko-hr/documents/ui";
 import DocumentPreviewModal from "../../../../components/DocumentPreviewModal";
 import DocumentRow from "../../../../components/documents/DocumentRow";
@@ -10,6 +10,9 @@ import IssuedDocumentsSection from "../../../../components/documents/IssuedDocum
 import { useDocumentFile } from "../../../../hooks/useDocumentFile";
 import { acknowledgeCompanyDocument, getMyCompanyDocuments } from "../../../../service/documentsService";
 import { formatDate } from "../../../../utils/dateTime";
+import RefreshButton from "../../../../components/RefreshButton";
+
+export const NOTICE_MS = 5000;
 
 // Company document categories (seeded keys) → icon and tint. Categories an organization adds get the neutral style.
 const CATEGORY_STYLES = {
@@ -39,7 +42,14 @@ export default function CompanyDocuments() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [issuedLoading, setIssuedLoading] = useState(true);
   const [acking, setAcking] = useState(null);
+  // { text, tone: "success" | "info" | "error" }. BUG-40: a confirmation fades out by itself after a few seconds; a
+  // problem stays until it is closed (it may need acting on). Either can be closed with the X.
   const [notice, setNotice] = useState(null);
+  useEffect(() => {
+    if (!notice || notice.tone === "error") return undefined;
+    const t = setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [notice]);
   // ?document=<id> (a read-confirmation in Documents to action links here): that file is highlighted.
   const focusId = Number(typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("document") : null) || null;
 
@@ -74,10 +84,10 @@ export default function CompanyDocuments() {
     try {
       const r = await acknowledgeCompanyDocument(item.id, item.version_id);
       setGroups((gs) => gs.map((g) => ({ ...g, items: g.items.map((i) => (i.id === item.id ? { ...i, needs_ack: false, acknowledged_at: r?.acknowledged_at || new Date().toISOString() } : i)) })));
-      setNotice(`Thanks — you confirmed you have read “${item.title}”.`);
+      setNotice({ tone: "success", text: `Thanks — you confirmed you have read “${item.title}”.` });
     } catch (e) {
-      if (e?.code === "DOC_STALE_VERSION") { setNotice("This document was just updated. Here is the latest version."); loadDocs(); }
-      else setNotice(e?.message || "That didn't work. Please try again.");
+      if (e?.code === "DOC_STALE_VERSION") { setNotice({ tone: "info", text: "This document was just updated. Here is the latest version." }); loadDocs(); }
+      else setNotice({ tone: "error", text: e?.message || "That didn't work. Please try again." });
     } finally {
       setAcking(null);
     }
@@ -109,14 +119,20 @@ export default function CompanyDocuments() {
                 className="w-52 rounded-lg border border-doc-border bg-doc-surface py-2 pl-8 pr-3 text-sm text-doc-ink focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-doc-primary dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#e2e8f0]" />
             </div>
           </div>
-          <button type="button" onClick={refreshAll} disabled={pageLoading}
-            className="flex items-center gap-1.5 self-start rounded-lg border border-doc-border bg-doc-surface px-4 py-2 text-sm font-medium text-doc-ink-soft hover:bg-doc-surface-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-doc-primary sm:self-center dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8]">
-            <RefreshCw size={14} aria-hidden="true" /> Refresh
-          </button>
+          <RefreshButton onRefresh={refreshAll} busy={pageLoading} tone="plain" size={14} className="self-start py-2 sm:self-center" />
         </div>
 
         <DocumentErrorState message={error || fileError} />
-        {notice && <p role="status" className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm">{notice}</p>}
+        {notice && (
+          <div role={notice.tone === "error" ? "alert" : "status"} data-testid="company-docs-notice"
+            className={`flex items-start gap-2 rounded-xl border px-4 py-2 text-sm ${notice.tone === "error" ? "border-rose-200 bg-rose-50 text-rose-800" : notice.tone === "success" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-white text-slate-700"}`}>
+            {notice.tone === "error" ? <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" /> : <CheckCircle2 size={16} className="mt-0.5 shrink-0" aria-hidden="true" />}
+            <p className="min-w-0 flex-1">{notice.text}</p>
+            <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss message" className="-mr-1 rounded p-0.5 opacity-70 hover:bg-black/5 hover:opacity-100">
+              <X size={15} aria-hidden="true" />
+            </button>
+          </div>
+        )}
         {pageLoading ? (
           <div role="status" className="flex items-center justify-center gap-3 py-20 text-doc-ink-soft dark:text-[#94a3b8]">
             <RefreshCw size={18} className="animate-spin text-doc-primary" aria-hidden="true" />

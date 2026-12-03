@@ -60,6 +60,17 @@ export function pendingCount({ leaves = [], ess = [], trips = [], claims = [] } 
   return [leaves, ess, trips, claims].reduce((n, list) => n + (Array.isArray(list) ? list.filter(waiting).length : 0), 0);
 }
 
+/** Where the waiting requests can be seen (BUG-23): the first kind that has one, else the leave history. */
+export function pendingTarget({ leaves = [], ess = [], trips = [], claims = [] } = {}) {
+  const waiting = (r) => ["pending", "in_progress", "submitted"].includes(lower(r?.status));
+  const has = (list) => Array.isArray(list) && list.some(waiting);
+  if (has(leaves)) return "/employee/leaves/history";
+  if (has(ess)) return "/employee/ess/time-requests";
+  if (has(trips)) return "/employee/travel/requests";
+  if (has(claims)) return "/employee/travel/expenses";
+  return "/employee/leaves/history";
+}
+
 /** The next holidays from today on: [{ name, date, inDays }]. */
 export function upcomingHolidays(holidays, today = new Date(), limit = 3) {
   const t0 = day(today);

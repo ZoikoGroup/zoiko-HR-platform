@@ -4,6 +4,7 @@ import { withQuery } from "./support/queryWrapper.mjs";
 import { test, afterEach, describe, mock } from "node:test";
 import assert from "node:assert/strict";
 import React from "react";
+import { MemoryRouter } from "react-router-dom";
 import { render, screen, cleanup, act, fireEvent, waitFor } from "@testing-library/react";
 import { CONTACT_HR_TOPICS, normalizeMessage, validateContactHRForm, validateTopic, validateMessage } from "../src/utils/contactHRForm.js";
 
@@ -77,9 +78,9 @@ const svc = {
 };
 
 // mocked once: the shared leave hook is cached across tests, so per-test mocks would not reach it
+// Router hooks stay real: the page uses both useNavigate and useSearchParams, so the test mounts MemoryRouter.
 mock.module("../src/service/employee.js", { exports: svc });
 mock.module("../src/service/api.js", { exports: { getStoredUser: () => ME, apiClient: {} } });
-mock.module("react-router-dom", { exports: { useNavigate: () => () => {} } });
 mock.module("../src/components/employee/EmployeePageShell.jsx", { exports: { default: ({ children, actions }) => React.createElement("div", null, actions, children) } });
 
 async function renderMyLeave(t, { balances = EMPTY_BALANCES, history = SOME_HISTORY, contactHRError } = {}) {
@@ -89,7 +90,7 @@ async function renderMyLeave(t, { balances = EMPTY_BALANCES, history = SOME_HIST
   delegate.contactHRError = contactHRError;
 
   const { default: Page } = await import(`../src/pages/Peoples/Employees/Leaves/Employee_MyLeaveDashboard.jsx?t=${Math.random()}`);
-  render(withQuery(React.createElement(Page)));
+  render(withQuery(React.createElement(MemoryRouter, null, React.createElement(Page))));
   await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
   return { contactHRCalls: delegate.contactHRCalls };
 }

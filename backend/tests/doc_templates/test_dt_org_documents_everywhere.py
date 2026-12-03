@@ -431,8 +431,10 @@ def test_issued_documents_keep_the_word_layout_when_the_converter_is_available(w
     assert name.endswith(".docx")
 
 
-def test_without_the_converter_the_block_renderer_is_used(world, monkeypatch):
-    from app.modules.hr import onboarding_docx_master as DM
+def test_without_libreoffice_or_word_the_word_layout_is_still_kept(world, monkeypatch):
+    """Servers have neither LibreOffice nor Microsoft Word (2026-12-03): the built-in drawing keeps the Word layout."""
+    from app.modules.hr import offer_letter_overlay as O, onboarding_docx_master as DM
+    monkeypatch.setattr(O, "_word_exe", lambda: None)
     _ready(world)
     data = _docx([(1, "Welcome"), "Dear {{worker.full_name}}, welcome aboard."])
     r = world.post("a_admin", "/hr/onboarding/docs-setup/docx-import", files={"file": ("w.docx", data)}, data={"title": "Welcome"})
@@ -446,8 +448,8 @@ def test_without_the_converter_the_block_renderer_is_used(world, monkeypatch):
     assert cat in {i["category"] for i in body["issued"]}
     world.db.expire_all()
     row = world.db.query(OnboardingDocument).filter_by(onboarding_new_hire_id=h.id, category=cat).one()
-    assert P.issued_meta(row)["layout"] == "blocks"
-    assert "Dear Nora Newstarter, welcome aboard." in _text(storage.get_store().get(row.file_path))
+    assert P.issued_meta(row)["layout"] == "word"
+    assert "Dear Nora Newstarter, welcome aboard." in " ".join(_text(storage.get_store().get(row.file_path)).split())
     assert world.get("a_admin", "/hr/onboarding/package/word-layout").json()["templates_with_word_layout"] == [cid]
 
 

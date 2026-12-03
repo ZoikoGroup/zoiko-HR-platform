@@ -6,7 +6,7 @@
 // - Feedback: what colleagues and managers wrote, and earlier reviews.
 // Acknowledging a review or appraisal (in Documents) confirms you have read it; it never means you agree with it.
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Loader2, Plus, Send, Target } from "lucide-react";
+import { CheckCircle2, Loader2, Plus, Send, Target, X } from "lucide-react";
 import EmployeePageShell from "../../../../components/employee/EmployeePageShell";
 import {
   addMyGoal, commentOnMyAppraisal, commentOnMyPip, commentOnMyProbationReview, getMyPerformance,
@@ -29,9 +29,30 @@ const Card = ({ title, children, label, className = "" }) => (
   </section>
 );
 
-function Notice({ notice }) {
+// BUG-25: a success message ("Goal progress saved.") goes away by itself after a few seconds; an error stays until it is
+// closed. Both can be closed with the ✕.
+const NOTICE_MS = 4000;
+
+function Notice({ notice, onClose }) {
+  useEffect(() => {
+    if (!notice?.ok) return undefined;
+    const t = setTimeout(() => onClose?.(), NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [notice, onClose]);
   if (!notice) return null;
-  return <p role={notice.ok ? "status" : "alert"} className={`mb-3 rounded-xl border p-3 text-sm ${notice.ok ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-red-200 bg-red-50 text-red-800"}`}>{notice.text}</p>;
+  return (
+    <div role={notice.ok ? "status" : "alert"}
+      className={`mb-3 flex items-start justify-between gap-3 rounded-xl border p-3 text-sm ${notice.ok ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-red-200 bg-red-50 text-red-800"}`}>
+      <span className="flex min-w-0 items-start gap-2">
+        {notice.ok && <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />}
+        <span className="min-w-0 break-words">{notice.text}</span>
+      </span>
+      <button type="button" onClick={() => onClose?.()} aria-label="Dismiss message"
+        className={`-m-1 shrink-0 rounded-md p-1 transition ${notice.ok ? "text-emerald-700 hover:bg-emerald-100" : "text-red-700 hover:bg-red-100"}`}>
+        <X className="h-4 w-4" aria-hidden="true" />
+      </button>
+    </div>
+  );
 }
 
 function GoalRow({ g, busy, onSave }) {
@@ -134,6 +155,7 @@ export default function EmployeeMyPerformance() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState(null);
+  const closeNotice = useCallback(() => setNotice(null), []);
   const [busy, setBusy] = useState(false);
   const [newGoal, setNewGoal] = useState(null);           // { title, description, due_date } while adding
   const [comments, setComments] = useState({});
@@ -170,7 +192,7 @@ export default function EmployeeMyPerformance() {
         ))}
       </div>
       {error && <p role="alert" className="mb-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-      <Notice notice={notice} />
+      <Notice notice={notice} onClose={closeNotice} />
 
       {tab === "overview" && (
         <div className="space-y-4">

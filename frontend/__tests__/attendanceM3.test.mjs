@@ -248,13 +248,16 @@ test("step 3 B11: on a day with no record the correction needs a check-in", asyn
   const drawer = screen.getByRole("dialog");
   fireEvent.click(within(drawer).getByRole("button", { name: /Ask for a correction|Request a correction|correction/i }));
   await settle();
-  assert.doesNotMatch(drawer.textContent, /leave empty to keep your punch/);
+  assert.doesNotMatch(drawer.textContent, /leave empty to keep your punch/i);
   const [checkIn, checkOut] = drawer.querySelectorAll('input[type="time"]');
   fireEvent.change(checkOut, { target: { value: "18:00" } });
   fireEvent.click(within(drawer).getByRole("checkbox"));
   const send = within(drawer).getByRole("button", { name: /Send/ });
-  assert.equal(send.disabled, true, "no check-in yet");
+  fireEvent.click(send);                                    // BUG-30: the form says what is missing instead of a grey button
+  await settle();
+  assert.match(within(drawer).getByRole("alert").textContent, /Enter the check-in time/, "no check-in yet");
   fireEvent.change(checkIn, { target: { value: "09:00" } });
+  assert.equal(within(drawer).queryByText(/Enter the check-in time/), null, "the message goes once it is filled");
   assert.equal(send.disabled, false);
 });
 

@@ -8,6 +8,7 @@ import LearnerDashboard from "./LearnerDashboard";
 import LearnerCourses from "./LearnerCourses";
 import LearnerTrainingPrograms from "./LearnerTrainingPrograms";
 import LearnerAssessments from "./LearnerAssessments";
+import { courseProgress } from "../../../../utils/employeeLearning";
 import QuizModal from "./QuizModal";
 
 export default function EmployeeLearningModule() {
@@ -17,10 +18,13 @@ export default function EmployeeLearningModule() {
   const learning = useLearnerLearning();
   const [quiz, setQuiz] = useState(null);
 
-  const openTab = (key) => {
+  // a dashboard card can open the Courses tab already filtered (?status=completed | in_progress)
+  const openTab = (key, status) => {
     const tab = LEARNING_TABS.find((t) => t.key === key);
-    if (tab) navigate(tab.href);
+    if (tab) navigate(status ? `${tab.href}?status=${status}` : tab.href);
   };
+  const courseStatus = (course) => courseProgress(learning.assessmentsByCourse[course.id] || [], learning.attemptsByAssessment).status;
+  const initialStatus = new URLSearchParams(location.search || "").get("status") || "";
 
   const startQuiz = (course, assessment) => setQuiz({ course, assessment });
 
@@ -76,7 +80,8 @@ export default function EmployeeLearningModule() {
             />
           )}
           {active === "courses" && (
-<LearnerCourses courses={learning.courses} department={learning.department} enrollments={learning.enrollmentsByCourse} onEnroll={learning.enroll} />
+<LearnerCourses key={initialStatus} courses={learning.courses} department={learning.department} enrollments={learning.enrollmentsByCourse}
+              onEnroll={learning.enroll} statusOf={courseStatus} initialStatus={initialStatus} />
           )}
           {active === "training-programs" && <LearnerTrainingPrograms programs={learning.programs} />}
           {active === "assessments" && (

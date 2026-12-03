@@ -20,7 +20,9 @@ export const STATUS_META = Object.freeze({
   [DocumentStatus.SUPERSEDED]: { label: "Superseded", tone: "slate" },
   // employee-level summary statuses
   complete: { label: "Complete", tone: "emerald" },
-  pending: { label: "Pending", tone: "amber" },
+  // BUG-20: "pending" here means the employee still has required files to upload (nothing waits on the admin), so it
+  // reads the same as the "Missing documents" card instead of a bare "Pending".
+  pending: { label: "Missing documents", tone: "amber" },
   needs_review: { label: "Needs review", tone: "violet" },
 });
 
@@ -42,6 +44,19 @@ export const REJECT_REASONS = Object.freeze([
 ]);
 
 /** @param {string} status */
+/** What an employee-level status means, for the chip's hover text in the Employee Documents list. */
+export function employeeStatusHint(e) {
+  const c = e?.completion || {};
+  const left = Math.max((c.required || 0) - (c.approved || 0), 0);
+  switch (e?.status) {
+    case "complete": return "Every required document is uploaded and approved.";
+    case "pending": return `Waiting for the employee to upload ${left || "some"} required document${left === 1 ? "" : "s"}. Nothing to approve yet.`;
+    case "needs_review": return "Files are waiting for a decision in Approval Workflow.";
+    case "expired": return "At least one approved document has expired and needs a new copy.";
+    default: return undefined;
+  }
+}
+
 export function statusMeta(status) {
   return STATUS_META[status] || { label: status ? String(status).replace(/_/g, " ") : "Unknown", tone: "slate" };
 }
@@ -60,5 +75,14 @@ export function reminderNotice(r) {
 /** The bulk Remind result as one sentence. */
 export function bulkReminderNotice(r) {
   if (r?.scheduled) return `Reminders scheduled for ${r.scheduled} employee${r.scheduled === 1 ? "" : "s"}.`;
-  return `Reminders sent to ${r?.sent || 0}${r?.skipped ? `; ${r.skipped} had nothing missing or were already reminded about those documents in the last 24 hours` : ""}.`;
+  const sent = `Reminders sent to ${r?.sent || 0} employee${r?.sent === 1 ? "" : "s"}`;
+  if (!r?.skipped) return `${sent}.`;
+  const why = r.skipped_why;                       // BUG-31: newer servers say why each person was skipped
+  if (!why) return `${sent}; ${r.skipped} had nothing missing or were already reminded about those documents in the last 24 hours.`;
+  const parts = [];
+  if (why.nothing_to_fix) parts.push(`${why.nothing_to_fix} had nothing to upload or fix`);
+  if (why.recently_reminded) parts.push(`${why.recently_reminded} ${why.recently_reminded === 1 ? "was" : "were"} already reminded in the last 24 hours`);
+  if (why.self) parts.push("you can't remind yourself");
+  if (why.other) parts.push(`${why.other} could not be reminded`);
+  return `${sent}; skipped: ${parts.join(", ")}.`;
 }

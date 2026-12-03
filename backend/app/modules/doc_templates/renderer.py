@@ -871,7 +871,12 @@ def stamp_signatures(pdf: bytes, marks: list[dict]) -> bytes:
         if d is None:
             return None
         try:
-            return reader.get_destination_page_number(d), float(d.left), float(d.top)
+            # a mark on an organisation's own design carries the height free above its line as its zoom (0: no limit)
+            try:
+                free = float(getattr(d, "zoom", None) or 0)
+            except (TypeError, ValueError):
+                free = 0.0                                 # no zoom recorded (a PDF null): no limit
+            return reader.get_destination_page_number(d), float(d.left), float(d.top), free
         except Exception:
             return None
 
@@ -879,7 +884,7 @@ def stamp_signatures(pdf: bytes, marks: list[dict]) -> bytes:
     for m in marks:
         line = where(SIGNATURE_ANCHOR.format(party=m["party"]))
         if line:
-            overlays.setdefault(line[0], []).append(("sig", line[1], line[2], m))
+            overlays.setdefault(line[0], []).append(("sig", line[1], line[2], dict(m, _free=line[3])))
         date_line = where(DATE_ANCHOR.format(party=m["party"]))
         if date_line and m.get("date"):
             overlays.setdefault(date_line[0], []).append(("date", date_line[1], date_line[2], m))
@@ -899,6 +904,8 @@ def stamp_signatures(pdf: bytes, marks: list[dict]) -> bytes:
                 c.drawString(x + 2, y + 2.5, m["date"])
                 continue
             box_w, box_h = 62 * 2.834645669, SIGN_SPACE - 6
+            if m.get("_free"):                           # an organisation's design: only the space free above the line
+                box_h = max(10.0, min(box_h, m["_free"] - 2))
             drawn = False
             if m.get("image"):
                 try:
@@ -911,7 +918,7 @@ def stamp_signatures(pdf: bytes, marks: list[dict]) -> bytes:
                     drawn = False
             if not drawn and m.get("typed"):
                 size = 20
-                while size > 10 and c.stringWidth(m["typed"], "Times-Italic", size) > box_w:
+                while size > 8 and (c.stringWidth(m["typed"], "Times-Italic", size) > box_w or size > box_h + 4):
                     size -= 1
                 c.setFont("Times-Italic", size)
                 c.setFillColor(colors.HexColor("#1e3a8a"))

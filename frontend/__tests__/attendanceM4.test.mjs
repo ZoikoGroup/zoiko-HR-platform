@@ -58,7 +58,10 @@ test("from a day: a missed punch-out is prefilled with the local check-in and se
   assert.equal(within(form).getByLabelText(/Check-in/).value, "09:00");                        // 03:30 UTC in Kolkata
   fireEvent.change(within(form).getByLabelText("Check-out"), { target: { value: "18:30" } });
   const send = within(form).getByRole("button", { name: /Send correction/ });
-  assert.equal(send.disabled, true);                                                           // not confirmed yet
+  fireEvent.click(send);                                                                       // not confirmed yet (BUG-30)
+  await settle();
+  assert.equal(sent.length, 0, "nothing is sent while something is missing");
+  assert.match(within(form).getByRole("alert").textContent, /Tick the box to confirm/, "the form says what is missing");
   fireEvent.click(within(form).getByRole("checkbox", { name: /accurate/ }));
   fireEvent.click(send);
   await settle();
