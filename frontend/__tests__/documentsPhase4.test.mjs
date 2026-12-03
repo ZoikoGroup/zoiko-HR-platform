@@ -43,6 +43,8 @@ function mockService(t, over = {}) {
       id_number_checks: [{ key: "in.pan", label: "PAN (India)" }, { key: "passport", label: "Passport number (any country)" }] }),
     createEmployeeCategory: async () => ({}), updateEmployeeCategory: async (id, data) => { calls.update.push([id, data]); return {}; },
     deleteEmployeeCategory: async () => null,
+    revokeDocumentApproval: async (v) => { (calls.revoke ||= []).push(v); return {}; },
+    removeEmployeeDocument: async (v) => { (calls.remove ||= []).push(v); return { ok: true }; },
     ...over,
   });
   if (!mocked.has(t)) {

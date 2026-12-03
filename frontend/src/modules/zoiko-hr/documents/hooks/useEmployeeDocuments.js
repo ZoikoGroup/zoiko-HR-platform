@@ -3,8 +3,20 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { keys } from "../../../../service/queryKeys";
 import {
   cancelScheduledReminder, createEmployeeCategory, deleteEmployeeCategory, getDocumentEmployee, getDocumentEmployeesSummary, getEmployeeCategoryFiles,
-  listDocumentEmployees, listEmployeeCategories, sendBulkReminders, sendEmployeeReminder, updateEmployeeCategory,
+  listDocumentEmployees, listEmployeeCategories, removeEmployeeDocument, revokeDocumentApproval, sendBulkReminders, sendEmployeeReminder,
+  updateEmployeeCategory,
 } from "../../../../service/documentsService";
+import { invalidateAfterDecision } from "./invalidation";
+
+// BUG-28: take back an approval / delete a file from an employee's container (refreshes the lists, queue and counts)
+export function useRevokeApproval() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: revokeDocumentApproval, onSettled: () => invalidateAfterDecision(qc) });
+}
+export function useRemoveDocument() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: removeEmployeeDocument, onSettled: () => invalidateAfterDecision(qc) });
+}
 
 export function useDocumentEmployees(filters) {
   return useQuery({ queryKey: keys.documents.employees.list(filters), queryFn: ({ signal }) => listDocumentEmployees(filters, { signal }),

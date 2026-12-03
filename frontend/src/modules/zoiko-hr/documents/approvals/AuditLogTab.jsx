@@ -9,7 +9,7 @@ import { formatDateTime } from "../../../../utils/dateTime";
 
 const ACTIONS = [
   ["", "All actions"], ["uploaded", "Uploaded"], ["approved", "Approved"], ["auto_approved", "Auto-approved"],
-  ["rejected", "Rejected"], ["reupload_requested", "Re-upload requested"], ["expired", "Expired"], ["viewed", "Viewed"],
+  ["rejected", "Rejected"], ["reupload_requested", "Re-upload requested"], ["approval_revoked", "Approval revoked"], ["deleted", "Deleted"], ["expired", "Expired"], ["viewed", "Viewed"],
   ["downloaded", "Downloaded"], ["access_changed", "Access changed"], ["acknowledged", "Acknowledged"], ["exported", "Exported"],
 ];
 const LABEL = Object.fromEntries(ACTIONS);
@@ -77,7 +77,10 @@ export default function AuditLogTab({ documentId }) {
                   {data.items.map((r) => (
                     <tr key={r.id}>
                       <td className="px-4 py-2 whitespace-nowrap text-slate-600">{formatDateTime(r.at)}</td>
-                      <td className="px-4 py-2 font-medium">{LABEL[r.action] || r.action}</td>
+                      <td className="px-4 py-2 font-medium">
+                        {LABEL[r.action] || r.action}
+                        {r.after?.note && <span className="mt-0.5 block max-w-xs text-xs font-normal text-slate-500">Reason: {r.after.note}</span>}
+                      </td>
                       <td className="px-4 py-2">
                         {r.actor ? <>{r.actor.name} <span className="text-xs text-slate-500">{ROLE[r.actor.role] || r.actor.role}</span></>
                           : <span className="rounded bg-slate-100 px-2 py-0.5 text-xs">System{r.rule_id ? " · rule" : ""}</span>}

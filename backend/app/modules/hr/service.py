@@ -6961,8 +6961,23 @@ def get_document_dashboard_stats(db: Session, organization_id: int) -> dict:
         "completion_rate": round(listed_approved / listed * 100) if listed else 0,
     }
 
+    # BUG-27: "Recently added" reads the SAME rows and the same status (each document's latest version) as the cards
+    # and the Status Breakdown chart, so a status seen in the list is always a slice of the chart.
+    recent = []
+    for d, v in (_queue_base(db, organization_id, ApprovalFilter(tab="all"))
+                 .order_by(HrDocument.created_at.desc(), HrDocument.id.desc()).limit(6).all()):
+        status = v.status.value if hasattr(v.status, "value") else str(v.status)
+        recent.append({
+            "id": d.id,
+            "title": d.title,
+            "category": d.category.value if hasattr(d.category, "value") else str(d.category or ""),
+            "status": "pending" if status == VersionStatus.PENDING_APPROVAL.value else status,
+            "created_at": d.created_at.isoformat() if d.created_at else None,
+        })
+
     return {
         "cards": cards,
+        "recent": recent,
         "by_owner": by_owner,
         "total_documents": total,
         "pending_review": pending,

@@ -31,6 +31,11 @@ export const rejectDocumentVersion = ({ documentId, versionId, reasonCode, note 
   api.post(`/hr/documents/${documentId}/decision/reject`, { version_id: versionId ?? null, reason_code: reasonCode, note });
 export const requestDocumentReupload = ({ documentId, versionId, reasonCode, note }) =>
   api.post(`/hr/documents/${documentId}/request-reupload`, { version_id: versionId ?? null, reason_code: reasonCode, note });
+// BUG-28: take back an approval found to be wrong later; delete an employee's document in any status (reason, audited)
+export const revokeDocumentApproval = ({ documentId, versionId, reasonCode, note }) =>
+  api.post(`/hr/documents/${documentId}/decision/revoke`, { version_id: versionId ?? null, reason_code: reasonCode, note });
+export const removeEmployeeDocument = ({ documentId, reasonCode, note }) =>
+  api.post(`/hr/documents/${documentId}/remove`, { reason_code: reasonCode, note });
 export const bulkApproveDocuments = (items, remark) =>
   api.post("/hr/documents/approvals/bulk-approve", { items: items.map(({ documentId, versionId }) => ({ document_id: documentId, version_id: versionId ?? null })), remark: remark || null });
 export const acquireReviewLock = (documentId) => api.post(`/hr/documents/${documentId}/review-lock`);

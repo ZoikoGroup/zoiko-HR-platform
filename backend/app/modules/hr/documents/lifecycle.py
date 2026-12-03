@@ -28,6 +28,7 @@ class Event(str, Enum):
     EXPIRE = "expire"
     SUPERSEDE = "supersede"
     AUTO_APPROVE = "auto_approve"
+    REVOKE = "revoke"                  # BUG-28: an approval taken back later (issues found after approving)
 
 
 # (current status of THIS version or None for a new version, event) -> new status
@@ -41,6 +42,7 @@ TRANSITIONS: dict[tuple[Optional[str], Event], str] = {
     (V.APPROVED.value, Event.REQUEST_REUPLOAD): V.REUPLOAD_REQUESTED.value,
     (V.APPROVED.value, Event.EXPIRE): V.EXPIRED.value,
     (V.APPROVED.value, Event.SUPERSEDE): V.SUPERSEDED.value,
+    (V.APPROVED.value, Event.REVOKE): V.REJECTED.value,
 }
 
 # The document row's legacy status for each version status (hr_documents.status is the HrDocumentStatus enum).
@@ -51,7 +53,7 @@ _DOC_STATUS = {
 _AUDIT_ACTION = {
     Event.UPLOAD: "uploaded", Event.APPROVE: "approved", Event.REJECT: "rejected",
     Event.REQUEST_REUPLOAD: "reupload_requested", Event.EXPIRE: "expired", Event.SUPERSEDE: "superseded",
-    Event.AUTO_APPROVE: "auto_approved",
+    Event.AUTO_APPROVE: "auto_approved", Event.REVOKE: "approval_revoked",
 }
 
 
@@ -103,12 +105,12 @@ def apply_transition(db: Session, version, event: Event, actor=None, *, reason_c
     version.status = new
     if version.organization_id is None:
         version.organization_id = document.organization_id
-    if event in (Event.APPROVE, Event.AUTO_APPROVE, Event.REJECT, Event.REQUEST_REUPLOAD):
+    if event in (Event.APPROVE, Event.AUTO_APPROVE, Event.REJECT, Event.REQUEST_REUPLOAD, Event.REVOKE):
         version.decided_by = getattr(actor, "id", None)
         role = getattr(getattr(actor, "role", None), "value", getattr(actor, "role", None))
         version.decided_role = (role or ("system" if actor is None else None))
         version.decided_at = now
-    if event in (Event.REJECT, Event.REQUEST_REUPLOAD):
+    if event in (Event.REJECT, Event.REQUEST_REUPLOAD, Event.REVOKE):
         version.reason_code = reason_code
         version.rejection_reason = note
         document.reason_code = reason_code
@@ -143,14 +145,22 @@ def apply_transition(db: Session, version, event: Event, actor=None, *, reason_c
         if version.expiry_date:
             document.expiry_date = version.expiry_date
     elif new == V.EXPIRED.value and document.approved_version_id == version.id:
-        pass  # the expired version stays the one readers see, marked expired
-    if is_latest or new == V.APPROVED.value:
+        pass
+    elif event == Event.REVOKE and document.approved_version_id == version.id:
+        # the copy is no longer accepted: nobody reads it as the approved one any more
+        document.approved_version_id = None
+        document.approved_by = None
+        document.approved_at = None  # the expired version stays the one readers see, marked expired
+    if is_latest or new == V.APPROVED.value or event == Event.REVOKE:
         _set_document_status(document, new)
 
+    after = {"status": new, "reason_code": reason_code, "auto_reason": auto_reason} if (reason_code or auto_reason) else {"status": new}
+    if event == Event.REVOKE:
+        after["note"] = note                                  # BUG-28: the audit log says why the approval was taken back
     audit_service.record(
         db, org_id=document.organization_id, actor=actor, action=_AUDIT_ACTION[event], target_type="version",
         target_id=version.id, document_id=document.id, employee_id=document.employee_id, before=before,
-        after={"status": new, "reason_code": reason_code, "auto_reason": auto_reason} if (reason_code or auto_reason) else {"status": new},
+        after=after,
         ctx=ctx, run_id=run_id, rule_id=rule_id)
 
     if emit_events:
@@ -173,7 +183,7 @@ def _emit(db: Session, document, version, event: Event, actor, reason_code: Opti
         ev.emit(db, org, ev.DocumentApproved(document_id=document.id, version_id=version.id, scope=scope, category_key=key,
                                              employee_id=document.employee_id, decided_by=getattr(actor, "id", None),
                                              decided_role=role or "system", auto=event == Event.AUTO_APPROVE))
-    elif event in (Event.REJECT, Event.REQUEST_REUPLOAD):
+    elif event in (Event.REJECT, Event.REQUEST_REUPLOAD, Event.REVOKE):
         ev.emit(db, org, ev.DocumentRejected(document_id=document.id, version_id=version.id, category_key=key,
                                              employee_id=document.employee_id, reason_code=reason_code,
                                              reupload=event == Event.REQUEST_REUPLOAD))

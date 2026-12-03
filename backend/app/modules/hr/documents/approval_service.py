@@ -248,6 +248,59 @@ def request_reupload(db: Session, actor, document_id: int, version_id: Optional[
     return document, version
 
 
+REMOVE_REASONS = REJECT_REASONS + ("duplicate", "uploaded_by_mistake")
+
+
+def revoke_approval(db: Session, actor, document_id: int, version_id: Optional[int], reason_code: str, note: str,
+                    ctx: Optional[audit_service.RequestCtx] = None, commit: bool = True):
+    """BUG-28: take back an approval when issues are found later. The approved copy becomes Rejected (no longer the one
+    readers see), the employee is told the reason and can upload a new copy. Same guards as a decision; audited."""
+    note = _check_reason(reason_code, note)
+    document = _document(db, actor, document_id)
+    version = _version_for(db, document, version_id)
+    if version.status != VersionStatus.APPROVED.value:
+        raise errors.DocError(409, "DOC_NOT_APPROVED", "Only an approved document can have its approval revoked.",
+                              {"status": version.status})
+    assert_can_decide(db, actor, document, version, allow_approved=True)
+    _log(db, document, version, "revoked", actor, comment=note, reason_code=reason_code)
+    lifecycle.apply_transition(db, version, lifecycle.Event.REVOKE, actor, reason_code=reason_code, note=note, ctx=ctx)
+    _release(document)
+    if commit:
+        db.commit()
+    return document, version
+
+
+def remove_document(db: Session, actor, document_id: int, reason_code: str, note: str,
+                    ctx: Optional[audit_service.RequestCtx] = None, commit: bool = True) -> None:
+    """BUG-28: an admin deletes an employee's document in any status (approved included), with a reason. Soft delete:
+    the record and its audit trail stay; nobody sees the file any more. Open approval steps are closed."""
+    if role_of(actor) not in ADMINS:
+        raise errors.forbidden("Only an HR Admin or the Organization Admin can delete documents.")
+    if reason_code not in REMOVE_REASONS:
+        raise errors.invalid("Choose a reason.", "reason_code")
+    note = (note or "").strip()
+    if len(note) < 5:
+        raise errors.invalid("Explain why the document is deleted (at least 5 characters).", "note")
+    document = _document(db, actor, document_id)
+    if document.employee_id and document.employee_id == actor.id:
+        raise errors.DocError(409, "DOC_SELF_APPROVAL", "You can't delete a document that is about you. Ask another admin.")
+    version = _latest_version(db, document)
+    ApprovalStepStatus, _, _, _, _ = _models()
+    for step in _pending_steps(db, document.id):
+        step.status = ApprovalStepStatus.SKIPPED
+        step.comment = "Document deleted"
+    _log(db, document, version, "deleted", actor, comment=note, reason_code=reason_code)
+    status = getattr(document.status, "value", document.status)
+    document.is_deleted = True
+    _release(document)
+    audit_service.record(db, org_id=document.organization_id, actor=actor, action="deleted", target_type="document",
+                         target_id=document.id, document_id=document.id, employee_id=document.employee_id,
+                         before={"status": status, "version": getattr(version, "version", None)},
+                         after={"deleted": True, "reason_code": reason_code, "note": note}, ctx=ctx)
+    if commit:
+        db.commit()
+
+
 def bulk_approve(db: Session, actor, items: list[DecisionRef], remark: Optional[str] = None,
                  ctx: Optional[audit_service.RequestCtx] = None) -> list[dict]:
     """Each item is decided in its own transaction; one failure never blocks the others."""

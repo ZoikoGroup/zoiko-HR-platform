@@ -17,9 +17,15 @@ const STATUS_META = {
   approved: { label: "Approved", bg: "bg-emerald-50",  text: "text-emerald-700", border: "border-emerald-200", dot: "bg-emerald-500" },
   rejected: { label: "Rejected", bg: "bg-rose-50",    text: "text-rose-700",   border: "border-rose-200",   dot: "bg-rose-500"   },
   expired:  { label: "Expired",  bg: "bg-slate-100",  text: "text-slate-500",  border: "border-slate-200",  dot: "bg-slate-400"  },
+  reupload_requested: { label: "Re-upload requested", bg: "bg-violet-50", text: "text-violet-700", border: "border-violet-200", dot: "bg-violet-500" },
+};
+// BUG-27: a status the badge does not know is shown as itself, never disguised as "Pending".
+const statusMeta = (status) => STATUS_META[status] || {
+  label: String(status || "Unknown").replace(/_/g, " ").replace(/^\w/, (ch) => ch.toUpperCase()),
+  bg: "bg-slate-50", text: "text-slate-600", border: "border-slate-200", dot: "bg-slate-400",
 };
 const StatusBadge = ({ status }) => {
-  const m = STATUS_META[status] || STATUS_META.pending;
+  const m = statusMeta(status);
   return (
     <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${m.bg} ${m.text} ${m.border}`}>
       <span className={`h-1.5 w-1.5 rounded-full ${m.dot}`} />
@@ -59,7 +65,7 @@ const expiryLabel = (days) => {
   return `Expires in ${days} days`;
 };
 
-const PIE_COLORS = { pending: "#f59e0b", approved: "#10b981", rejected: "#f43f5e", expired: "#94a3b8" };
+const PIE_COLORS = { pending: "#f59e0b", approved: "#10b981", rejected: "#f43f5e", reupload_requested: "#8b5cf6", expired: "#94a3b8" };
 
 export default function DocumentsDashboard() {
   const [docs, setDocs]       = useState([]);
@@ -91,13 +97,16 @@ export default function DocumentsDashboard() {
   const approved = c ? c.approved       : docs.filter(d => d.status === "approved").length;
   const rejected = c ? c.rejected       : docs.filter(d => d.status === "rejected").length;
   const expired  = c ? c.expired        : docs.filter(d => d.status === "expired").length;
+  const reupload = c ? (c.reupload_requested || 0) : docs.filter(d => d.status === "reupload_requested").length;
   const rate     = c ? c.completion_rate : (total ? Math.round((approved / total) * 100) : 0);
 
+  // BUG-27: every status is a slice (re-upload requested included), with its count in the legend.
   const pieData = [
-    { name: "Pending",  value: pending,  color: PIE_COLORS.pending  },
-    { name: "Approved", value: approved, color: PIE_COLORS.approved },
-    { name: "Rejected", value: rejected, color: PIE_COLORS.rejected },
-    { name: "Expired",  value: expired,  color: PIE_COLORS.expired  },
+    { name: "Pending",             value: pending,  color: PIE_COLORS.pending  },
+    { name: "Approved",            value: approved, color: PIE_COLORS.approved },
+    { name: "Rejected",            value: rejected, color: PIE_COLORS.rejected },
+    { name: "Re-upload requested", value: reupload, color: PIE_COLORS.reupload_requested },
+    { name: "Expired",             value: expired,  color: PIE_COLORS.expired  },
   ].filter(d => d.value > 0);
 
   // "Documents by owner" (BUG-6): every group listed, 0 included, so the breakdown reads clearly.
@@ -108,7 +117,8 @@ export default function DocumentsDashboard() {
 
   // Newest first (BUG-8): by the full timestamp (stored as UTC), the higher id breaking a same-second tie.
   const addedAt = (d) => toDate(d.created_at)?.getTime() || 0;
-  const recent = [...docs]
+  // BUG-27: the server sends these from the same rows the chart counts, so their statuses always match its slices.
+  const recent = Array.isArray(stats?.recent) ? stats.recent : [...docs]
     .sort((a, b) => (addedAt(b) - addedAt(a)) || ((b.id || 0) - (a.id || 0)))
     .slice(0, 6);
 
@@ -261,8 +271,9 @@ export default function DocumentsDashboard() {
                             <Cell key={i} fill={entry.color} />
                           ))}
                         </Pie>
-                        <Tooltip />
-                        <Legend iconType="circle" iconSize={8} />
+                        <Tooltip formatter={(value, name) => [`${value} document${value === 1 ? "" : "s"}`, name]} />
+                        <Legend iconType="circle" iconSize={8}
+                          formatter={(name, entry) => <span className="text-xs text-slate-600">{name} ({entry?.payload?.value ?? 0})</span>} />
                       </PieChart>
                     </ResponsiveContainer>
                   )}

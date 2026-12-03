@@ -1454,7 +1454,7 @@
     "employee",
     "manager"
    ],
-   "about": "Employee Self Service · Your personal overview for today. · Apply for Leave · Some parts of this page could not be loaded, so a few numbers may be missing. · Leave, travel and expense requests · My Leave Requests · Your latest requests and what was decided · You have not applied for any leave yet. · Your dashboard could not be loaded. · Personal overview for today. Everything you need for your workday. · Apply for time off · Submit a claim · Plan a business trip · Details and bank info · Documents to action · Nothing is waiting for you. · Could not load your documents."
+   "about": "Employee Self Service · Your personal overview for today. · Apply for Leave · Some parts of this page could not be loaded, so a few numbers may be missing. · Leave, travel and expense requests · My Leave Requests · Your latest requests and what was decided · You have not applied for any leave yet. · Your dashboard could not be loaded. · Personal overview for today. Everything you need for your workday. · Open my pending requests · Open the holiday and leave calendar · Apply for time off · Submit a claim · Plan a business trip · Details and bank info · Documents to action · Nothing is waiting for you. · Could not load your documents."
   },
   {
    "section": "MY WORKSPACE",
@@ -1467,7 +1467,7 @@
     "employee",
     "manager"
    ],
-   "about": "Overtime and attendance corrections, and the decisions on them. · Ask before you work overtime unless it is an emergency. A request for a past date is recorded as retrospective. · This was an emergency · Waiting for a decision · The request could not be sent. · Overtime request sent to your manager. · My overtime requests · Correction sent. Your record changes only if it is approved. · Employee Self Service · What is wrong? · The day should be · For time off, apply for leave instead. · Your breaks that day · I confirm the corrected details are accurate. · I forgot to punch in or out · My check-in or check-out time is wrong · The day shows the wrong status · My breaks are wrong or missing"
+   "about": "Overtime and attendance corrections, and the decisions on them. · This was an emergency · Before you send: · Ask before you work overtime unless it is an emergency. A request for a past date is recorded as retrospective. · Waiting for a decision · Finish the date: day, month and year. · Choose the date of the overtime. · Finish the start time: hours, minutes and AM/PM. · Enter when the overtime starts. · Finish the end time: hours, minutes and AM/PM. · Enter when the overtime ends. · The end time must differ from the start time. · Give a reason for the overtime. · The request could not be sent. · Overtime request sent to your manager. · My overtime requests"
   },
   {
    "section": "MY WORKSPACE",
@@ -1533,7 +1533,7 @@
     "employee",
     "manager"
    ],
-   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · You could not be enrolled. Try again. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
+   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · Show all courses · You could not be enrolled. Try again. · Pass a course's quizzes on the Assessments tab to move it along. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
   },
   {
    "section": "MY WORKSPACE",
@@ -1546,7 +1546,7 @@
     "employee",
     "manager"
    ],
-   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · You could not be enrolled. Try again. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
+   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · Show all courses · You could not be enrolled. Try again. · Pass a course's quizzes on the Assessments tab to move it along. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
   },
   {
    "section": "MY WORKSPACE",
@@ -1559,7 +1559,7 @@
     "employee",
     "manager"
    ],
-   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · You could not be enrolled. Try again. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
+   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · Show all courses · You could not be enrolled. Try again. · Pass a course's quizzes on the Assessments tab to move it along. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
   },
   {
    "section": "MY WORKSPACE",
@@ -1572,7 +1572,7 @@
     "employee",
     "manager"
    ],
-   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · You could not be enrolled. Try again. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
+   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · Show all courses · You could not be enrolled. Try again. · Pass a course's quizzes on the Assessments tab to move it along. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
   },
   {
    "section": "MY WORKSPACE",
@@ -1650,7 +1650,7 @@
     "employee",
     "manager"
    ],
-   "about": "Documents to action · Signatures, read-confirmations, uploads and reviews that are waiting for you. · Nothing is waiting for you. · Nothing of this kind is waiting for you. · Documents to Action · Awaiting My Signature · Could not load your documents."
+   "about": "Documents to action · Signatures, read-confirmations, uploads and reviews that are waiting for you. · Nothing is waiting for you. · Nothing of this kind is waiting for you. · Documents to Action · Awaiting My Signature · Could not load your documents. · (white on the dark page header) or"
   },
   {
    "section": "MY WORKSPACE",
