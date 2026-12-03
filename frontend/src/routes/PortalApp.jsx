@@ -153,11 +153,9 @@ const PolicyLibraryPage = lazyRoute(() => import("../modules/zoiko-hr/documents/
 const ZoikoHRTimeRequests = lazyRoute(() => import("../modules/zoiko-hr/attendance/time-requests.jsx"));
 const ZoikoHRCompApprovals = lazyRoute(() => import("../modules/zoiko-hr/compensation/approvals.jsx"));
 const EmployeeCompanyPolicies = lazyRoute(() => import("../pages/Peoples/Employees/Documents/Employee_CompanyPolicies.jsx"));
-const EmployeeMyCompensation = lazyRoute(() => import("../pages/Peoples/Employees/Compensation/Employee_MyCompensation.jsx"));
 const EmployeeTimeRequests = lazyRoute(() => import("../pages/Peoples/Employees/ESS/Employee_TimeRequests.jsx"));
 // Prompt 4: probation, appraisals, PIPs, employment changes, documents centre, documents to action, emergency controls
 const ZoikoHRPerformanceDocuments = lazyRoute(() => import("../modules/zoiko-hr/performance/performance-documents.jsx"));
-const ZoikoHREmployeeChanges = lazyRoute(() => import("../modules/zoiko-hr/employee-changes/changes.jsx"));
 const DocumentCentrePage = lazyRoute(() => import("../modules/zoiko-hr/documents/golive/DocumentCentrePage.jsx"));
 const EmployeeDocumentsToAction = lazyRoute(() => import("../pages/Peoples/Employees/Documents/Employee_DocumentsToAction.jsx"));
 const EmployeeMyPerformance = lazyRoute(() => import("../pages/Peoples/Employees/Performance/Employee_MyPerformance.jsx"));
@@ -410,11 +408,11 @@ const routeOverrides = {
   "/zoiko-hr/documents/centre": <DocumentCentrePage />,
   "/zoiko-hr/performance/probation": <PlanGate featureKey="hr.performance.cycles" title="Probation & PIPs"><ZoikoHRPerformanceDocuments /></PlanGate>,
   "/zoiko-hr/performance/pips": <PlanGate featureKey="hr.performance.cycles" title="Probation & PIPs"><ZoikoHRPerformanceDocuments /></PlanGate>,
-  "/zoiko-hr/employee-changes": <ZoikoHREmployeeChanges />,
+  "/zoiko-hr/employee-changes": <Navigate to="/zoiko-hr" replace />,   // the Employment Changes page was removed (2026-12-01)
   "/employee/documents/to-action": <EmployeeDocumentsToAction />,
   "/employee/performance": <EmployeeMyPerformance />,
   "/employee/documents/policies": <EmployeeCompanyPolicies />,
-  "/employee/compensation": <EmployeeMyCompensation />,
+  "/employee/compensation": <Navigate to="/employee/ess" replace />,   // the employee compensation page was removed (2026-12-01)
   "/employee/documents/signatory-queue": <SignatoryQueuePage />,
   // Workforce Planning
   "/zoiko-hr/workforce-planning": <WorkforceDashboard />,

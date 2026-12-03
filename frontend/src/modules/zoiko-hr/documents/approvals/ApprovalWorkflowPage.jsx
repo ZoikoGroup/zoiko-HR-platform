@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { AlertTriangle, CheckCircle2, Clock, History, Inbox, RefreshCw, Shield, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, History, Inbox, Shield, XCircle } from "lucide-react";
 import { OrganizationDocumentsLayout } from "../ui";
 import SectionState from "../components/SectionState";
 import ApprovalRow from "../components/ApprovalRow";
@@ -9,6 +9,7 @@ import FilePreviewDrawer from "../components/FilePreviewDrawer";
 import CompanyFileDialog from "../components/CompanyFileDialog";
 import { useUploadCompanyVersion } from "../hooks/useCompanyDocuments";
 import PrecheckBadge from "../components/PrecheckBadge";
+import RefreshButton from "../../../../components/RefreshButton";
 import AuditLogTab from "./AuditLogTab";
 import Pager from "../components/Pager";
 import {
@@ -128,10 +129,7 @@ export default function ApprovalWorkflowPage() {
       title="Approval Workflow"
       subtitle="Review submissions, record decisions and keep a clear history."
       actions={(
-        <button type="button" onClick={() => { summary.refetch(); list.refetch(); }}
-          className="flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-medium text-white hover:bg-white/15">
-          <RefreshCw size={16} className={list.isFetching ? "animate-spin" : ""} aria-hidden="true" /> Refresh
-        </button>
+        <RefreshButton onRefresh={() => Promise.all([summary.refetch(), list.refetch()])} busy={list.isFetching} />
       )}
     >
       <div className="space-y-5">
@@ -214,7 +212,7 @@ export default function ApprovalWorkflowPage() {
             )}
 
             <div className={`grid gap-4 ${previewItem ? "xl:grid-cols-[minmax(0,1fr)_minmax(0,520px)]" : ""}`}>
-              <div>
+              <div className="min-w-0">
                 <SectionState query={list} label="Loading approvals"
                   empty={tab === "pending"
                     ? { title: "All caught up", message: "Nothing is waiting for your review." }

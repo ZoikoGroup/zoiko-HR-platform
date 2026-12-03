@@ -68,3 +68,103 @@
     padding-right: 0.75rem;
   }
 }
+
+/* ── Portal themes ──────────────────────────────────────────────────────────────────────────────────────────────────
+   The shell sets <html data-portal="admin|employee"> from the signed-in role. Navy surfaces (sidebar, page header bands)
+   read these variables, so the admin side looks exactly as before.
+
+   The employee side wears the Zoiko HR logo colours: deep ocean #06508d, cyan #4bc5d4 and gold #eec23b. Tailwind's
+   blue / indigo scales are remapped to an ocean → cyan scale, so every button, link, badge, focus ring, chart line and
+   KPI tile in an employee page (and its dialogs, which render outside the page) changes with it. Semantic colours
+   (green = done, amber = waiting, red = problem) are untouched. */
+:root {
+  --zhr-band-from: #070D1E;
+  --zhr-band-via: #0E1B38;
+  --zhr-band-to: #142850;
+  --zhr-band-tile: #0E1B38;
+  --zhr-side-bg: #0A1128;
+  --zhr-side-mid: #0D1631;
+  --zhr-side-end: #111A33;
+  --zhr-side-pop: #0E1630;
+  --zhr-ink: #0A1128;
+  --zhr-accent-from: #60a5fa;
+  --zhr-accent-to: #6366f1;
+  --zhr-accent-glow: rgba(96, 165, 250, 0.8);
+  --zhr-glow-a: rgba(37, 99, 235, 0.2);
+  --zhr-glow-b: rgba(79, 70, 229, 0.15);
+  --zhr-brand-text: #60a5fa;
+}
+
+html[data-portal="employee"] {
+  /* ocean → cyan, built from the logo: 400 is the logo cyan, 700 the logo ocean */
+  --color-blue-50: #effafc;
+  --color-blue-100: #d6f2f6;
+  --color-blue-200: #b0e5ee;
+  --color-blue-300: #7fd3e2;
+  --color-blue-400: #4bc5d4;
+  --color-blue-500: #1a9fc0;
+  --color-blue-600: #0b7aa6;
+  --color-blue-700: #06508d;
+  --color-blue-800: #073f6e;
+  --color-blue-900: #0a3357;
+  --color-blue-950: #062039;
+
+  --color-indigo-50: #eef5fa;
+  --color-indigo-100: #d9e8f4;
+  --color-indigo-200: #b6d1ea;
+  --color-indigo-300: #86b2da;
+  --color-indigo-400: #4f8ac4;
+  --color-indigo-500: #2a68a8;
+  --color-indigo-600: #06508d;
+  --color-indigo-700: #064276;
+  --color-indigo-800: #083760;
+  --color-indigo-900: #0a2f50;
+  --color-indigo-950: #061d33;
+
+  --zhr-band-from: #032742;
+  --zhr-band-via: #06508d;
+  --zhr-band-to: #0b7aa6;
+  --zhr-band-tile: #06406f;
+  --zhr-side-bg: #021b30;
+  --zhr-side-mid: #03253f;
+  --zhr-side-end: #05314f;
+  --zhr-side-pop: #03243e;
+  --zhr-ink: #06406f;
+  --zhr-accent-from: #f5d36a;
+  --zhr-accent-to: #eec23b;
+  --zhr-accent-glow: rgba(238, 194, 59, 0.75);
+  --zhr-glow-a: rgba(75, 197, 212, 0.18);
+  --zhr-glow-b: rgba(238, 194, 59, 0.10);
+  --zhr-brand-text: #eec23b;
+}
+
+/* a quiet ocean tint behind employee pages instead of plain white */
+html[data-portal="employee"] .zhr-shell {
+  background: linear-gradient(180deg, #f2f9fb 0, #f8fbfc 320px, #ffffff 100%);
+}
+html[data-portal="employee"].dark .zhr-shell,
+html[data-portal="employee"] .dark .zhr-shell {
+  background: #0b1520;
+}
+/* the gold thread under the page header band */
+html[data-portal="employee"] .zhr-band::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, #eec23b 20%, #4bc5d4 80%, transparent);
+  opacity: 0.9;
+  pointer-events: none;
+}
+/* a primary button on the ocean header band would vanish into it: on the employee side it is gold */
+html[data-portal="employee"] .zhr-band :is(button, a):is(.bg-blue-600, .from-blue-600) {
+  background-image: none;
+  background-color: #eec23b;
+  color: #062039;
+  box-shadow: 0 8px 20px -8px rgba(238, 194, 59, 0.7);
+}
+html[data-portal="employee"] .zhr-band :is(button, a):is(.bg-blue-600, .from-blue-600):hover {
+  background-color: #f5d36a;
+}

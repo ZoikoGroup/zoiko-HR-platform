@@ -6,7 +6,7 @@ export default function DashboardPage() {
   const stats = [
     { title: "Monthly Recurring Revenue", value: "$142,480", change: "+12.4%", isPositive: true, icon: CreditCard, color: "text-[#3B82F6] bg-[#3B82F6]/10 border-[#3B82F6]/25" },
     { title: "Active Organizations", value: "180", change: "+3.2%", isPositive: true, icon: Users, color: "text-emerald-600 bg-emerald-500/10 border-emerald-500/25" },
-    { title: "System Uptime (24h)", value: "99.99%", change: "Stable", isPositive: true, icon: Activity, color: "text-[#0A1128] bg-[#0A1128]/10 border-[#0A1128]/25" },
+    { title: "System Uptime (24h)", value: "99.99%", change: "Stable", isPositive: true, icon: Activity, color: "text-[var(--zhr-ink)] bg-[#0A1128]/10 border-[#0A1128]/25" },
     { title: "Pending Approvals", value: "5", change: "-2 today", isPositive: false, icon: Package, color: "text-amber-600 bg-amber-500/10 border-amber-500/25" }
   ];
 

@@ -47,6 +47,7 @@ EVENTS = {
     "document.reupload_requested": ("document", "New copy requested", "HR asked for a new copy of your “{title}”. Open My Files to upload it."),
     "document.upload_requested": ("document", "Documents to upload", "Please upload your {title} in My Files."),
     "document.upload_reminder": ("document", "Reminder: documents to upload", "Your {title} still need to be uploaded in My Files."),
+    "document.requested": ("document", "Document requested", "HR asked you to upload your {title} in My Files."),
     "document.expiring": ("document", "Document expiring soon", "Your “{title}” expires on {date}. Upload a valid copy in My Files."),
     "document.expired": ("document", "Document expired", "Your “{title}” has expired. Upload a valid copy in My Files."),
     "document.review_needed": ("document", "Document to review", "“{title}” is waiting for review in Approval Workflow."),

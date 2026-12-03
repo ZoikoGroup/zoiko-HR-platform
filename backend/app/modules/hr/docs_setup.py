@@ -2151,8 +2151,17 @@ def preview_pdf(db, actor, s: DocsSetupSession, file_id: int) -> bytes:
         raise HTTPException(404, "File not found.")
     if (f.mapping or {}).get("action") not in ("variant_of", "new_document"):
         raise HTTPException(409, "Map the file to a document first.")
-    blocks, _w = build_template_content(db, f)
     m = f.mapping
+    if not m.get("edited_blocks"):
+        # the uploaded file's own design, filled with an example new hire: exactly what each new hire will receive
+        from app.modules.hr import onboarding_docx_master as DM
+        from app.modules.hr.offer_letter_template import _org_names
+        title = m.get("title") or (C.DOCS[m["category"]]["title"] if m.get("action") == "variant_of" else f.filename)
+        drawn = DM.preview_file(storage.get_store().get(f.storage_key), f.media_type, m.get("placeholders") or [], title,
+                                next(iter(_org_names(db, actor.organization_id)), ""))
+        if drawn:
+            return drawn
+    blocks, _w = build_template_content(db, f)
     if m["action"] == "variant_of":
         meta = dict(C.DOCS[m["category"]])
         meta.pop("builder", None)
@@ -2394,15 +2403,20 @@ def _apply_settings(db, actor, s, created) -> None:
 
 
 def _attach_word_master(db, f: DocsSetupFile, v, m: dict) -> None:
-    """An uploaded Word file whose wording was not edited here stays the master of its template: documents issued from it
-    keep the file's own layout (see onboarding_docx_master)."""
-    if not f.media_type.endswith("wordprocessingml.document") or m.get("edited_blocks"):
+    """An uploaded Word or PDF file whose wording was not edited here stays the design of its template, whether it replaces
+    a standard document or adds a new one: documents issued from it keep the file's own pages, and only the person's
+    details change (see onboarding_docx_master). A scanned PDF with no readable text keeps its wording only."""
+    if m.get("edited_blocks"):
         return
     try:
         from app.modules.hr import onboarding_docx_master as DM
-        DM.attach(db, v, storage.get_store().get(f.storage_key), replacements=m.get("placeholders") or [], filename=f.filename)
+        data = storage.get_store().get(f.storage_key)
+        if f.media_type.endswith("wordprocessingml.document"):
+            DM.attach(db, v, data, replacements=m.get("placeholders") or [], filename=f.filename)
+        elif f.media_type == "application/pdf" or data[:4] == b"%PDF":
+            DM.attach_pdf(db, v, data, replacements=m.get("placeholders") or [], filename=f.filename)
     except Exception:
-        logger.exception("Word master could not be kept for docs setup file %s", f.id)
+        logger.exception("the design of docs setup file %s could not be kept", f.id)
 
 
 def _apply_templates(db, actor, s, created) -> None:
@@ -2428,6 +2442,7 @@ def _apply_templates(db, actor, s, created) -> None:
             if v.status != "IN_DRAFT":
                 raise HTTPException(409, f"{C.DOCS[m['category']]['title']}: a version is already in legal review. Finish it first.")
             CT.update_variant(db, actor, v, {"content": blocks, "change_reason": reason})
+            _attach_word_master(db, f, v, m)          # your own version of a standard document keeps your file's design too
             created["variants"].append(v.id)
         else:
             from app.modules.hr import docx_import

@@ -18,7 +18,6 @@ test("Prompt 3 pages have routes and navigation entries", () => {
     "/zoiko-hr/attendance/time-requests",
     "/zoiko-hr/compensation/approvals",
     "/employee/documents/policies",
-    "/employee/compensation",
     "/employee/ess/time-requests",
   ]) {
     assert.ok(navigation.includes(`"${route}"`), `missing navigation entry for ${route}`);
@@ -28,12 +27,12 @@ test("Prompt 3 pages have routes and navigation entries", () => {
   assert.ok(routes.includes('"/zoiko-hr/documents/policies":') && !navigation.includes('"/zoiko-hr/documents/policies"'));
 });
 
-test("employees and managers can open their own policies and compensation", () => {
+test("employees and managers can open their own policies; the compensation page is gone", () => {
   const employee = roles.slice(roles.indexOf("[ROLES.EMPLOYEE]: ["));
-  assert.match(employee, /"\/employee\/compensation"/);
+  assert.doesNotMatch(employee, /"\/employee\/compensation"/);
   assert.match(employee, /"\/employee\/ess\/time-requests"/);
   const manager = roles.slice(roles.indexOf("[ROLES.MANAGER]: ["), roles.indexOf("[ROLES.EMPLOYEE]: ["));
-  assert.match(manager, /"\/employee\/compensation"/);
+  assert.doesNotMatch(manager, /"\/employee\/compensation"/);
 });
 
 test("the service calls the Prompt 3 endpoints and never builds a PDF in the browser", () => {
@@ -41,8 +40,7 @@ test("the service calls the Prompt 3 endpoints and never builds a PDF in the bro
     "/hr/time/corrections", "/hr/time/rosters/publish", "/hr/compensation-documents", "/hr/me/compensation"]) {
     assert.ok(service.includes(endpoint), `missing ${endpoint}`);
   }
-  for (const file of ["src/modules/zoiko-hr/documents/policies/PolicyLibraryPage.jsx", "src/modules/zoiko-hr/compensation/approvals.jsx",
-    "src/pages/Peoples/Employees/Compensation/Employee_MyCompensation.jsx"]) {
+  for (const file of ["src/modules/zoiko-hr/documents/policies/PolicyLibraryPage.jsx", "src/modules/zoiko-hr/compensation/approvals.jsx"]) {
     assert.doesNotMatch(read(file), /pdfmake|jspdf|html2canvas/i, file);
   }
 });

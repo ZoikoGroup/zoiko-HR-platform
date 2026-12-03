@@ -52,7 +52,7 @@ export default function EmployeePicker({ id = "employee-picker", label = "Employ
     <div className="relative">
       <label htmlFor={id} className="block text-sm font-medium text-gray-700 dark:text-[#e2e8f0] mb-1">{label}{required && <span className="text-red-500"> *</span>}</label>
       {value ? (
-        <div className="flex items-center justify-between gap-2 border border-gray-200 dark:border-[#334155] rounded-lg px-3 py-2 text-sm bg-gray-50 dark:bg-[#0f172a]">
+        <div className="flex items-center justify-between gap-2 border border-slate-200 dark:border-[#334155] rounded-xl px-3 py-2 text-sm bg-white dark:bg-[#0f172a] bg-gray-50 dark:bg-[#0f172a]">
           <span className="font-medium text-gray-800 dark:text-[#f1f5f9]" data-testid={`${id}-selected`}>{value.name}</span>
           <button type="button" onClick={() => { onChange(null); setOpen(true); }} className="text-xs text-blue-600 hover:underline">Change</button>
         </div>

@@ -31,6 +31,11 @@ export const rejectDocumentVersion = ({ documentId, versionId, reasonCode, note 
   api.post(`/hr/documents/${documentId}/decision/reject`, { version_id: versionId ?? null, reason_code: reasonCode, note });
 export const requestDocumentReupload = ({ documentId, versionId, reasonCode, note }) =>
   api.post(`/hr/documents/${documentId}/request-reupload`, { version_id: versionId ?? null, reason_code: reasonCode, note });
+// BUG-28: take back an approval found to be wrong later; delete an employee's document in any status (reason, audited)
+export const revokeDocumentApproval = ({ documentId, versionId, reasonCode, note }) =>
+  api.post(`/hr/documents/${documentId}/decision/revoke`, { version_id: versionId ?? null, reason_code: reasonCode, note });
+export const removeEmployeeDocument = ({ documentId, reasonCode, note }) =>
+  api.post(`/hr/documents/${documentId}/remove`, { reason_code: reasonCode, note });
 export const bulkApproveDocuments = (items, remark) =>
   api.post("/hr/documents/approvals/bulk-approve", { items: items.map(({ documentId, versionId }) => ({ document_id: documentId, version_id: versionId ?? null })), remark: remark || null });
 export const acquireReviewLock = (documentId) => api.post(`/hr/documents/${documentId}/review-lock`);
@@ -60,6 +65,10 @@ export const getDocumentEmployee = (employeeId) => api.get(`/hr/documents/employ
 export const getEmployeeCategoryFiles = (employeeId, categoryId) =>
   api.get(`/hr/documents/employees/${employeeId}/categories/${categoryId}/files`);
 /** `scheduledFor`: an ISO date-time in UTC ("…Z") to send it later; empty sends it now (QA R1-15). */
+// BUG-32: ask one employee for one document (missing, or a new copy), with a message and a due date
+export const requestEmployeeDocument = ({ employeeId, categoryId, message, dueInDays }) =>
+  api.post(`/hr/documents/employees/${employeeId}/requests`, { category_id: categoryId, message: message || null,
+    due_in_days: dueInDays ?? null });
 export const sendEmployeeReminder = ({ employeeId, categoryIds, message, channel, scheduledFor }) =>
   api.post(`/hr/documents/employees/${employeeId}/reminders`, { category_ids: categoryIds || null, message: message || null,
     channel: channel || "both", scheduled_for: scheduledFor || null });

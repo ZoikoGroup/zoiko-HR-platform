@@ -1,34 +1,42 @@
 import { CalendarDays, ClipboardList, UserCheck, Clock, FileText, ArrowRight } from "lucide-react";
+import { KPI_CARD, KPI_GLOW, KPI_HINT, KPI_ICON, KPI_LABEL, KPI_VALUE, kpiTheme, toneFromClass } from "../../../components/ui/kpiTheme";
 
 function StatsCard({ title, value, icon: Icon, color, change }) {
+  const t = kpiTheme(toneFromClass(color, "blue"));
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-4 flex items-center justify-between">
-      <div>
-        <p className="text-xs text-gray-500 font-medium uppercase tracking-wider">{title}</p>
-        <p className="text-2xl font-bold text-gray-900 mt-1">{value}</p>
-        {change !== undefined && (
-          <p className="text-xs text-gray-400 mt-1 flex items-center gap-1">
-            <ArrowRight size={12} className="text-green-500" />
-            {change} from last month
-          </p>
+    <div className={`${KPI_CARD} ${t.card}`}>
+      <span aria-hidden="true" className={KPI_GLOW} />
+      <div className="relative flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className={`${KPI_LABEL} ${t.label}`}>{title}</p>
+          <p className={`mt-1.5 ${KPI_VALUE}`}>{value}</p>
+          {change !== undefined && (
+            <p className={`mt-1 flex items-center gap-1 ${KPI_HINT}`}>
+              <ArrowRight size={12} className="text-emerald-600" />
+              {change} from last month
+            </p>
+          )}
+        </div>
+        {Icon && (
+          <div className={`${KPI_ICON} ${t.icon}`}>
+            <Icon size={20} />
+          </div>
         )}
-      </div>
-      <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${color || "bg-blue-50"}`}>
-        <Icon size={20} className={color ? "text-white" : "text-blue-600"} />
       </div>
     </div>
   );
 }
 
 function PendingCard({ title, count, icon: Icon, color }) {
+  const t = kpiTheme(toneFromClass(color, "amber"));
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-3 flex items-center gap-3">
-      <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${color || "bg-amber-50"}`}>
-        <Icon size={18} className={color ? "text-white" : "text-amber-600"} />
+    <div className={`${KPI_CARD} ${t.card} flex-row items-center gap-3 p-3`}>
+      <div className={`${KPI_ICON} h-9 w-9 ${t.icon}`}>
+        <Icon size={18} />
       </div>
-      <div>
-        <p className="text-xs text-gray-500">{title}</p>
-        <p className="text-lg font-bold text-gray-900">{count}</p>
+      <div className="relative min-w-0">
+        <p className={`${KPI_LABEL} ${t.label}`}>{title}</p>
+        <p className="font-['Sora',system-ui,sans-serif] text-lg font-bold text-slate-900 dark:text-white">{count}</p>
       </div>
     </div>
   );

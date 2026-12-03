@@ -3,7 +3,8 @@
  * ---------------------
  * The choices behind the Add / Edit Asset forms (Org Admin Assets page and HR Assets catalog): common asset types, each
  * with the category it usually belongs to and the prefix of its asset tag (LAP-0001), and the default categories. The
- * organisation's own asset names and categories are added to these lists by the forms, and anything else can be typed.
+ * organisation's own asset types (Assets › Asset types: [{name, category, prefix}]), its asset names and categories are
+ * added to these lists by the forms, and anything else can be typed.
  */
 
 export const ASSET_TYPES = [
@@ -36,17 +37,27 @@ export const DEFAULT_ASSET_CATEGORIES = [
 
 const norm = (s) => String(s || "").trim().toLowerCase();
 
-/** The known type for a name ("laptop " -> Laptop), or null. */
-export function assetType(name) {
-  return ASSET_TYPES.find((t) => norm(t.name) === norm(name)) || null;
+/** The known type for a name ("laptop " -> Laptop): the organisation's own type first, then the common ones; or null. */
+export function assetType(name, customTypes = []) {
+  return (customTypes || []).find((t) => norm(t.name) === norm(name))
+    || ASSET_TYPES.find((t) => norm(t.name) === norm(name)) || null;
+}
+
+/** Is this one of the organisation's own types (not a common one)? */
+export function isCustomType(name, customTypes = []) {
+  return (customTypes || []).some((t) => norm(t.name) === norm(name));
+}
+
+/** The prefix a new type would get from its name (Projector -> PRO). */
+export function suggestPrefix(name) {
+  return String(name || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 3) || "AST";
 }
 
 /** Tag prefix for a name: the known type's, else the first three letters (Projector -> PRO), else AST. */
-export function tagPrefix(name) {
-  const known = assetType(name);
-  if (known) return known.prefix;
-  const letters = String(name || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
-  return letters.slice(0, 3) || "AST";
+export function tagPrefix(name, customTypes = []) {
+  const known = assetType(name, customTypes);
+  if (known?.prefix) return known.prefix;
+  return suggestPrefix(name);
 }
 
 /** Merge lists of labels, case-insensitively, keeping the first spelling; sorted. */
@@ -59,10 +70,11 @@ function mergeLabels(...lists) {
   return [...seen.values()].sort((a, b) => a.localeCompare(b));
 }
 
-/** Options for the asset name dropdown: the organisation's own asset names first in the merge, then the common types. */
-export function assetNameOptions(orgNames = []) {
-  return mergeLabels(orgNames, ASSET_TYPES.map((t) => t.name)).map((n) => ({
-    value: n, label: n, keywords: [assetType(n)?.category].filter(Boolean),
+/** Options for the asset name dropdown: the organisation's own types and asset names, then the common types. */
+export function assetNameOptions(orgNames = [], customTypes = []) {
+  const own = (customTypes || []).map((t) => t.name);
+  return mergeLabels(own, orgNames, ASSET_TYPES.map((t) => t.name)).map((n) => ({
+    value: n, label: n, keywords: [assetType(n, customTypes)?.category, isCustomType(n, customTypes) ? "your type" : ""].filter(Boolean),
   }));
 }
 

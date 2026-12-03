@@ -152,7 +152,8 @@ def test_with_auto_codes_off_a_typed_code_is_unique_and_a_missing_one_is_generat
     assert ok.status_code == 201 and ok.json()["designation_code"] == "ENG-01"
     dup = client.post("/hr/designations", json=_new(title="Other", designation_code="ENG-01"))
     assert dup.status_code == 409 or dup.status_code == 400, dup.text
-    assert client.db.query(Designation).count() == 1
+    # (the employee's own job title "t" is a designation too since 2026-12-01; only the typed ones count here)
+    assert client.db.query(Designation).filter(Designation.source != "employee").count() == 1
 
 
 def test_unique_code_enforcement_can_be_turned_off_and_is_per_organization(client):

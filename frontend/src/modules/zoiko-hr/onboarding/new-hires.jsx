@@ -959,7 +959,7 @@ export default function NewHires() {
       const [, deps, emps] = await Promise.allSettled([
         fetchRecords(),
         getDepartments(),
-        getEmployees({ per_page: 200, include_all_roles: true, status: "active" }),
+        getEmployees({ per_page: 200, include_all_roles: true, status: "active", selectable: true }),
       ]);
       if (!mounted) return;
       if (deps.status === "fulfilled") {
@@ -1304,7 +1304,7 @@ export default function NewHires() {
 
   const layoutProps = {
     title: "New Hires",
-    subtitle: "Accepted-offer candidates and their onboarding progress. Switch to All Onboarding to view other records.",
+    subtitle: "Add new employees and follow their onboarding: candidates who accept an offer appear here automatically. Switch to All Onboarding to view other records.",
   };
 
   if (loading && records.length === 0) {

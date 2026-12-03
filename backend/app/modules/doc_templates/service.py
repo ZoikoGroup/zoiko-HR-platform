@@ -181,6 +181,22 @@ def build_input(ctx: fields.FieldContext, *, blocks: list, clauses: dict, requir
         brand=offer_brand(ctx, letterhead_info) if ctx.canonical_id in renderer.OFFER_LETTER_IDS else None)
 
 
+def _organisation_offer_letter(db, organization_id, canonical_id) -> Optional[dict]:
+    """The organisation's own offer letter for this letter type ({name, checksum, blocks}), or None."""
+    if canonical_id not in renderer.OFFER_LETTER_IDS:
+        return None
+    try:
+        from app.modules.hr import offer_letter_template as T
+        blocks = T.blocks_for(db, organization_id, canonical_id)
+        if blocks is None:
+            return None
+        active = T.active_template(db, organization_id) or {}
+        return {"blocks": blocks, "name": active.get("name"), "checksum": active.get("checksum")}
+    except Exception:
+        logger.warning("organisation offer letter of org %s could not be used", organization_id, exc_info=True)
+        return None
+
+
 def offer_brand(ctx: fields.FieldContext, letterhead_info: dict):
     """The branded letterhead an offer letter is printed on: the employer's name, registration and logo from the letterhead,
     the colours and contact details from the organisation's Company Profile."""
@@ -208,9 +224,26 @@ def offer_brand(ctx: fields.FieldContext, letterhead_info: dict):
 
 
 def _store_render(db, doc: GeneratedDocument, inp: renderer.RenderInput) -> None:
-    elements = renderer.layout(inp)
-    html_bytes = renderer.render_html(inp, elements).encode("utf-8")
-    pdf = renderer.render_pdf(inp, elements)
+    own = None
+    if doc.canonical_id in renderer.OFFER_LETTER_IDS:
+        # the organisation's own letter kept as designed (picture, PDF or Word): its page is kept, only the details change
+        from app.modules.hr import offer_letter_template as own_letter
+        try:
+            own = own_letter.render_active(db, doc.organization_id, doc.canonical_id, inp.value_of, title=doc.title)
+        except Exception:
+            logger.error("document %s: the organisation's letter design could not be used", doc.document_number, exc_info=True)
+            own = None
+        if own is None and doc.canonical_id in own_letter.LETTER_IDS \
+                and own_letter.keeps_design(own_letter.active_template(db, doc.organization_id)):
+            # never a letter on another background: a design-keeping template that cannot be drawn stops the letter
+            raise HTTPException(409, {"code": "OFFER_LETTER_DESIGN_UNAVAILABLE", "message": "Your own offer letter design (Recruitment › Settings) could not be applied to this letter, so it was not made on a different design. Upload the sample again (a PDF keeps the design best) and try again."})
+    if own is not None:
+        pdf, html_text = own
+        html_bytes = html_text.encode("utf-8")
+    else:
+        elements = renderer.layout(inp)
+        html_bytes = renderer.render_html(inp, elements).encode("utf-8")
+        pdf = renderer.render_pdf(inp, elements)
     encrypt = doc.sensitivity in ("C3", "C4")
     store = storage.get_store()
     digest = sha256(pdf)
@@ -233,6 +266,9 @@ def generate(db, actor, *, canonical_id: str, subject_type: str, subject_id: Opt
     approval chain), as [{"approver_id", "decided_at", "comment", "source"}]. Each is applied to the next pending step only if
     it passes the same separation-of-duties checks as a decision made here; otherwise the step stays pending."""
     org = actor.organization
+    if canonical_id in renderer.OFFER_LETTER_IDS:      # offer letters come only from the organisation's uploaded letter
+        from app.modules.hr import offer_letter_template as own_letter
+        own_letter.require_own(db, actor.organization_id, canonical_id)
     if idempotency_key:
         # a retried request (same key) gets the document the first request created, never a second one
         same = (db.query(GeneratedDocument).filter(GeneratedDocument.organization_id == actor.organization_id,
@@ -293,12 +329,19 @@ def generate(db, actor, *, canonical_id: str, subject_type: str, subject_id: Opt
     else:
         doc.field_snapshot = snap
 
-    inp = build_input(ctx, blocks=v.content, clauses=result.clauses,
-                      required_clause_keys=list((v.clause_rules or {}).get("mandatory") or []), number=number, title=d.title,
+    blocks, required_clauses = v.content, list((v.clause_rules or {}).get("mandatory") or [])
+    own = _organisation_offer_letter(db, actor.organization_id, d.canonical_id)
+    if own is not None:              # the organisation's own offer letter (Recruitment › Settings) replaces the wording
+        blocks, required_clauses = own["blocks"], []
+    inp = build_input(ctx, blocks=blocks, clauses=result.clauses,
+                      required_clause_keys=required_clauses, number=number, title=d.title,
                       sensitivity=sensitivity, letterhead_info=letterhead(result.entity, org),
                       author=result.entity.legal_name or "", signatures=_presigned(d, result))
     _store_render(db, doc, inp)
     state.transition(db, doc, "RENDERED_DRAFT", actor_id=actor.id, event_type="rendered", detail={"sha256": doc.pdf_sha256})
+    if own is not None:
+        state.add_event(db, doc, "organisation_template", actor_id=actor.id,
+                        detail={"name": own.get("name"), "checksum": own.get("checksum")})
     if result.inputs.get("approval_waived"):
         state.add_event(db, doc, "approval_waived", actor_id=actor.id, detail=result.inputs["approval_waived"])
 

@@ -17,6 +17,8 @@ import { useAuth } from "../../context/AuthContext";
 import { ROLES } from "../../config/roles";
 import EvaluationTimeRemaining from "../../components/EvaluationTimeRemaining";
 import { formatDate, formatDateTime } from "../../utils/dateTime";
+import KpiBox from "../../components/ui/KpiBox";
+import { UserCheck, ShieldCheck, Briefcase } from "lucide-react";
 
 const STATUS_BADGE = {
   pending: "bg-amber-50 text-amber-700 border-amber-200",
@@ -299,22 +301,10 @@ export default function OrganizationDetailPage() {
 
             {/* Hard-delete for any org (Prompt 5 confirmation safeguards) */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-6">
-              <div className="rounded-xl bg-slate-50 border border-slate-100 p-4">
-                <p className="text-xs text-slate-400">Total Employees</p>
-                <p className="text-2xl font-bold text-slate-900 mt-1">{org.total_employees || 0}</p>
-              </div>
-              <div className="rounded-xl bg-slate-50 border border-slate-100 p-4">
-                <p className="text-xs text-slate-400">Active Employees</p>
-                <p className="text-2xl font-bold text-blue-600 mt-1">{org.active_employees ?? org.active_employees_label ?? "—"}</p>
-              </div>
-              <div className="rounded-xl bg-slate-50 border border-slate-100 p-4">
-                <p className="text-xs text-slate-400">HR Admins</p>
-                <p className="text-2xl font-bold text-slate-900 mt-1">{org.hr_admins ?? org.hr_admins_label ?? "—"}</p>
-              </div>
-              <div className="rounded-xl bg-slate-50 border border-slate-100 p-4">
-                <p className="text-xs text-slate-400">Managers</p>
-                <p className="text-2xl font-bold text-slate-900 mt-1">{org.managers ?? org.managers_label ?? "—"}</p>
-              </div>
+              <KpiBox tone="slate" icon={Users} label="Total Employees" value={org.total_employees || 0} />
+              <KpiBox tone="blue" icon={UserCheck} label="Active Employees" value={org.active_employees ?? org.active_employees_label ?? "—"} />
+              <KpiBox tone="violet" icon={ShieldCheck} label="HR Admins" value={org.hr_admins ?? org.hr_admins_label ?? "—"} />
+              <KpiBox tone="teal" icon={Briefcase} label="Managers" value={org.managers ?? org.managers_label ?? "—"} />
             </div>
           </div>
 

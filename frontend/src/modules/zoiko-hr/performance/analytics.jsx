@@ -6,6 +6,7 @@ import HRPage from "../../../components/HRPage";
 import { BarChart as RechartsBarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart as RechartsPieChart, Pie, Cell } from "recharts";
 import { getPerformanceAnalytics } from "../../../service/hrService";
 import { formatScore, scorePercent, analyticsRows } from "../../../utils/performanceScores";
+import { KPI_CARD, KPI_GLOW, KPI_HINT, KPI_ICON, KPI_LABEL, KPI_VALUE, kpiTheme, toneFromClass } from "../../../components/ui/kpiTheme";
 
 class ChartErrorBoundary extends React.Component {
   constructor(props) {
@@ -44,14 +45,18 @@ const extractArray = (data) => {
 };
 
 function StatsCard({ title, value, icon: Icon, subtitle, color }) {
+  const t = kpiTheme(toneFromClass(color));
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
-      <div className="flex items-start justify-between">
-        <p className="text-sm text-gray-500 font-medium">{title}</p>
-        {Icon && <div className={`p-2 ${color} rounded-lg`}><Icon className="w-5 h-5 text-white" /></div>}
+    <div className={`${KPI_CARD} ${t.card}`}>
+      <span aria-hidden="true" className={KPI_GLOW} />
+      <div className="relative flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className={`${KPI_LABEL} ${t.label}`}>{title}</p>
+          <p className={`mt-1.5 ${KPI_VALUE}`}>{value}</p>
+        </div>
+        {Icon && <div className={`${KPI_ICON} ${t.icon}`}><Icon className="h-5 w-5" /></div>}
       </div>
-      <p className="text-2xl font-bold text-gray-900 mt-1">{value}</p>
-      {subtitle && <p className="text-xs text-gray-400 mt-1">{subtitle}</p>}
+      {subtitle && <p className={`relative mt-auto pt-3 ${KPI_HINT}`}>{subtitle}</p>}
     </div>
   );
 }
@@ -152,10 +157,10 @@ export default function PerformanceAnalytics({ embedded = false }) {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <StatsCard title="Avg Performance Score" value={d.avg_performance_score != null ? `${d.avg_performance_score}%` : "-"} icon={TrendingUp} subtitle="Average rating as a percentage of 5" color="bg-blue-500" />
             <StatsCard title="Goal Completion" value={`${d.goal_completion_rate ?? 0}%`} icon={Target} subtitle="Goals completed" color="bg-green-500" />
-            <StatsCard title="Review Completion" value={`${d.review_completion_rate ?? 0}%`} icon={CheckCircle} subtitle="Reviews completed" color="bg-blue-500" />
-            <StatsCard title="Avg Rating" value={avgRating} icon={Star} subtitle={d.rated_reviews ? `Across ${d.rated_reviews} rated review${d.rated_reviews === 1 ? "" : "s"}` : "No reviews yet"} color="bg-blue-500" />
-            <StatsCard title="Total Reviews" value={d.total_reviews ?? 0} icon={FileText} subtitle={`${d.completed_reviews ?? 0} completed`} color="bg-blue-500" />
-            <StatsCard title="Total Goals" value={d.total_goals ?? 0} icon={Target} subtitle={`${d.completed_goals ?? 0} completed`} color="bg-blue-500" />
+            <StatsCard title="Review Completion" value={`${d.review_completion_rate ?? 0}%`} icon={CheckCircle} subtitle="Reviews completed" color="bg-violet-500" />
+            <StatsCard title="Avg Rating" value={avgRating} icon={Star} subtitle={d.rated_reviews ? `Across ${d.rated_reviews} rated review${d.rated_reviews === 1 ? "" : "s"}` : "No reviews yet"} color="bg-amber-500" />
+            <StatsCard title="Total Reviews" value={d.total_reviews ?? 0} icon={FileText} subtitle={`${d.completed_reviews ?? 0} completed`} color="bg-sky-500" />
+            <StatsCard title="Total Goals" value={d.total_goals ?? 0} icon={Target} subtitle={`${d.completed_goals ?? 0} completed`} color="bg-slate-500" />
             <StatsCard title="Feedback Items" value={d.feedback_count ?? 0} icon={FileText} color="bg-cyan-500" />
             <StatsCard title="Total Appraisals" value={d.total_appraisals ?? 0} icon={Users} color="bg-rose-500" />
           </div>

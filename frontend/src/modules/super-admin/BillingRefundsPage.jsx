@@ -17,6 +17,8 @@ import {
   REFUND_STATUSES, REFUND_TYPES, EMPTY_REFUND_FILTERS, buildRefundParams,
   hasActiveRefundFilters, formatMoney, dollarsToCents, validateRefundForm,
 } from "../../utils/refundFilters";
+import KpiBox from "../../components/ui/KpiBox";
+import { toneFromColor } from "../../components/ui/kpiTheme";
 
 const PAGE_SIZE = 20;
 
@@ -41,19 +43,8 @@ function WidgetError({ message, onRetry }) {
   );
 }
 
-function StatCard({ label, value, icon: Icon, color, sub }) {
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="mb-2 flex items-center justify-between">
-        <div className={`flex h-9 w-9 items-center justify-center rounded-xl ${color}`}>
-          <Icon className="h-5 w-5 text-white" />
-        </div>
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{label}</span>
-      </div>
-      <p className="text-2xl font-extrabold text-slate-900">{value}</p>
-      {sub && <p className="mt-1 text-xs font-medium text-slate-400">{sub}</p>}
-    </div>
-  );
+function StatCard({ label, value, icon: Icon, color, sub, tone }) {
+  return <KpiBox tone={tone || toneFromColor(color)} icon={Icon} label={label} value={value} hint={sub} />;
 }
 
 /** Stat cards — own request, own error state. */

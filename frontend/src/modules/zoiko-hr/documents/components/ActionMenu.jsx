@@ -5,9 +5,11 @@ import { MoreHorizontal } from "lucide-react";
  * The "⋯" menu for a file or folder row. Items: `{ label, icon?, onSelect, danger?, hidden? }`. Closes on Escape, on a
  * click outside, and after an item is chosen; focus goes back to the "⋯" button.
  *
- * @param {{ label: string, items: Array<{label: string, icon?: any, onSelect: () => void, danger?: boolean, hidden?: boolean}> }} props
+ * `buttonClassName` restyles the "⋯" button (e.g. on a dark page header).
+ *
+ * @param {{ label: string, buttonClassName?: string, items: Array<{label: string, icon?: any, onSelect: () => void, danger?: boolean, hidden?: boolean}> }} props
  */
-export default function ActionMenu({ label, items }) {
+export default function ActionMenu({ label, items, buttonClassName }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef(null);
   const button = useRef(null);
@@ -35,7 +37,7 @@ export default function ActionMenu({ label, items }) {
   return (
     <div ref={wrap} className="relative inline-block">
       <button ref={button} type="button" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open}
-        onClick={() => setOpen((v) => !v)} className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700">
+        onClick={() => setOpen((v) => !v)} className={buttonClassName || "rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"}>
         <MoreHorizontal size={16} aria-hidden="true" />
       </button>
       {open && (

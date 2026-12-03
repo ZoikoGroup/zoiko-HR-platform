@@ -1,0 +1,288 @@
+/*
+ * Recruitment › Settings › "Your offer letter". An organisation uploads its own offer letter (PDF, Word or a picture); the
+ * details of the person it was written for (name, address, dates, role, pay, the company's name) are found and a fill-in
+ * field is suggested for each. HR confirms or changes them, previews the letter and uses it: every offer letter is then made
+ * on exactly that design, filled from the offer and the candidate. There is no default letter (2026-12-02): until a letter
+ * is in use, no offer letter can be made. Letters already sent never change.
+ */
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle, ArrowRight, CheckCircle2, Eye, FileSignature, FileUp, Loader2, Pencil, Plus, RotateCcw, Sparkles, Trash2, Upload, X,
+} from "lucide-react";
+import SandboxedHtmlPreview from "../../../components/documents/SandboxedHtmlPreview";
+import {
+  activateOfferLetterTemplate, discardOfferLetterDraft, editOfferLetterTemplate, getOfferLetterTemplate, previewOfferLetterTemplate,
+  saveOfferLetterMappings, stopOfferLetterTemplate, uploadOfferLetterSample,
+} from "../../../service/offerLetterTemplateService";
+
+const REMOVE = "__remove__";
+const select = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100";
+const input = select;
+const fmt = (iso) => {
+  if (!iso) return "";
+  const d = new Date(iso.endsWith("Z") ? iso : `${iso}Z`);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+};
+
+function Steps({ current, dark = false }) {
+  const steps = ["Upload your letter", "Confirm the details", "Preview and use it"];
+  return (
+    <ol className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+      {steps.map((s, i) => (
+        <li key={s} className="flex items-center gap-2">
+          <span className={`grid h-6 w-6 place-items-center rounded-full ${i < current ? "bg-emerald-500 text-white" : i === current ? "bg-blue-600 text-white" : dark ? "bg-white/10 text-slate-400" : "bg-gray-100 text-gray-400"}`}>
+            {i < current ? <CheckCircle2 className="h-3.5 w-3.5" /> : i + 1}
+          </span>
+          <span className={i <= current ? (dark ? "text-white" : "text-gray-800") : (dark ? "text-slate-400" : "text-gray-400")}>{s}</span>
+          {i < steps.length - 1 && <ArrowRight className={`h-3.5 w-3.5 ${dark ? "text-slate-500" : "text-gray-300"}`} aria-hidden="true" />}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** How the uploaded letter is used: always its own design (letters set up before 2026-12-02 may still say "wording"). */
+function ModeTag({ mode }) {
+  if (mode === "keep_design") {
+    return <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">Your design is kept exactly</span>;
+  }
+  return <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">Your design is used</span>;
+}
+
+function FieldSelect({ value, onChange, options, label }) {
+  const groups = useMemo(() => {
+    const out = {};
+    for (const o of options) (out[o.group] ||= []).push(o);
+    return out;
+  }, [options]);
+  return (
+    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className={select}>
+      <option value="">Keep as written</option>
+      {Object.entries(groups).map(([g, opts]) => (
+        <optgroup key={g} label={g}>
+          {opts.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+        </optgroup>
+      ))}
+    </select>
+  );
+}
+
+export default function OfferLetterTemplateSettings() {
+  const [state, setState] = useState({ loading: true, data: null, error: "" });
+  const [mappings, setMappings] = useState([]);
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [preview, setPreview] = useState(null);           // { which, html }
+  const [extra, setExtra] = useState({ text: "", field: "" });
+  const fileRef = useRef(null);
+
+  const apply = (data) => {
+    setState({ loading: false, data, error: "" });
+    setMappings((data?.draft?.mappings || []).map((m) => ({ ...m })));
+    setDirty(false);
+  };
+  useEffect(() => {
+    getOfferLetterTemplate().then(apply).catch((e) => setState({ loading: false, data: null, error: e?.message || "Could not load the offer letter settings." }));
+  }, []);
+
+  const run = async (key, fn, done) => {
+    setBusy(key); setError(""); setNotice("");
+    try {
+      const res = await fn();
+      if (res && typeof res === "object" && "field_options" in res) apply(res);
+      if (done) setNotice(done);
+      return res;
+    } catch (e) {
+      setError(e?.message || "Something went wrong. Try again.");
+      return null;
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const onFile = async (file) => {
+    if (!file) return;
+    setPreview(null);
+    await run("upload", () => uploadOfferLetterSample(file), "Your letter was read. Check the details found in it below.");
+    if (fileRef.current) fileRef.current.value = "";
+  };
+  const saveMappings = () => run("save", () => saveOfferLetterMappings(mappings));
+  const showPreview = async (which) => {
+    if (which === "draft" && dirty && !(await saveMappings())) return;
+    const res = await run(`preview-${which}`, () => previewOfferLetterTemplate(which));
+    if (res?.html) setPreview({ which, html: res.html });
+  };
+  const useLetter = async () => {
+    if (dirty && !(await saveMappings())) return;
+    const res = await run("activate", activateOfferLetterTemplate, "Your letter is now used for every new offer letter.");
+    if (res) setPreview(null);
+  };
+  const setMapping = (i, patch) => { setMappings((ms) => ms.map((m, j) => (j === i ? { ...m, ...patch } : m))); setDirty(true); };
+  const removeMapping = (i) => { setMappings((ms) => ms.filter((_m, j) => j !== i)); setDirty(true); };
+  const addMapping = () => {
+    if (!extra.text.trim() || !extra.field) return;
+    setMappings((ms) => [...ms, { text: extra.text.trim(), field: extra.field, why: "Added by you." }]);
+    setExtra({ text: "", field: "" });
+    setDirty(true);
+  };
+
+  if (state.loading) {
+    return <div className="flex items-center gap-2 rounded-2xl border border-gray-200 bg-white p-6 text-sm text-gray-500"><Loader2 className="h-4 w-4 animate-spin" />Loading your offer letter settings…</div>;
+  }
+  if (state.error) return <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{state.error}</p>;
+  const { active, draft, can_edit: canEdit, field_options: options = [] } = state.data || {};
+  const step = draft ? 1 : active ? 3 : 0;
+
+  return (
+    <section aria-labelledby="own-offer-letter" className="overflow-hidden rounded-2xl border border-gray-200/80 bg-white shadow-[0_2px_12px_rgba(10,17,40,0.04)]">
+      <div className="relative overflow-hidden bg-gradient-to-r from-[var(--zhr-band-from)] via-[var(--zhr-band-via)] to-[var(--zhr-band-to)] px-5 py-5 text-white">
+        <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-16 h-44 w-44 rounded-full bg-blue-500/20 blur-2xl" />
+        <div className="relative flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-white/10 ring-1 ring-inset ring-white/15"><FileSignature className="h-5 w-5 text-blue-200" /></span>
+            <div>
+              <h2 id="own-offer-letter" className="text-lg font-bold">Your offer letter</h2>
+              <p className="mt-0.5 max-w-2xl text-sm text-slate-300">Upload the offer letter your organisation uses. Every offer letter is then written in your words, with the candidate's and the offer's details filled in automatically.</p>
+            </div>
+          </div>
+          <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset ${active ? "bg-emerald-400/15 text-emerald-200 ring-emerald-300/30" : "bg-white/10 text-slate-200 ring-white/20"}`}>
+            <span className={`h-1.5 w-1.5 rounded-full ${active ? "bg-emerald-400" : "bg-slate-400"}`} aria-hidden="true" />
+            {active ? "Your letter is in use" : "No offer letter yet: upload yours"}
+          </span>
+        </div>
+        <div className="relative mt-4 rounded-xl bg-white/5 px-3 py-2 ring-1 ring-inset ring-white/10"><Steps current={step} dark /></div>
+      </div>
+
+      <div className="space-y-5 p-5">
+        {error && <p role="alert" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700"><AlertTriangle className="h-4 w-4 shrink-0" />{error}</p>}
+        {notice && <p role="status" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800"><CheckCircle2 className="h-4 w-4 shrink-0" />{notice}</p>}
+        {!canEdit && <p className="text-sm text-gray-500">Only an organization admin or HR admin can change the offer letter.</p>}
+
+        {active && (
+          <div className="flex flex-col gap-4 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-white p-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">In use for every offer letter</p>
+              <p className="mt-1 flex flex-wrap items-center gap-2 text-base font-bold text-gray-900"><span className="truncate">{active.name}</span><ModeTag mode={active.mode} /></p>
+              <p className="text-xs text-gray-500">{active.filename} · used since {fmt(active.activated_at)}{active.activated_by_name ? ` by ${active.activated_by_name}` : ""}</p>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {(active.fields || []).map((f) => <span key={f.key} className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-200">{f.label}</span>)}
+              </div>
+            </div>
+            <div className="flex shrink-0 flex-wrap gap-2">
+              <button type="button" onClick={() => showPreview("active")} disabled={Boolean(busy)} className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+                {busy === "preview-active" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />}Preview
+              </button>
+              {canEdit && !draft && (
+                <button type="button" onClick={() => run("edit", editOfferLetterTemplate)} disabled={Boolean(busy)} className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+                  <Pencil className="h-4 w-4" />Change details
+                </button>
+              )}
+              {canEdit && (
+                <button type="button" disabled={Boolean(busy)}
+                  onClick={() => { if (window.confirm("Stop using your letter? No new offer letter can be made until you upload a letter again. Letters already sent are not changed.")) run("stop", stopOfferLetterTemplate, "Your letter is no longer used. Upload a letter to make offer letters again."); }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50">
+                  <RotateCcw className="h-4 w-4" />Stop using
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {canEdit && !draft && (
+          <label className="group flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-blue-200 bg-blue-50/40 px-6 py-8 text-center transition hover:border-blue-300 hover:bg-blue-50">
+            {busy === "upload" ? <Loader2 className="h-8 w-8 animate-spin text-blue-500" /> : <span className="grid h-12 w-12 place-items-center rounded-2xl bg-white text-blue-600 shadow-sm ring-1 ring-blue-100"><FileUp className="h-6 w-6" /></span>}
+            <span className="text-sm font-bold text-gray-900">{busy === "upload" ? "Reading your letter…" : active ? "Upload a different letter" : "Upload your offer letter"}</span>
+            <span className="max-w-md text-xs text-gray-500">Your letter is used exactly as designed (background, logo, fonts): only the person's details change. A PDF keeps the design best; a Word (.docx) file or a clear photo or screenshot (PNG, JPG) works too. There is no default letter: offer letters are only made from the one you upload here. A letter you have already sent to someone is fine: their details are found and replaced with fill-in fields.</span>
+            <input ref={fileRef} type="file" accept=".docx,.pdf,.png,.jpg,.jpeg,.webp" className="sr-only" aria-label="Offer letter file" disabled={Boolean(busy)}
+              onChange={(e) => onFile(e.target.files?.[0])} />
+          </label>
+        )}
+
+        {draft && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="flex flex-wrap items-center gap-2 text-sm font-bold text-gray-900">{draft.name}<ModeTag mode={draft.mode} /></p>
+                <p className="text-xs text-gray-500">{draft.filename} · uploaded {fmt(draft.uploaded_at)}{draft.uploaded_by_name ? ` by ${draft.uploaded_by_name}` : ""}</p>
+              </div>
+              {canEdit && (
+                <button type="button" onClick={() => run("discard", discardOfferLetterDraft)} disabled={Boolean(busy)} className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-gray-500 hover:bg-gray-100 hover:text-red-600 disabled:opacity-50">
+                  <X className="h-3.5 w-3.5" />Discard
+                </button>
+              )}
+            </div>
+            {(draft.warnings || []).length > 0 && (
+              <ul className="space-y-1 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
+                {draft.warnings.map((w) => <li key={w} className="flex gap-2"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{w}</li>)}
+              </ul>
+            )}
+
+            <div className="overflow-hidden rounded-2xl border border-gray-200">
+              <div className="flex items-center gap-2 border-b border-gray-100 bg-gradient-to-r from-slate-50 to-white px-4 py-3">
+                <Sparkles className="h-4 w-4 text-blue-600" aria-hidden="true" />
+                <div>
+                  <h3 className="text-sm font-bold text-gray-900">Details found in your letter</h3>
+                  <p className="text-xs text-gray-500">Each one is replaced by the chosen detail of the offer. Choose “Keep as written” for text every letter should keep.</p>
+                </div>
+              </div>
+              {mappings.length === 0 ? (
+                <p className="px-4 py-6 text-center text-sm text-gray-500">No details were found. Add the text to replace below.</p>
+              ) : (
+                <ul className="divide-y divide-gray-100">
+                  {mappings.map((m, i) => (
+                    <li key={m.id || `${m.text}-${i}`} className="grid gap-2 px-4 py-3 sm:grid-cols-[1fr_minmax(200px,260px)_auto] sm:items-center">
+                      <div className="min-w-0">
+                        <p className={`break-words text-sm ${m.field === REMOVE ? "text-gray-400 line-through" : "font-medium text-gray-900"}`}>“{m.text}”</p>
+                        {m.why && <p className="text-[11px] text-gray-400">{m.why}</p>}
+                      </div>
+                      <FieldSelect label={`Fill “${m.text}” with`} value={m.field || ""} options={options} onChange={(field) => setMapping(i, { field })} />
+                      <button type="button" onClick={() => removeMapping(i)} aria-label={`Keep “${m.text}” as written`} title="Keep as written"
+                        className="justify-self-end rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-red-500"><Trash2 className="h-4 w-4" /></button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {canEdit && (
+                <div className="grid gap-2 border-t border-dashed border-gray-200 bg-gray-50/60 px-4 py-3 sm:grid-cols-[1fr_minmax(200px,260px)_auto] sm:items-center">
+                  <input aria-label="Text in your letter to replace" placeholder="Other text to replace, e.g. 6 months" value={extra.text}
+                    onChange={(e) => setExtra((x) => ({ ...x, text: e.target.value }))} className={input} />
+                  <FieldSelect label="Fill it with" value={extra.field} options={options} onChange={(field) => setExtra((x) => ({ ...x, field }))} />
+                  <button type="button" onClick={addMapping} disabled={!extra.text.trim() || !extra.field}
+                    className="inline-flex items-center justify-center gap-1 rounded-xl bg-white px-3 py-2 text-sm font-semibold text-blue-700 ring-1 ring-inset ring-blue-200 hover:bg-blue-50 disabled:opacity-40">
+                    <Plus className="h-4 w-4" />Add
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {canEdit && (
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {dirty && <span className="mr-auto text-xs text-amber-700">Changes not saved yet</span>}
+                <button type="button" onClick={() => showPreview("draft")} disabled={Boolean(busy)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+                  {busy === "preview-draft" || busy === "save" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />}Preview
+                </button>
+                <button type="button" onClick={useLetter} disabled={Boolean(busy)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:from-blue-700 hover:to-indigo-700 disabled:opacity-50">
+                  {busy === "activate" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}Use this letter
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {preview && (
+          <div className="overflow-hidden rounded-2xl border border-gray-200">
+            <div className="flex items-center justify-between border-b border-gray-100 bg-gray-50 px-4 py-2.5">
+              <p className="text-sm font-semibold text-gray-800">{preview.which === "draft" ? "Preview of your letter" : "The letter in use"} <span className="font-normal text-gray-500">· shown with an example candidate; each offer fills in its own details</span></p>
+              <button type="button" onClick={() => setPreview(null)} aria-label="Close preview" className="rounded-lg p-1 text-gray-400 hover:bg-gray-200"><X className="h-4 w-4" /></button>
+            </div>
+            <SandboxedHtmlPreview html={preview.html} title="Offer letter preview" height={720} className="rounded-none border-0" />
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

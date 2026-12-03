@@ -57,6 +57,7 @@ export default function ChangePassword() {
   const [success, setSuccess] = useState(null);
   const [errors, setErrors] = useState({});
   const mounted = useRef(true);
+  const passwordNotice = useRef(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -108,10 +109,16 @@ export default function ChangePassword() {
         setCurrent("");
         setNewPw("");
         setConfirm("");
-        setTimeout(() => { if (mounted.current) setSuccess(null); }, 4000);
+        setReset({ busy: false, sent: false, email: "", error: "" });
+        // BUG-34: the confirmation shows right under the button (where the user is looking) and stays for 8 seconds
+        requestAnimationFrame(() => passwordNotice.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }));
+        setTimeout(() => { if (mounted.current) setSuccess((s) => (s === "password" ? null : s)); }, 8000);
       })
       .catch((err) => {
-        if (mounted.current) setErrors({ _api: err?.message || "Failed to update password" });
+        if (mounted.current) {
+          setErrors({ _api: err?.message || "Failed to update password" });
+          requestAnimationFrame(() => passwordNotice.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }));
+        }
       })
       .finally(() => {
         if (mounted.current) setSaving(false);
@@ -153,21 +160,9 @@ export default function ChangePassword() {
   return (
     <EmployeePageShell title="Security Settings" subtitle="Manage your password and authentication preferences.">
       <div className="max-w-lg">
-        {success === "password" && (
-          <div className="mb-6 flex items-center gap-3 bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-200 dark:border-emerald-800 rounded-xl px-4 py-3 text-emerald-700 dark:text-emerald-300 text-sm font-semibold">
-            <CheckCircle size={16} /> Password updated successfully!
-          </div>
-        )}
-
         {success === "2fa" && (
           <div className="mb-6 flex items-center gap-3 bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-200 dark:border-emerald-800 rounded-xl px-4 py-3 text-emerald-700 dark:text-emerald-300 text-sm font-semibold">
             <CheckCircle size={16} /> Two-factor authentication {twoFA ? "enabled" : "disabled"} successfully!
-          </div>
-        )}
-
-        {errors._api && (
-          <div className="mb-6 flex items-center gap-3 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-xl px-4 py-3 text-red-700 dark:text-red-300 text-sm font-semibold">
-            <AlertCircle size={16} /> {errors._api}
           </div>
         )}
 
@@ -185,7 +180,7 @@ export default function ChangePassword() {
               <PasswordField
                 label="Current Password"
                 value={current}
-                onChange={(e) => { setCurrent(e.target.value); setErrors((p) => ({ ...p, current: "" })); }}
+                onChange={(e) => { setCurrent(e.target.value); setErrors((p) => ({ ...p, current: "" })); setSuccess((s) => (s === "password" ? null : s)); }}
                 id="es-current-password"
                 autoComplete="current-password"
               />
@@ -210,7 +205,7 @@ export default function ChangePassword() {
               <PasswordField
                 label="New Password"
                 value={newPw}
-                onChange={(e) => { setNewPw(e.target.value); setErrors((p) => ({ ...p, newPw: "" })); }}
+                onChange={(e) => { setNewPw(e.target.value); setErrors((p) => ({ ...p, newPw: "" })); setSuccess((s) => (s === "password" ? null : s)); }}
                 id="es-new-password"
                 autoComplete="new-password"
                 placeholder="Create a strong password"
@@ -280,6 +275,20 @@ export default function ChangePassword() {
           >
             {saving ? <><Loader2 size={14} className="animate-spin" /> Updating...</> : "Update Password"}
           </button>
+          <div ref={passwordNotice} aria-live="polite">
+            {success === "password" && (
+              <div role="status" className="mt-4 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300">
+                <CheckCircle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+                <span className="flex-1"><strong className="block">Password updated successfully</strong>Use your new password the next time you sign in.</span>
+                <button type="button" onClick={() => setSuccess(null)} aria-label="Dismiss message" className="rounded p-0.5 text-emerald-700 hover:bg-emerald-100"><XCircle size={16} aria-hidden="true" /></button>
+              </div>
+            )}
+            {errors._api && (
+              <div role="alert" className="mt-4 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700 dark:border-red-800 dark:bg-red-900/30 dark:text-red-300">
+                <AlertCircle size={18} className="mt-0.5 shrink-0" aria-hidden="true" /> {errors._api}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* 2FA Section */}

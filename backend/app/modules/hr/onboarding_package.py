@@ -674,7 +674,7 @@ def preview_document_edit(db, hire, category: str, content, values: Optional[dic
     cfg["clauses"] = clauses
     with values_cache(db):
         ctx = render_context(db, hire, category, cfg=cfg, edit_content=content, value_overrides=overrides)
-        return R.render_pdf(category, ctx)
+        return document_pdf(db, category, ctx)
 
 
 def build_values(db, hire: OnboardingNewHire, cfg: dict, *, secure_link: Optional[str] = None,
@@ -1396,6 +1396,35 @@ def _content_for(db, hire, category: str, fresh: bool) -> tuple:
     return ORG.resolve(db, hire, category)
 
 
+def document_pdf(db, category: str, ctx) -> bytes:
+    """A hire's document as a PDF: on the organisation's own uploaded design (Word or PDF) when its template keeps one,
+    otherwise the standard package design. Drafts, previews and issued copies all use this, so they look the same."""
+    from app.modules.hr import onboarding_docx_master as DM
+    drawn = DM.render_design(db, ctx, title=(getattr(ctx, "meta", None) or {}).get("title") or "Document")
+    if not drawn:
+        return R.render_pdf(category, ctx)
+    return _draft_mark(drawn["pdf"]) if getattr(ctx, "draft", False) else drawn["pdf"]
+
+
+def _draft_mark(pdf: bytes) -> bytes:
+    """A draft drawn on the organisation's design carries the same diagonal DRAFT mark as a standard draft."""
+    try:
+        import fitz
+        doc = fitz.open("pdf", pdf)
+        for page in doc:
+            r = page.rect
+            size = min(r.width, r.height) / 6
+            page.insert_text(fitz.Point(r.width * 0.18, r.height * 0.62), "DRAFT", fontsize=size, fontname="helv",
+                             color=(0.75, 0.1, 0.1), fill_opacity=0.12, stroke_opacity=0.12,
+                             morph=(fitz.Point(r.width / 2, r.height / 2), fitz.Matrix(-35)))
+        out = doc.tobytes(garbage=3, deflate=True)
+        doc.close()
+        return out
+    except Exception:
+        logger.warning("the draft mark could not be drawn", exc_info=True)
+        return pdf
+
+
 def render_context(db, hire, category: str, *, cfg: Optional[dict] = None, final: bool = False, esign: bool = False,
                    secure_link: Optional[str] = None, contract_id: Optional[str] = None, fresh: bool = False,
                    edit_content: Optional[list] = None, value_overrides: Optional[dict] = None) -> R.RenderContext:
@@ -1527,7 +1556,7 @@ def preview_pdf(db, hire, category: str) -> bytes:
         stored = stored_document_pdf(db, row.document_id, hire.organization_id)
         if stored is not None:
             return stored[0]
-    return R.render_pdf(category, render_context(db, hire, category))
+    return document_pdf(db, category, render_context(db, hire, category))
 
 
 # ── state of a hire's package ────────────────────────────────────────────────────────────────────────────────────────
@@ -1902,7 +1931,11 @@ def _issue_one(db, hire, d: dict, cfg: dict, actor, secure_link: str, row: Optio
     gen_id = None
     if mode == "SIGN":
         t = _ensure_definition(db, d)
-        html = R.render_html(cat, ctx, document_number=number)
+        if word is not None:                         # the organisation's design: the signing page shows its pages
+            from app.modules.hr import offer_letter_overlay as O
+            html = O.html_of(O._pdf_page_images(pdf), d["title"])
+        else:
+            html = R.render_html(cat, ctx, document_number=number)
         html_key = store.put(hire.organization_id, f"onb-{hire.id}-{_slug(cat)}-{secrets.token_hex(4)}.html", html.encode("utf-8"))
         now = datetime.utcnow()
         gen = GeneratedDocument(
@@ -2677,7 +2710,7 @@ def document_file(db, hire, category: str) -> tuple:
             return storage.get_store().get(key), package_filename(hire, category, "pdf", "issued"), "issued"
         except Exception:
             logger.exception("issued package file %s could not be read", key)
-    return R.render_pdf(category, render_context(db, hire, category)), package_filename(hire, category, "pdf", "draft"), "draft"
+    return document_pdf(db, category, render_context(db, hire, category)), package_filename(hire, category, "pdf", "draft"), "draft"
 
 
 def package_zip(db, hire, fmt: str = "pdf") -> tuple:

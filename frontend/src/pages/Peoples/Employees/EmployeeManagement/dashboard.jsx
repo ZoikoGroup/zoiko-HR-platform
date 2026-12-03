@@ -5,6 +5,8 @@ import { SearchInput, StatCard, TopBarButton } from "../../../../components/Dash
 import HRPage from "../../../../components/HRPage";
 import { getEmployeeDashboard } from "../../../../service/employee";
 import { formatDate } from "../../../../utils/dateTime";
+import KpiBox from "../../../../components/ui/KpiBox";
+import { toneFromColor } from "../../../../components/ui/kpiTheme";
 
 const NAV_ITEMS = [
   { label: "Dashboard", href: "/zoiko-hr/employee-management" },
@@ -29,17 +31,8 @@ function SubNav() {
   );
 }
 
-function StatsCard({ title, value, icon: Icon, subtitle, color }) {
-  return (
-    <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
-      <div className="flex items-start justify-between">
-        <p className="text-sm text-gray-500 font-medium">{title}</p>
-        {Icon && <div className={`p-2 ${color} rounded-lg`}><Icon className="w-5 h-5 text-white" /></div>}
-      </div>
-      <p className="text-2xl font-bold text-gray-900 mt-1">{value}</p>
-      {subtitle && <p className="text-xs text-gray-400 mt-1">{subtitle}</p>}
-    </div>
-  );
+function StatsCard({ title, value, icon: Icon, subtitle, color, tone }) {
+  return <KpiBox tone={tone || toneFromColor(color)} icon={Icon} label={title} value={value} hint={subtitle} />;
 }
 
 function ProgressBlock({ label, value, total, color }) {

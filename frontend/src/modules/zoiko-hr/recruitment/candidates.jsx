@@ -57,7 +57,9 @@ const EMPTY_FORM = { name: "", email: "", phone: "", position: "", status: "appl
 // the order fields appear in the panel: the first one with a problem gets the focus
 const FIELD_ORDER = ["name", "email", "phone", "requisition_id", "position", "status", "source", "location", "country", "region", "city", "experience", "resume_link", "notes"];
 const FIELD_IDS = { name: "cand-name", email: "cand-email", phone: "cand-phone", requisition_id: "cand-req", position: "cand-position", status: "cand-status", source: "cand-source", location: "cand-location", country: "cand-country", region: "cand-region", city: "cand-city", experience: "cand-exp", resume_link: "cand-resume", notes: "cand-notes" };
-const CV_ACCEPT_RE = /\.(pdf|docx?|txt)$/i;
+const CV_ACCEPT_RE = /\.(pdf|docx?|rtf|odt|txt)$/i;
+const CV_MAX_BYTES = 10 * 1024 * 1024;
+const CV_TYPE_MESSAGE = "Upload a PDF, Word (.doc, .docx), RTF, OpenDocument or plain-text CV.";
 const SOURCE_OPTIONS = [
   { value: "referral", label: "Referral" }, { value: "linkedin", label: "LinkedIn" }, { value: "indeed", label: "Indeed" },
   { value: "company_website", label: "Company Website" }, { value: "recruiter", label: "Recruiter" }, { value: "other", label: "Other" },
@@ -280,7 +282,13 @@ export default function Candidates() {
   const importCV = async (file, { fresh }) => {
     if (!file) return;
     if (!CV_ACCEPT_RE.test(file.name || "")) {
-      setCvError("Upload a PDF, Word (.doc, .docx) or plain-text CV.");
+      setCvError(CV_TYPE_MESSAGE);
+      if (fresh) openPanel(null, { ...EMPTY_FORM }, {});
+      return;
+    }
+    if (file.size > CV_MAX_BYTES) {
+      setCvError("This CV is larger than 10 MB. Upload a smaller file.");
+      if (fresh) openPanel(null, { ...EMPTY_FORM }, {});
       return;
     }
     setCvParsing(true);
@@ -303,7 +311,14 @@ export default function Candidates() {
       }
     } catch (err) {
       console.error("CV parse error:", err);
-      setCvError(err?.response?.data?.detail || err.message || "Failed to parse CV. Please fill details manually.");
+      const detail = typeof err?.response?.data?.detail === "string"
+        ? err.response.data.detail
+        : typeof err?.detail?.message === "string" ? err.detail.message : "";
+      const message = detail || err?.message || "The CV could not be read. Fill in the details manually.";
+      setCvError(message);
+      // The upload must never leave the person with only a banner on the page. Open the form so they can
+      // retry the CV inside it, or type the details themselves, without losing their place.
+      if (fresh) openPanel(null, { ...EMPTY_FORM }, {});
     } finally {
       setCvParsing(false);
       if (cvFileInputRef.current) cvFileInputRef.current.value = "";
@@ -570,7 +585,7 @@ export default function Candidates() {
                   onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false); }}
                   onDrop={(e) => { e.preventDefault(); setDragOver(false); if (!cvParsing) importCV(e.dataTransfer?.files?.[0], { fresh: false }); }}
                   className={`rounded-2xl border-2 border-dashed transition-colors ${dragOver ? "border-blue-500 bg-blue-50" : cvError ? "border-amber-300 bg-amber-50/60" : cvFileName && !cvParsing && cvFilledCount ? "border-emerald-300 bg-emerald-50/50" : "border-gray-300 bg-white hover:border-blue-400 hover:bg-blue-50/40"}`}>
-                  <input ref={panelCvInputRef} id="cand-cv-file" type="file" accept=".pdf,.docx,.doc,.txt" className="sr-only"
+                  <input ref={panelCvInputRef} id="cand-cv-file" type="file" accept=".pdf,.docx,.doc,.rtf,.odt,.txt" className="sr-only"
                     onChange={(e) => importCV(e.target.files?.[0], { fresh: false })} disabled={cvParsing || saving} />
                   <label htmlFor="cand-cv-file" className={`flex cursor-pointer items-center gap-4 px-4 py-4 ${cvParsing ? "pointer-events-none" : ""}`}>
                     <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${cvFileName && !cvParsing && cvFilledCount && !cvError ? "bg-emerald-100 text-emerald-600" : "bg-blue-50 text-blue-600"}`}>
@@ -583,7 +598,7 @@ export default function Candidates() {
                           : cvError ? cvError
                           : cvFileName && cvFilledCount ? `Filled ${cvFilledCount} field${cvFilledCount === 1 ? "" : "s"} from ${cvFileName}. Check them below.`
                           : cvFileName ? `Nothing could be read from ${cvFileName}. Fill in the details below.`
-                          : "Drag & drop a PDF, Word or text file here, or click to browse."}
+                          : "Drag & drop a PDF, Word, RTF or text file here, or click to browse."}
                       </span>
                     </span>
                     {!cvParsing ? <span className="shrink-0 rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 shadow-sm">{cvFileName ? "Replace" : "Browse"}</span> : null}
@@ -869,7 +884,7 @@ export default function Candidates() {
     <RecruitmentLayout title="Candidates" subtitle="Review, screen, and move applicants through every hiring stage."
       actions={<>
         <SecondaryButton icon={FileText} onClick={exportCsv}>Export CSV</SecondaryButton>
-        <input ref={cvFileInputRef} type="file" accept=".pdf,.docx,.doc,.txt" onChange={handleImportCV} className="hidden" id="cv-import-input" />
+        <input ref={cvFileInputRef} type="file" accept=".pdf,.docx,.doc,.rtf,.odt,.txt" onChange={handleImportCV} className="hidden" id="cv-import-input" />
         <label htmlFor="cv-import-input"
           className={`inline-flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 ${cvParsing ? "pointer-events-none opacity-50" : ""}`}>
           {cvParsing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}

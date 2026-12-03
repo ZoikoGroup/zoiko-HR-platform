@@ -8,6 +8,8 @@ import {
 } from "lucide-react";
 import { billingService } from "../../service/billingService";
 import { superAdminService } from "../../service/superAdminService";
+import KpiBox from "../../components/ui/KpiBox";
+import { toneFromColor } from "../../components/ui/kpiTheme";
 
 const PLAN_META = {
   core:       { label: "Core",       bg: "bg-blue-50",   text: "text-blue-700",   border: "border-blue-200",   dot: "bg-blue-500" },
@@ -25,22 +27,8 @@ function PlanBadge({ code }) {
   );
 }
 
-function StatCard({ label, value, icon: Icon, iconBg, sub, onClick }) {
-  return (
-    <div
-      onClick={onClick}
-      className={`rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm hover:shadow-md transition ${onClick ? "cursor-pointer group hover:border-[#3B82F6]/40" : ""}`}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-transform group-hover:scale-105" style={{ backgroundColor: iconBg }}>
-          <Icon className="w-5 h-5 text-white" />
-        </div>
-        <span className="min-w-0 break-words text-[11px] font-semibold uppercase tracking-wider text-slate-400 sm:text-right">{label}</span>
-      </div>
-      <p className="text-2xl sm:text-3xl font-extrabold text-slate-900 leading-none">{value ?? "—"}</p>
-      {sub && <p className="mt-1 text-xs text-slate-400 font-medium flex items-center justify-between">{sub} {onClick && <ArrowRight className="h-3 w-3 text-slate-300 opacity-0 group-hover:opacity-100 transition" />}</p>}
-    </div>
-  );
+function StatCard({ label, value, icon: Icon, iconBg, sub, onClick, tone }) {
+  return <KpiBox tone={tone || toneFromColor(iconBg)} icon={Icon} label={label} value={value ?? "—"} hint={sub} onClick={onClick} />;
 }
 
 function formatCents(cents) {

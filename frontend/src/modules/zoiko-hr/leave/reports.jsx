@@ -4,6 +4,7 @@ import { TrendingUp, Calendar, CheckCircle, XCircle, Download } from "lucide-rea
 import HRPage from "../../../components/HRPage";
 import { visibleLeaveTabs } from "../../../utils/leaveTabs";
 import { getLeaveStatistics } from "../../../service/hrService";
+import { KPI_CARD, KPI_GLOW, KPI_ICON, KPI_LABEL, KPI_VALUE, kpiTheme } from "../../../components/ui/kpiTheme";
 
 const NAV_ITEMS = [
   { label: "Dashboard", href: "/zoiko-hr/leave" },
@@ -35,15 +36,17 @@ function SubNav() {
   );
 }
 
-function StatCard({ title, value, icon: Icon, change, trend }) {
+function StatCard({ title, value, icon: Icon, change, trend, tone = "teal" }) {
+  const t = kpiTheme(tone);
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm hover:shadow-md transition-shadow">
-      <div className="flex items-start justify-between">
-        <div>
-          <p className="text-sm text-gray-500 font-medium">{title}</p>
-          <p className="text-2xl font-bold text-gray-900 mt-1">{value}</p>
+    <div className={`${KPI_CARD} ${t.card}`}>
+      <span aria-hidden="true" className={KPI_GLOW} />
+      <div className="relative flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className={`${KPI_LABEL} ${t.label}`}>{title}</p>
+          <p className={`mt-1.5 ${KPI_VALUE}`}>{value}</p>
         </div>
-        {Icon && <div className="p-2 bg-teal-50 rounded-lg"><Icon className="w-5 h-5 text-teal-600" /></div>}
+        {Icon && <div className={`${KPI_ICON} ${t.icon}`}><Icon className="h-5 w-5" /></div>}
       </div>
     </div>
   );
@@ -79,10 +82,10 @@ export default function LeaveReports() {
   }, [stats]);
 
   const statCards = reportData ? [
-    { title: "Total Requests", value: reportData.totalRequests, icon: Calendar },
-    { title: "Approval Rate", value: `${reportData.approvalRate}%`, icon: CheckCircle },
-    { title: "Avg Days/Request", value: reportData.avgDays, icon: TrendingUp },
-    { title: "Rejected", value: reportData.rejected, icon: XCircle },
+    { title: "Total Requests", value: reportData.totalRequests, icon: Calendar, tone: "blue" },
+    { title: "Approval Rate", value: `${reportData.approvalRate}%`, icon: CheckCircle, tone: "green" },
+    { title: "Avg Days/Request", value: reportData.avgDays, icon: TrendingUp, tone: "violet" },
+    { title: "Rejected", value: reportData.rejected, icon: XCircle, tone: "red" },
   ] : [];
 
   const maxMonthly = reportData ? Math.max(...reportData.monthlyTrend.map((m) => m.requests), 1) : 1;

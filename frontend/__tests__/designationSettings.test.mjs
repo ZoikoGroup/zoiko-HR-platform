@@ -130,8 +130,8 @@ test("the Designation List follows the settings: sort, page size, salary column,
   assert.ok(document.querySelector("tbody td.py-1\\.5"), "compact rows");
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
   assert.deepEqual(titles(), ["Role F", "Role G"]);
-  fireEvent.click(screen.getByRole("button", { name: /Add Designation/ }));
-  const level = screen.getByDisplayValue("L1");
+  fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);     // designations come from job titles; Edit opens the form
+  const level = screen.getByLabelText("Hierarchy Level");
   assert.deepEqual([...level.querySelectorAll("option")].map((o) => o.value), ["", "L1", "L2"], "no level, then levels up to the maximum depth");
   assert.equal(screen.queryByLabelText("Designation Code"), null, "codes are generated, never typed");
 });

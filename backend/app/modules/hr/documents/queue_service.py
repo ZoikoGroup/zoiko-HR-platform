@@ -274,7 +274,7 @@ def audit_page(db: Session, actor, f: AuditFilter, page: int = 1, per_page: int 
     return Page(items=_audit_rows(db, rows), total=total, page=page, per_page=per_page).model_dump()
 
 
-CSV_COLUMNS = ("at", "action", "actor_type", "actor", "actor_role", "document_id", "document_title", "employee", "ip")
+CSV_COLUMNS = ("at", "action", "actor_type", "actor", "actor_role", "document_id", "document_title", "employee", "ip", "reason")
 
 
 def audit_csv(db: Session, actor, f: AuditFilter, batch: int = 1000) -> Iterator[str]:
@@ -298,6 +298,7 @@ def audit_csv(db: Session, actor, f: AuditFilter, batch: int = 1000) -> Iterator
         for r in _audit_rows(db, rows):
             writer.writerow([safe(r["at"]), safe(r["action"]), safe(r["actor_type"]), safe((r["actor"] or {}).get("name")),
                              safe((r["actor"] or {}).get("role")), safe(r["document_id"]), safe(r["document_title"]),
-                             safe((r["employee"] or {}).get("name")), safe(r["ip"])])
+                             safe((r["employee"] or {}).get("name")), safe(r["ip"]),
+                             safe((r["after"] or {}).get("note") if isinstance(r["after"], dict) else None)])
         yield buf.getvalue()
         offset += batch

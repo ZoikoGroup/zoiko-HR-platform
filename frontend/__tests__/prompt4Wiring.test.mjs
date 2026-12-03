@@ -15,7 +15,7 @@ const service = read("src/service/goLiveService.js");
 test("Prompt 4 pages have routes and navigation entries", () => {
   // the documents centre stays routed but left the sidebar on request (2026-10-22)
   assert.ok(routes.includes('"/zoiko-hr/documents/centre":') && !navigation.includes('"/zoiko-hr/documents/centre"'));
-  for (const route of ["/zoiko-hr/performance/probation", "/zoiko-hr/employee-changes",
+  for (const route of ["/zoiko-hr/performance/probation",
     "/employee/documents/to-action", "/employee/performance", "/super-admin/template-controls"]) {
     assert.ok(navigation.includes(`"${route}"`), `missing navigation entry for ${route}`);
     assert.ok(routes.includes(`"${route}":`), `missing route for ${route}`);
@@ -35,9 +35,8 @@ test("the service calls the Prompt 4 endpoints", () => {
 });
 
 test("letters follow decisions and the record changes only on completion", () => {
-  const changes = read("src/modules/zoiko-hr/employee-changes/changes.jsx");
-  assert.match(changes, /completeChange/);
-  assert.match(changes, /Someone else must approve it/);
+  // the Employment Changes page was removed on request (2026-12-01): no menu entry, the old address goes to Zoiko HR
+  assert.ok(!navigation.includes('"/zoiko-hr/employee-changes"'));
   const perf = read("src/modules/zoiko-hr/performance/performance-documents.jsx");
   assert.match(perf, /three people/);
   // appraisal stages moved into Reviews & Appraisals (review cycles): every rating still needs evidence

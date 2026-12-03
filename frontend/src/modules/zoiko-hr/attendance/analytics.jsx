@@ -3,38 +3,18 @@ import { TrendingUp, TrendingDown, Minus, BarChart3, Users, Clock, Sun, Download
 import HRPage from "../../../components/HRPage";
 import { getAttendanceKpis, getAttendanceTrends, getDepartmentAnalysis, getOvertimeAnalytics, getShiftEfficiency } from "../../../service/hrService";
 import SubNav from "./components/AttendanceSubNav";
+import KpiBox, { KpiTrend } from "../../../components/ui/KpiBox";
 
 
 
-function KpiCard({ title, value, icon: Icon, change, trend, suffix }) {
-  const TrendIcon = trend === "up" ? TrendingUp : trend === "down" ? TrendingDown : Minus;
-  const trendColor = trend === "up" ? "text-emerald-600" : trend === "down" ? "text-red-600" : "text-gray-400";
-  const trendBg = trend === "up" ? "bg-emerald-50" : trend === "down" ? "bg-red-50" : "bg-gray-50";
+const ANALYTICS_TONES = { "Attendance Rate": "blue", "Avg Work Hours": "teal", "Total Overtime": "amber", "Shift Efficiency": "violet" };
 
+function KpiCard({ title, value, icon: Icon, change, trend, suffix, tone }) {
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm hover:shadow-md transition-all group">
-      <div className="flex items-start justify-between">
-        <div>
-          <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">{title}</p>
-          <div className="flex items-baseline gap-1 mt-2">
-            <span className="text-4xl font-extrabold text-gray-900">{value}</span>
-            {suffix && <span className="text-base font-bold text-gray-400">{suffix}</span>}
-          </div>
-        </div>
-        <div className="p-3 bg-gradient-to-br from-gray-50 to-gray-100 border border-gray-200/50 rounded-xl group-hover:scale-110 transition-transform">
-          <Icon className="w-6 h-6 text-gray-700" />
-        </div>
-      </div>
-      {change != null && (
-        <div className="flex items-center gap-2 mt-5 pt-4 border-t border-gray-50">
-          <div className={`flex items-center gap-1 px-2 py-0.5 rounded-md ${trendBg}`}>
-            <TrendIcon className={`w-3.5 h-3.5 ${trendColor}`} />
-            <span className={`text-xs font-bold ${trendColor}`}>{change > 0 ? "+" : ""}{change}%</span>
-          </div>
-          <span className="text-xs font-medium text-gray-400">vs previous period</span>
-        </div>
-      )}
-    </div>
+    <KpiBox tone={tone || ANALYTICS_TONES[title] || "blue"} icon={Icon} label={title}
+      value={<span className="inline-flex items-baseline gap-1">{value}{suffix ? <span className="text-base font-bold text-slate-400">{suffix}</span> : null}</span>}>
+      {change != null ? <KpiTrend change={change} trend={trend} label="vs previous period" /> : null}
+    </KpiBox>
   );
 }
 

@@ -10,7 +10,7 @@
    "roles": [
     "admin"
    ],
-   "about": "Live counts across organization staff, leaves, and approvals · View all metrics · Engineering leads headcount · Configured roles & titles · All time-off accounted for · Hardware & licenses tracked · Evaluation Time Remaining · Contact sales to continue"
+   "about": "Live counts across organization staff, leaves, and approvals · View all metrics · Engineering leads headcount · Configured roles & titles · All time-off accounted for · Hardware & licenses tracked · Evaluation Time Remaining · Contact sales to continue · Complete your company profile · Set up your own offer letter · Set up your onboarding documents · Review pre-onboarding settings · Show setup guide · Set up your offer letters and onboarding documents · Set up your documents · Zoiko HR › Onboarding › Settings › Onboarding documents › Company profile"
   },
   {
    "section": "ORGANIZATION ADMIN",
@@ -88,7 +88,7 @@
    "roles": [
     "hr_admin"
    ],
-   "about": "Document readiness, review activity and expiry tracking across your organization. · Upload a document to see it here. · Could not load document stats. Check your connection. · Documents to Action · Awaiting My Signature · Offer & Contracts · Tax & Compliance · Documents to action"
+   "about": "Document readiness, review activity and expiry tracking across your organization. · Upload a document to see it here. · View all documents → · Documents by owner · Could not load document stats. Check your connection. · Open the list · Documents to Action · Awaiting My Signature · Documents to action · File missing on the server · Upload it again · This record has no content. · Add all shown · Needs legal review · Could not load employees."
   },
   {
    "section": "PRODUCTS",
@@ -102,7 +102,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Directory, headcount and employee exports · Department-wise headcount and cost analysis · Job title distribution and grade mix · Leave utilisation and trends · Daily attendance, overtime and shift efficiency · Pipeline health and open requisitions · Headcount planning and succession insights · Headcount by Department · Employee count per department · Attendance by Department · Attendance records per department · Present vs absent across recent days · Employees mapped per shift · Requests by status · Goals, reviews and appraisals · Cycle volume and outstanding work · Feedback, appraisals and ratings in the current cycle · Org Health Score · Leave & asset approvals · Last 14 working days"
+   "about": "Directory, headcount and employee exports · Department-wise headcount and cost analysis · Job title distribution and grade mix · Leave utilisation and trends · Daily attendance, overtime and shift efficiency · Pipeline health and open requisitions · Headcount planning and succession insights · Headcount by Department · Employee count per department · Attendance by Department · Attendance records per department · Present vs absent across recent days · Employees mapped per shift · Requests by status · Goals, reviews and appraisals · Cycle volume and outstanding work · Feedback, appraisals and ratings in the current cycle · Org Health Score · Employee count by department"
   },
   {
    "section": "PRODUCTS",
@@ -116,7 +116,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Document readiness, review activity and expiry tracking across your organization. · Upload a document to see it here. · Could not load document stats. Check your connection. · Documents to Action · Awaiting My Signature · Offer & Contracts · Tax & Compliance · Documents to action"
+   "about": "Document readiness, review activity and expiry tracking across your organization. · Upload a document to see it here. · View all documents → · Documents by owner · Could not load document stats. Check your connection. · Open the list · Documents to Action · Awaiting My Signature · Documents to action · File missing on the server · Upload it again · This record has no content. · Add all shown · Needs legal review · Could not load employees."
   },
   {
    "section": "PRODUCTS",
@@ -130,7 +130,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Documents to Action · Awaiting My Signature · Offer & Contracts · Tax & Compliance · Documents to action · You don't have access to this · Ask your organization admin if you think you should. · Send on (optional) · Send now instead · The reminder could not be sent. · They will be asked to upload every required document that is missing or needs a new copy. · Sent at this time, in your time zone. · Leave empty to send it now."
+   "about": "Choose which document categories employees upload, which are required, and which need an expiry date · Joined on or after · Joined on or before · This is you. You can't send a document reminder to yourself. · This person is no longer active. · Nothing to upload or fix: every required document is uploaded (any waiting ones are in Approval Workflow). · Nobody on this page needs a reminder · Documents to Action · Awaiting My Signature · Documents to action · You don't have access to this · Ask your organization admin if you think you should. · Send on (optional) · Send now instead · The reminder could not be sent."
   },
   {
    "section": "PRODUCTS",
@@ -144,7 +144,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Company-wide files, organized by category, with control over who can see them. · The category must be empty (no files or folders). This cannot be undone. · Hidden from employees · The category was not added. · That didn't work. · Show to employees · Nothing has expired · Nothing expires in the next 30 days · Documents to Action · Awaiting My Signature · Offer & Contracts · Tax & Compliance · Documents to action · You don't have access to this · Ask your organization admin if you think you should. · View and download · People must confirm “I have read this” · The change was not saved. · Each one the same as its folder / category · Only HR Admins and the Org Admin can see this."
+   "about": "Company-wide files, organized by category, with control over who can see them. · Hidden from employees · Type a name for the new category. · The category was not added. · That didn't work. · This is one of the built-in categories. · Show to employees · Nothing has expired · Nothing expires in the next 30 days · Documents to Action · Awaiting My Signature · Documents to action · You don't have access to this · Ask your organization admin if you think you should. · View and download · People must confirm “I have read this” · The change was not saved. · Each one the same as its folder / category · Only HR Admins and the Org Admin can see this."
   },
   {
    "section": "PRODUCTS",
@@ -158,7 +158,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Review submissions, record decisions and keep a clear history. · All caught up · Approval chain: HR Admin → Org Admin. · A decision by either completes the document. Nobody decides on a document they uploaded or that is about them. · Employee and company · Any pre-check result · Group by employee · Past review deadline · Nothing is waiting for your review. · Ask for a new copy · Upload it again · File uploaded again (it was missing on the server) · Documents to Action · Awaiting My Signature · Offer & Contracts · Tax & Compliance · Documents to action · You don't have access to this · Ask your organization admin if you think you should. · The record exists but its file is not on the server"
+   "about": "Review submissions, record decisions and keep a clear history. · All caught up · Approval chain: HR Admin → Org Admin. · A decision by either completes the document. Nobody decides on a document they uploaded or that is about them. · Employee and company · Any pre-check result · Group by employee · Past review deadline · Nothing is waiting for your review. · Ask for a new copy · Upload it again · File uploaded again (it was missing on the server) · Documents to Action · Awaiting My Signature · Documents to action · You don't have access to this · Ask your organization admin if you think you should. · The record exists but its file is not on the server"
   },
   {
    "section": "PRODUCTS",
@@ -232,7 +232,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Department Financial Analytics & Reports · Financial allocation auditing, budget variance tracking, and operational expenditure telemetry · Export CSV Report · Expenditure to Date · Net Budget Variance · All Budget Tiers · Near Limit (80%–100%) · Root Entities Only · Head of Department · Surplus remaining available · Deficit (Expenditure over allocated cap) · Refresh department data · Department sync failed: · Updated just now · Updated 2m ago · Live · Updated just now"
+   "about": "Department Financial Analytics & Reports · Financial allocation auditing, budget variance tracking, and operational expenditure telemetry · Export CSV Report · All Budget Tiers · Near Limit (80%–100%) · Root Entities Only · Head of Department · Surplus remaining available · Deficit (Expenditure over allocated cap) · Refresh department data · Department sync failed: · Updated just now · Updated 2m ago · Live · Updated just now"
   },
   {
    "section": "PRODUCTS",
@@ -262,7 +262,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Comprehensive catalogue of organizational roles, hierarchy mapping, and workforce assignments · Refresh from the server · Holding active staff · Zero current assignees · Add User form · People with this designation · Assign to employees · Reason for position request · Reports to designation ID · Pay grade ID · Approved job description · Submit position request · Define role parameters, department alignment, and hierarchy level · Designation list refreshed. · Could not save the designation. · Could not load the position authorization record. · Could not submit the position request. · Could not save the position decision. · Filter by source · Filter by department · Filter by status"
+   "about": "Comprehensive catalogue of organizational roles, hierarchy mapping, and workforce assignments · Refresh from the server · Add User form · People with this designation · Reason for position request · Reports to designation ID · Pay grade ID · Approved job description · Submit position request · Define role parameters, department alignment, and hierarchy level · Designation list refreshed. · Could not save the designation. · Could not load the position authorization record. · Could not submit the position request. · Could not save the position decision. · Filter by source · Filter by department · Filter by status · Add New Designation · Give it to employees (optional)"
   },
   {
    "section": "PRODUCTS",
@@ -292,7 +292,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Analytics, functional distribution, compensation envelopes, and staffing growth telemetry · Minimum - maximum pay across current headcount · Reports appear once designations exist: add them in the list or upload employees with a Designation column. · Go to Designation List · Active employees holding a designation, by joining date (cumulative) · Quarterly creation cadence and catalog expansion · Budget by Department · Salary budget (min - max) · All have a salary range · Refresh designation data · Live · Updated just now · Designation sync error:"
+   "about": "Analytics, functional distribution, compensation envelopes, and staffing growth telemetry · Minimum - maximum pay across current headcount · Reports appear once designations exist: add them in the list or upload employees with a Designation column. · Go to Designation List · Active employees holding a designation, by joining date (cumulative) · Quarterly creation cadence and catalog expansion · Budget by Department · Salary budget (min - max) · Employees in Designations · All have a salary range · Refresh designation data · Live · Updated just now · Designation sync error:"
   },
   {
    "section": "PRODUCTS",
@@ -541,20 +541,6 @@
    "section": "PRODUCTS",
    "path": [
     "Zoiko HR",
-    "Employment Changes"
-   ],
-   "href": "/zoiko-hr/employee-changes",
-   "roles": [
-    "manager",
-    "hr_admin",
-    "admin"
-   ],
-   "about": "Records and letters · Waiting for a decision · Approved, to complete · Request a change · New responsibilities (one per line) · Linked salary revision number (must be approved) · Duties change too · A move to another country or region, or a change of hours or contract type, needs a terms variation instead. · Move a team to a new manager · Job title change · Probation not confirmed · Approved. The letter has been produced. · Choose the employee and the effective date. · Change requested. Someone else must approve it. · Could not request the change. · Could not run the bulk change. · Not produced yet · The documents could not be loaded. · This record has no content. · Add all shown"
-  },
-  {
-   "section": "PRODUCTS",
-   "path": [
-    "Zoiko HR",
     "Recruitment",
     "Dashboard"
    ],
@@ -653,7 +639,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Candidate privacy, data retention and how offer letters are approved. · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Candidate privacy and retention controls · Recruitment privacy settings · Manage candidate privacy contacts, retention, and recruitment data practices. · Privacy contact email · Candidate data retention (months) · Talent pool opt-in URL · CV parsing is used to extract candidate details · Issue a confirmation when offer conditions are cleared · Offer letters without approval · Recruitment privacy settings could not be loaded. · Recruitment privacy settings saved."
+   "about": "Your offer letter, candidate privacy, data retention and how offer letters are approved. · Your offer letter · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Candidate privacy and retention controls · Recruitment privacy settings · Manage candidate privacy contacts, retention, and recruitment data practices. · Privacy contact email · Candidate data retention (months) · Talent pool opt-in URL · CV parsing is used to extract candidate details · Issue a confirmation when offer conditions are cleared · Offer letters without approval · Recruitment privacy settings could not be loaded."
   },
   {
    "section": "PRODUCTS",
@@ -681,7 +667,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "How to reach the new hire. The pre-onboarding link and login details go to this email. · The position they are joining, the team and who they report to. · Where the record starts and whether onboarding kicks off right away. · Internal notes for HR. The new hire does not see them. · Pre-onboarding link sent · Pre-onboarding link not sent yet · Joining date not set · Profile details entered by the new hire · Send the pre-onboarding portal link · Accepted-offer candidates and their onboarding progress. Switch to All Onboarding to view other records. · Start onboarding now · Applies Settings: checklists, document requests and emails the pre-onboarding link. · Email bounced – check the address"
+   "about": "How to reach the new hire. The pre-onboarding link and login details go to this email. · The position they are joining, the team and who they report to. · Where the record starts and whether onboarding kicks off right away. · Internal notes for HR. The new hire does not see them. · Pre-onboarding link sent · Pre-onboarding link not sent yet · Joining date not set · Profile details entered by the new hire · Send the pre-onboarding portal link · Add new employees and follow their onboarding: candidates who accept an offer appear here automatically. Switch to All Onboarding to view other records. · Start onboarding now"
   },
   {
    "section": "PRODUCTS",
@@ -723,7 +709,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "The status of each new hire's onboarding documents. · Awaiting the filled form · Needs your review · Shared (no action needed) · Declined or expired · Returned to the new hire · Not in this hire's package · The document status could not be loaded. · Waiting on new hires · Needs your attention · Not sent yet · Waiting on the new hire · Some not sent · New hires appear here once they are added under New Hires. · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Set up docs for your organisation"
+   "about": "Where every new hire's onboarding documents stand, and what needs you next. · What the squares mean · 2 need your attention · Waiting on the new hire for 3 · All documents done · Awaiting the filled form · Needs your review · Shared (no action needed) · Declined or expired · Returned to the new hire · Not in this hire's package · The document status could not be loaded. · Waiting on new hires · Sent to sign, acknowledge or fill in · Needs your attention · To review, declined or returned · Not sent yet · Send them from the hire's panel · New hires appear here once they are added under New Hires. · Nothing to compare with in the previous period · Rows per page"
   },
   {
    "section": "PRODUCTS",
@@ -938,7 +924,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Manage your organization's assets and assign them to employees · Return to the organization · Create and optionally assign to an employee · A serial number is generated automatically from the asset tag. · Assign to Employee · Too many assets were added in a short time. Wait a few minutes and save again. · Filter by status · A new category is added to your organisation's list when the asset is saved. · Suggest the next free tag · Choose the asset first · Names are unique within your organization · Use Assign to give it to someone. · Condition on return · Name and asset tag are required. · Purchase date cannot be in the future. · Give a reason for the return. · A category needs a name."
+   "about": "Manage your organization's assets and assign them to employees · Where your assets are · Every asset by status. Pick one to filter the inventory. · Return to the organization · Condition and notes · Laptops, phones, ID cards, furniture: anything your people use. Types not in the list can be added too. · Create and optionally assign to an employee · A serial number is generated automatically from the asset tag. · Assign to Employee · Too many assets were added in a short time. Wait a few minutes and save again. · Categories set up · Added in 30 days · Filter by status · Pick a type from the list, type your own, or add a new type. · Leave it available, or hand it to someone now."
   },
   {
    "section": "PRODUCTS",
@@ -952,7 +938,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Review and manage employee asset requests · Assign & fulfill"
+   "about": "Review and manage employee asset requests · Waiting for you · Ready to hand over · Filter by status · When employees ask for equipment, their requests arrive here for you to approve and fulfil. · Assign & fulfill"
   },
   {
    "section": "PRODUCTS",
@@ -966,7 +952,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Learning & Development · Course catalog, enrollments, training programs, assessments and certifications. · Overview of learning and development KPIs. · Enrollments per Month · Courses by Category · Quizzes In Progress · Courses by category · Manage course catalog, categories, and providers. · Employees assigned or enrolled (not dropped) · Add New Course · Learners only see active courses. · Open course link · The course could not be updated. · The course could not be created. · Assign to employees · Set the course to Active to assign it · Employees assigned the course: the quiz is on their Assessments page · Learners cannot see this quiz until it has a question"
+   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Enrollments per Month · New enrollments over the last 12 months · Courses by Category · Where your catalog's courses sit · The latest people to join a course"
   },
   {
    "section": "PRODUCTS",
@@ -981,7 +967,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Learning & Development · Course catalog, enrollments, training programs, assessments and certifications. · Overview of learning and development KPIs. · Enrollments per Month · Courses by Category · Quizzes In Progress · Courses by category · Manage course catalog, categories, and providers. · Employees assigned or enrolled (not dropped) · Add New Course · Learners only see active courses. · Open course link · The course could not be updated. · The course could not be created. · Assign to employees · Set the course to Active to assign it · Employees assigned the course: the quiz is on their Assessments page · Learners cannot see this quiz until it has a question"
+   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Enrollments per Month · New enrollments over the last 12 months · Courses by Category · Where your catalog's courses sit · The latest people to join a course"
   },
   {
    "section": "PRODUCTS",
@@ -995,7 +981,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Learning & Development · Course catalog, enrollments, training programs, assessments and certifications. · Overview of learning and development KPIs. · Enrollments per Month · Courses by Category · Quizzes In Progress · Courses by category · Manage course catalog, categories, and providers. · Employees assigned or enrolled (not dropped) · Add New Course · Learners only see active courses. · Open course link · The course could not be updated. · The course could not be created. · Assign to employees · Set the course to Active to assign it · Employees assigned the course: the quiz is on their Assessments page · Learners cannot see this quiz until it has a question"
+   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Enrollments per Month · New enrollments over the last 12 months · Courses by Category · Where your catalog's courses sit · The latest people to join a course"
   },
   {
    "section": "PRODUCTS",
@@ -1010,7 +996,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Learning & Development · Course catalog, enrollments, training programs, assessments and certifications. · Overview of learning and development KPIs. · Enrollments per Month · Courses by Category · Quizzes In Progress · Courses by category · Manage course catalog, categories, and providers. · Employees assigned or enrolled (not dropped) · Add New Course · Learners only see active courses. · Open course link · The course could not be updated. · The course could not be created. · Assign to employees · Set the course to Active to assign it · Employees assigned the course: the quiz is on their Assessments page · Learners cannot see this quiz until it has a question"
+   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Enrollments per Month · New enrollments over the last 12 months · Courses by Category · Where your catalog's courses sit · The latest people to join a course"
   },
   {
    "section": "PRODUCTS",
@@ -1024,7 +1010,7 @@
     "manager",
     "hr_admin"
    ],
-   "about": "Learning & Development · Course catalog, enrollments, training programs, assessments and certifications. · Overview of learning and development KPIs. · Enrollments per Month · Courses by Category · Quizzes In Progress · Courses by category · Manage course catalog, categories, and providers. · Employees assigned or enrolled (not dropped) · Add New Course · Learners only see active courses. · Open course link · The course could not be updated. · The course could not be created. · Assign to employees · Set the course to Active to assign it · Employees assigned the course: the quiz is on their Assessments page · Learners cannot see this quiz until it has a question"
+   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Enrollments per Month · New enrollments over the last 12 months · Courses by Category · Where your catalog's courses sit · The latest people to join a course"
   },
   {
    "section": "PRODUCTS",
@@ -1037,7 +1023,7 @@
    "roles": [
     "hr_admin"
    ],
-   "about": "Learning & Development · Course catalog, enrollments, training programs, assessments and certifications. · Overview of learning and development KPIs. · Enrollments per Month · Courses by Category · Quizzes In Progress · Courses by category · Manage course catalog, categories, and providers. · Employees assigned or enrolled (not dropped) · Add New Course · Learners only see active courses. · Open course link · The course could not be updated. · The course could not be created. · Assign to employees · Set the course to Active to assign it · Employees assigned the course: the quiz is on their Assessments page · Learners cannot see this quiz until it has a question"
+   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Enrollments per Month · New enrollments over the last 12 months · Courses by Category · Where your catalog's courses sit · The latest people to join a course"
   },
   {
    "section": "PRODUCTS",
@@ -1469,7 +1455,7 @@
     "employee",
     "manager"
    ],
-   "about": "Manage your password and authentication preferences. · Add an extra layer of security to your account with 2FA. · You'll be asked for a verification code each time you sign in from a new device. · At least 8 characters · One uppercase letter · One special character · Enter your current password · Password is too weak · Passwords do not match · Confirm your password · Forgot your current password? Email me a reset link · Create a strong password · Confirm New Password · Re-enter your new password · 2FA is enabled on your account · Use Google Authenticator or Authy · Confirm new password · Employee Self Service"
+   "about": "Manage your password and authentication preferences. · Use your new password the next time you sign in. · Add an extra layer of security to your account with 2FA. · You'll be asked for a verification code each time you sign in from a new device. · At least 8 characters · One uppercase letter · One special character · Enter your current password · Password is too weak · Passwords do not match · Confirm your password · Forgot your current password? Email me a reset link · Create a strong password · Confirm New Password · Re-enter your new password · 2FA is enabled on your account · Use Google Authenticator or Authy · Confirm new password · Employee Self Service"
   },
   {
    "section": "MY WORKSPACE",
@@ -1482,7 +1468,7 @@
     "employee",
     "manager"
    ],
-   "about": "Employee Self Service · Your personal overview for today. · Apply for Leave · Some parts of this page could not be loaded, so a few numbers may be missing. · Leave, travel and expense requests · My Leave Requests · Your latest requests and what was decided · You have not applied for any leave yet. · Your dashboard could not be loaded. · Personal overview for today. Everything you need for your workday. · Apply for time off · Submit a claim · Plan a business trip · Details and bank info · Documents to action · Nothing is waiting for you. · Could not load your documents."
+   "about": "Employee Self Service · Your personal overview for today. · Apply for Leave · Some parts of this page could not be loaded, so a few numbers may be missing. · Leave, travel and expense requests · My Leave Requests · Your latest requests and what was decided · You have not applied for any leave yet. · Your dashboard could not be loaded. · Personal overview for today. Everything you need for your workday. · Open my pending requests · Open the holiday and leave calendar · Apply for time off · Submit a claim · Plan a business trip · Details and bank info · Documents to action · Nothing is waiting for you. · Could not load your documents."
   },
   {
    "section": "MY WORKSPACE",
@@ -1495,20 +1481,7 @@
     "employee",
     "manager"
    ],
-   "about": "Overtime and attendance corrections, and the decisions on them. · Ask before you work overtime unless it is an emergency. A request for a past date is recorded as retrospective. · This was an emergency · Waiting for a decision · The request could not be sent. · Overtime request sent to your manager. · My overtime requests · Correction sent. Your record changes only if it is approved. · Employee Self Service · What is wrong? · The day should be · For time off, apply for leave instead. · Your breaks that day · I confirm the corrected details are accurate. · I forgot to punch in or out · My check-in or check-out time is wrong · The day shows the wrong status · My breaks are wrong or missing"
-  },
-  {
-   "section": "MY WORKSPACE",
-   "path": [
-    "ESS",
-    "My Compensation"
-   ],
-   "href": "/employee/compensation",
-   "roles": [
-    "employee",
-    "manager"
-   ],
-   "about": "Your pay components and compensation letters. Only you and HR can see them. · Estimated annual value (before deductions): · Letters and statements · Your compensation could not be loaded. · Your statement is ready. · Read and acknowledge · Employee Self Service · Not produced yet · The documents could not be loaded."
+   "about": "Overtime and attendance corrections, and the decisions on them. · This was an emergency · Before you send: · Ask before you work overtime unless it is an emergency. A request for a past date is recorded as retrospective. · Waiting for a decision · Finish the date: day, month and year. · Choose the date of the overtime. · Finish the start time: hours, minutes and AM/PM. · Enter when the overtime starts. · Finish the end time: hours, minutes and AM/PM. · Enter when the overtime ends. · The end time must differ from the start time. · Give a reason for the overtime. · The request could not be sent. · Overtime request sent to your manager. · My overtime requests"
   },
   {
    "section": "MY WORKSPACE",
@@ -1574,7 +1547,7 @@
     "employee",
     "manager"
    ],
-   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · You could not be enrolled. Try again. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
+   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · Show all courses · You could not be enrolled. Try again. · Pass a course's quizzes on the Assessments tab to move it along. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
   },
   {
    "section": "MY WORKSPACE",
@@ -1587,7 +1560,7 @@
     "employee",
     "manager"
    ],
-   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · You could not be enrolled. Try again. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
+   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · Show all courses · You could not be enrolled. Try again. · Pass a course's quizzes on the Assessments tab to move it along. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
   },
   {
    "section": "MY WORKSPACE",
@@ -1600,7 +1573,7 @@
     "employee",
     "manager"
    ],
-   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · You could not be enrolled. Try again. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
+   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · Show all courses · You could not be enrolled. Try again. · Pass a course's quizzes on the Assessments tab to move it along. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
   },
   {
    "section": "MY WORKSPACE",
@@ -1613,7 +1586,7 @@
     "employee",
     "manager"
    ],
-   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · You could not be enrolled. Try again. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
+   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · Show all courses · You could not be enrolled. Try again. · Pass a course's quizzes on the Assessments tab to move it along. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
   },
   {
    "section": "MY WORKSPACE",
@@ -1626,7 +1599,7 @@
     "employee",
     "manager"
    ],
-   "about": "View your leave balances, active requests, and complete history. · Apply for Leave · Your leave allocation has not been initialized yet. Please reach out to your HR administrator to set up your annual leave quota. · Contact HR Department · User not found. Please log in again. · Leave request question · Leave balance not set up · Employee Self Service · Your message has been sent to the HR team. · Minimum 10 characters. HR will reply to your email on file. · Too many requests. Please wait a while before trying again."
+   "about": "View your leave balances, active requests, and complete history. · Apply for Leave · Your leave allocation has not been initialized yet. Please reach out to your HR administrator to set up your annual leave quota. · Contact HR Department · User not found. Please log in again. · Leave not approved · Leave request question · Leave balance not set up · Open to see the details · (white on the dark page header) or · Why it was not approved · Note from the approver · A decision from your manager or HR · Suggested other dates · Employee Self Service"
   },
   {
    "section": "MY WORKSPACE",
@@ -1665,7 +1638,7 @@
     "employee",
     "manager"
    ],
-   "about": "Complete record of all your leave requests. · User not found. Please log in again. · Employee Self Service"
+   "about": "Complete record of all your leave requests. · User not found. Please log in again. · Why it was not approved · Note from the approver · A decision from your manager or HR · Suggested other dates · Employee Self Service"
   },
   {
    "section": "MY WORKSPACE",
@@ -1678,7 +1651,7 @@
     "employee",
     "manager"
    ],
-   "about": "Documents the company has shared with you · The company shared this file to read online only · Zoiko HR → Documents → Company Documents · I have read this · This document was just updated. Here is the latest version. · That didn't work. Please try again. · Filter by category · Nothing shared with you yet. · Documents the company shares with you will appear here. · Documents to Action · Awaiting My Signature · Offer & Contracts · Tax & Compliance · Documents to action · This document could not be previewed · Download it below to open it in another application. · This sheet is empty · This format cannot be rendered here · This presentation cannot be rendered here"
+   "about": "Documents the company has shared with you · The company shared this file to read online only · Zoiko HR → Documents → Company Documents · I have read this · This document was just updated. Here is the latest version. · Filter by category · Nothing shared with you yet. · Documents the company shares with you will appear here. · Documents to Action · Awaiting My Signature · Documents to action · This document could not be previewed · Download it below to open it in another application. · This sheet is empty · This format cannot be rendered here · This presentation cannot be rendered here · This file is large — only the first 2 MB is shown. Download it to read everything. · Fit to window"
   },
   {
    "section": "MY WORKSPACE",
@@ -1691,7 +1664,7 @@
     "employee",
     "manager"
    ],
-   "about": "Documents to action · Signatures, read-confirmations, uploads and reviews that are waiting for you. · Nothing is waiting for you. · Nothing of this kind is waiting for you. · Documents to Action · Awaiting My Signature · Offer & Contracts · Tax & Compliance · Could not load your documents."
+   "about": "Documents to action · Signatures, read-confirmations, uploads and reviews that are waiting for you. · Nothing is waiting for you. · Nothing of this kind is waiting for you. · Documents to Action · Awaiting My Signature · Could not load your documents. · (white on the dark page header) or"
   },
   {
    "section": "MY WORKSPACE",
@@ -1704,7 +1677,7 @@
     "employee",
     "manager"
    ],
-   "about": "The policies that apply to you, and the versions you have received. · Read and confirm · Documents issued to you · Your policies could not be loaded. · Policy files to confirm · Documents to Action · Awaiting My Signature · Offer & Contracts · Tax & Compliance · Documents to action"
+   "about": "The policies that apply to you, and the versions you have received. · Read and confirm · Documents issued to you · Your policies could not be loaded. · Policy files to confirm · Documents to Action · Awaiting My Signature · Documents to action"
   },
   {
    "section": "MY WORKSPACE",
@@ -1717,7 +1690,7 @@
     "employee",
     "manager"
    ],
-   "about": "Documents waiting for you as an authorised signatory of the employer. · Reason for rejecting · The person who requested the document will see this reason. · Review & sign · Nothing to sign right now. · The document could not be loaded. · You cannot approve a document you requested or that is about you. Another signatory must do this. · The decision could not be saved. · Your signatory queue could not be loaded. · Documents to Action · Awaiting My Signature · Offer & Contracts · Tax & Compliance · Documents to action · Next waiting for you: · Read the document · Read & acknowledge · Sign for the employer · The PDF could not be downloaded."
+   "about": "Documents waiting for you as an authorised signatory of the employer. · Reason for rejecting · The person who requested the document will see this reason. · Review & sign · Nothing to sign right now. · The document could not be loaded. · You cannot approve a document you requested or that is about you. Another signatory must do this. · The decision could not be saved. · Your signatory queue could not be loaded. · Documents to Action · Awaiting My Signature · Documents to action · Next waiting for you: · Read the document · Read & acknowledge · Sign for the employer · The PDF could not be downloaded. · You have acknowledged receipt of this document. A record has been kept."
   },
   {
    "section": "MY WORKSPACE",
@@ -1730,46 +1703,7 @@
     "employee",
     "manager"
    ],
-   "about": "Upload your documents for HR to review. Required documents are marked. · Nothing here yet. · Upload new copy · Add another file · Documents to action · Uploaded. HR will review it and you'll be notified. · That file could not be removed. · Your organization has not set up document categories. · Documents to Action · Awaiting My Signature · Offer & Contracts · Tax & Compliance · You don't have access to this · Ask your organization admin if you think you should. · Helps HR check the document. Only the last four characters are kept. · HR reviews every upload. You'll be notified when it is approved. · The upload failed. · File missing on the server · Upload it again"
-  },
-  {
-   "section": "MY WORKSPACE",
-   "path": [
-    "Documents",
-    "Payslips"
-   ],
-   "href": "/employee/documents/payslips",
-   "roles": [
-    "employee",
-    "manager"
-   ],
-   "about": "Download your monthly salary slips. · Last Month CTC · Last Net Pay · Payslips assigned to you will appear here. · Documents to Action · Awaiting My Signature · Offer & Contracts · Tax & Compliance · Documents to action · This document could not be previewed · Download it below to open it in another application. · This sheet is empty · This format cannot be rendered here · This presentation cannot be rendered here · This file is large — only the first 2 MB is shown. Download it to read everything. · Fit to window · The file type could not be determined. · Unsupported preview type. · Could not render this document · (no text on this slide) · (this file is empty)"
-  },
-  {
-   "section": "MY WORKSPACE",
-   "path": [
-    "Documents",
-    "Offer & Contracts"
-   ],
-   "href": "/employee/documents/contracts",
-   "roles": [
-    "employee",
-    "manager"
-   ],
-   "about": "Offer & Contracts · Your employment agreements, offer letters, and legal documents. · Offer letters and contracts assigned to you will appear here. · Documents to Action · Awaiting My Signature · Tax & Compliance · Documents to action · This document could not be previewed · Download it below to open it in another application. · This sheet is empty · This format cannot be rendered here · This presentation cannot be rendered here · This file is large — only the first 2 MB is shown. Download it to read everything. · Fit to window · The file type could not be determined. · Unsupported preview type. · Could not render this document · (no text on this slide) · (this file is empty)"
-  },
-  {
-   "section": "MY WORKSPACE",
-   "path": [
-    "Documents",
-    "Tax & Compliance"
-   ],
-   "href": "/employee/documents/tax",
-   "roles": [
-    "employee",
-    "manager"
-   ],
-   "about": "Tax & Compliance · Your tax certificates, statements and compliance documents. · Tax documents assigned to you will appear here. · Documents to Action · Awaiting My Signature · Offer & Contracts · Documents to action · This document could not be previewed · Download it below to open it in another application. · This sheet is empty · This format cannot be rendered here · This presentation cannot be rendered here · This file is large — only the first 2 MB is shown. Download it to read everything. · Fit to window · The file type could not be determined. · Unsupported preview type. · Could not render this document · (no text on this slide) · (this file is empty)"
+   "about": "Upload your documents for HR to review. Required documents are marked. · Nothing here yet. · Upload new copy · Add another file · Documents to action · Uploaded. HR will review it and you'll be notified. · That file could not be removed. · Your organization has not set up document categories. · Documents to Action · Awaiting My Signature · You don't have access to this · Ask your organization admin if you think you should. · Helps HR check the document. Only the last four characters are kept. · HR reviews every upload. You'll be notified when it is approved. · The upload failed. · File missing on the server · Upload it again"
   },
   {
    "section": "MY WORKSPACE",

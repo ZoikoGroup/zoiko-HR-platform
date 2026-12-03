@@ -42,6 +42,13 @@ def employee_category_by_key(db: Session, organization_id: int, key: str) -> Opt
             .first())
 
 
+def first_active_company_category(db: Session, organization_id: int) -> Optional[HrCompanyDocumentCategory]:
+    """Where a file goes when the category it maps to was deleted (BUG-41: built-ins can be deleted)."""
+    return (db.query(HrCompanyDocumentCategory)
+            .filter(HrCompanyDocumentCategory.organization_id == organization_id, HrCompanyDocumentCategory.is_active.is_(True))
+            .order_by(HrCompanyDocumentCategory.sort_order, HrCompanyDocumentCategory.id).first())
+
+
 def company_category_by_key(db: Session, organization_id: int, key: str) -> Optional[HrCompanyDocumentCategory]:
     return (db.query(HrCompanyDocumentCategory)
             .filter(HrCompanyDocumentCategory.organization_id == organization_id, HrCompanyDocumentCategory.key == key)

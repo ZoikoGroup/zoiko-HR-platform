@@ -323,3 +323,32 @@ def test_an_organization_admin_cannot_create_a_super_admin_through_add_employee(
         r = env.post(path, json=_new_employee(email="boss@example.com", role="super_admin"))
         assert r.status_code in (400, 403), (path, r.status_code, r.text)
     assert env.post("/hr/employees", json=_new_employee(email="mgr@example.com", role="manager")).status_code == 201
+
+
+# ── BUG-33: admins hear about emergency contact changes (who and what, never the numbers) ─────────────────────────────
+def _admin_notices(env):
+    from app.modules.super_admin.models import Notification, NotificationTarget
+    return [n.message for n in env.db.query(Notification).join(NotificationTarget, NotificationTarget.notification_id == Notification.id)
+            .filter(NotificationTarget.kind == "user", NotificationTarget.ref == str(env.admin.id), Notification.title == "Emergency contact updated")]
+
+
+def test_admins_are_told_when_an_employee_changes_emergency_contacts(env):
+    assert env.put("/hr/employees/me", json={"emergency_contacts": [_contact("John Sno", "Friend", "9272601922", primary=True)]}).status_code == 200
+    assert _admin_notices(env) == ["Pat Pa added John Sno in their emergency contacts."]
+    env.put("/hr/employees/me", json={"emergency_contacts": [_contact("John Sno", "Friend", "9272601923", addr="Delhi", primary=True)]})
+    assert _admin_notices(env)[-1] == "Pat Pa updated John Sno (phone, address) in their emergency contacts."
+    assert "9272601923" not in _admin_notices(env)[-1]
+    env.put("/hr/employees/me", json={"emergency_contacts": []})
+    assert _admin_notices(env)[-1] == "Pat Pa removed John Sno in their emergency contacts."
+    count = len(_admin_notices(env))
+    env.put("/hr/employees/me", json={"personal_email": None} if False else {"emergency_contacts": []})       # nothing changed
+    assert len(_admin_notices(env)) == count
+
+
+def test_contact_change_wording():
+    from app.modules.employee.contact_change_notice import describe
+    a = {"name": "Ann", "relationship": "Sister", "primaryPhone": "1"}
+    assert describe([], [a]) == ["added Ann"]
+    assert describe([a], [{**a, "name": "Anne"}]) == ["updated Anne (name)"]          # renamed in place: an edit
+    assert describe([a], []) == ["removed Ann"]
+    assert describe([a], [a]) == []

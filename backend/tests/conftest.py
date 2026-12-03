@@ -45,6 +45,14 @@ def _fast_password_hashing():
 
 
 @pytest.fixture(autouse=True)
+def _standard_offer_letter_allowed(monkeypatch):
+    """In production an offer letter is only made from the organisation's uploaded letter (no default letter). The letter
+    engine's own tests use the standard letter, so that rule is off here; tests of the rule turn it back on."""
+    from app.modules.hr import offer_letter_template
+    monkeypatch.setattr(offer_letter_template, "REQUIRE_OWN", False)
+
+
+@pytest.fixture(autouse=True)
 def _clear_caches():
     """Drop the in-process cache before and after every test. The cached org-access
     TTL (30s) would otherwise let an org status/evaluation change in one test

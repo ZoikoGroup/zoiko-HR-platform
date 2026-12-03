@@ -62,6 +62,24 @@ def request_reupload(document_id: int, body: RejectIn, db: Session = Depends(get
     return _out(db, *approval_service.request_reupload(db, user, document_id, body.version_id, body.reason_code, body.note, ctx))
 
 
+@router.post("/{document_id}/decision/revoke", summary="Revoke an approval found to be wrong later (reason required)")
+def revoke(document_id: int, body: RejectIn, db: Session = Depends(get_db),
+           user=Depends(require_doc_permission(DocAction.APPROVAL_DECIDE)), ctx: RequestCtx = Depends(request_ctx)):
+    return _out(db, *approval_service.revoke_approval(db, user, document_id, body.version_id, body.reason_code, body.note, ctx))
+
+
+class RemoveIn(BaseModel):
+    reason_code: str
+    note: str = Field(..., max_length=2000)
+
+
+@router.post("/{document_id}/remove", summary="Delete an employee's document in any status (reason required, audited)")
+def remove(document_id: int, body: RemoveIn, db: Session = Depends(get_db),
+           user=Depends(require_doc_permission(DocAction.APPROVAL_DECIDE)), ctx: RequestCtx = Depends(request_ctx)):
+    approval_service.remove_document(db, user, document_id, body.reason_code, body.note, ctx)
+    return {"ok": True, "document_id": document_id}
+
+
 @router.post("/approvals/bulk-approve", summary="Approve several versions; each succeeds or fails on its own")
 def bulk_approve(body: BulkIn, db: Session = Depends(get_db),
                  user=Depends(require_doc_permission(DocAction.APPROVAL_DECIDE)), ctx: RequestCtx = Depends(request_ctx)):

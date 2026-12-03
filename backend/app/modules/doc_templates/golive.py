@@ -71,7 +71,7 @@ def my_actions(db, user, kind: Optional[str] = None) -> dict:
 
 def team_actions(db, user) -> dict:
     """What a manager (or HR) has to do for their team: reviews, assessments, plans and decisions waiting on them."""
-    from app.modules.hr.models import (Appraisal, AttendanceCorrectionRequest, EmployeeLifecycle, LeaveRequest, OnboardingChecklistItem,
+    from app.modules.hr.models import (Appraisal, AttendanceCorrectionRequest, LeaveRequest, OnboardingChecklistItem,
                                        OvertimeRequest, PerformanceImprovementPlan, RequestStatus)
     if not (access.is_hr(user) or access.role_of(user) == "manager"):
         raise HTTPException(404, "Not found")
@@ -102,13 +102,7 @@ def team_actions(db, user) -> dict:
                                             scope(LeaveRequest.employee_id), LeaveRequest.employee_id != user.id).limit(200).all():
         out.append({"kind": "leave", "id": lv.id, "title": f"Leave request LV-{org}-{lv.id:04d}", "due_by": lv.start_date,
                     "link": "/zoiko-hr/leave/requests"})
-    for ev in db.query(EmployeeLifecycle).filter(EmployeeLifecycle.organization_id == org, EmployeeLifecycle.status == "pending",
-                                                 scope(EmployeeLifecycle.employee_id), EmployeeLifecycle.employee_id != user.id,
-                                                 or_(EmployeeLifecycle.initiated_by.is_(None), EmployeeLifecycle.initiated_by != user.id)).limit(200).all():
-        if ev.event_type in ("promotion", "role_change", "department_change", "transfer", "manager_change", "probation_extended",
-                             "confirmation", "probation_end") and (access.is_hr(user) or ev.event_type == "transfer"):
-            out.append({"kind": "change", "id": ev.id, "title": f"{ev.event_type.replace('_', ' ').capitalize()} for employee #{ev.employee_id}",
-                        "due_by": ev.effective_date, "link": "/zoiko-hr/employee-changes"})
+    # pending employment changes are no longer listed: the Employment Changes page was removed on request (2026-12-01)
     return {"items": out, "count": len(out)}
 
 

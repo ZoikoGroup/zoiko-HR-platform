@@ -8,7 +8,6 @@ import {
   Plane,
   Target,
   UserRound,
-  WalletCards,
 } from "lucide-react";
 import { ModuleLayout } from "../../modules/zoiko-hr/recruitment/ui";
 
@@ -21,7 +20,6 @@ const EMPLOYEE_WORKSPACE_NAV = [
   { label: "Leave", href: "/employee/leaves", icon: CalendarDays },
   { label: "Documents", href: "/employee/documents/company", icon: FileText },
   { label: "Travel", href: "/employee/travel", icon: Plane },
-  { label: "Compensation", href: "/employee/compensation", icon: WalletCards },
   { label: "Performance", href: "/employee/performance", icon: Target },
 ];
 
@@ -38,8 +36,6 @@ const PAGE_OF_TITLE = {
   "My Leave": "Leave",
   "Documents": "Documents",
   "Travel": "Travel",
-  "My compensation": "Compensation",
-  "Compensation": "Compensation",
   "My performance": "Performance",
   "Performance": "Performance",
   "Settings": "Overview",

@@ -379,6 +379,45 @@ def list_asset_categories(
     return asset_service.get_asset_categories(db, current_user.organization_id)
 
 
+class AssetTypeBody(BaseModel):
+    name: str
+    category: Optional[str] = None
+    prefix: Optional[str] = None
+
+
+@asset_router.get(
+    "/types",
+    summary="The organization's own asset types",
+    description="Asset types the organization added beyond the common ones the Add Asset form offers: "
+                "[{name, category, prefix}].",
+)
+def list_custom_asset_types(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    return {"items": asset_service.get_custom_asset_types(db, current_user.organization_id)}
+
+
+@asset_router.post(
+    "/types",
+    status_code=status.HTTP_201_CREATED,
+    summary="Add an asset type",
+    description="Adds (or updates, by name) an asset type the Add Asset form then offers, with its usual category and tag prefix.",
+)
+def add_custom_asset_type(body: AssetTypeBody, db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
+    return asset_service.add_custom_asset_type(db, current_user.organization_id, name=body.name, category=body.category,
+                                               prefix=body.prefix, updated_by=current_user.id)
+
+
+@asset_router.delete(
+    "/types",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Remove an asset type",
+    description="Removes an asset type from the list. Assets already made with that name keep it.",
+)
+def remove_custom_asset_type(name: str = Query(..., min_length=1, max_length=100), db: Session = Depends(get_db),
+                             current_user=Depends(get_current_admin)):
+    asset_service.remove_custom_asset_type(db, current_user.organization_id, name, updated_by=current_user.id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @asset_router.get(
     "/next-tag",
     summary="Suggest the next free asset tag for a prefix",

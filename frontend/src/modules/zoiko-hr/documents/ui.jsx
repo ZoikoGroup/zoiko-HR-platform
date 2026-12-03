@@ -1,4 +1,4 @@
-import { Building2, ClipboardCheck, FileCheck2, FileText, FolderOpen, LayoutDashboard, Receipt, ShieldCheck, Users } from "lucide-react";
+import { Building2, ClipboardCheck, FileCheck2, FileText, FolderOpen, LayoutDashboard, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ModuleLayout } from "../recruitment/ui";
 // Namespace imports: a page test that mocks these services with only the calls it needs still renders the layout.
@@ -31,9 +31,6 @@ const EMPLOYEE_DOCUMENTS_NAV = [
   { label: "Company Policies", href: "/employee/documents/policies", icon: FileText, countKey: "policies_pending" },
   { label: "Awaiting My Signature", href: "/employee/documents/signatory-queue", icon: FileCheck2, countKey: "signatory_queue", signatoryOnly: true },
   { label: "My Files", href: "/employee/documents/my-files", icon: FolderOpen, countKey: "my_files_attention" },
-  { label: "Payslips", href: "/employee/documents/payslips", icon: Receipt },
-  { label: "Offer & Contracts", href: "/employee/documents/contracts", icon: FileCheck2 },
-  { label: "Tax & Compliance", href: "/employee/documents/tax", icon: ShieldCheck },
 ];
 
 const EMPLOYEE_PAGE_OF_TITLE = {
@@ -42,9 +39,6 @@ const EMPLOYEE_PAGE_OF_TITLE = {
   "Company policies": "Company Policies",
   "Signatory queue": "Awaiting My Signature",
   "My Files": "My Files",
-  "My Payslips": "Payslips",
-  "Offer & Contracts": "Offer & Contracts",
-  "Tax & Compliance": "Tax & Compliance",
 };
 
 export function OrganizationDocumentsLayout({ title, subtitle, actions, children }) {

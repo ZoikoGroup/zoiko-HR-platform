@@ -1,22 +1,29 @@
 import { Briefcase, Target, Users, DollarSign, TrendingUp, UserPlus } from "lucide-react";
+import { KPI_CARD, KPI_GLOW, KPI_HINT, KPI_ICON, KPI_LABEL, KPI_VALUE, kpiTheme, toneFromClass } from "../../../components/ui/kpiTheme";
 
 function StatsCard({ title, value, icon: Icon, color, change }) {
+  const t = kpiTheme(toneFromClass(color, "teal"));
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-4 flex items-center justify-between">
-      <div>
-        <p className="text-xs text-gray-500 font-medium uppercase tracking-wider">{title}</p>
-        <p className="text-2xl font-bold text-gray-900 mt-1">{value}</p>
-        {change !== undefined && (
-          <p className="text-xs text-gray-400 mt-1 flex items-center gap-1">
-            <svg className="w-3 h-3 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 10l7-7m0 0l7 7m-7 0v18m0-13H6" />
-            </svg>
-            {change} from last month
-          </p>
+    <div className={`${KPI_CARD} ${t.card}`}>
+      <span aria-hidden="true" className={KPI_GLOW} />
+      <div className="relative flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className={`${KPI_LABEL} ${t.label}`}>{title}</p>
+          <p className={`mt-1.5 ${KPI_VALUE}`}>{value}</p>
+          {change !== undefined && (
+            <p className={`mt-1 flex items-center gap-1 ${KPI_HINT}`}>
+              <svg className="h-3 w-3 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 10l7-7m0 0l7 7m-7 0v18m0-13H6" />
+              </svg>
+              {change} from last month
+            </p>
+          )}
+        </div>
+        {Icon && (
+          <div className={`${KPI_ICON} ${t.icon}`}>
+            <Icon size={20} />
+          </div>
         )}
-      </div>
-      <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${color || "bg-teal-50"}`}>
-        <Icon size={20} className={color ? "text-white" : "text-teal-600"} />
       </div>
     </div>
   );

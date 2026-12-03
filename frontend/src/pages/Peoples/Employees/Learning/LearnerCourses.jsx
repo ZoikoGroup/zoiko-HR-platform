@@ -100,12 +100,17 @@ function CourseCard({ course, enrollment, onEnroll }) {
   );
 }
 
-export default function LearnerCourses({ courses, department, enrollments = {}, onEnroll }) {
+const STATUS_CHIPS = [["", "All"], ["in_progress", "In progress"], ["completed", "Completed"]];
+
+export default function LearnerCourses({ courses, department, enrollments = {}, onEnroll, statusOf, initialStatus = "" }) {
   const [search, setSearch] = useState("");
+  // the dashboard's Completed / In Progress cards open this tab already filtered; the same rule as their counts
+  const [status, setStatus] = useState(statusOf && STATUS_CHIPS.some(([v]) => v === initialStatus) ? initialStatus : "");
   const term = search.trim().toLowerCase();
   const filtered = useMemo(
-    () => (courses || []).filter((c) => !term || (c.course_name || "").toLowerCase().includes(term)),
-    [courses, term],
+    () => (courses || []).filter((c) => (!term || (c.course_name || "").toLowerCase().includes(term))
+      && (!status || !statusOf || statusOf(c) === status)),
+    [courses, term, status, statusOf],
   );
 
   return (
@@ -119,6 +124,16 @@ export default function LearnerCourses({ courses, department, enrollments = {}, 
           onChange={(e) => setSearch(e.target.value)}
           className="w-full max-w-sm pl-4 pr-4 py-2 border border-gray-200 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#f1f5f9] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
         />
+        {statusOf && (
+          <div role="tablist" aria-label="Filter courses by progress" className="inline-flex flex-wrap gap-1 rounded-xl border border-gray-200 bg-white p-1 dark:border-[#334155] dark:bg-[#1e293b]">
+            {STATUS_CHIPS.map(([value, label]) => (
+              <button key={value || "all"} type="button" role="tab" aria-selected={status === value} onClick={() => setStatus(value)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${status === value ? "bg-blue-600 text-white" : "text-gray-600 hover:bg-gray-100 dark:text-[#cbd5e1] dark:hover:bg-[#334155]"}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         {department && (
           <span className="flex items-center gap-2 text-sm text-gray-500 dark:text-[#94a3b8]">
             <span className="text-xs font-semibold text-gray-400 dark:text-[#94a3b8] uppercase tracking-wide">Department:</span>
@@ -130,8 +145,17 @@ export default function LearnerCourses({ courses, department, enrollments = {}, 
       {filtered.length === 0 ? (
         <div className="text-center py-16">
           <BookOpen className="w-12 h-12 text-gray-300 dark:text-[#475569] mx-auto mb-4" />
-          <p className="text-base font-semibold text-gray-700 dark:text-[#cbd5e1] mb-1">{search ? "No courses match your search" : "No courses available yet"}</p>
-          <p className="text-sm text-gray-400 dark:text-[#64748b]">{search ? "Try a different search term." : "Courses for everyone and for your department will appear here."}</p>
+          <p className="text-base font-semibold text-gray-700 dark:text-[#cbd5e1] mb-1">
+            {search ? "No courses match your search" : status === "completed" ? "No completed courses yet"
+              : status === "in_progress" ? "No courses in progress" : "No courses available yet"}
+          </p>
+          <p className="text-sm text-gray-400 dark:text-[#64748b]">
+            {search ? "Try a different search term." : status ? "Pass a course's quizzes on the Assessments tab to move it along."
+              : "Courses for everyone and for your department will appear here."}
+          </p>
+          {status && (
+            <button type="button" onClick={() => setStatus("")} className="mt-3 text-sm font-semibold text-blue-600 hover:underline dark:text-blue-400">Show all courses</button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

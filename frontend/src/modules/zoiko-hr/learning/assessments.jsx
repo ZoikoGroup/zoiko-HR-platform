@@ -1,5 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import HRPage from "../../../components/HRPage";
+import { AlertTriangle, ClipboardCheck, ListPlus, PauseCircle, PlayCircle } from "lucide-react";
+import { Notice, StatTile } from "../../../components/ui/moduleKit";
 import {
   getAssessments,
   createAssessment,
@@ -54,11 +56,11 @@ function AssessmentForm({ title, form, setForm, errors, setErrors, courses, edit
   const err = (name) => (errors[name] ? <p role="alert" className="text-red-500 text-xs mt-1">{errors[name]}</p> : null);
   const star = <span className="text-red-500"> *</span>;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-      <div className="bg-white dark:bg-[#1e293b] rounded-xl shadow-xl w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto">
-        <div className="flex justify-between items-center px-6 py-4 border-b border-gray-100 dark:border-[#334155]">
-          <h2 className="text-lg font-bold text-gray-800 dark:text-[#f1f5f9]">{title}</h2>
-          <button type="button" aria-label="Close" onClick={onCancel} className="text-gray-400 dark:text-[#94a3b8] hover:text-gray-600 text-xl leading-none">&times;</button>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm">
+      <div className="bg-white dark:bg-[#1e293b] rounded-2xl shadow-2xl ring-1 ring-black/5 overflow-hidden w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto">
+        <div className="flex justify-between items-center gap-3 px-6 py-4 bg-gradient-to-r from-[var(--zhr-band-from)] via-[var(--zhr-band-via)] to-[var(--zhr-band-to)] text-white">
+          <h2 className="text-lg font-bold text-white">{title}</h2>
+          <button type="button" aria-label="Close" onClick={onCancel} className="grid h-8 w-8 place-items-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white text-xl leading-none">&times;</button>
         </div>
         <form noValidate onSubmit={onSubmit} className="p-6 space-y-4">
           {errors.submit && <div role="alert" className="px-3 py-2 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-sm rounded-lg">{errors.submit}</div>}
@@ -133,11 +135,11 @@ function QuestionForm({ editing, form, setForm, errors, setErrors, submitting, o
   const star = <span className="text-red-500"> *</span>;
   const options = parseOptions(form.options);
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40">
-      <div className="bg-white dark:bg-[#1e293b] rounded-xl shadow-xl w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto">
-        <div className="flex justify-between items-center px-6 py-4 border-b border-gray-100 dark:border-[#334155]">
-          <h2 className="text-lg font-bold text-gray-800 dark:text-[#f1f5f9]">{editing ? "Edit Question" : "Add Question"}</h2>
-          <button type="button" aria-label="Close" onClick={onCancel} className="text-gray-400 dark:text-[#94a3b8] hover:text-gray-600 text-xl leading-none">&times;</button>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm">
+      <div className="bg-white dark:bg-[#1e293b] rounded-2xl shadow-2xl ring-1 ring-black/5 overflow-hidden w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto">
+        <div className="flex justify-between items-center gap-3 px-6 py-4 bg-gradient-to-r from-[var(--zhr-band-from)] via-[var(--zhr-band-via)] to-[var(--zhr-band-to)] text-white">
+          <h2 className="text-lg font-bold text-white">{editing ? "Edit Question" : "Add Question"}</h2>
+          <button type="button" aria-label="Close" onClick={onCancel} className="grid h-8 w-8 place-items-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white text-xl leading-none">&times;</button>
         </div>
         <form noValidate onSubmit={onSubmit} className="p-6 space-y-4">
           {errors.submit && <div role="alert" className="px-3 py-2 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-sm rounded-lg">{errors.submit}</div>}
@@ -394,13 +396,13 @@ export default function ZoikoHRAssessments({ isTab }) {
 
   const content = (
     <>
-      <div className="mb-6 border-b border-gray-200 dark:border-[#334155]">
-        <div className="flex gap-1 overflow-x-auto">
+      <div className="mb-6">
+        <div className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1 shadow-sm dark:border-[#334155] dark:bg-[#1e293b]">
           {tabs.map((t) => (
             <button
               key={t.key}
               onClick={() => { setActiveTab(t.key); setCurrentPage(1); setSearch(""); setError(null); setSelectedAssessmentId(null); }}
-              className={`px-4 py-2.5 text-sm font-medium whitespace-nowrap border-b-2 transition-colors ${activeTab === t.key ? "border-blue-600 text-blue-600" : "border-transparent text-gray-500 dark:text-[#94a3b8] hover:text-gray-700 hover:border-gray-300"}`}
+              className={`shrink-0 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${activeTab === t.key ? "bg-[#0E1B38] text-white shadow-sm" : "text-slate-500 hover:bg-slate-50 hover:text-slate-800 dark:text-[#94a3b8] dark:hover:bg-slate-700/40"}`}
             >
               {t.label}
             </button>
@@ -423,45 +425,51 @@ export default function ZoikoHRAssessments({ isTab }) {
           </div>
         ) : (
           <div className="space-y-6">
-            <div className="flex flex-wrap justify-between items-center gap-4">
-              <div className="flex flex-wrap gap-3">
-                <div className="bg-white dark:bg-[#1e293b] px-4 py-2 border border-gray-100 dark:border-[#334155] rounded-lg shadow-sm text-sm"><span className="text-gray-400 dark:text-[#94a3b8]">Total: </span><span className="font-bold text-gray-800 dark:text-[#f1f5f9]">{stats.total}</span></div>
-                <div className="bg-white dark:bg-[#1e293b] px-4 py-2 border border-green-100 rounded-lg shadow-sm text-sm"><span className="text-gray-400 dark:text-[#94a3b8]">Active: </span><span className="font-bold text-green-600">{stats.active}</span></div>
-                <div className="bg-white dark:bg-[#1e293b] px-4 py-2 border border-gray-100 dark:border-[#334155] rounded-lg shadow-sm text-sm"><span className="text-gray-400 dark:text-[#94a3b8]">Inactive: </span><span className="font-bold text-gray-500 dark:text-[#94a3b8]">{stats.inactive}</span></div>
-                {stats.noQuestions > 0 && (
-                  <div className="bg-amber-50 dark:bg-amber-900/20 px-4 py-2 border border-amber-200 dark:border-amber-800 rounded-lg shadow-sm text-sm text-amber-800 dark:text-amber-300">
-                    <span className="font-bold">{stats.noQuestions}</span> without questions, open it to add some
-                  </div>
-                )}
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+              <StatTile label="Assessments" value={stats.total} icon={ClipboardCheck} tone="slate" hint="every quiz you have set" />
+              <StatTile label="Active" value={stats.active} of={stats.total || undefined} icon={PlayCircle} tone="green" />
+              <StatTile label="Inactive" value={stats.inactive} of={stats.total || undefined} icon={PauseCircle} tone="gray" />
+              <StatTile label="Need questions" value={stats.noQuestions} icon={ListPlus} tone={stats.noQuestions > 0 ? "amber" : "gray"} hint="learners see a quiz once it has questions" />
+            </div>
+            {stats.noQuestions > 0 && (
+              <Notice tone="amber" icon={AlertTriangle}>
+                <span className="font-bold">{stats.noQuestions}</span> without questions, open it to add some
+              </Notice>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Quizzes</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Open a quiz to see and edit its questions.</p>
               </div>
-              <button onClick={openCreate} className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors">+ Add Assessment</button>
+              <button onClick={openCreate} className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-sm font-semibold px-4 py-2 rounded-xl shadow-sm transition-colors">+ Add Assessment</button>
             </div>
 
             {assessments.length > 0 && (
               <input type="text" placeholder="Search by title or course..." value={search} onChange={(e) => { setSearch(e.target.value); setCurrentPage(1); }}
-                className="border border-gray-200 dark:border-[#334155] rounded-lg px-3 py-2 text-sm w-64 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-[#0f172a] dark:text-[#f1f5f9]" />
+                className="border border-slate-200 dark:border-[#334155] rounded-xl px-3 py-2 text-sm bg-white dark:bg-[#0f172a] w-64 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-[#0f172a] dark:text-[#f1f5f9]" />
             )}
 
             {filtered.length === 0 ? (
-              <div className="text-center py-16 bg-white dark:bg-[#1e293b] rounded-xl border border-gray-100 dark:border-[#334155] shadow-sm">
+              <div className="text-center py-16 bg-white dark:bg-[#1e293b] rounded-2xl border border-slate-200/80 dark:border-[#334155] shadow-[0_2px_12px_rgba(10,17,40,0.04)]">
+                <span className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-blue-50 to-indigo-100 text-blue-500 dark:from-slate-700 dark:to-slate-800"><ClipboardCheck className="h-7 w-7" aria-hidden="true" /></span>
                 <p className="text-gray-500 dark:text-[#94a3b8] font-medium">{assessments.length === 0 ? "No assessments yet. Add your first assessment to get started." : "No assessments match your search criteria."}</p>
               </div>
             ) : (
               <>
-                <div className="bg-white dark:bg-[#1e293b] rounded-xl border border-gray-100 dark:border-[#334155] shadow-sm overflow-hidden">
+                <div className="bg-white dark:bg-[#1e293b] rounded-2xl border border-slate-200/80 dark:border-[#334155] shadow-[0_2px_12px_rgba(10,17,40,0.04)] overflow-hidden">
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm">
-                      <thead className="bg-gray-50 dark:bg-[#0f172a] border-b border-gray-100 dark:border-[#334155]">
+                      <thead className="bg-slate-50/80 dark:bg-[#0f172a] border-b border-slate-100 dark:border-[#334155]">
                         <tr>
-                          {["Title", "Course", "Passing Score", "Max Attempts", "Duration", "Status"].map((h) => <th key={h} className="text-left px-4 py-3 font-semibold text-gray-600 dark:text-[#cbd5e1]">{h}</th>)}
-                          <th className="text-center px-4 py-3 font-semibold text-gray-600 dark:text-[#cbd5e1]">Questions</th>
-                          <th className="text-center px-4 py-3 font-semibold text-gray-600 dark:text-[#cbd5e1]" title="Employees assigned the course: the quiz is on their Assessments page">Learners</th>
-                          <th className="text-right px-4 py-3 font-semibold text-gray-600 dark:text-[#cbd5e1]">Actions</th>
+                          {["Title", "Course", "Passing Score", "Max Attempts", "Duration", "Status"].map((h) => <th key={h} className="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">{h}</th>)}
+                          <th className="text-center px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">Questions</th>
+                          <th className="text-center px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-slate-400" title="Employees assigned the course: the quiz is on their Assessments page">Learners</th>
+                          <th className="text-right px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-gray-50 dark:divide-[#334155]">
                         {paginated.map((a) => (
-                          <tr key={a.id} className="hover:bg-gray-50 dark:hover:bg-[#0f172a] transition-colors">
+                          <tr key={a.id} className="hover:bg-blue-50/40 dark:hover:bg-[#0f172a] transition-colors">
                             <td className="px-4 py-3 font-medium text-gray-800 dark:text-[#f1f5f9]">
                               <button onClick={() => openDetail(a.id)} className="text-blue-600 hover:text-blue-800 hover:underline font-medium text-left">{a.title}</button>
                             </td>
@@ -501,7 +509,7 @@ export default function ZoikoHRAssessments({ isTab }) {
           <div className="mb-4">
             <label htmlFor="attempt-assessment" className="block text-sm font-medium text-gray-700 dark:text-[#e2e8f0] mb-1">Select Assessment</label>
             <select id="attempt-assessment" value={selectedAssessmentId ?? ""} onChange={(e) => { setSelectedAssessmentId(e.target.value ? parseInt(e.target.value, 10) : null); setCurrentPage(1); }}
-              className="w-full border border-gray-200 dark:border-[#334155] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 max-w-md dark:bg-[#0f172a] dark:text-[#f1f5f9]">
+              className="w-full border border-slate-200 dark:border-[#334155] rounded-xl px-3 py-2 text-sm bg-white dark:bg-[#0f172a] focus:outline-none focus:ring-2 focus:ring-blue-500 max-w-md dark:bg-[#0f172a] dark:text-[#f1f5f9]">
               <option value="">Choose an assessment...</option>
               {assessments.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
             </select>
@@ -509,22 +517,22 @@ export default function ZoikoHRAssessments({ isTab }) {
           {loading && quizAttempts.length === 0 ? (
             <div className="flex justify-center items-center py-20"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div><span className="ml-3 text-gray-500 dark:text-[#94a3b8]">Loading quiz attempts...</span></div>
           ) : quizAttempts.length === 0 ? (
-            <div className="text-center py-16 bg-white dark:bg-[#1e293b] rounded-xl border border-gray-100 dark:border-[#334155] shadow-sm">
+            <div className="text-center py-16 bg-white dark:bg-[#1e293b] rounded-2xl border border-slate-200/80 dark:border-[#334155] shadow-[0_2px_12px_rgba(10,17,40,0.04)]">
               <p className="text-gray-500 dark:text-[#94a3b8] font-medium">{selectedAssessmentId ? "No quiz attempts found for this assessment." : "Select an assessment to view quiz attempts."}</p>
             </div>
           ) : (
             <div className="space-y-6">
-              <div className="bg-white dark:bg-[#1e293b] rounded-xl border border-gray-100 dark:border-[#334155] shadow-sm overflow-hidden">
+              <div className="bg-white dark:bg-[#1e293b] rounded-2xl border border-slate-200/80 dark:border-[#334155] shadow-[0_2px_12px_rgba(10,17,40,0.04)] overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
-                    <thead className="bg-gray-50 dark:bg-[#0f172a] border-b border-gray-100 dark:border-[#334155]">
-                      <tr>{["Employee", "Attempt", "Score", "Result", "Started", "Completed"].map((h) => <th key={h} className="text-left px-4 py-3 font-semibold text-gray-600 dark:text-[#cbd5e1]">{h}</th>)}</tr>
+                    <thead className="bg-slate-50/80 dark:bg-[#0f172a] border-b border-slate-100 dark:border-[#334155]">
+                      <tr>{["Employee", "Attempt", "Score", "Result", "Started", "Completed"].map((h) => <th key={h} className="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">{h}</th>)}</tr>
                     </thead>
                     <tbody className="divide-y divide-gray-50 dark:divide-[#334155]">
                       {aPaginated.map((a) => {
                         const result = resultOf(a);
                         return (
-                          <tr key={a.id} className="hover:bg-gray-50 dark:hover:bg-[#0f172a] transition-colors">
+                          <tr key={a.id} className="hover:bg-blue-50/40 dark:hover:bg-[#0f172a] transition-colors">
                             <td className="px-4 py-3 font-medium text-gray-800 dark:text-[#f1f5f9]">{a.employee_name || `Employee #${a.employee_id}`}</td>
                             <td className="px-4 py-3 text-gray-700 dark:text-[#e2e8f0]">#{a.attempt_number}</td>
                             <td className="px-4 py-3 text-gray-700 dark:text-[#e2e8f0]">{scoreText(a)}</td>
@@ -556,14 +564,14 @@ export default function ZoikoHRAssessments({ isTab }) {
       )}
 
       {detailItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div role="dialog" aria-label="Assessment details" className="bg-white dark:bg-[#1e293b] rounded-xl shadow-xl w-full max-w-2xl mx-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-start px-6 py-4 border-b border-gray-100 dark:border-[#334155]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm">
+          <div role="dialog" aria-label="Assessment details" className="bg-white dark:bg-[#1e293b] rounded-2xl shadow-2xl ring-1 ring-black/5 overflow-hidden w-full max-w-2xl mx-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-start gap-3 px-6 py-4 bg-gradient-to-r from-[var(--zhr-band-from)] via-[var(--zhr-band-via)] to-[var(--zhr-band-to)] text-white">
               <div>
-                <h2 className="text-lg font-bold text-gray-800 dark:text-[#f1f5f9]">{detailItem.title}</h2>
+                <h2 className="text-lg font-bold text-white">{detailItem.title}</h2>
                 <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-xs font-medium ${detailItem.is_active ? "bg-green-100 text-green-800 dark:text-green-300" : "bg-gray-100 dark:bg-[#0f172a] text-gray-600 dark:text-[#cbd5e1]"}`}>{detailItem.is_active ? "Active" : "Inactive"}</span>
               </div>
-              <button aria-label="Close" onClick={closeDetail} className="text-gray-400 dark:text-[#94a3b8] hover:text-gray-600 text-xl leading-none">&times;</button>
+              <button aria-label="Close" onClick={closeDetail} className="grid h-8 w-8 place-items-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white text-xl leading-none">&times;</button>
             </div>
             <div className="p-6 space-y-4 text-sm">
               <div>
@@ -618,7 +626,7 @@ export default function ZoikoHRAssessments({ isTab }) {
               </div>
               <div className="flex justify-end gap-3 pt-2">
                 <button onClick={closeDetail} className="px-4 py-2 text-sm border border-gray-200 dark:border-[#334155] rounded-lg hover:bg-gray-50 dark:hover:bg-[#0f172a]">Close</button>
-                <button onClick={() => { const item = detailItem; closeDetail(); openEdit(item); }} className="px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors">Edit Assessment</button>
+                <button onClick={() => { const item = detailItem; closeDetail(); openEdit(item); }} className="px-4 py-2 text-sm bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl font-semibold shadow-sm transition-colors">Edit Assessment</button>
               </div>
             </div>
           </div>

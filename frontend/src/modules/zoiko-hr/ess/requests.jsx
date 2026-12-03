@@ -3,6 +3,7 @@ import { NavLink } from "react-router-dom";
 import { BookOpen, CheckCircle, Clock, Award, Search, Loader2, AlertCircle } from "lucide-react";
 import HRPage from "../../../components/HRPage";
 import { getCourses } from "../../../service/hrService";
+import KpiBox from "../../../components/ui/KpiBox";
 
 const NAV_ITEMS = [
   { label: "Dashboard", href: "/zoiko-hr/ess" },
@@ -76,33 +77,9 @@ export default function EssLearning() {
 
         {/* Stats */}
         <div className="grid grid-cols-3 gap-4">
-          <div className="bg-white rounded-xl border border-gray-200 p-4 flex items-center gap-3">
-            <div className="p-2.5 rounded-lg bg-blue-50">
-              <BookOpen className="w-5 h-5 text-blue-600" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold text-gray-900">{total}</p>
-              <p className="text-xs text-gray-500">Total Courses</p>
-            </div>
-          </div>
-          <div className="bg-white rounded-xl border border-gray-200 p-4 flex items-center gap-3">
-            <div className="p-2.5 rounded-lg bg-emerald-50">
-              <CheckCircle className="w-5 h-5 text-emerald-600" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold text-gray-900">{completed}</p>
-              <p className="text-xs text-gray-500">Completed</p>
-            </div>
-          </div>
-          <div className="bg-white rounded-xl border border-gray-200 p-4 flex items-center gap-3">
-            <div className="p-2.5 rounded-lg bg-amber-50">
-              <Award className="w-5 h-5 text-amber-600" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold text-gray-900">{total - completed}</p>
-              <p className="text-xs text-gray-500">In Progress</p>
-            </div>
-          </div>
+          <KpiBox tone="blue" icon={BookOpen} label="Total Courses" value={total} />
+          <KpiBox tone="green" icon={CheckCircle} label="Completed" value={completed} />
+          <KpiBox tone="amber" icon={Award} label="In Progress" value={total - completed} />
         </div>
 
         {/* Search */}

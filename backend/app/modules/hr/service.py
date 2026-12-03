@@ -6038,6 +6038,9 @@ def get_designations(db: Session, organization_id: int = None) -> list:
     from sqlalchemy import func
 
     from app.modules.hr.models import Designation
+    if organization_id is not None:
+        from app.modules.hr.designation_sync import sync_organization
+        sync_organization(db, organization_id)        # built from the employees' job titles
     query = db.query(Designation)
     if organization_id is not None:
         query = query.filter(Designation.organization_id == organization_id)
@@ -6085,6 +6088,8 @@ def get_designation_report(db: Session, organization_id: int, months: int = 12) 
     Nothing here is a placeholder: counts come from designations and from the ACTIVE employees
     holding them; the two trends come from `designations.created_at` and `employees.date_of_joining`.
     """
+    from app.modules.hr.designation_sync import sync_organization
+    sync_organization(db, organization_id)            # built from the employees' job titles
     from sqlalchemy import func
 
     from app.modules.hr.models import Designation
@@ -6352,8 +6357,11 @@ def update_designation(db: Session, designation_id: int, data: DesignationUpdate
     if "level" in changes and changes["level"] != obj.level:
         # only a level that is being changed is checked, so older designations stay editable
         _check_level_depth(changes["level"], get_designation_settings(db, organization_id))
+    old_title = obj.title
     for field, value in changes.items():
         setattr(obj, field, value)
+    from app.modules.hr.designation_sync import rename_holders
+    rename_holders(db, obj, old_title)              # holders' job titles follow a renamed designation
     db.commit()
     db.refresh(obj)
     return obj
@@ -6908,7 +6916,71 @@ def get_document_dashboard_stats(db: Session, organization_id: int) -> dict:
                     "days_remaining": remaining,
                 })
 
+    # BUG-6: whose documents these are, every group always listed (0 included) so the breakdown means something.
+    # Same role rule as the Employee Documents Role column: login role, and an employee with direct reports is a manager.
+    from app.modules.hr.documents.employee_docs_service import _managers_among, _role_of
+    managers = _managers_among(db, organization_id, list(owners.values()))
+    groups = {"employee": 0, "manager": 0, "hr_admin": 0, "company": 0, "unassigned": 0}
+    for d in docs:
+        category = d.category.value if hasattr(d.category, "value") else str(d.category or "")
+        if (d.scope or "employee") == "company" or category in ("company", "policy"):
+            groups["company"] += 1
+            continue
+        owner = owners.get(d.employee_id) if d.employee_id else None
+        if owner is None:
+            groups["unassigned"] += 1
+            continue
+        role, _ = _role_of(owner, managers)
+        groups["manager" if role == "manager" else "hr_admin" if role in ("admin", "super_admin", "hr_admin", "billing_admin") else "employee"] += 1
+    by_owner = [
+        {"key": "employee", "label": "Employees", "hint": "Documents uploaded by or for employees", "count": groups["employee"]},
+        {"key": "manager", "label": "Managers", "hint": "Documents of people with the manager role or direct reports", "count": groups["manager"]},
+        {"key": "hr_admin", "label": "HR & Admins", "hint": "Documents of HR and organization admins", "count": groups["hr_admin"]},
+        {"key": "company", "label": "Company", "hint": "Company-wide documents and policies", "count": groups["company"]},
+    ]
+    if groups["unassigned"]:
+        by_owner.append({"key": "unassigned", "label": "Not linked to a person", "hint": "Employee documents with no owner", "count": groups["unassigned"]})
+
+    # BUG-7: the cards open the Approval Workflow filtered by status, so they count exactly what that list shows
+    # (each document's latest version, the same query the list runs) and the number on a card always matches its list.
+    from sqlalchemy import func as _func
+    from app.modules.hr.documents.models import VersionStatus
+    from app.modules.hr.documents.queue_service import ApprovalFilter, _base as _queue_base
+    from app.modules.hr.models import HrDocumentVersion as _Version
+    by_status = dict(_queue_base(db, organization_id, ApprovalFilter(tab="all"))
+                     .with_entities(_Version.status, _func.count()).group_by(_Version.status).all())
+    listed = sum(by_status.values())
+    listed_approved = by_status.get(VersionStatus.APPROVED.value, 0)
+    cards = {
+        "total": listed,
+        "pending_review": by_status.get(VersionStatus.PENDING_APPROVAL.value, 0),
+        "approved": listed_approved,
+        "rejected": by_status.get(VersionStatus.REJECTED.value, 0),
+        "reupload_requested": by_status.get(VersionStatus.REUPLOAD_REQUESTED.value, 0),
+        "expired": by_status.get(VersionStatus.EXPIRED.value, 0),
+        "completion_rate": round(listed_approved / listed * 100) if listed else 0,
+    }
+
+    # BUG-44: the dashboard shows 6 and "View more" reveals the rest of these in place (then links to the full list)
+    RECENT_DOCUMENTS_LIMIT = 30
+    # BUG-27: "Recently added" reads the SAME rows and the same status (each document's latest version) as the cards
+    # and the Status Breakdown chart, so a status seen in the list is always a slice of the chart.
+    recent = []
+    for d, v in (_queue_base(db, organization_id, ApprovalFilter(tab="all"))
+                 .order_by(HrDocument.created_at.desc(), HrDocument.id.desc()).limit(RECENT_DOCUMENTS_LIMIT).all()):
+        status = v.status.value if hasattr(v.status, "value") else str(v.status)
+        recent.append({
+            "id": d.id,
+            "title": d.title,
+            "category": d.category.value if hasattr(d.category, "value") else str(d.category or ""),
+            "status": "pending" if status == VersionStatus.PENDING_APPROVAL.value else status,
+            "created_at": d.created_at.isoformat() if d.created_at else None,
+        })
+
     return {
+        "cards": cards,
+        "recent": recent,
+        "by_owner": by_owner,
         "total_documents": total,
         "pending_review": pending,
         "approved": approved,

@@ -63,6 +63,6 @@ test("only Employee Management stays hidden from Org Admin and HR Admin", () => 
   assert.deepEqual(marked.map((i) => i.label), ["Employee Management"]);
 });
 
-test("My Compensation (the employee's own page) stays for managers and employees", () => {
-  for (const role of [ROLES.MANAGER, ROLES.EMPLOYEE]) assert.ok(hrefs(role).includes("/employee/compensation"), role);
+test("the employee My Compensation page is gone from every menu (removed 2026-12-01)", () => {
+  for (const role of Object.values(ROLES)) assert.ok(!hrefs(role).includes("/employee/compensation"), role);
 });

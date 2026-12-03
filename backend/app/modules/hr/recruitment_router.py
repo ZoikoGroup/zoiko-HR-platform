@@ -286,18 +286,36 @@ def create_candidate(
     summary="Parse a CV/resume file and extract candidate details",
 )
 async def parse_cv(
-    file: UploadFile = File(..., description="CV/resume file (PDF, DOCX, or TXT)"),
+    file: UploadFile = File(..., description="CV/resume file (PDF, DOCX, RTF, ODT, TXT, or DOC)"),
     current_user=Depends(get_current_admin),
 ):
-    """Upload a CV/resume file and extract candidate fields (name, email, phone, position, experience, location)."""
+    """Upload a CV/resume file and extract candidate fields (name, email, phone, position, experience, location).
+
+    Every failure is a 422 with a message written for the person uploading:
+    an unreadable or image-only file never surfaces as an opaque 500.
+    """
+    import logging
+
+    from app.modules.hr.cv_parser import CVParseError, MAX_CV_BYTES
     from app.modules.hr.cv_parser import parse_cv as _parse_cv
 
-    file_bytes = await file.read()
+    file_bytes = await file.read(MAX_CV_BYTES + 1)
     if not file_bytes:
-        raise HTTPException(status_code=400, detail="Empty file uploaded.")
+        raise HTTPException(status_code=422, detail="The file is empty. Choose a CV and try again.")
+    if len(file_bytes) > MAX_CV_BYTES:
+        raise HTTPException(status_code=422,
+                            detail=f"The file is larger than {MAX_CV_BYTES // (1024 * 1024)} MB. Upload a smaller CV.")
 
-    parsed = _parse_cv(file_bytes, file.filename or "resume.pdf")
-    return parsed
+    try:
+        return _parse_cv(file_bytes, file.filename or "resume.pdf")
+    except CVParseError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception:
+        logging.getLogger("zoiko.recruitment.cv").exception("CV parsing failed for %s", file.filename)
+        raise HTTPException(
+            status_code=422,
+            detail="This CV could not be read. Try a PDF or Word (.docx) copy, or add the candidate's details manually.",
+        )
 
 
 @recruitment_router.get(

@@ -264,12 +264,26 @@ async function renderCategories(t, cats, over = {}) {
 }
 const cardOf = (name) => screen.getByRole("link", { name }).closest("li");
 
-test("built-in categories offer Settings and Hide but never Delete; custom ones can be deleted", async (t) => {
-  const calls = await renderCategories(t, [CAT(1, "Payslip Templates"), CAT(9, "IT policies", { is_system: false })]);
+test("BUG-41: every category, built-in too, offers Delete; one that still has files says so and offers to open it", async (t) => {
+  const calls = await renderCategories(t, [CAT(1, "Payslip Templates"), CAT(9, "IT policies", { is_system: false }),
+    CAT(4, "Compliance & Legal", { file_count: 3 })]);
   assert.equal(calls.list[0].include_hidden, true);
   fireEvent.click(within(cardOf("Payslip Templates")).getByRole("button", { name: "More actions for Payslip Templates" }));
-  assert.deepEqual(within(cardOf("Payslip Templates")).getAllByRole("menuitem").map((b) => b.textContent), ["Open", "Settings", "Who can see", "Email", "Hide"]);
-  fireEvent.keyDown(document, { key: "Escape" });
+  assert.deepEqual(within(cardOf("Payslip Templates")).getAllByRole("menuitem").map((b) => b.textContent), ["Open", "Settings", "Who can see", "Email", "Hide", "Delete"]);
+  fireEvent.click(within(cardOf("Payslip Templates")).getByRole("menuitem", { name: "Delete" }));
+  const builtIn = screen.getByRole("alertdialog", { name: "Delete Payslip Templates?" });
+  assert.match(builtIn.textContent, /built-in categories/);
+  fireEvent.click(within(builtIn).getByRole("button", { name: "Cancel" }));
+  await settle();
+  fireEvent.click(within(cardOf("Compliance & Legal")).getByRole("button", { name: "More actions for Compliance & Legal" }));
+  fireEvent.click(within(cardOf("Compliance & Legal")).getByRole("menuitem", { name: "Delete" }));
+  const full = screen.getByRole("alertdialog", { name: "Delete Compliance & Legal?" });
+  assert.match(full.textContent, /still has 3 files\. Move or remove them first/);
+  assert.ok(within(full).getByRole("button", { name: "Open category" }));
+  assert.equal(within(full).queryByRole("button", { name: "Delete category" }), null, "files are never deleted with it");
+  fireEvent.click(within(full).getByRole("button", { name: "Cancel" }));
+  await settle();
+  assert.deepEqual(calls.deleteCat, []);
   fireEvent.click(within(cardOf("IT policies")).getByRole("button", { name: "More actions for IT policies" }));
   fireEvent.click(within(cardOf("IT policies")).getByRole("menuitem", { name: "Delete" }));
   fireEvent.click(within(screen.getByRole("alertdialog", { name: "Delete IT policies?" })).getByRole("button", { name: "Delete category" }));
@@ -289,7 +303,7 @@ test("Settings sends only what changed and shows a duplicate-name refusal under 
   fireEvent.click(within(cardOf("Payslip Templates")).getByRole("button", { name: "More actions for Payslip Templates" }));
   fireEvent.click(within(cardOf("Payslip Templates")).getByRole("menuitem", { name: "Settings" }));
   const dialog = screen.getByRole("dialog", { name: "Settings for Payslip Templates" });
-  assert.match(dialog.textContent, /can be renamed and hidden, but not deleted/);
+  assert.match(dialog.textContent, /can be renamed, hidden, or deleted once it is empty/);
   fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Company Policies" } });
   fireEvent.click(within(dialog).getByRole("button", { name: "Save settings" }));
   await settle();

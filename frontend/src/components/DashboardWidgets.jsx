@@ -1,4 +1,6 @@
 import { Search } from "lucide-react";
+import KpiBox from "./ui/KpiBox";
+import { toneFromColor } from "./ui/kpiTheme";
 
 export function SearchInput({ placeholder = "Search..." }) {
   return (
@@ -29,34 +31,19 @@ export function TopBarButton({ icon: Icon, label, primary = false }) {
   );
 }
 
-export function StatCard({ label, icon: Icon, iconBg = "#4C2CC5", value, sub, metrics }) {
+export function StatCard({ label, icon: Icon, iconBg = "#4C2CC5", value, sub, metrics, tone }) {
   return (
-    <div className="rounded-2xl border border-[#ECEBF5] bg-white p-4 shadow-sm">
-      <div className="flex items-center gap-3 mb-3">
-        <div
-          className="w-10 h-10 rounded-[14px] flex items-center justify-center shrink-0"
-          style={{ backgroundColor: iconBg }}
-        >
-          <Icon className="w-5 h-5 text-white" strokeWidth={2} />
-        </div>
-        <span className="text-[13px] font-semibold text-[#170F35]">{label}</span>
-      </div>
-
-      <p className="text-[28px] font-extrabold text-[#170F35] leading-none mb-1.5">{value}</p>
-      {sub ? <p className="text-[12px] text-[#847FA0] mb-3">{sub}</p> : null}
-
+    <KpiBox tone={tone || toneFromColor(iconBg, "violet")} icon={Icon} label={label} value={value} hint={sub}>
       {metrics ? (
-        <div className="flex flex-wrap gap-4 pt-3 border-t border-[#F0EFF7]">
+        <div className="flex flex-wrap gap-4 border-t border-black/5 pt-3 dark:border-white/10">
           {metrics.map((m) => (
             <div key={m.label}>
-              <p className="text-[13px] font-bold" style={{ color: m.color }}>
-                {m.value}
-              </p>
-              <p className="text-[10.5px] text-[#847FA0]">{m.label}</p>
+              <p className="text-[13px] font-bold" style={{ color: m.color }}>{m.value}</p>
+              <p className="text-[10.5px] text-slate-500 dark:text-slate-400">{m.label}</p>
             </div>
           ))}
         </div>
       ) : null}
-    </div>
+    </KpiBox>
   );
 }

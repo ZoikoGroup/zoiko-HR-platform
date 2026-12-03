@@ -133,13 +133,53 @@ def bulk_summaries(db: Session, org: int, employees: list) -> dict:
     return out
 
 
-def _employee_row(emp, summary: dict) -> dict:
+_ROLE_LABELS = {"super_admin": "Admin", "admin": "Admin", "hr_admin": "HR Admin", "billing_admin": "Billing Admin",
+                "manager": "Manager", "employee": "Employee"}
+
+
+def _managers_among(db: Session, org: int, people: list) -> set:
+    """Ids of the people that someone (still working here) reports to: they are managers whatever their login role."""
+    Employee, _ = _employee_model()
+    ids = [e.id for e in people]
+    if not ids:
+        return set()
+    rows = (db.query(Employee.reporting_manager_id)
+            .filter(Employee.organization_id == org, Employee.reporting_manager_id.in_(ids), Employee.is_active.is_(True))
+            .distinct().all())
+    return {r[0] for r in rows}
+
+
+def _role_of(emp, managers: set) -> tuple:
+    """(role key, label) for the Role column: login role first; an 'employee' with direct reports is a Manager."""
+    role = str(getattr(getattr(emp, "role", None), "value", getattr(emp, "role", None)) or "employee").lower()
+    if role == "employee" and emp.id in managers:
+        role = "manager"
+    return role, _ROLE_LABELS.get(role, role.replace("_", " ").title())
+
+
+def remind_block(emp, comp: dict, actor_id: Optional[int] = None) -> Optional[str]:
+    """Why this person can't be sent a document reminder, or None (BUG-31): reminders go only to someone else who has a
+    document to upload (missing) or to fix (rejected, re-upload requested, expired)."""
+    if actor_id is not None and emp.id == actor_id:
+        return "self"
+    if not emp.is_active:
+        return "inactive"
+    if not (comp.get("missing") or comp.get("rejected") or comp.get("expired")):
+        return "nothing_to_fix"
+    return None
+
+
+def _employee_row(emp, summary: dict, managers: Optional[set] = None, actor_id: Optional[int] = None) -> dict:
+    role, role_label = _role_of(emp, managers or set())
+    blocked = remind_block(emp, summary["completion"], actor_id)
     return {"id": emp.id, "name": _name(emp), "employee_id_str": emp.employee_id or emp.employee_code,
+            "role": role, "role_label": role_label,
             "department_id": emp.department_id, "designation_id": getattr(emp, "designation_id", None),
             "department": getattr(getattr(emp, "department", None), "name", None),
             "designation": getattr(getattr(emp, "designation", None), "name", None) or getattr(emp, "job_title", None),
             "joined_on": emp.date_of_joining.isoformat() if emp.date_of_joining else None,
-            "is_active": bool(emp.is_active), "completion": summary["completion"], "status": summary["status"]}
+            "is_active": bool(emp.is_active), "completion": summary["completion"], "status": summary["status"],
+            "is_me": actor_id is not None and emp.id == actor_id, "can_remind": blocked is None, "remind_blocked": blocked}
 
 
 def employee_summaries(db: Session, actor, *, search: Optional[str] = None, department_id: Optional[int] = None,
@@ -166,14 +206,21 @@ def employee_summaries(db: Session, actor, *, search: Optional[str] = None, depa
     if status in STATUSES:
         people = q.all()                                 # the status is computed: filter, then page
         summaries = bulk_summaries(db, org, people)
-        rows = [_employee_row(emp, summaries[emp.id]) for emp in people if summaries[emp.id]["status"] == status]
-        total = len(rows)
-        items = rows[(page - 1) * per_page: page * per_page]
+        matched = [emp for emp in people if summaries[emp.id]["status"] == status]
+        total = len(matched)
+        shown = matched[(page - 1) * per_page: page * per_page]
+        managers = _managers_among(db, org, shown)
+        items = [_employee_row(emp, summaries[emp.id], managers, actor.id) for emp in shown]
+        people = shown
     else:
         total = q.count()
         people = q.offset((page - 1) * per_page).limit(per_page).all()
         summaries = bulk_summaries(db, org, people)
-        items = [_employee_row(emp, summaries[emp.id]) for emp in people]
+        managers = _managers_among(db, org, people)
+        items = [_employee_row(emp, summaries[emp.id], managers, actor.id) for emp in people]
+    asked = open_requests_by_employee(db, org, [emp.id for emp in people])          # BUG-32: open requests per row
+    for row in items:
+        row["requests"] = asked.get(row["id"], [])
     return Page(items=items, total=total, page=page, per_page=per_page).model_dump()
 
 
@@ -201,11 +248,13 @@ def employee_detail(db: Session, actor, employee_id: int) -> dict:
     required_ids = {c.id for c in applicable_required_categories(db, org, emp)}
     last = _last_reminder(db, org, emp.id)
     recent = recently_reminded(db, org, emp.id)
+    asked = requests_for(db, org, emp.id)
     for c in s["containers"]:
+        c["request"] = asked.get(c["id"])                              # BUG-32: the latest request for this document
         c["is_required"] = c["id"] in required_ids
         at = recent.get(c["id"])
         c["reminded_at"] = at.isoformat() + "Z" if at else None      # within the 24-hour cooldown of this document
-    return {"employee": _employee_row(emp, s), "categories": s["containers"],
+    return {"employee": _employee_row(emp, s, _managers_among(db, org, [emp]), actor.id), "categories": s["containers"],
             "last_reminder_at": last.isoformat() + "Z" if last else None,
             "scheduled_reminders": scheduled_reminders(db, org, emp.id)}
 
@@ -324,6 +373,8 @@ def send_reminders(db: Session, actor, employee_id: int, category_ids: Optional[
     now = now or datetime.utcnow()
     org = actor.organization_id
     emp = _get_employee(db, org, employee_id)
+    if emp.id == getattr(actor, "id", None):
+        raise errors.DocError(409, "DOC_REMIND_SELF", "You can't send a document reminder to yourself.")   # BUG-31
     if not emp.is_active:
         raise errors.invalid("This person is no longer active.")
     when = schedule_time(scheduled_for, now)
@@ -353,7 +404,12 @@ def bulk_reminders(db: Session, actor, employee_ids: list[int], category_ids: Op
     now = now or datetime.utcnow()
     when = schedule_time(scheduled_for, now)               # validated once, before anything is sent
     sent = skipped = scheduled = 0
-    for emp_id in employee_ids[:500]:
+    why = {"self": 0, "nothing_to_fix": 0, "recently_reminded": 0, "other": 0}     # BUG-31: say why each was skipped
+    for emp_id in list(dict.fromkeys(employee_ids))[:500]:
+        if emp_id == getattr(actor, "id", None):
+            skipped += 1
+            why["self"] += 1
+            continue
         try:
             r = send_reminders(db, actor, emp_id, category_ids, message, ctx=ctx, now=now, scheduled_for=when)
             if r.get("scheduled"):
@@ -362,10 +418,123 @@ def bulk_reminders(db: Session, actor, employee_ids: list[int], category_ids: Op
                 sent += 1
             else:
                 skipped += 1
-        except errors.DocError:
+                why["other" if r.get("reason") else "nothing_to_fix"] += 1
+        except errors.DocError as e:
             db.rollback()
             skipped += 1
-    return {"sent": sent, "skipped": skipped, "scheduled": scheduled}
+            why["recently_reminded" if getattr(e, "error_code", None) == "DOC_REMINDER_COOLDOWN" else "other"] += 1
+    return {"sent": sent, "skipped": skipped, "scheduled": scheduled, "skipped_why": why}
+
+
+# ── document requests (BUG-32) ─────────────────────────────────────────────────────────────────────────────────────
+# HR asks ONE person for ONE document (missing, or a new copy of one that is wrong) with a short message and a due date.
+# It is a document task (source "request") shown in the person's Documents to Action; it closes by itself when they upload
+# to that category (me_service closes upload_required / reupload tasks), and the Employee Documents list shows its state.
+
+REQUEST_SOURCE = "request"
+REQUEST_KINDS = ("upload_required", "reupload")
+REQUEST_DUE_DAYS = (1, 3, 7, 14, 30)
+
+
+def request_document(db: Session, actor, employee_id: int, category_id: int, message: Optional[str] = None,
+                     due_in_days: Optional[int] = 7, ctx=None, now: Optional[datetime] = None) -> dict:
+    now = now or datetime.utcnow()
+    org = actor.organization_id
+    emp = _get_employee(db, org, employee_id)
+    if emp.id == getattr(actor, "id", None):
+        raise errors.DocError(409, "DOC_REQUEST_SELF", "You can't request a document from yourself.")
+    if not emp.is_active:
+        raise errors.invalid("This person is no longer active.")
+    if due_in_days is not None and due_in_days not in REQUEST_DUE_DAYS:
+        raise errors.invalid("Choose when it is due.", "due_in_days")
+    container = next((c for c in containers_for(db, org, emp.id) if c["id"] == category_id), None)
+    if container is None:
+        raise errors.invalid("Choose a document type.", "category_id")
+    if not container.get("can_upload"):
+        raise errors.invalid(f"{container['name']} is issued by HR, so employees can't upload it.", "category_id")
+    if container["status"] == V.PENDING_APPROVAL.value:
+        raise errors.DocError(409, "DOC_PENDING_EXISTS",
+                              f"A copy of {container['name']} is already waiting for review in Approval Workflow. "
+                              "Approve it, or reject it with a reason, instead.")
+    kind = "upload_required" if container["status"] == "not_uploaded" else "reupload"
+    task, created = task_service.open_task(db, org, kind, employee_id=emp.id, employee_category_id=category_id,
+                                           due_in_days=due_in_days, source=REQUEST_SOURCE, created_by=actor.id, now=now)
+    if not created:
+        when = task.created_at.strftime("%d %b %Y") if task.created_at else "earlier"
+        raise errors.DocError(409, "DOC_ALREADY_REQUESTED",
+                              f"{_name(emp)} was already asked for {container['name']} ({when}); it is still open.",
+                              {"task_id": task.id})
+    note = (message or "").strip()[:500] or None
+    db.add(HrDocumentReminderRequest(organization_id=org, employee_id=emp.id, category_ids=[category_id],
+                                     sent_category_ids=[category_id], message=note, channel="both", status="sent",
+                                     detail=REQUEST_SOURCE, created_by=actor.id, created_at=now, sent_at=now))
+    due = f" by {task.due_at.strftime('%d %b %Y')}" if task.due_at else ""
+    what = "a new copy of your" if kind == "reupload" else "your"
+    extra = f" Note from HR: {note}" if note else ""
+    notified = notify.send(db, org, [emp], "document.requested", title=container["name"], link=notify.MY_FILES_LINK,
+                           email=notify.EmailPart(subject=f"Please upload {container['name']}",
+                                                  heading="A document is requested",
+                                                  message=f"Please upload {what} {container['name']} in My Files{due}.{extra}",
+                                                  action_label="Open My Files", badge_tone="warning"),
+                           task_id=task.id, employee_category_id=category_id, sent_by=actor.id, now=now)
+    audit_service.record(db, org_id=org, actor=actor, action="document_requested", target_type="employee",
+                         target_id=emp.id, employee_id=emp.id, ctx=ctx,
+                         after={"category": container["key"], "kind": kind, "note": note,
+                                "due_at": task.due_at.isoformat() + "Z" if task.due_at else None})
+    db.commit()
+    return {"task_id": task.id, "category_id": category_id, "category": container["name"], "kind": kind,
+            "status": "open", "due_at": task.due_at.isoformat() + "Z" if task.due_at else None, "notified": bool(notified)}
+
+
+def _request_state(task, now: datetime) -> str:
+    if task.status in ("open", "overdue"):
+        return "overdue" if (task.status == "overdue" or (task.due_at and task.due_at < now)) else "waiting"
+    return "uploaded" if task.status == "done" else "cancelled"
+
+
+def open_requests_by_employee(db: Session, org: int, employee_ids: list, now: Optional[datetime] = None) -> dict:
+    """{employee_id: [{category_id, category, state, due_at, requested_at}]} of the OPEN requests, for the list."""
+    from app.modules.hr.documents.automation.models import OPEN_TASK_STATUSES, DocumentTask
+    now = now or datetime.utcnow()
+    if not employee_ids:
+        return {}
+    tasks = (db.query(DocumentTask)
+             .filter(DocumentTask.organization_id == org, DocumentTask.employee_id.in_(employee_ids),
+                     DocumentTask.source == REQUEST_SOURCE, DocumentTask.kind.in_(REQUEST_KINDS),
+                     DocumentTask.status.in_(OPEN_TASK_STATUSES))
+             .order_by(DocumentTask.created_at).all())
+    names = dict(db.query(HrEmployeeDocumentCategory.id, HrEmployeeDocumentCategory.name)
+                 .filter(HrEmployeeDocumentCategory.id.in_({t.employee_category_id for t in tasks} or {0})).all())
+    out: dict = {}
+    for t in tasks:
+        out.setdefault(t.employee_id, []).append({
+            "task_id": t.id, "category_id": t.employee_category_id, "category": names.get(t.employee_category_id),
+            "state": _request_state(t, now), "due_at": t.due_at.isoformat() + "Z" if t.due_at else None,
+            "requested_at": t.created_at.isoformat() + "Z" if t.created_at else None})
+    return out
+
+
+def requests_for(db: Session, org: int, employee_id: int, now: Optional[datetime] = None) -> dict:
+    """{category_id: latest request (open or closed in the last 30 days) with its message}, for the employee's page."""
+    from app.modules.hr.documents.automation.models import DocumentTask
+    now = now or datetime.utcnow()
+    tasks = (db.query(DocumentTask)
+             .filter(DocumentTask.organization_id == org, DocumentTask.employee_id == employee_id,
+                     DocumentTask.source == REQUEST_SOURCE, DocumentTask.kind.in_(REQUEST_KINDS),
+                     DocumentTask.created_at >= now - timedelta(days=30))
+             .order_by(DocumentTask.created_at).all())
+    notes = (db.query(HrDocumentReminderRequest)
+             .filter(HrDocumentReminderRequest.organization_id == org, HrDocumentReminderRequest.employee_id == employee_id,
+                     HrDocumentReminderRequest.detail == REQUEST_SOURCE)
+             .order_by(HrDocumentReminderRequest.created_at).all())
+    out: dict = {}
+    for t in tasks:
+        note = next((n.message for n in reversed(notes) if t.employee_category_id in (n.category_ids or [])
+                     and n.created_at and t.created_at and n.created_at >= t.created_at - timedelta(seconds=5)), None)
+        out[t.employee_category_id] = {"task_id": t.id, "state": _request_state(t, now), "message": note,
+                                       "due_at": t.due_at.isoformat() + "Z" if t.due_at else None,
+                                       "requested_at": t.created_at.isoformat() + "Z" if t.created_at else None}
+    return out
 
 
 def scheduled_reminders(db: Session, org: int, employee_id: int) -> list[dict]:

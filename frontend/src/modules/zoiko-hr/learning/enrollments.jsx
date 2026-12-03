@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { getCourses, getEnrollments, createEnrollment, updateEnrollment, deleteEnrollment } from "../../../service/hrService";
 import { fetchAllPages } from "../../../utils/learningPaging";
 import EmployeePicker from "./EmployeePicker.jsx";
+import { initialsOf } from "../../../components/ui/moduleKit";
 import { Banner, Dialog, DialogButtons, Pager, Table, asPage, inputCls, PER_PAGE } from "./recordsKit.jsx";
 
 export const ENROLLMENT_STATUSES = [
@@ -73,16 +74,16 @@ export default function LearningEnrollments() {
     <div className="space-y-4">
       <Banner message={error} onClose={() => setError("")} />
       <Banner message={notice} tone="ok" onClose={() => setNotice("")} />
-      <div className="flex flex-wrap items-center gap-3">
-        <select aria-label="Filter by course" value={courseFilter} onChange={(e) => { setCourseFilter(e.target.value); setPage(1); }} className="border border-gray-200 dark:border-[#334155] rounded-lg px-3 py-2 text-sm">
+      <div className={`flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-[0_2px_12px_rgba(10,17,40,0.04)] dark:border-[#334155] dark:bg-[#1e293b]`}>
+        <select aria-label="Filter by course" value={courseFilter} onChange={(e) => { setCourseFilter(e.target.value); setPage(1); }} className="border border-slate-200 dark:border-[#334155] rounded-xl px-3 py-2 text-sm bg-white dark:bg-[#0f172a]">
           <option value="">All courses</option>
           {courses.map((c) => <option key={c.id} value={c.id}>{c.course_name}</option>)}
         </select>
-        <select aria-label="Filter by status" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className="border border-gray-200 dark:border-[#334155] rounded-lg px-3 py-2 text-sm">
+        <select aria-label="Filter by status" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className="border border-slate-200 dark:border-[#334155] rounded-xl px-3 py-2 text-sm bg-white dark:bg-[#0f172a]">
           <option value="">All statuses</option>
           {ENROLLMENT_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
         </select>
-        <button type="button" onClick={() => setAdding(true)} className="ml-auto bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-4 py-2 rounded-lg">+ Enroll Employee</button>
+        <button type="button" onClick={() => setAdding(true)} className="ml-auto bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-sm font-semibold px-4 py-2 rounded-xl shadow-sm">+ Enroll Employee</button>
       </div>
 
       <Table headers={["Employee", "Course", "Status", "Progress", "Enrolled", "Actions"]}
@@ -91,15 +92,22 @@ export default function LearningEnrollments() {
           <Pager page={page} total={total} onPage={setPage} />
         </>}>
         {rows.map((r) => (
-          <tr key={r.id} className="hover:bg-gray-50 dark:hover:bg-[#0f172a]">
-            <td className="px-4 py-3 font-medium text-gray-800 dark:text-[#f1f5f9]">{r.employee_name || `Employee #${r.employee_id}`}</td>
+          <tr key={r.id} className="hover:bg-blue-50/40 dark:hover:bg-[#0f172a] transition-colors">
+            <td className="px-4 py-3 font-medium text-gray-800 dark:text-[#f1f5f9]"><span className="flex items-center gap-2.5"><span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#142850] to-[#2b4a8a] text-[11px] font-bold text-white">{initialsOf(r.employee_name || `Employee #${r.employee_id}`)}</span><span>{r.employee_name || `Employee #${r.employee_id}`}</span></span></td>
             <td className="px-4 py-3 text-gray-700 dark:text-[#e2e8f0]">{r.course_name || `Course #${r.course_id}`}</td>
             <td className="px-4 py-3">
               <select aria-label={`Status of ${r.employee_name || r.id}`} value={r.status} onChange={(e) => changeStatus(r, e.target.value)} className="border border-gray-200 dark:border-[#334155] rounded px-2 py-1 text-xs">
                 {ENROLLMENT_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select>
             </td>
-            <td className="px-4 py-3 text-gray-700 dark:text-[#e2e8f0]">{r.progress_pct ?? 0}%</td>
+            <td className="px-4 py-3 text-gray-700 dark:text-[#e2e8f0]">
+              <div className="flex items-center gap-2">
+                <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-100 dark:bg-[#0f172a]" aria-hidden="true">
+                  <div className={`h-full rounded-full ${(r.progress_pct ?? 0) >= 100 ? "bg-emerald-500" : "bg-gradient-to-r from-blue-500 to-indigo-500"}`} style={{ width: `${Math.min(100, r.progress_pct ?? 0)}%` }} />
+                </div>
+                <span className="text-xs font-semibold">{r.progress_pct ?? 0}%</span>
+              </div>
+            </td>
             <td className="px-4 py-3 text-xs text-gray-500 dark:text-[#94a3b8]">{r.enrolled_at ? String(r.enrolled_at).slice(0, 10) : "-"}</td>
             <td className="px-4 py-3 text-right"><button type="button" onClick={() => remove(r)} className="text-red-600 hover:text-red-800 text-xs font-medium">Remove</button></td>
           </tr>

@@ -1,8 +1,14 @@
 import { useState, useEffect } from "react";
-import { Package, UserCheck, Archive, Wrench, PlusCircle, Monitor, Layers, Sofa, MonitorDown, Car, FileText, BarChart3, ClipboardList, FileSearch } from "lucide-react";
+import {
+  Package, UserCheck, PackageCheck, Wrench, PlusCircle, FileText, BarChart3, LayoutDashboard, PieChart, Layers, Zap,
+  ArrowRight, ClipboardList, PackagePlus, Loader2, AlertCircle,
+} from "lucide-react";
 import { getAssetDashboard } from "../../../service/hrService";
 import Maintenance from "./maintenance";
 import AssetReports from "./reports";
+import {
+  AssetGlyph, AssetsShell, EmptyState, Notice, SectionCard, StatTile, StatusDistribution,
+} from "../../organization-admin/assetsUi";
 
 const TABS = [
   { key: "overview", label: "Overview", icon: BarChart3 },
@@ -10,34 +16,59 @@ const TABS = [
   { key: "reports", label: "Reports", icon: FileText },
 ];
 
-const categoryIcons = {
-  Hardware: Monitor, Software: Layers, Furniture: Sofa, Electronics: MonitorDown, Vehicle: Car, Other: Package,
-};
+// donut colours for the categories, in order
+const DONUT = ["#3b82f6", "#8b5cf6", "#10b981", "#f59e0b", "#06b6d4", "#f43f5e", "#64748b"];
 
-function StatCard({ title, value, icon: Icon }) {
+function CategoryDonut({ breakdown = [] }) {
+  const rows = breakdown.filter((c) => c?.count > 0).sort((a, b) => b.count - a.count);
+  const top = rows.slice(0, 6);
+  const rest = rows.slice(6).reduce((n, c) => n + c.count, 0);
+  const parts = rest > 0 ? [...top, { category: "Other categories", count: rest }] : top;
+  const sum = parts.reduce((n, c) => n + c.count, 0);
+  if (!sum) return <EmptyState icon={PieChart} title="No categories yet">Give assets a category to see the mix here.</EmptyState>;
+  let at = 0;
+  const stops = parts.map((c, i) => {
+    const from = (at / sum) * 360;
+    at += c.count;
+    return `${DONUT[i % DONUT.length]} ${from}deg ${(at / sum) * 360}deg`;
+  });
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-4 flex items-center justify-between shadow-sm">
-      <div>
-        <p className="text-xs text-gray-400 font-medium uppercase tracking-wider">{title}</p>
-        <p className="text-2xl font-bold text-gray-900 mt-1">{value}</p>
+    <div className="flex flex-col items-center gap-6 sm:flex-row">
+      <div className="relative h-40 w-40 shrink-0 rounded-full" role="img"
+        aria-label={parts.map((c) => `${c.category}: ${c.count}`).join(", ")}
+        style={{ background: `conic-gradient(${stops.join(", ")})` }}>
+        <div className="absolute inset-5 grid place-items-center rounded-full bg-white text-center dark:bg-[#1e293b]">
+          <div>
+            <p className="font-['Sora',system-ui,sans-serif] text-2xl font-bold text-slate-900 dark:text-slate-100">{sum}</p>
+            <p className="text-[11px] uppercase tracking-wide text-slate-400">assets</p>
+          </div>
+        </div>
       </div>
-      <div className="w-10 h-10 rounded-lg bg-blue-50 flex items-center justify-center">
-        <Icon size={20} className="text-blue-600" />
-      </div>
+      <ul className="w-full space-y-2.5">
+        {parts.map((c, i) => (
+          <li key={c.category} className="flex items-center gap-3">
+            <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: DONUT[i % DONUT.length] }} />
+            <AssetGlyph name="" category={c.category} size="sm" />
+            <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-700 dark:text-slate-200">{c.category}</span>
+            <span className="text-sm font-bold text-slate-900 dark:text-slate-100">{c.count}</span>
+            <span className="w-10 text-right text-xs text-slate-400">{Math.round((c.count / sum) * 100)}%</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
-function SimpleBar({ label, value, max, color }) {
-  const pct = max > 0 ? Math.round((value / max) * 100) : 0;
+function QuickLink({ href, icon: Icon, title, text }) {
   return (
-    <div className="flex items-center gap-3">
-      <span className="text-xs text-gray-500 w-24 shrink-0">{label}</span>
-      <div className="flex-1 h-5 bg-gray-100 rounded-full overflow-hidden">
-        <div className={`h-full rounded-full transition-all duration-500 ${color}`} style={{ width: `${pct}%` }} />
-      </div>
-      <span className="text-xs font-medium text-gray-600 w-8 text-right">{value}</span>
-    </div>
+    <a href={href} className="group flex items-center gap-3 rounded-xl border border-slate-200 p-3 transition hover:-translate-y-0.5 hover:border-blue-200 hover:bg-blue-50/40 hover:shadow-sm dark:border-[#334155] dark:hover:bg-slate-700/30">
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#0E1B38] text-blue-200"><Icon size={18} aria-hidden="true" /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">{title}</span>
+        <span className="block truncate text-xs text-slate-500 dark:text-slate-400">{text}</span>
+      </span>
+      <ArrowRight size={16} className="text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-blue-500" aria-hidden="true" />
+    </a>
   );
 }
 
@@ -48,70 +79,32 @@ function OverviewTab({ dashboard }) {
     category_breakdown = [], status_breakdown = [],
   } = dashboard;
 
-  const maxCategory = Math.max(...category_breakdown.map((c) => c.count), 1);
-  const maxStatus = Math.max(...status_breakdown.map((s) => s.count), 1);
-
-  const statusBarColors = {
-    assigned: "bg-blue-500", available: "bg-green-500", maintenance: "bg-amber-500", retired: "bg-gray-500", lost: "bg-red-500",
-  };
-
   return (
     <>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
-        <StatCard title="Total Assets" value={total_assets} icon={Package} />
-        <StatCard title="Assigned" value={assigned_count} icon={UserCheck} />
-        <StatCard title="Available" value={available_count} icon={Archive} />
-        <StatCard title="Under Maintenance" value={maintenance_count} icon={Wrench} />
-        <StatCard title="Recently Added" value={recently_added} icon={PlusCircle} />
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
+        <StatTile label="Total Assets" value={total_assets} icon={Package} tone="slate" hint="everything the organization holds" />
+        <StatTile label="Assigned" value={assigned_count} of={total_assets} icon={UserCheck} tone="blue" />
+        <StatTile label="Available" value={available_count} of={total_assets} icon={PackageCheck} tone="green" />
+        <StatTile label="Under Maintenance" value={maintenance_count} of={total_assets} icon={Wrench} tone="amber" />
+        <StatTile label="Recently Added" value={recently_added} icon={PlusCircle} tone="violet" hint="in the last 30 days" />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white rounded-xl border border-gray-200 p-5">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">Category Breakdown</h2>
-          {category_breakdown.length === 0 ? (
-            <p className="text-xs text-gray-400 text-center py-6">No data available</p>
-          ) : (
-            <div className="space-y-3">
-              {category_breakdown.map((item) => {
-                const Icon = categoryIcons[item.category] || Package;
-                return (
-                  <div key={item.category} className="flex items-center gap-3">
-                    <div className="p-1.5 bg-blue-50 rounded-lg"><Icon size={16} className="text-blue-600" /></div>
-                    <div className="flex-1">
-                      <div className="flex justify-between text-sm mb-1">
-                        <span className="font-medium text-gray-700">{item.category}</span>
-                        <span className="text-gray-500">{item.count}</span>
-                      </div>
-                      <div className="w-full bg-gray-100 rounded-full h-2">
-                        <div className="bg-blue-500 rounded-full h-2 transition-all" style={{ width: `${(item.count / maxCategory) * 100}%` }} />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
+        <div className="xl:col-span-3">
+          <SectionCard title="Category Breakdown" subtitle="What your assets are" icon={PieChart} bodyClass="p-5">
+            <CategoryDonut breakdown={category_breakdown} />
+          </SectionCard>
         </div>
-
-        <div className="bg-white rounded-xl border border-gray-200 p-5">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">Status Distribution</h2>
-          {status_breakdown.length === 0 ? (
-            <p className="text-xs text-gray-400 text-center py-6">No data available</p>
-          ) : (
-            <div className="space-y-3">
-              {status_breakdown.map((item) => (
-                <div key={item.status} className="flex items-center gap-3">
-                  <span className="text-sm font-medium text-gray-700 capitalize w-28">{item.status.replace(/_/g, " ")}</span>
-                  <div className="flex-1">
-                    <div className="w-full bg-gray-100 rounded-full h-3">
-                      <div className={`${statusBarColors[item.status] || "bg-gray-500"} rounded-full h-3 transition-all`} style={{ width: `${(item.count / maxStatus) * 100}%` }} />
-                    </div>
-                  </div>
-                  <span className="text-sm text-gray-500 w-8 text-right">{item.count}</span>
-                </div>
-              ))}
-            </div>
-          )}
+        <div className="space-y-6 xl:col-span-2">
+          <SectionCard title="Status Distribution" subtitle="Where every asset is right now" icon={Layers} bodyClass="p-5">
+            {status_breakdown.some((s) => s?.count > 0)
+              ? <StatusDistribution breakdown={status_breakdown} total={total_assets} />
+              : <p className="py-6 text-center text-xs text-slate-400">No data available</p>}
+          </SectionCard>
+          <SectionCard title="Quick actions" icon={Zap} bodyClass="space-y-2 p-4">
+            <QuickLink href="/organization-admin/assets" icon={PackagePlus} title="Add or assign assets" text="Open the inventory" />
+            <QuickLink href="/organization-admin/assets/requests" icon={ClipboardList} title="Review requests" text="Approve and hand over what employees asked for" />
+          </SectionCard>
         </div>
       </div>
     </>
@@ -143,56 +136,44 @@ export default function AssetsDashboard() {
   }, []);
 
   const renderContent = () => {
-    if (activeTab === "maintenance") {
-      return <Maintenance />;
-    }
-    if (activeTab === "reports") {
-      return <AssetReports />;
-    }
-
+    if (activeTab === "maintenance") return <Maintenance />;
+    if (activeTab === "reports") return <AssetReports />;
     if (loading) {
       return (
-        <div className="flex justify-center items-center py-20">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-          <span className="ml-3 text-gray-500">Loading dashboard...</span>
+        <div className="flex items-center justify-center py-20">
+          <Loader2 className="h-7 w-7 animate-spin text-blue-500" />
+          <span className="ml-3 text-slate-500">Loading dashboard...</span>
         </div>
       );
     }
-
     if (error || !dashboard) {
-      return (
-        <div className="mb-4 px-4 py-3 bg-red-50 border border-red-200 text-red-700 rounded-lg">Error: {error || "No data returned"}</div>
-      );
+      return <Notice tone="red" icon={AlertCircle}>Error: {error || "No data returned"}</Notice>;
     }
-
     return <OverviewTab dashboard={dashboard} />;
   };
 
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">Assets Dashboard</h1>
-        <p className="text-sm text-gray-500 mt-1">Overview of company asset inventory and status</p>
-      </div>
+  const total = dashboard?.total_assets;
+  const inUse = typeof total === "number" && total > 0 ? `${Math.round(((dashboard?.assigned_count || 0) / total) * 100)}%` : "—";
 
-      <div className="flex gap-1 bg-gray-100 p-1 rounded-lg w-fit max-w-full overflow-x-auto">
+  return (
+    <AssetsShell page="Overview" title="Assets Dashboard" icon={LayoutDashboard}
+      subtitle="Overview of company asset inventory and status"
+      highlights={dashboard ? [
+        { label: "Total", value: total ?? 0 },
+        { label: "In use", value: inUse },
+        { label: "Categories", value: (dashboard.category_breakdown || []).length },
+      ] : []}>
+      <div className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1 shadow-sm dark:border-[#334155] dark:bg-[#1e293b]" role="tablist" aria-label="Dashboard views">
         {TABS.map((tab) => (
-          <button
-            key={tab.key}
+          <button key={tab.key} type="button" role="tab" aria-selected={activeTab === tab.key}
             onClick={() => setActiveTab(tab.key)}
-            className={`flex shrink-0 items-center gap-2 whitespace-nowrap px-4 py-2 text-sm font-medium rounded-md transition-colors ${
-              activeTab === tab.key
-                ? "bg-white text-gray-900 shadow-sm"
-                : "text-gray-500 hover:text-gray-700"
-            }`}
-          >
-            <tab.icon size={16} />
-            {tab.label}
+            className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+              activeTab === tab.key ? "bg-[#0E1B38] text-white shadow-sm" : "text-slate-500 hover:bg-slate-50 hover:text-slate-800 dark:hover:bg-slate-700/40"}`}>
+            <tab.icon size={16} aria-hidden="true" />{tab.label}
           </button>
         ))}
       </div>
-
       {renderContent()}
-    </div>
+    </AssetsShell>
   );
 }

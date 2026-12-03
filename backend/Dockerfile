@@ -2,11 +2,17 @@ FROM python:3.12-slim
 
 # tesseract-ocr (+ Hindi): pytesseract is only a wrapper — OCR fails at runtime without
 #   the actual binary + language data (scanned pages in Set up docs for your organisation).
+# libreoffice-writer-nogui + fonts: turns an organisation's own Word (.docx) offer letter into a PDF that keeps its
+#   design (Recruitment > Settings). Without it a Word template can only be used as wording on the letterhead.
 # libpq-dev + gcc: build deps for any package without a prebuilt manylinux
 #   wheel on this base image; cheap to keep, avoids silent install failures.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         tesseract-ocr \
         tesseract-ocr-hin \
+        libreoffice-writer-nogui \
+        fonts-dejavu-core \
+        fonts-liberation2 \
+        fonts-noto-core \
         libpq-dev \
         gcc \
     && rm -rf /var/lib/apt/lists/*

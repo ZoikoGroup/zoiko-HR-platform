@@ -2782,7 +2782,9 @@ def get_all_employees(
     status: Optional[EmployeeStatus] = None,
     organization_id: Optional[int] = None,
     visible_roles: Optional[list] = None,
+    selectable_only: bool = False,
 ) -> dict:
+    """selectable_only: leave out offboarded people (left, or exit approved), as every picker must."""
     per_page = min(per_page, 100)
     query = db.query(Employee)
 
@@ -2791,6 +2793,10 @@ def get_all_employees(
 
     if visible_roles:
         query = query.filter(Employee.role.in_(visible_roles))
+
+    if selectable_only:
+        from app.modules.employee.ownership import selectable_employee_criteria
+        query = query.filter(*selectable_employee_criteria(db, organization_id))
 
     if search and search.strip():
         query = query.filter(_employee_search_filter(search))
@@ -2822,12 +2828,19 @@ def get_employees(
     employment_type: Optional[EmploymentType] = None,
     organization_id: Optional[int] = None,
     visible_roles: Optional[list] = None,
+    selectable_only: bool = False,
 ) -> dict:
+    """selectable_only: a picker's list (offboarded people, who left or whose exit is approved, are left out). The
+    Employees directory itself lists everyone, with their status."""
     per_page = min(per_page, 200)
     query = db.query(Employee)
 
     if organization_id:
         query = query.filter(Employee.organization_id == organization_id)
+
+    if selectable_only:
+        from app.modules.employee.ownership import selectable_employee_criteria
+        query = query.filter(*selectable_employee_criteria(db, organization_id))
 
     # Exclude administrative roles from employee listing if not explicitly provided
     if visible_roles:

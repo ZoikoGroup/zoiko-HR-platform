@@ -7,7 +7,7 @@ import { render, screen, cleanup, act } from "@testing-library/react";
 
 afterEach(() => cleanup());
 
-test("every summary card icon has a dark shade on its tinted tile", async (t) => {
+test("every summary card icon sits on a solid tile in its colour", async (t) => {
   t.mock.module("react-router-dom", { exports: { NavLink: ({ children }) => React.createElement("a", null, typeof children === "function" ? children({ isActive: false }) : children) } });
   t.mock.module("../src/components/HRPage.jsx", { exports: { default: ({ children }) => React.createElement("div", null, children) } });
   t.mock.module("../src/service/hrService.js", { exports: { getDepartments: async () => ({ items: [
@@ -21,9 +21,10 @@ test("every summary card icon has a dark shade on its tinted tile", async (t) =>
   assert.equal(tiles.length, 6);
   for (const tile of tiles) {
     const cls = tile.className;
-    assert.doesNotMatch(cls, /text-white/, `icon tile must not force a white icon: ${cls}`);
-    assert.match(cls, /text-(rose|green|gray|blue|amber)-[5-7]00/, `icon needs a visible dark shade: ${cls}`);
-    assert.match(cls, /bg-(rose|green|gray|blue|amber)-(50|100)/);
+    // KPI theme: a solid tile in the card's colour with a white icon (never white on a pale tile)
+    assert.match(cls, /bg-(rose|emerald|slate|blue|amber|violet)-[5-8]00/, `icon tile needs a solid colour: ${cls}`);
+    assert.match(cls, /text-white/, `icon is white on the solid tile: ${cls}`);
+    assert.doesNotMatch(cls, /bg-\w+-(50|100)/, `no pale tile behind a white icon: ${cls}`);
     assert.ok(tile.querySelector("svg"), "the icon is actually rendered");
   }
 });
