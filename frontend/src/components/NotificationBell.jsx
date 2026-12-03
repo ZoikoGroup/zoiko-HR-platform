@@ -66,6 +66,22 @@ export default function NotificationBell() {
     if (typeof next === "number") publishUnreadCount(next);
   }, [latest.data]);
 
+  // BUG-39: the list must never lag the badge. When the polled count goes UP a new notification arrived: reload the
+  // latest rows (in the background while closed, at once while open) so opening the bell shows it straight away.
+  const lastCount = useRef(count);
+  useEffect(() => {
+    const before = lastCount.current;
+    lastCount.current = count;
+    if (count > before) qc.invalidateQueries({ queryKey: LATEST_KEY, refetchType: "all" });
+  }, [count, qc]);
+  // ...and opening re-checks a cached list whose count no longer matches the badge
+  useEffect(() => {
+    if (!open) return;
+    const cached = qc.getQueryData(LATEST_KEY);
+    if (cached && typeof cached.unread_count === "number" && cached.unread_count !== count) latest.refetch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
   useDismissible(rootRef, open, () => setOpen(false), { returnFocusRef: triggerRef });
 
   const markAll = async () => {

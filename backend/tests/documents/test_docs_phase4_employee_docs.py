@@ -85,7 +85,8 @@ def test_bulk_reminders_skip_people_with_nothing_missing(api):
     _all_required(api, "emp")
     api.as_("hr")
     r = api.post("/hr/documents/reminders/bulk", json={"employee_ids": [api.people["emp"].id, api.people["emp2"].id]})
-    assert r.json() == {"sent": 1, "skipped": 1, "scheduled": 0}
+    assert {k: r.json()[k] for k in ("sent", "skipped", "scheduled")} == {"sent": 1, "skipped": 1, "scheduled": 0}
+    assert r.json()["skipped_why"]["nothing_to_fix"] == 1
 
 
 # ── QA R1-16: the cooldown is per person AND per document ────────────────────────────────────────────────────────────
@@ -184,7 +185,7 @@ def test_bulk_reminders_can_be_scheduled(api):
     when = _iso(datetime.utcnow() + timedelta(hours=2))
     r = api.post("/hr/documents/reminders/bulk", json={"employee_ids": [api.people["emp"].id, api.people["emp2"].id],
                                                       "scheduled_for": when})
-    assert r.json() == {"sent": 0, "skipped": 0, "scheduled": 2}
+    assert {k: r.json()[k] for k in ("sent", "skipped", "scheduled")} == {"sent": 0, "skipped": 0, "scheduled": 2}
     past = api.post("/hr/documents/reminders/bulk", json={"employee_ids": [api.people["emp"].id],
                                                          "scheduled_for": _iso(datetime.utcnow() - timedelta(hours=2))})
     assert past.status_code == 422

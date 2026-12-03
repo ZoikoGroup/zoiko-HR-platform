@@ -1,7 +1,7 @@
 /**
  * hooks/useUnreadNotifications.js
  * --------------------------------
- * The unread badge count, on the query cache. There is no push channel, so it polls (default 45 s, only while the tab
+ * The unread badge count, on the query cache. There is no push channel, so it polls (default 15 s, only while the tab
  * is visible) and refetches when the tab regains focus. Mutations elsewhere (opening or marking a notification) call
  * publishUnreadCount() with the count the server returned, which writes it straight into the cache, so every mounted
  * badge updates immediately without a refetch. After any change the person makes through the API (MUTATION_EVENT from
@@ -14,7 +14,8 @@ import { keys } from "../service/queryKeys";
 
 export const UNREAD_EVENT = "zoiko-notifications-unread";
 export const MUTATION_EVENT = "zoiko-api-mutation";       // dispatched by service/api.js after a successful change
-export const POLL_MS = 45_000;
+// BUG-39: 45 s felt late ("Document approved" only showed up on the next tick); 15 s is a cheap count-only request
+export const POLL_MS = 15_000;
 
 /** Tell every mounted badge the server's new unread count (it is written into the query cache by the hook below). */
 export function publishUnreadCount(count) {

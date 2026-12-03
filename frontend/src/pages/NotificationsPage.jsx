@@ -5,7 +5,7 @@
  * shared app shell at /shared/notifications. Super admins manage notifications
  * from their own Notification Center, so they are redirected there.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { Bell, ChevronLeft, ChevronRight, AlertTriangle, Mail, MailOpen, CheckCheck } from "lucide-react";
 import PageHeader from "../components/PageHeader";
@@ -13,7 +13,7 @@ import NotificationDetailDialog from "../components/notifications/NotificationDe
 import { useAuth } from "../context/AuthContext";
 import { ROLES } from "../config/roles";
 import { notificationService } from "../service/notificationService";
-import { publishUnreadCount } from "../hooks/useUnreadNotifications";
+import { publishUnreadCount, useUnreadNotifications } from "../hooks/useUnreadNotifications";
 import { formatDateTimeWithZone, formatUtc } from "../utils/dateTime";
 import { relativeTime } from "../utils/notificationFormat";
 import { notificationTypeMeta, safeNotificationLink } from "../utils/notificationType";
@@ -31,8 +31,8 @@ export default function NotificationsPage() {
   const [selectedId, setSelectedId] = useState(null);
   const [busyId, setBusyId] = useState(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async ({ quiet = false } = {}) => {
+    if (!quiet) setLoading(true);
     setError(null);
     try {
       const data = await notificationService.list({ filter: tab, page, page_size: PAGE_SIZE });
@@ -47,6 +47,16 @@ export default function NotificationsPage() {
   }, [tab, page]);
 
   useEffect(() => { if (role !== ROLES.SUPER_ADMIN) load(); }, [load, role]);
+
+  // BUG-39: a notification that arrives while this page is open shows up by itself (the badge count is polled; when
+  // it goes up, the list reloads quietly, without the loading state)
+  const { count: unread } = useUnreadNotifications({ enabled: role !== ROLES.SUPER_ADMIN });
+  const seenUnread = useRef(unread);
+  useEffect(() => {
+    const before = seenUnread.current;
+    seenUnread.current = unread;
+    if (unread > before && role !== ROLES.SUPER_ADMIN) load({ quiet: true });
+  }, [unread, load, role]);
 
   if (role === ROLES.SUPER_ADMIN) return <Navigate to="/super-admin/notifications" replace />;
 

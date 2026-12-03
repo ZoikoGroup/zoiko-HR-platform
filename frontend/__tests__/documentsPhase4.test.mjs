@@ -43,6 +43,7 @@ function mockService(t, over = {}) {
       id_number_checks: [{ key: "in.pan", label: "PAN (India)" }, { key: "passport", label: "Passport number (any country)" }] }),
     createEmployeeCategory: async () => ({}), updateEmployeeCategory: async (id, data) => { calls.update.push([id, data]); return {}; },
     deleteEmployeeCategory: async () => null,
+    requestEmployeeDocument: async (v) => { (calls.request ||= []).push(v); return { status: "open", category: "Bank Details", notified: true }; },
     revokeDocumentApproval: async (v) => { (calls.revoke ||= []).push(v); return {}; },
     removeEmployeeDocument: async (v) => { (calls.remove ||= []).push(v); return { ok: true }; },
     ...over,
@@ -148,4 +149,37 @@ test("QA R1-15/16: scheduled reminders are listed and can be cancelled; a docume
   fireEvent.click(within(scheduled).getByRole("button", { name: "Cancel" }));
   await settle();
   assert.deepEqual(cancelled, [4]);
+});
+
+test("BUG-31: your own row and people with nothing to fix can't be picked; Remind counts only who can be reminded", async (t) => {
+  const ME = { ...EMPLOYEE, id: 1, name: "Chris Admin", is_me: true, can_remind: false, remind_blocked: "self" };
+  const DONE = { ...EMPLOYEE, id: 2, name: "Done Person", can_remind: false, remind_blocked: "nothing_to_fix" };
+  const NEEDS = { ...EMPLOYEE, id: 3, name: "Van Ros", can_remind: true, remind_blocked: null };
+  mockService(t, { listDocumentEmployees: async () => ({ items: [ME, DONE, NEEDS], total: 3, page: 1, per_page: 25 }) });
+  await renderAt("employee-documents/EmployeeDocumentsListPage.jsx", "/zoiko-hr/documents/employees", "/zoiko-hr/documents/employees");
+  assert.equal(screen.getByRole("checkbox", { name: /Chris Admin can't be reminded/ }).disabled, true);
+  assert.equal(screen.getByRole("checkbox", { name: /Done Person can't be reminded/ }).disabled, true);
+  assert.ok(screen.getByText("You"));
+  fireEvent.click(screen.getByRole("checkbox", { name: /Select everyone on this page/ }));
+  assert.ok(screen.getByRole("button", { name: /Remind 1/ }), "only the one who can be reminded is counted");
+  assert.equal(screen.queryByRole("button", { name: "Request a document from Chris Admin" }), null, "no request to yourself");
+});
+
+test("BUG-32: request one document from one employee, with a message and a due date", async (t) => {
+  const calls = mockService(t, { listDocumentEmployees: async () => ({ items: [{ ...EMPLOYEE, requests: [{ task_id: 9, category: "Bank Details", state: "overdue", due_at: "2026-12-01T00:00:00Z" }] }],
+    total: 1, page: 1, per_page: 25 }) });
+  await renderAt("employee-documents/EmployeeDocumentsListPage.jsx", "/zoiko-hr/documents/employees", "/zoiko-hr/documents/employees");
+  assert.ok(screen.getByText("Bank Details requested · overdue"), "the request's state shows in the list");
+  fireEvent.click(screen.getByRole("button", { name: "Request a document from Asha Rao" }));
+  const dialog = screen.getByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Send request" }));
+  await settle();
+  assert.ok(within(dialog).getByText("Choose the document to ask for."));
+  fireEvent.change(within(dialog).getByLabelText("Document"), { target: { value: "1" } });
+  fireEvent.change(within(dialog).getByLabelText("Due"), { target: { value: "3" } });
+  fireEvent.change(within(dialog).getByLabelText("Message (optional)"), { target: { value: "The scan is blurred" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Send request" }));
+  await settle();
+  assert.deepEqual(calls.request, [{ employeeId: 7, categoryId: 1, message: "The scan is blurred", dueInDays: 3 }]);
+  assert.match(screen.getByRole("status").textContent, /requested from Asha Rao\. They have been notified/);
 });

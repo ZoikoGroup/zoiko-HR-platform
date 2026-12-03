@@ -7,6 +7,7 @@
  *   onRefresh  starts the reload; may return a promise (React Query's refetch does) — the button waits for it
  *   busy       the page's own loading flag (for reloads started by bumping a key); the button also waits for it
  *   tone       "hero" (white on the dark page header) or "plain" (a toolbar on a light background)
+ *   compact    a small button for a line of text (e.g. "updated 04:43:12 PM · Refresh")
  */
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, RefreshCw } from "lucide-react";
@@ -19,7 +20,7 @@ const TONES = {
   plain: "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-80 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#cbd5e1]",
 };
 
-export default function RefreshButton({ onRefresh, busy = false, tone = "hero", label = "Refresh", className = "", size = 16 }) {
+export default function RefreshButton({ onRefresh, busy = false, tone = "hero", label = "Refresh", className = "", size = 16, compact = false }) {
   const [phase, setPhase] = useState("idle");          // idle | spinning | done
   const [tick, setTick] = useState(0);
   const started = useRef(0);
@@ -57,7 +58,7 @@ export default function RefreshButton({ onRefresh, busy = false, tone = "hero", 
   return (
     <>
       <button type="button" onClick={click} disabled={spinning} aria-busy={spinning}
-        className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium transition ${TONES[tone] || TONES.hero} ${className}`}>
+        className={`inline-flex items-center rounded-xl border font-medium transition ${compact ? "gap-1.5 px-2.5 py-1 text-xs" : "gap-2 px-4 py-2.5 text-sm"} ${TONES[tone] || TONES.hero} ${className}`}>
         {phase === "done" ? (
           <CheckCircle2 size={size} className={tone === "hero" ? "text-emerald-300" : "text-emerald-600"} aria-hidden="true" />
         ) : (

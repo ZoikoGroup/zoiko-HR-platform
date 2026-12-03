@@ -8,9 +8,13 @@
  *
  * Controlled: pass the chosen `file` (or null) and get the new one from onChange(file | null, event). When `file` becomes
  * null the input is emptied too, so the same file can be chosen again.
+ *
+ * BUG-35: once a file is chosen the "Browse" button gives way to a file icon so the name has the whole width; a long name
+ * wraps onto a second line instead of being cut off. The ✕ removes it to choose another (clicking the name also re-opens
+ * the picker).
  */
 import { forwardRef, useEffect, useId, useImperativeHandle, useRef } from "react";
-import { UploadCloud, X } from "lucide-react";
+import { FileText, UploadCloud, X } from "lucide-react";
 
 export function fileSizeLabel(bytes) {
   const n = Number(bytes);
@@ -46,12 +50,18 @@ const FileInput = forwardRef(function FileInput({
         onChange={(e) => onChange?.(e.target.files?.[0] || null, e)} className="peer sr-only" />
       <label htmlFor={inputId}
         className={`flex min-w-0 items-center gap-3 rounded-xl border bg-white text-sm transition peer-focus-visible:border-blue-400 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-100 dark:bg-[#0f172a] ${small ? "px-2 py-1.5" : "px-3 py-2"} ${file && !disabled ? "pr-10" : ""} ${invalid ? "border-rose-300" : "border-gray-200 hover:border-blue-300 dark:border-[#334155]"} ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}>
-        <span aria-hidden="true"
-          className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-blue-50 font-semibold text-blue-700 ring-1 ring-inset ring-blue-100 dark:bg-blue-500/10 dark:text-blue-300 ${small ? "px-2.5 py-1 text-xs" : "px-3 py-1.5 text-xs"}`}>
-          <UploadCloud className="h-4 w-4" />{buttonLabel}
-        </span>
-        <span className={`min-w-0 flex-1 truncate ${small ? "text-xs" : "text-sm"} ${file ? "font-medium text-gray-900 dark:text-[#f1f5f9]" : "text-gray-500 dark:text-[#94a3b8]"}`}
-          title={file?.name || undefined} data-testid="file-input-name">
+        {file ? (
+          <span aria-hidden="true" className="inline-flex shrink-0 items-center justify-center rounded-lg bg-blue-50 p-1.5 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">
+            <FileText className="h-4 w-4" />
+          </span>
+        ) : (
+          <span aria-hidden="true"
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-blue-50 font-semibold text-blue-700 ring-1 ring-inset ring-blue-100 dark:bg-blue-500/10 dark:text-blue-300 ${small ? "px-2.5 py-1 text-xs" : "px-3 py-1.5 text-xs"}`}>
+            <UploadCloud className="h-4 w-4" />{buttonLabel}
+          </span>
+        )}
+        <span className={`min-w-0 flex-1 ${file ? "line-clamp-2 break-all" : "truncate"} ${small ? "text-xs" : "text-sm"} ${file ? "font-medium text-gray-900 dark:text-[#f1f5f9]" : "text-gray-500 dark:text-[#94a3b8]"}`}
+          title={file ? `${file.name} (click to choose a different file)` : undefined} data-testid="file-input-name">
           {file ? file.name : placeholder}
         </span>
         {sizeText && <span className="shrink-0 text-xs text-gray-400">{sizeText}</span>}

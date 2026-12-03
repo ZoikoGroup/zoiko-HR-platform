@@ -6961,11 +6961,13 @@ def get_document_dashboard_stats(db: Session, organization_id: int) -> dict:
         "completion_rate": round(listed_approved / listed * 100) if listed else 0,
     }
 
+    # BUG-44: the dashboard shows 6 and "View more" reveals the rest of these in place (then links to the full list)
+    RECENT_DOCUMENTS_LIMIT = 30
     # BUG-27: "Recently added" reads the SAME rows and the same status (each document's latest version) as the cards
     # and the Status Breakdown chart, so a status seen in the list is always a slice of the chart.
     recent = []
     for d, v in (_queue_base(db, organization_id, ApprovalFilter(tab="all"))
-                 .order_by(HrDocument.created_at.desc(), HrDocument.id.desc()).limit(6).all()):
+                 .order_by(HrDocument.created_at.desc(), HrDocument.id.desc()).limit(RECENT_DOCUMENTS_LIMIT).all()):
         status = v.status.value if hasattr(v.status, "value") else str(v.status)
         recent.append({
             "id": d.id,

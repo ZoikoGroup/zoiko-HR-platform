@@ -21,8 +21,9 @@ const NOTICE_MS = 5000;
 /**
  * Admin → Company Documents, level 1 (docs/new_docs/ZHR-DOCS-ARCH-001 §17 A3): category cards with how many files they
  * hold, when they last changed and who can see them. Never a blank page: the built-in categories are always there.
- * Each card has a "⋯" menu: Open, Settings, Who can see, Hide / Show, and Delete for empty custom categories (built-in
- * ones can be renamed and hidden, never deleted). Hidden categories sit in their own collapsed section.
+ * Clicking anywhere on a card opens it (BUG-42; not the Share button or the "⋯" menu). Each card has a "⋯" menu: Open,
+ * Settings, Who can see, Hide / Show, and Delete (BUG-41: built-in categories too; a category must be empty first, so a
+ * category that still holds files says so and offers to open it). Hidden categories sit in their own collapsed section.
  * "Expiring soon" / "Expired" switch to one list across all categories.
  */
 export default function CompanyCategoriesPage() {
@@ -35,6 +36,7 @@ export default function CompanyCategoriesPage() {
   const [confirm, setConfirm] = useState(null);
   const [showHidden, setShowHidden] = useState(false);
   const [newName, setNewName] = useState("");
+  const [nameError, setNameError] = useState(null);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const cards = useCompanyCategories({ access: access || undefined, search: search.trim() || undefined, include_hidden: true });
@@ -53,7 +55,9 @@ export default function CompanyCategoriesPage() {
 
   const add = async (e) => {
     e.preventDefault();
-    if (!newName.trim()) return;
+    // BUG-43: the button is never greyed out just because the box is empty; it says what is missing instead
+    if (!newName.trim()) { setNameError("Type a name for the new category."); return; }
+    setNameError(null);
     setError(null);
     try {
       const name = newName.trim();
@@ -75,30 +79,48 @@ export default function CompanyCategoriesPage() {
     run: () => update.mutateAsync({ id: c.id, data: { is_hidden: true } }),
     done: () => setNotice(`“${c.name}” is hidden. Employees no longer see its files.`),
   });
-  const askDelete = (c) => setConfirm({
-    title: `Delete ${c.name}?`, confirmLabel: "Delete category", danger: true,
-    message: c.file_count
-      ? <p>“{c.name}” still has {c.file_count} file{c.file_count === 1 ? "" : "s"}. Move or remove them first.</p>
-      : <p>The category must be empty (no files or folders). This cannot be undone.</p>,
-    run: () => remove.mutateAsync(c.id),
-    done: () => setNotice(`Category “${c.name}” was deleted.`),
-  });
+  const openCategory = (c) => navigate(`/zoiko-hr/documents/company-documents/${c.id}`);
+  const askDelete = (c) => setConfirm(c.file_count
+    ? {
+        // BUG-41: files are never deleted along with their category; say what is in the way and offer to open it
+        title: `Delete ${c.name}?`, confirmLabel: "Open category",
+        message: (
+          <p>“{c.name}” still has {c.file_count} file{c.file_count === 1 ? "" : "s"}. Move or remove {c.file_count === 1 ? "it" : "them"} first,
+            then delete the category.</p>
+        ),
+        run: async () => openCategory(c),
+      }
+    : {
+        title: `Delete ${c.name}?`, confirmLabel: "Delete category", danger: true,
+        message: (
+          <p>{c.is_system ? "This is one of the built-in categories. " : ""}“{c.name}” is removed for everyone and nothing more can be
+            added to it. This cannot be undone.</p>
+        ),
+        run: () => remove.mutateAsync(c.id),
+        done: () => setNotice(`Category “${c.name}” was deleted.`),
+      });
 
   const menu = (c) => [
-    { label: "Open", icon: FolderOpen, onSelect: () => navigate(`/zoiko-hr/documents/company-documents/${c.id}`) },
+    { label: "Open", icon: FolderOpen, onSelect: () => openCategory(c) },
     { label: "Settings", icon: Settings, onSelect: () => setSettings(c) },
     { label: "Who can see", icon: Share2, onSelect: () => setSharing(c) },
     { label: "Email", icon: Mail, hidden: c.is_hidden, onSelect: () => setSharing({ ...c, tab: "email" }) },
     c.is_hidden ? { label: "Show to employees", icon: Eye, onSelect: () => toggleHidden(c) } : { label: "Hide", icon: EyeOff, onSelect: () => askHide(c) },
-    { label: "Delete", icon: Trash2, danger: true, hidden: c.is_system, onSelect: () => askDelete(c) },
+    { label: "Delete", icon: Trash2, danger: true, onSelect: () => askDelete(c) },
   ];
 
+  // BUG-42: the whole card opens the category, except its own controls (Share / Show, the "⋯" menu and the name link)
+  const openFromCard = (c) => (e) => {
+    if (e.target.closest?.("button, a, input, select, [role='menu'], [role='menuitem'], [role='dialog']")) return;
+    openCategory(c);
+  };
   const card = (c) => (
-    <li key={c.id} className={`flex flex-col gap-3 rounded-2xl border border-gray-200/80 bg-white p-4 shadow-sm dark:border-[#334155] dark:bg-[#1e293b] ${c.is_hidden ? "opacity-75" : ""}`}>
+    <li key={c.id} onClick={openFromCard(c)} data-testid={`category-card-${c.id}`}
+      className={`group flex cursor-pointer flex-col gap-3 rounded-2xl border border-gray-200/80 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md dark:border-[#334155] dark:bg-[#1e293b] dark:hover:border-blue-500/60 ${c.is_hidden ? "opacity-75 hover:opacity-100" : ""}`}>
       <div className="flex items-start gap-3">
-        <span className="rounded-xl bg-blue-50 p-2 text-blue-700"><FolderOpen size={18} aria-hidden="true" /></span>
+        <span className="rounded-xl bg-blue-50 p-2 text-blue-700 transition group-hover:bg-blue-100"><FolderOpen size={18} aria-hidden="true" /></span>
         <div className="min-w-0 flex-1">
-          <Link to={`/zoiko-hr/documents/company-documents/${c.id}`} className="font-semibold text-slate-900 hover:text-blue-700 hover:underline dark:text-[#f1f5f9]">{c.name}</Link>
+          <Link to={`/zoiko-hr/documents/company-documents/${c.id}`} className="font-semibold text-slate-900 group-hover:text-blue-700 hover:underline dark:text-[#f1f5f9]">{c.name}</Link>
           <p className="text-xs text-slate-500">{c.file_count} file{c.file_count === 1 ? "" : "s"}{c.last_updated && ` · updated ${formatDate(c.last_updated)}`}</p>
         </div>
         <ActionMenu label={`More actions for ${c.name}`} items={menu(c)} />
@@ -168,14 +190,17 @@ export default function CompanyCategoriesPage() {
                 <>
                   <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                     {shown.map(card)}
-                    <li className="rounded-2xl border border-dashed border-slate-300 p-4">
+                    <li className="rounded-2xl border border-dashed border-slate-300 bg-white p-4 dark:border-[#475569] dark:bg-[#1e293b]">
                       <form onSubmit={add} className="flex h-full flex-col justify-center gap-2">
                         <label className="text-sm font-medium text-slate-700" htmlFor="new-company-category">New category</label>
-                        <input id="new-company-category" value={newName} maxLength={120} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. IT policies"
-                          className="rounded-lg border border-gray-200 px-3 py-2 text-sm" />
-                        <button type="submit" disabled={!newName.trim() || create.isPending}
-                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60">
-                          <Plus size={16} aria-hidden="true" /> Add category
+                        <input id="new-company-category" value={newName} maxLength={120} placeholder="e.g. IT policies"
+                          onChange={(e) => { setNewName(e.target.value); if (nameError) setNameError(null); }}
+                          aria-invalid={Boolean(nameError)} aria-describedby={nameError ? "new-company-category-error" : undefined}
+                          className={`rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:bg-[#0f172a] dark:text-[#f1f5f9] ${nameError ? "border-rose-400" : "border-slate-300 dark:border-[#475569]"}`} />
+                        {nameError && <p id="new-company-category-error" role="alert" className="text-xs font-medium text-rose-700">{nameError}</p>}
+                        <button type="submit" disabled={create.isPending}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-70">
+                          <Plus size={16} aria-hidden="true" /> {create.isPending ? "Adding…" : "Add category"}
                         </button>
                       </form>
                     </li>

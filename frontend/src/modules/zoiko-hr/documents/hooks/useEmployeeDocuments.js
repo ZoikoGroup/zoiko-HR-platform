@@ -3,7 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { keys } from "../../../../service/queryKeys";
 import {
   cancelScheduledReminder, createEmployeeCategory, deleteEmployeeCategory, getDocumentEmployee, getDocumentEmployeesSummary, getEmployeeCategoryFiles,
-  listDocumentEmployees, listEmployeeCategories, removeEmployeeDocument, revokeDocumentApproval, sendBulkReminders, sendEmployeeReminder,
+  listDocumentEmployees, listEmployeeCategories, removeEmployeeDocument, requestEmployeeDocument, revokeDocumentApproval, sendBulkReminders, sendEmployeeReminder,
   updateEmployeeCategory,
 } from "../../../../service/documentsService";
 import { invalidateAfterDecision } from "./invalidation";
@@ -18,6 +18,10 @@ export function useRemoveDocument() {
   return useMutation({ mutationFn: removeEmployeeDocument, onSettled: () => invalidateAfterDecision(qc) });
 }
 
+export function useRequestDocument() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: requestEmployeeDocument, onSettled: () => qc.invalidateQueries({ queryKey: keys.documents.employees.all }) });
+}
 export function useDocumentEmployees(filters) {
   return useQuery({ queryKey: keys.documents.employees.list(filters), queryFn: ({ signal }) => listDocumentEmployees(filters, { signal }),
                     placeholderData: keepPreviousData });

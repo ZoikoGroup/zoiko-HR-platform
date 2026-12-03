@@ -78,6 +78,19 @@ def remind(employee_id: int, body: ReminderIn, db: Session = Depends(get_db),
                               scheduled_for=body.scheduled_for)
 
 
+class RequestIn(BaseModel):
+    category_id: int
+    message: Optional[str] = Field(None, max_length=500)
+    due_in_days: Optional[int] = 7
+
+
+@router.post("/employees/{employee_id}/requests", status_code=201,
+             summary="Ask one employee for one document (missing or a new copy), with a message and a due date")
+def request_document(employee_id: int, body: RequestIn, db: Session = Depends(get_db),
+                     user=Depends(require_doc_permission(DocAction.EMP_DOCS_REMIND)), ctx: RequestCtx = Depends(request_ctx)):
+    return svc.request_document(db, user, employee_id, body.category_id, body.message, body.due_in_days, ctx=ctx)
+
+
 @router.post("/reminders/bulk", summary="Remind several employees, now or at a chosen time")
 def remind_bulk(body: BulkReminderIn, db: Session = Depends(get_db),
                 user=Depends(require_doc_permission(DocAction.EMP_DOCS_REMIND)), ctx: RequestCtx = Depends(request_ctx)):

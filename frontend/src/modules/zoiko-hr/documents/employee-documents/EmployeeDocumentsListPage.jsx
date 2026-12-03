@@ -1,16 +1,28 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { AlertTriangle, BellRing, CheckCircle2, Clock, Eye, FolderCog } from "lucide-react";
+import { AlertTriangle, BellRing, CheckCircle2, Clock, Eye, FilePlus2, FolderCog } from "lucide-react";
 import { OrganizationDocumentsLayout } from "../ui";
 import SectionState from "../components/SectionState";
 import StatusChip from "../components/StatusChip";
 import RoleBadge from "../components/RoleBadge";
 import CompletionBadge from "../components/CompletionBadge";
 import ReminderDialog from "../components/ReminderDialog";
+import RequestDocumentDialog from "../components/RequestDocumentDialog";
 import Pager from "../components/Pager";
-import { useDocumentEmployees, useDocumentEmployeesSummary, useSendBulkReminders } from "../hooks/useEmployeeDocuments";
+import { useDocumentEmployees, useDocumentEmployeesSummary, useEmployeeCategories, useRequestDocument, useSendBulkReminders } from "../hooks/useEmployeeDocuments";
 import { formatDate } from "../../../../utils/dateTime";
 import { bulkReminderNotice, employeeStatusHint } from "../constants";
+
+// BUG-31: reminders go only to someone else with a document to upload or fix. Older servers send no can_remind: allowed.
+export const REMIND_BLOCKED = {
+  self: "This is you. You can't send a document reminder to yourself.",
+  inactive: "This person is no longer active.",
+  nothing_to_fix: "Nothing to upload or fix: every required document is uploaded (any waiting ones are in Approval Workflow).",
+};
+export const canRemind = (e) => e?.can_remind !== false;
+
+const REQUEST_TONE = { waiting: "border-blue-200 bg-blue-50 text-blue-800", overdue: "border-rose-200 bg-rose-50 text-rose-800" };
+export const requestLabel = (q) => `${q.category || "Document"} requested · ${q.state === "overdue" ? "overdue" : "waiting"}`;
 
 const STATUS_CARDS = [
   { key: "complete", label: "Complete", icon: CheckCircle2, tone: "text-emerald-700 bg-emerald-50" },
@@ -48,8 +60,25 @@ export default function EmployeeDocumentsListPage() {
   const list = useDocumentEmployees(filters);
   const summary = useDocumentEmployeesSummary();
   const bulk = useSendBulkReminders();
+  const requestDoc = useRequestDocument();
+  const [asking, setAsking] = useState(null);          // BUG-32: the employee row a document is being requested from
+  const categories = useEmployeeCategories();
+  const askable = (categories.data?.items || []).filter((c) => c.is_active !== false && c.uploader === "employee");
 
   const toggle = (id, on) => setSelected((prev) => { const n = new Set(prev); if (on) n.add(id); else n.delete(id); return n; });
+  // the page's rows that can be reminded; a refresh that makes someone ineligible drops them from the selection
+  const rows = list.data?.items || [];
+  const remindable = rows.filter(canRemind);
+  useEffect(() => {
+    const blocked = new Set(rows.filter((e) => !canRemind(e)).map((e) => e.id));
+    if ([...selected].some((id) => blocked.has(id))) setSelected((prev) => new Set([...prev].filter((id) => !blocked.has(id))));
+  }, [list.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const allOnPage = remindable.length > 0 && remindable.every((e) => selected.has(e.id));
+  const toggleAll = (on) => setSelected((prev) => {
+    const n = new Set(prev);
+    for (const e of remindable) { if (on) n.add(e.id); else n.delete(e.id); }
+    return n;
+  });
 
   return (
     <OrganizationDocumentsLayout
@@ -121,9 +150,15 @@ export default function EmployeeDocumentsListPage() {
                 <table className="min-w-full text-sm">
                   <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
                     <tr>
-                      <th className="px-4 py-3"><span className="sr-only">Select</span></th>
+                      <th className="px-4 py-3">
+                        <input type="checkbox" className="cursor-pointer disabled:cursor-not-allowed" checked={allOnPage} disabled={!remindable.length}
+                          onChange={(ev) => toggleAll(ev.target.checked)}
+                          aria-label={remindable.length ? "Select everyone on this page who can be reminded" : "Nobody on this page needs a reminder"}
+                          title={remindable.length ? "Select everyone on this page with a document to upload or fix" : "Nobody on this page needs a reminder"} />
+                      </th>
                       <th className="px-4 py-3">Employee</th><th className="px-4 py-3">Role</th><th className="px-4 py-3">Designation</th><th className="px-4 py-3">Joined</th>
                       <th className="px-4 py-3">Completion</th><th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3 text-right"><span className="sr-only">Actions</span></th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
@@ -132,10 +167,14 @@ export default function EmployeeDocumentsListPage() {
                         title={`Open ${e.name}'s documents`}
                         className="cursor-pointer hover:bg-slate-50/60">
                         <td className="px-4 py-3" onClick={(ev) => ev.stopPropagation()}>
-                          <input type="checkbox" className="cursor-pointer" aria-label={`Select ${e.name}`} checked={selected.has(e.id)} onChange={(ev) => toggle(e.id, ev.target.checked)} />
+                          <input type="checkbox" className="cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+                            aria-label={canRemind(e) ? `Select ${e.name}` : `${e.name} can't be reminded: ${REMIND_BLOCKED[e.remind_blocked] || "nothing to remind about"}`}
+                            title={canRemind(e) ? `Select ${e.name} for a reminder` : REMIND_BLOCKED[e.remind_blocked]}
+                            disabled={!canRemind(e)} checked={canRemind(e) && selected.has(e.id)} onChange={(ev) => toggle(e.id, ev.target.checked)} />
                         </td>
                         <td className="px-4 py-3">
                           <Link to={`/zoiko-hr/documents/employees/${e.id}`} onClick={(ev) => ev.stopPropagation()} className="font-semibold text-slate-900 hover:text-blue-700 hover:underline dark:text-[#f1f5f9]">{e.name}</Link>
+                          {e.is_me && <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">You</span>}
                           <span className="ml-2 font-mono text-xs text-slate-500">{e.employee_id_str}</span>
                           {e.department && <p className="text-xs text-slate-500">{e.department}</p>}
                         </td>
@@ -143,7 +182,23 @@ export default function EmployeeDocumentsListPage() {
                         <td className="px-4 py-3 text-slate-600">{e.designation || "—"}</td>
                         <td className="px-4 py-3 text-slate-600">{e.joined_on ? formatDate(e.joined_on) : "—"}</td>
                         <td className="px-4 py-3"><CompletionBadge approved={e.completion.approved} required={e.completion.required} /></td>
-                        <td className="px-4 py-3"><StatusChip status={e.status} title={employeeStatusHint(e)} /></td>
+                        <td className="px-4 py-3">
+                          <StatusChip status={e.status} title={employeeStatusHint(e)} />
+                          {(e.requests || []).map((q) => (
+                            <span key={q.task_id} title={q.due_at ? `Due ${formatDate(q.due_at)}` : "No due date"}
+                              className={`mt-1 block w-fit rounded-full border px-2 py-0.5 text-[11px] font-semibold ${REQUEST_TONE[q.state] || REQUEST_TONE.waiting}`}>
+                              {requestLabel(q)}
+                            </span>
+                          ))}
+                        </td>
+                        <td className="px-4 py-3 text-right" onClick={(ev) => ev.stopPropagation()}>
+                          {!e.is_me && e.is_active !== false && (
+                            <button type="button" onClick={() => setAsking(e)} aria-label={`Request a document from ${e.name}`}
+                              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 transition hover:bg-blue-100">
+                              <FilePlus2 size={14} aria-hidden="true" /> Request document
+                            </button>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -154,6 +209,12 @@ export default function EmployeeDocumentsListPage() {
           )}
         </SectionState>
       </div>
+      <RequestDocumentDialog open={Boolean(asking)} who={asking?.name || ""} categories={askable}
+        onClose={() => setAsking(null)}
+        onSubmit={async ({ categoryId, message, dueInDays }) => {
+          const r = await requestDoc.mutateAsync({ employeeId: asking.id, categoryId, message, dueInDays });
+          setNotice(`${r?.category || "The document"} requested from ${asking.name}${r?.notified === false ? " (shown in their Documents to Action; notifications are paused)" : ". They have been notified"}.`);
+        }} />
       <ReminderDialog open={reminding} who={`${selected.size} employee${selected.size === 1 ? "" : "s"}`}
         onClose={() => setReminding(false)}
         onSubmit={async ({ message, scheduledFor }) => {

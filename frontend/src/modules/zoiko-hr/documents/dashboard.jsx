@@ -53,6 +53,7 @@ const fmtDate = (iso) => {
 };
 
 const APPROVALS = "/zoiko-hr/documents/approvals";
+const RECENT_STEP = 6;
 // Where each card / row opens: the Approval Workflow lists every document and filters by status in the URL.
 const approvalsLink = (patch) => `${APPROVALS}?${new URLSearchParams(patch).toString()}`;
 
@@ -73,7 +74,8 @@ export default function DocumentsDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState(null);
   const [notice, setNotice]   = useState(null);
-  const [previewing, setPreviewing] = useState(null);   // { id, title } of the document open in the preview drawer
+  const [previewing, setPreviewing] = useState(null);
+  const [recentShown, setRecentShown] = useState(RECENT_STEP);   // { id, title } of the document open in the preview drawer
   const navigate = useNavigate();
 
   const load = () => {
@@ -118,9 +120,12 @@ export default function DocumentsDashboard() {
   // Newest first (BUG-8): by the full timestamp (stored as UTC), the higher id breaking a same-second tie.
   const addedAt = (d) => toDate(d.created_at)?.getTime() || 0;
   // BUG-27: the server sends these from the same rows the chart counts, so their statuses always match its slices.
-  const recent = Array.isArray(stats?.recent) ? stats.recent : [...docs]
+  // BUG-44: the server sends up to 30; 6 are shown and "View more" adds 6 at a time, then "View all documents" opens the list
+  const recentAll = Array.isArray(stats?.recent) ? stats.recent : [...docs]
     .sort((a, b) => (addedAt(b) - addedAt(a)) || ((b.id || 0) - (a.id || 0)))
-    .slice(0, 6);
+    .slice(0, 30);
+  const recent = recentAll.slice(0, recentShown);
+  const moreRecent = recentAll.length - recent.length;
 
   const expiring = stats?.expiring_soon || [];
 
@@ -220,7 +225,9 @@ export default function DocumentsDashboard() {
               <div className="lg:col-span-2 bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
                 <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
                   <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wide">Recently Added</h3>
-                  <Link to={approvalsLink({ tab: "all" })} className="text-xs font-semibold text-blue-600 hover:underline">{recent.length} shown · View all</Link>
+                  <Link to={approvalsLink({ tab: "all" })} className="text-xs font-semibold text-blue-600 hover:underline">
+                    {total > recent.length ? `${recent.length} of ${total}` : `${recent.length} shown`} · View all
+                  </Link>
                 </div>
                 {recent.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-16 text-center px-4">
@@ -253,6 +260,20 @@ export default function DocumentsDashboard() {
                       ))}
                     </tbody>
                   </table>
+                )}
+                {recent.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-center gap-3 border-t border-gray-100 px-6 py-3" data-testid="recent-more">
+                    {moreRecent > 0 && (
+                      <button type="button" onClick={() => setRecentShown((n) => n + RECENT_STEP)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
+                        View more ({Math.min(RECENT_STEP, moreRecent)} of {moreRecent} more)
+                      </button>
+                    )}
+                    <Link to={approvalsLink({ tab: "all" })}
+                      className="inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 hover:underline">
+                      View all documents →
+                    </Link>
+                  </div>
                 )}
               </div>
 

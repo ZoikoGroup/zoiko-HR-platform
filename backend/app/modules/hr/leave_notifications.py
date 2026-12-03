@@ -104,7 +104,11 @@ def leave_decided(db: Session, record) -> None:
         if status == "approved":
             title, message = "Leave approved", f"Your leave request for {period} has been approved."
         else:
-            title, message = "Leave not approved", f"Your leave request for {period} was not approved."
+            # BUG-37/38: the reason itself stays in the app (it can be personal); Open goes straight to this request
+            reason = (getattr(record, "decision_reason", None) or getattr(record, "approval_comments", None) or "").strip()
+            title = "Leave not approved"
+            message = (f"Your leave request for {period} was not approved. Open it to see the reason." if reason
+                       else f"Your leave request for {period} was not approved. Open it for the details.")
         _send(db, status, record, user_ids=[record.employee_id], title=title, message=message,
               link=EMPLOYEE_LEAVE_LINK.format(id=record.id))
     except Exception:

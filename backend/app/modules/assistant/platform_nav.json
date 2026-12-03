@@ -88,7 +88,7 @@
    "roles": [
     "hr_admin"
    ],
-   "about": "Document readiness, review activity and expiry tracking across your organization. · Upload a document to see it here. · Documents by owner · Could not load document stats. Check your connection. · Open the list · Documents to Action · Awaiting My Signature · Documents to action · File missing on the server · Upload it again · This record has no content. · Add all shown · Needs legal review · Could not load employees."
+   "about": "Document readiness, review activity and expiry tracking across your organization. · Upload a document to see it here. · View all documents → · Documents by owner · Could not load document stats. Check your connection. · Open the list · Documents to Action · Awaiting My Signature · Documents to action · File missing on the server · Upload it again · This record has no content. · Add all shown · Needs legal review · Could not load employees."
   },
   {
    "section": "PRODUCTS",
@@ -116,7 +116,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Document readiness, review activity and expiry tracking across your organization. · Upload a document to see it here. · Documents by owner · Could not load document stats. Check your connection. · Open the list · Documents to Action · Awaiting My Signature · Documents to action · File missing on the server · Upload it again · This record has no content. · Add all shown · Needs legal review · Could not load employees."
+   "about": "Document readiness, review activity and expiry tracking across your organization. · Upload a document to see it here. · View all documents → · Documents by owner · Could not load document stats. Check your connection. · Open the list · Documents to Action · Awaiting My Signature · Documents to action · File missing on the server · Upload it again · This record has no content. · Add all shown · Needs legal review · Could not load employees."
   },
   {
    "section": "PRODUCTS",
@@ -130,7 +130,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Choose which document categories employees upload, which are required, and which need an expiry date · Joined on or after · Joined on or before · Documents to Action · Awaiting My Signature · Documents to action · You don't have access to this · Ask your organization admin if you think you should. · Send on (optional) · Send now instead · The reminder could not be sent. · They will be asked to upload every required document that is missing or needs a new copy. · Sent at this time, in your time zone. · Leave empty to send it now."
+   "about": "Choose which document categories employees upload, which are required, and which need an expiry date · Joined on or after · Joined on or before · This is you. You can't send a document reminder to yourself. · This person is no longer active. · Nothing to upload or fix: every required document is uploaded (any waiting ones are in Approval Workflow). · Nobody on this page needs a reminder · Documents to Action · Awaiting My Signature · Documents to action · You don't have access to this · Ask your organization admin if you think you should. · Send on (optional) · Send now instead · The reminder could not be sent."
   },
   {
    "section": "PRODUCTS",
@@ -144,7 +144,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Company-wide files, organized by category, with control over who can see them. · The category must be empty (no files or folders). This cannot be undone. · Hidden from employees · The category was not added. · That didn't work. · Show to employees · Nothing has expired · Nothing expires in the next 30 days · Documents to Action · Awaiting My Signature · Documents to action · You don't have access to this · Ask your organization admin if you think you should. · View and download · People must confirm “I have read this” · The change was not saved. · Each one the same as its folder / category · Only HR Admins and the Org Admin can see this."
+   "about": "Company-wide files, organized by category, with control over who can see them. · Hidden from employees · Type a name for the new category. · The category was not added. · That didn't work. · This is one of the built-in categories. · Show to employees · Nothing has expired · Nothing expires in the next 30 days · Documents to Action · Awaiting My Signature · Documents to action · You don't have access to this · Ask your organization admin if you think you should. · View and download · People must confirm “I have read this” · The change was not saved. · Each one the same as its folder / category · Only HR Admins and the Org Admin can see this."
   },
   {
    "section": "PRODUCTS",
@@ -1441,7 +1441,7 @@
     "employee",
     "manager"
    ],
-   "about": "Manage your password and authentication preferences. · Add an extra layer of security to your account with 2FA. · You'll be asked for a verification code each time you sign in from a new device. · At least 8 characters · One uppercase letter · One special character · Enter your current password · Password is too weak · Passwords do not match · Confirm your password · Forgot your current password? Email me a reset link · Create a strong password · Confirm New Password · Re-enter your new password · 2FA is enabled on your account · Use Google Authenticator or Authy · Confirm new password · Employee Self Service"
+   "about": "Manage your password and authentication preferences. · Use your new password the next time you sign in. · Add an extra layer of security to your account with 2FA. · You'll be asked for a verification code each time you sign in from a new device. · At least 8 characters · One uppercase letter · One special character · Enter your current password · Password is too weak · Passwords do not match · Confirm your password · Forgot your current password? Email me a reset link · Create a strong password · Confirm New Password · Re-enter your new password · 2FA is enabled on your account · Use Google Authenticator or Authy · Confirm new password · Employee Self Service"
   },
   {
    "section": "MY WORKSPACE",
@@ -1585,7 +1585,7 @@
     "employee",
     "manager"
    ],
-   "about": "View your leave balances, active requests, and complete history. · Apply for Leave · Your leave allocation has not been initialized yet. Please reach out to your HR administrator to set up your annual leave quota. · Contact HR Department · User not found. Please log in again. · Leave request question · Leave balance not set up · Employee Self Service · Your message has been sent to the HR team. · Minimum 10 characters. HR will reply to your email on file. · Too many requests. Please wait a while before trying again."
+   "about": "View your leave balances, active requests, and complete history. · Apply for Leave · Your leave allocation has not been initialized yet. Please reach out to your HR administrator to set up your annual leave quota. · Contact HR Department · User not found. Please log in again. · Leave not approved · Leave request question · Leave balance not set up · Open to see the details · (white on the dark page header) or · Why it was not approved · Note from the approver · A decision from your manager or HR · Suggested other dates · Employee Self Service"
   },
   {
    "section": "MY WORKSPACE",
@@ -1624,7 +1624,7 @@
     "employee",
     "manager"
    ],
-   "about": "Complete record of all your leave requests. · User not found. Please log in again. · Employee Self Service"
+   "about": "Complete record of all your leave requests. · User not found. Please log in again. · Why it was not approved · Note from the approver · A decision from your manager or HR · Suggested other dates · Employee Self Service"
   },
   {
    "section": "MY WORKSPACE",
@@ -1637,7 +1637,7 @@
     "employee",
     "manager"
    ],
-   "about": "Documents the company has shared with you · The company shared this file to read online only · Zoiko HR → Documents → Company Documents · I have read this · This document was just updated. Here is the latest version. · That didn't work. Please try again. · Filter by category · Nothing shared with you yet. · Documents the company shares with you will appear here. · Documents to Action · Awaiting My Signature · Documents to action · This document could not be previewed · Download it below to open it in another application. · This sheet is empty · This format cannot be rendered here · This presentation cannot be rendered here"
+   "about": "Documents the company has shared with you · The company shared this file to read online only · Zoiko HR → Documents → Company Documents · I have read this · This document was just updated. Here is the latest version. · Filter by category · Nothing shared with you yet. · Documents the company shares with you will appear here. · Documents to Action · Awaiting My Signature · Documents to action · This document could not be previewed · Download it below to open it in another application. · This sheet is empty · This format cannot be rendered here · This presentation cannot be rendered here · This file is large — only the first 2 MB is shown. Download it to read everything. · Fit to window"
   },
   {
    "section": "MY WORKSPACE",

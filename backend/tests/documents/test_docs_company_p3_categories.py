@@ -1,5 +1,5 @@
-"""Company Documents P3: category settings for every category. Built-in categories can be renamed and hidden but never
-deleted; custom ones can be deleted once empty (no files, no folders). A hidden category keeps everything but employees
+"""Company Documents P3: category settings for every category. Built-in categories can be renamed and hidden, and (BUG-41)
+deleted like custom ones once empty (no files, no folders). A hidden category keeps everything but employees
 stop seeing its files (list, open, download) and its open read-confirmation tasks are cancelled; showing it again gives
 the round back. Category names are unique (any letter case)."""
 from app.modules.hr.documents.automation.models import DocumentTask
@@ -13,11 +13,35 @@ def _patch(api, cat_id, **body):
     return api.patch(f"/hr/documents/company-categories/{cat_id}", json=body)
 
 
-def test_built_in_categories_can_be_renamed_but_not_deleted(api):
+def test_built_in_categories_can_be_renamed(api):
     cat = _cat(api, "payslip_templates")
     r = _patch(api, cat.id, name="  Salary   slips ")
     assert r.status_code == 200 and r.json()["name"] == "Salary slips" and r.json()["is_system"] is True
-    assert api.delete(f"/hr/documents/company-categories/{cat.id}").status_code == 409
+
+
+def test_bug41_an_empty_built_in_category_can_be_deleted_and_stays_deleted(api):
+    from app.modules.hr.documents.category_service import seed_org_categories
+    cat = _cat(api, "compliance_legal")
+    api.as_("hr")
+    assert api.delete(f"/hr/documents/company-categories/{cat.id}").status_code == 204
+    names = [c["name"] for c in api.get("/hr/documents/company-categories", params={"include_hidden": "true"}).json()]
+    assert "Compliance & Legal" not in names
+    seed_org_categories(api.db, 1)                       # a re-seed never brings a deleted built-in back
+    api.db.commit()
+    names = [c["name"] for c in api.get("/hr/documents/company-categories", params={"include_hidden": "true"}).json()]
+    assert "Compliance & Legal" not in names
+    log = api.db.query(HrDocumentAuditLog).filter_by(action="category_changed", target_id=cat.id).all()
+    assert log and (log[-1].before or {}).get("built_in") is True
+    # its name is free again
+    assert api.post("/hr/documents/company-categories", json={"name": "Compliance & Legal"}).status_code == 201
+
+
+def test_bug41_a_built_in_category_with_files_is_not_deleted(api):
+    cat = _cat(api, "company_policies")
+    _upload(api, key="company_policies")
+    api.as_("hr")
+    r = api.delete(f"/hr/documents/company-categories/{cat.id}")
+    assert r.status_code == 409 and r.json()["error"] == "DOC_CATEGORY_NOT_EMPTY"
 
 
 def test_category_names_are_unique_in_any_letter_case(api):

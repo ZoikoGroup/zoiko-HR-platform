@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { BellRing, ChevronDown, ChevronRight, ChevronUp, Download, FolderOpen, Loader2 } from "lucide-react";
+import { BellRing, ChevronDown, ChevronRight, ChevronUp, Download, FilePlus2, FolderOpen, Loader2 } from "lucide-react";
 import { OrganizationDocumentsLayout } from "../ui";
 import SectionState from "../components/SectionState";
 import StatusChip from "../components/StatusChip";
@@ -8,7 +8,8 @@ import RoleBadge from "../components/RoleBadge";
 import CompletionBadge from "../components/CompletionBadge";
 import DocsBreadcrumb from "../components/DocsBreadcrumb";
 import ReminderDialog from "../components/ReminderDialog";
-import { useCancelScheduledReminder, useDocumentEmployee, useSendReminder } from "../hooks/useEmployeeDocuments";
+import RequestDocumentDialog from "../components/RequestDocumentDialog";
+import { useCancelScheduledReminder, useDocumentEmployee, useRequestDocument, useSendReminder } from "../hooks/useEmployeeDocuments";
 import { downloadEmployeeZip } from "../../../../service/documentsService";
 import { saveBlobAs } from "../../../../utils/documents";
 import { formatDateTime } from "../../../../utils/dateTime";
@@ -26,6 +27,8 @@ export default function EmployeeDocumentCategoriesPage() {
   const remind = useSendReminder();
   const cancelScheduled = useCancelScheduledReminder();
   const [dialog, setDialog] = useState(null);          // { categoryIds?, what }
+  const [asking, setAsking] = useState(null);          // BUG-32: { categoryId? } while requesting a document
+  const requestDoc = useRequestDocument();
   const [notice, setNotice] = useState(null);
   const [zipping, setZipping] = useState(false);
   const [showAll, setShowAll] = useState(false);       // BUG-21: empty optional categories stay folded away
@@ -63,10 +66,18 @@ export default function EmployeeDocumentCategoriesPage() {
                 </div>
                 <CompletionBadge approved={data.employee.completion.approved} required={data.employee.completion.required} />
                 <StatusChip status={data.employee.status} size="md" title={employeeStatusHint(data.employee)} />
-                <button type="button" disabled={!data.employee.is_active} onClick={() => setDialog({})}
+                <button type="button" disabled={!data.employee.is_active || data.employee.can_remind === false} onClick={() => setDialog({})}
+                  title={data.employee.is_me ? "This is you. You can't send a document reminder to yourself."
+                    : data.employee.can_remind === false && data.employee.is_active ? "Nothing to upload or fix right now." : undefined}
                   className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
                   <BellRing size={16} aria-hidden="true" /> Remind about missing
                 </button>
+                {!data.employee.is_me && data.employee.is_active && (
+                  <button type="button" onClick={() => setAsking({})}
+                    className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100">
+                    <FilePlus2 size={16} aria-hidden="true" /> Request document
+                  </button>
+                )}
                 <button type="button" onClick={zip} disabled={zipping}
                   className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60">
                   {zipping ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Download size={16} aria-hidden="true" />} Download all (ZIP)
@@ -119,10 +130,25 @@ export default function EmployeeDocumentCategoriesPage() {
                     <span aria-hidden="true" className="pointer-events-none -mt-1 inline-flex items-center gap-1 self-end text-xs font-semibold text-blue-700 opacity-0 transition group-hover:opacity-100 dark:text-blue-300">
                       Open <ChevronRight size={14} />
                     </span>
-                    {c.is_required && c.can_upload && c.status === "not_uploaded" && data.employee.is_active && c.reminded_at && (
+                    {c.request && (
+                      <p className={`text-xs font-medium ${c.request.state === "overdue" ? "text-rose-700" : c.request.state === "uploaded" ? "text-emerald-700" : "text-blue-700"}`}>
+                        {c.request.state === "uploaded" ? "Requested, now uploaded"
+                          : c.request.state === "cancelled" ? "Request closed"
+                          : `Requested ${formatDateTime(c.request.requested_at)}${c.request.due_at ? ` · due ${formatDateTime(c.request.due_at)}` : ""}${c.request.state === "overdue" ? " · overdue" : ""}`}
+                        {c.request.message && <span className="block font-normal text-slate-500">“{c.request.message}”</span>}
+                      </p>
+                    )}
+                    {c.can_upload && data.employee.is_active && !data.employee.is_me && c.status !== "pending_approval"
+                      && !["waiting", "overdue"].includes(c.request?.state) && (
+                      <button type="button" onClick={(ev) => { ev.stopPropagation(); setAsking({ categoryId: c.id }); }}
+                        className="relative z-10 inline-flex items-center gap-1.5 self-start text-xs font-semibold text-blue-700 hover:underline">
+                        <FilePlus2 size={14} aria-hidden="true" /> {c.status === "not_uploaded" ? "Request this document" : "Request a new copy"}
+                      </button>
+                    )}
+                    {c.is_required && c.can_upload && c.status === "not_uploaded" && data.employee.is_active && !data.employee.is_me && c.reminded_at && (
                       <p className="text-xs text-slate-500">Reminded {formatDateTime(c.reminded_at)}. The next reminder about this document can go 24 hours later.</p>
                     )}
-                    {c.is_required && c.can_upload && c.status === "not_uploaded" && data.employee.is_active && !c.reminded_at && (
+                    {c.is_required && c.can_upload && c.status === "not_uploaded" && data.employee.is_active && !data.employee.is_me && !c.reminded_at && (
                       <button type="button" onClick={(ev) => { ev.stopPropagation(); setDialog({ categoryIds: [c.id], what: `They will be asked to upload their ${c.name}.` }); }}
                         className="relative z-10 inline-flex items-center gap-1.5 self-start text-xs font-semibold text-blue-700 hover:underline">
                         <BellRing size={14} aria-hidden="true" /> Send reminder
@@ -147,6 +173,12 @@ export default function EmployeeDocumentCategoriesPage() {
           )}
         </SectionState>
       </div>
+      <RequestDocumentDialog open={Boolean(asking)} who={name} categories={query.data?.categories || []} initialCategoryId={asking?.categoryId}
+        onClose={() => setAsking(null)}
+        onSubmit={async ({ categoryId, message, dueInDays }) => {
+          const r = await requestDoc.mutateAsync({ employeeId: Number(employeeId), categoryId, message, dueInDays });
+          setNotice(`${r?.category || "The document"} requested from ${name}${r?.notified === false ? " (shown in their Documents to Action; notifications are paused)" : ". They have been notified"}.`);
+        }} />
       <ReminderDialog open={Boolean(dialog)} who={name} what={dialog?.what} onClose={() => setDialog(null)}
         onSubmit={async ({ message, scheduledFor }) => {
           const r = await remind.mutateAsync({ employeeId: Number(employeeId), categoryIds: dialog?.categoryIds, message, scheduledFor });

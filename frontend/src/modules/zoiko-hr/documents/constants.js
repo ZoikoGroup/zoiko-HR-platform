@@ -75,5 +75,14 @@ export function reminderNotice(r) {
 /** The bulk Remind result as one sentence. */
 export function bulkReminderNotice(r) {
   if (r?.scheduled) return `Reminders scheduled for ${r.scheduled} employee${r.scheduled === 1 ? "" : "s"}.`;
-  return `Reminders sent to ${r?.sent || 0}${r?.skipped ? `; ${r.skipped} had nothing missing or were already reminded about those documents in the last 24 hours` : ""}.`;
+  const sent = `Reminders sent to ${r?.sent || 0} employee${r?.sent === 1 ? "" : "s"}`;
+  if (!r?.skipped) return `${sent}.`;
+  const why = r.skipped_why;                       // BUG-31: newer servers say why each person was skipped
+  if (!why) return `${sent}; ${r.skipped} had nothing missing or were already reminded about those documents in the last 24 hours.`;
+  const parts = [];
+  if (why.nothing_to_fix) parts.push(`${why.nothing_to_fix} had nothing to upload or fix`);
+  if (why.recently_reminded) parts.push(`${why.recently_reminded} ${why.recently_reminded === 1 ? "was" : "were"} already reminded in the last 24 hours`);
+  if (why.self) parts.push("you can't remind yourself");
+  if (why.other) parts.push(`${why.other} could not be reminded`);
+  return `${sent}; skipped: ${parts.join(", ")}.`;
 }

@@ -135,7 +135,9 @@ def test_A5_rejection_notifies_the_requester_without_any_reason(env):
     leave = apply(env, start=date(2031, 11, 12), days=2)
     review(env, leave["id"], "rejected")
     box = inbox(env, env.emp)
-    assert box["items"][0]["preview"] == "Your leave request for 12–14 Nov was not approved."
+    # BUG-37/38: points the employee at the reason without putting it in the notification
+    assert box["items"][0]["preview"] == "Your leave request for 12–14 Nov was not approved. Open it to see the reason."
+    assert box["items"][0]["link"] == f"/employee/leaves?request={leave['id']}"
     as_(env, env.emp)
     detail = env.get(f"/notifications/{box['items'][0]['id']}").json()
     blob = f"{_texts(box)} {detail}"

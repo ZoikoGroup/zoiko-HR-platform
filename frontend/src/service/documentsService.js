@@ -65,6 +65,10 @@ export const getDocumentEmployee = (employeeId) => api.get(`/hr/documents/employ
 export const getEmployeeCategoryFiles = (employeeId, categoryId) =>
   api.get(`/hr/documents/employees/${employeeId}/categories/${categoryId}/files`);
 /** `scheduledFor`: an ISO date-time in UTC ("…Z") to send it later; empty sends it now (QA R1-15). */
+// BUG-32: ask one employee for one document (missing, or a new copy), with a message and a due date
+export const requestEmployeeDocument = ({ employeeId, categoryId, message, dueInDays }) =>
+  api.post(`/hr/documents/employees/${employeeId}/requests`, { category_id: categoryId, message: message || null,
+    due_in_days: dueInDays ?? null });
 export const sendEmployeeReminder = ({ employeeId, categoryIds, message, channel, scheduledFor }) =>
   api.post(`/hr/documents/employees/${employeeId}/reminders`, { category_ids: categoryIds || null, message: message || null,
     channel: channel || "both", scheduled_for: scheduledFor || null });

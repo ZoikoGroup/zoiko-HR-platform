@@ -65,7 +65,7 @@ export default function EmployeeCategoryFilesPage() {
             <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-slate-300 bg-white py-14 text-center dark:bg-[#1e293b]">
               <StatusChip status="not_uploaded" />
               <p className="text-sm text-slate-600">{employeeName} hasn't uploaded their {categoryName} yet.</p>
-              {data.category.can_upload && data.employee.is_active && (
+              {data.category.can_upload && data.employee.is_active && !data.employee.is_me && (
                 <button type="button" onClick={() => setReminding(true)}
                   className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
                   <BellRing size={16} aria-hidden="true" /> Send reminder

@@ -7,7 +7,7 @@ const toNum = (v) => (v === "" || v === null || v === undefined ? null : Number(
 
 /**
  * Settings of one company category (any category: built-in or custom). Only the fields that changed are sent.
- * Built-in categories can be renamed and hidden, never deleted; that is said here so nobody looks for a Delete button.
+ * Built-in categories can be renamed, hidden or (once empty) deleted, like custom ones (BUG-41).
  * "Who can see" opens the existing Share dialog (the category's default for every folder and file inside).
  *
  * @param {{ open: boolean, category: object|null, onSave: (changes: object) => Promise<any>, onWhoCanSee: () => void, onClose: () => void }} props
@@ -96,7 +96,7 @@ export default function CategorySettingsDialog({ open, category, onSave, onWhoCa
           <div>
             <h2 className="text-lg font-semibold text-slate-900 dark:text-[#f1f5f9]">Settings for {category.name}</h2>
             <p className="text-xs text-slate-500">
-              {category.is_system ? "Built-in category: it can be renamed and hidden, but not deleted." : "Custom category: it can be deleted once it is empty."}
+              {category.is_system ? "Built-in category: it can be renamed, hidden, or deleted once it is empty." : "Custom category: it can be deleted once it is empty."}
             </p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"><X size={18} aria-hidden="true" /></button>

@@ -3,7 +3,7 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session
 
-from app.modules.hr.documents.category_service import company_category_by_key, seed_org_categories
+from app.modules.hr.documents.category_service import company_category_by_key, first_active_company_category, seed_org_categories
 from app.modules.hr.documents.constants import DEFAULT_COMPANY_CATEGORY, map_legacy_category
 from app.modules.hr.documents.models import HrDocumentAccessRule
 
@@ -15,7 +15,10 @@ def adopt_legacy_upload(db: Session, doc, uploader=None) -> None:
     from app.modules.hr.models import HrDocumentStatus, HrDocumentVersion
     seed_org_categories(db, doc.organization_id)
     _, key = map_legacy_category("company", doc.title, doc.document_type, False)
-    cat = company_category_by_key(db, doc.organization_id, key) or company_category_by_key(db, doc.organization_id, DEFAULT_COMPANY_CATEGORY)
+    # a deleted (deactivated) category never receives files: fall back to the default, then to any active category
+    cat = next((c for c in (company_category_by_key(db, doc.organization_id, key),
+                            company_category_by_key(db, doc.organization_id, DEFAULT_COMPANY_CATEGORY))
+                if c is not None and c.is_active), None) or first_active_company_category(db, doc.organization_id)
     doc.scope = "company"
     doc.source = "company"
     doc.employee_id = None

@@ -1,11 +1,13 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CardGridSkeleton, TableSkeleton } from "../../../../components/LoadingSkeletons";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import RefreshButton from "../../../../components/RefreshButton";
+import LeaveRequestDetail, { decisionReason } from "../../../../components/employee/LeaveRequestDetail";
 import { Calendar, Clock, Plus, AlertCircle, ChevronRight, Briefcase, Filter } from "lucide-react";
 import EmployeePageShell from "../../../../components/employee/EmployeePageShell";
 import StatCard from "../../../../components/employee/StatCard";
 import EmployeeStatusBadge from "../../../../components/employee/EmployeeStatusBadge";
-import { formatDate, formatTime12h } from "../../../../utils/dateTime";
+import { formatDate } from "../../../../utils/dateTime";
 import { useMyLeaveBalances, useMyLeaveRequests } from "../../../../hooks/useMyLeave";
 import ContactHRDialog from "../../../../components/employee/ContactHRDialog";
 import { formatLeaveType, leaveTypeAccent, leaveTypeColor } from "../../../../utils/leaveTypeUtils";
@@ -25,7 +27,37 @@ export default function MyLeaveDashboard() {
   const firstError = (historyQuery.isError && !historyQuery.data ? historyQuery.error : null) || (balancesQuery.isError && !balancesQuery.data ? balancesQuery.error : null);
   const error = missingUser ? "User not found. Please log in again." : firstError ? (firstError.message || "Failed to load leave data") : null;
   const updatedAt = historyQuery.dataUpdatedAt ? new Date(historyQuery.dataUpdatedAt) : null;
-  const load = () => Promise.all([historyQuery.refetch(), balancesQuery.refetch()]);
+  // BUG-36: Refresh reloads both and shows it (spinner, "Refreshing…", then "Updated"); the time shows seconds so a
+  // reload within the same minute visibly changes it
+  const load = () => Promise.all([historyQuery.refetch({ throwOnError: false }), balancesQuery.refetch({ throwOnError: false })]);
+  const updatedLabel = updatedAt ? updatedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
+
+  // BUG-37 / BUG-38: a card opens the request in full (with the approver's reason); the "Leave not approved"
+  // notification links here with ?request=<id>, which opens and highlights that request
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get("request");
+  const [openId, setOpenId] = useState(null);
+  const [flash, setFlash] = useState(null);
+  const cardRefs = useRef({});
+  useEffect(() => {
+    if (!wanted || !history.length) return;
+    const found = history.find((r) => String(r.id) === String(wanted));
+    if (!found) return;
+    setActiveTab("all");
+    setOpenId(found.id);
+    setFlash(found.id);
+    requestAnimationFrame(() => cardRefs.current[found.id]?.scrollIntoView?.({ block: "center", behavior: "smooth" }));
+  }, [wanted, history]);
+  useEffect(() => {
+    if (flash == null) return undefined;
+    const t = setTimeout(() => setFlash(null), 4000);
+    return () => clearTimeout(t);
+  }, [flash]);
+  const opened = openId != null ? history.find((r) => r.id === openId) : null;
+  const closeDetail = () => {
+    setOpenId(null);
+    if (wanted) { const next = new URLSearchParams(params); next.delete("request"); setParams(next, { replace: true }); }
+  };
 
   const leaveTypes = useMemo(() => {
     // Balances are stored per year: show the current year's allocation when it exists,
@@ -158,10 +190,9 @@ export default function MyLeaveDashboard() {
             <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Leave History</h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Track previous requests and live status
-              {updatedAt ? ` \u00b7 updated ${formatTime12h(updatedAt)}` : ""}
-              {" "}
-              <button type="button" onClick={load} className="text-blue-600 dark:text-blue-400 font-semibold hover:underline">Refresh</button>
+              {updatedLabel ? ` \u00b7 updated ${updatedLabel}` : ""}
             </p>
+            <RefreshButton onRefresh={load} busy={historyQuery.isFetching} tone="plain" compact size={13} className="mt-2" />
           </div>
 
           {/* Filter Tabs */}
@@ -197,7 +228,14 @@ export default function MyLeaveDashboard() {
             filteredHistory.map((request, index) => (
               <div
                 key={request.id || index}
-                className="group relative bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-4 transition-all duration-200 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                ref={(el) => { if (request.id != null) cardRefs.current[request.id] = el; }}
+                role="button"
+                tabIndex={0}
+                aria-label={`Open ${formatLeaveType(request.leave_type || request.type)} request ${request.id}`}
+                onClick={() => setOpenId(request.id)}
+                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpenId(request.id); } }}
+                data-highlighted={flash === request.id ? "true" : undefined}
+                className={`group relative cursor-pointer bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 hover:shadow-md border rounded-xl p-4 transition-all duration-200 flex flex-col md:flex-row md:items-center justify-between gap-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${flash === request.id ? "border-blue-400 ring-2 ring-blue-200 dark:ring-blue-500/40" : "border-slate-200 dark:border-slate-700"}`}
               >
                 <div className="absolute left-0 top-3 bottom-3 w-1 bg-blue-600 rounded-r-full opacity-0 group-hover:opacity-100 transition-opacity"></div>
 
@@ -236,7 +274,13 @@ export default function MyLeaveDashboard() {
                         {request.status === "approved" ? "Approved" : "Rejected"}{request.reviewer_name || (request.approved_by && request.approved_by !== "-" ? request.approved_by : "") ? ` by ${request.reviewer_name || request.approved_by}` : ""} on {formatLeaveDate(request.reviewed_at)}
                       </p>
                     ) : null}
+                    {String(request.status || "").toLowerCase() === "rejected" && (
+                      <p className="mt-1 ml-auto max-w-[16rem] truncate text-[11px] font-medium text-rose-700 dark:text-rose-300" title={decisionReason(request) || undefined}>
+                        {decisionReason(request) ? `Reason: ${decisionReason(request)}` : "Open to see the details"}
+                      </p>
+                    )}
                   </div>
+                  <ChevronRight className="w-4 h-4 shrink-0 text-slate-400 group-hover:text-blue-600" aria-hidden="true" />
                 </div>
               </div>
             ))
@@ -244,6 +288,7 @@ export default function MyLeaveDashboard() {
         </div>
       </div>
 
+      <LeaveRequestDetail request={opened} onClose={closeDetail} />
       <ContactHRDialog
         isOpen={showContactHR}
         onClose={() => setShowContactHR(false)}

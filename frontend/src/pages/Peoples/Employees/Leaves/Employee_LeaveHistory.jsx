@@ -1,3 +1,5 @@
+import { useState } from "react";
+import LeaveRequestDetail, { decisionReason } from "../../../../components/employee/LeaveRequestDetail";
 import EmployeePageShell from "../../../../components/employee/EmployeePageShell";
 import { TableSkeleton } from "../../../../components/LoadingSkeletons";
 import EmployeeStatusBadge from "../../../../components/employee/EmployeeStatusBadge";
@@ -24,6 +26,9 @@ function formatLeaveDate(dateStr) {
 export default function LeaveHistory() {
   // cached and refreshed in the background (every 30 s while visible, and on focus): see useMyLeave
   const { query, records, missingUser } = useMyLeaveRequests();
+  // BUG-37: any request opens in full, with the approver's reason for a refused one
+  const [openId, setOpenId] = useState(null);
+  const opened = openId != null ? records.find((r) => r.id === openId) : null;
   const loading = !missingUser && query.isPending;
   const error = missingUser ? "User not found. Please log in again." : query.isError && !query.data ? (query.error?.message || "Failed to load leave history") : null;
 
@@ -60,7 +65,15 @@ export default function LeaveHistory() {
         ]}
         rows={records}
         renderCell={(row, col) => {
-          if (col.key === "status") return <EmployeeStatusBadge status={row.status} />;
+          if (col.key === "status") {
+            const why = String(row.status || "").toLowerCase() === "rejected" ? decisionReason(row) : "";
+            return (
+              <div className="min-w-0">
+                <EmployeeStatusBadge status={row.status} />
+                {why && <p className="mt-1 max-w-[14rem] truncate text-[11px] font-medium text-rose-700 dark:text-rose-300" title={why}>Reason: {why}</p>}
+              </div>
+            );
+          }
           if (col.key === "id") return <span className="text-xs font-semibold text-gray-400 dark:text-[#94a3b8]">{row.id || row.leaveId || "-"}</span>;
           if (col.key === "type") return (
             <span className="inline-flex items-center gap-2 text-xs font-semibold text-gray-900 dark:text-[#f1f5f9]">
@@ -75,8 +88,15 @@ export default function LeaveHistory() {
           if (col.key === "approver") return <span className="text-xs text-gray-700 dark:text-[#cbd5e1]">{approverLabel(row)}</span>;
           return row[col.key];
         }}
+        actions={(row) => (
+          <button type="button" onClick={() => setOpenId(row.id)} aria-label={`View leave request ${row.id}`}
+            className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 dark:border-slate-700 dark:text-blue-300 dark:hover:bg-slate-800">
+            View
+          </button>
+        )}
         emptyMessage="No leave history found"
       />
+      <LeaveRequestDetail request={opened} onClose={() => setOpenId(null)} />
     </EmployeePageShell>
   );
 }
