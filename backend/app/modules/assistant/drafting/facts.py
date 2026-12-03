@@ -57,10 +57,15 @@ def _stamp(row) -> str:
 
 
 def _entity(db: Session, organization_id: int, entity_id: int | None):
+    """The same rule as the document engine (preflight.resolve_entity): the employee's own entity when set, otherwise the
+    organization's default; only an active entity counts. Kept in step so a draft and its handoff agree on the employer."""
     table = Base.metadata.tables.get("employer_entities")
-    if table is None or entity_id is None:
+    if table is None:
         return None
-    return db.execute(select(table).where(table.c.id == entity_id, table.c.organization_id == organization_id)).first()
+    q = select(table).where(table.c.organization_id == organization_id, table.c.status == "active")
+    if entity_id is not None:
+        return db.execute(q.where(table.c.id == entity_id)).first()
+    return db.execute(q.order_by(table.c.is_default.desc(), table.c.id).limit(1)).first()
 
 
 def _leaving_date(db: Session, organization_id: int, employee_id: int):

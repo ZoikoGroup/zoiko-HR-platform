@@ -579,3 +579,23 @@ def test_a_stored_manifest_renders_to_the_same_bytes(type_id):
     m = content.manifest(dt_, facts={"organization_name": "X", "full_name": "Y"},
                          slots={s: f"text for {s}" for s in dt_.editable_slots}, citations={}, sources=[], locale="en")
     assert content.render(m) == content.render(json.loads(content.canonical(m)))
+
+
+def test_no_entity_on_the_record_uses_the_organizations_default_like_the_document_engine(world):
+    """The engine resolves an unset employing entity to the organization's default; drafting must agree, or a person the
+    engine can issue documents for would be blocked here (and the two could name different employers)."""
+    from app.modules.assistant.drafting import facts
+    db, p = world
+    e = p["nowhere"]
+    e.work_country = "IN"
+    db.commit()
+    ent = db.query(EmployerEntity).filter(EmployerEntity.organization_id == 1).one()
+    assert facts.resolve_jurisdiction(db, 1, e)["entity_id"] == ent.id
+    ent.status = "inactive"                                  # an inactive entity is never used, by default or by id
+    db.commit()
+    with pytest.raises(facts.FactsBlocked):
+        facts.resolve_jurisdiction(db, 1, e)
+    e.employing_entity_id = ent.id
+    db.commit()
+    with pytest.raises(facts.FactsBlocked):
+        facts.resolve_jurisdiction(db, 1, e)
