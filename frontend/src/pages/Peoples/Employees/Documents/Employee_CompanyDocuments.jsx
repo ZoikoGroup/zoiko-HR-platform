@@ -10,6 +10,7 @@ import IssuedDocumentsSection from "../../../../components/documents/IssuedDocum
 import { useDocumentFile } from "../../../../hooks/useDocumentFile";
 import { acknowledgeCompanyDocument, getMyCompanyDocuments } from "../../../../service/documentsService";
 import { formatDate } from "../../../../utils/dateTime";
+import RefreshButton from "../../../../components/RefreshButton";
 
 // Company document categories (seeded keys) → icon and tint. Categories an organization adds get the neutral style.
 const CATEGORY_STYLES = {
@@ -109,10 +110,7 @@ export default function CompanyDocuments() {
                 className="w-52 rounded-lg border border-doc-border bg-doc-surface py-2 pl-8 pr-3 text-sm text-doc-ink focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-doc-primary dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#e2e8f0]" />
             </div>
           </div>
-          <button type="button" onClick={refreshAll} disabled={pageLoading}
-            className="flex items-center gap-1.5 self-start rounded-lg border border-doc-border bg-doc-surface px-4 py-2 text-sm font-medium text-doc-ink-soft hover:bg-doc-surface-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-doc-primary sm:self-center dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8]">
-            <RefreshCw size={14} aria-hidden="true" /> Refresh
-          </button>
+          <RefreshButton onRefresh={refreshAll} busy={pageLoading} tone="plain" size={14} className="self-start py-2 sm:self-center" />
         </div>
 
         <DocumentErrorState message={error || fileError} />

@@ -1,9 +1,10 @@
 // ESS "Documents to action" (docs/new_docs/ZHR-DOCS-ARCH-001 §17 D1): every document waiting for me — signatures,
 // read-confirmations, uploads HR asked for, reviews and assessments — with due dates, filtered by chip.
 import { useMemo, useState } from "react";
-import { CheckCircle2, Loader2, RefreshCw } from "lucide-react";
+import { CheckCircle2, Loader2 } from "lucide-react";
 import { EmployeeDocumentsLayout } from "../../../../modules/zoiko-hr/documents/ui";
 import { DocumentActionsList, useDocumentActions } from "../../../../components/documents/DocumentActionsWidget";
+import RefreshButton from "../../../../components/RefreshButton";
 
 const CHIPS = [["all", "All"], ["sign", "Sign"], ["acknowledge", "Acknowledge"], ["upload", "Upload"]];
 const chipOf = (item) => (["sign", "acknowledge", "upload"].includes(item.action) ? item.action : "other");
@@ -22,10 +23,7 @@ export default function EmployeeDocumentsToAction() {
   return (
     <EmployeeDocumentsLayout title="Documents to action" subtitle="Signatures, read-confirmations, uploads and reviews that are waiting for you."
       actions={(
-        <button type="button" onClick={() => setReloadKey((k) => k + 1)} disabled={loading}
-          className="flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-medium text-white hover:bg-white/15 disabled:opacity-60">
-          <RefreshCw size={16} aria-hidden="true" /> Refresh
-        </button>
+        <RefreshButton onRefresh={() => setReloadKey((k) => k + 1)} busy={loading} />
       )}>
       <div className="space-y-4">
         <div role="tablist" aria-label="Filter by action" className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1">

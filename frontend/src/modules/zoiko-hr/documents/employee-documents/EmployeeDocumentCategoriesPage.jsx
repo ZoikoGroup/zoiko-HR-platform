@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { BellRing, ChevronDown, ChevronUp, Download, FolderOpen, Loader2 } from "lucide-react";
+import { Link, useParams } from "react-router-dom";
+import { BellRing, ChevronDown, ChevronRight, ChevronUp, Download, FolderOpen, Loader2 } from "lucide-react";
 import { OrganizationDocumentsLayout } from "../ui";
 import SectionState from "../components/SectionState";
 import StatusChip from "../components/StatusChip";
@@ -29,7 +29,6 @@ export default function EmployeeDocumentCategoriesPage() {
   const [notice, setNotice] = useState(null);
   const [zipping, setZipping] = useState(false);
   const [showAll, setShowAll] = useState(false);       // BUG-21: empty optional categories stay folded away
-  const navigate = useNavigate();
   const name = query.data?.employee?.name || "Employee";
 
   const zip = async () => {
@@ -103,23 +102,29 @@ export default function EmployeeDocumentCategoriesPage() {
                     {list.length > 0 && (
               <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {list.map((c) => (
-                  <li key={c.id} onClick={() => navigate(`/zoiko-hr/documents/employees/${employeeId}/${c.id}`)} title={`Open ${c.name}`}
-                    className="flex cursor-pointer flex-col gap-3 rounded-2xl border border-gray-200/80 bg-white p-4 shadow-sm transition hover:border-blue-300 hover:shadow-md dark:border-[#334155] dark:bg-[#1e293b]">
+                  // BUG-22: the whole card opens the container. The title's link stretches over the card (keyboard, middle-click
+                  // and "open in new tab" all work); the reminder button sits above it.
+                  <li key={c.id} title={`Open ${c.name}`}
+                    className="group relative flex cursor-pointer flex-col gap-3 rounded-2xl border border-gray-200/80 bg-white p-4 shadow-sm transition duration-200 focus-within:ring-2 focus-within:ring-blue-400 hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md dark:border-[#334155] dark:bg-[#1e293b] dark:hover:border-blue-500/60">
                     <div className="flex items-start gap-3">
-                      <span className="rounded-xl bg-blue-50 p-2 text-blue-700"><FolderOpen size={18} aria-hidden="true" /></span>
+                      <span className="rounded-xl bg-blue-50 p-2 text-blue-700 transition group-hover:bg-blue-600 group-hover:text-white"><FolderOpen size={18} aria-hidden="true" /></span>
                       <div className="min-w-0 flex-1">
-                        <Link to={`/zoiko-hr/documents/employees/${employeeId}/${c.id}`} onClick={(ev) => ev.stopPropagation()} className="font-semibold text-slate-900 hover:text-blue-700 hover:underline dark:text-[#f1f5f9]">{c.name}</Link>
+                        <Link to={`/zoiko-hr/documents/employees/${employeeId}/${c.id}`}
+                          className="font-semibold text-slate-900 outline-none after:absolute after:inset-0 after:rounded-2xl after:content-[''] group-hover:text-blue-700 dark:text-[#f1f5f9]">{c.name}</Link>
                         <p className="text-xs text-slate-500">{c.file_count} file{c.file_count === 1 ? "" : "s"} · {c.is_required ? "Required" : "Optional"}
                           {c.uploader !== "employee" && " · Issued by HR"}</p>
                       </div>
                       <StatusChip status={c.status} />
                     </div>
+                    <span aria-hidden="true" className="pointer-events-none -mt-1 inline-flex items-center gap-1 self-end text-xs font-semibold text-blue-700 opacity-0 transition group-hover:opacity-100 dark:text-blue-300">
+                      Open <ChevronRight size={14} />
+                    </span>
                     {c.is_required && c.can_upload && c.status === "not_uploaded" && data.employee.is_active && c.reminded_at && (
                       <p className="text-xs text-slate-500">Reminded {formatDateTime(c.reminded_at)}. The next reminder about this document can go 24 hours later.</p>
                     )}
                     {c.is_required && c.can_upload && c.status === "not_uploaded" && data.employee.is_active && !c.reminded_at && (
                       <button type="button" onClick={(ev) => { ev.stopPropagation(); setDialog({ categoryIds: [c.id], what: `They will be asked to upload their ${c.name}.` }); }}
-                        className="inline-flex items-center gap-1.5 self-start text-xs font-semibold text-blue-700 hover:underline">
+                        className="relative z-10 inline-flex items-center gap-1.5 self-start text-xs font-semibold text-blue-700 hover:underline">
                         <BellRing size={14} aria-hidden="true" /> Send reminder
                       </button>
                     )}

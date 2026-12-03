@@ -23,14 +23,17 @@ export default function ApprovalRow({ item, selectable, selected, active, onSele
   const late = pending && item.waiting_days > WAITING_DAYS_RED;
   const blocked = pending && !item.can_decide;
   return (
-    <li className={`flex flex-col gap-3 rounded-2xl border bg-white p-4 shadow-sm sm:flex-row sm:items-center dark:bg-[#1e293b] ${active ? "border-blue-400 ring-2 ring-blue-100" : "border-gray-200/80 dark:border-[#334155]"}`}>
+    // BUG-24: the card lays itself out by its OWN width (a container query), not the screen's: beside the preview panel the
+    // list column is narrow, so the details stack above the buttons and nothing is cut off or spills out of the card.
+    <li className={`@container min-w-0 rounded-2xl border bg-white p-4 shadow-sm dark:bg-[#1e293b] ${active ? "border-blue-400 ring-2 ring-blue-100" : "border-gray-200/80 dark:border-[#334155]"}`}>
+    <div className="flex min-w-0 flex-col gap-3 @[640px]:flex-row @[640px]:items-center">
       {selectable && (
         <input type="checkbox" checked={Boolean(selected)} disabled={!item.can_decide} onChange={(e) => onSelect?.(e.target.checked)}
-          aria-label={`Select ${item.title}`} className="h-4 w-4 rounded border-slate-300" />
+          aria-label={`Select ${item.title}`} className="h-4 w-4 shrink-0 self-start rounded border-slate-300 @[640px]:self-center" />
       )}
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <p className="truncate font-semibold text-slate-900 dark:text-[#f1f5f9]">{item.title}</p>
+          <p className="line-clamp-2 min-w-0 break-words font-semibold text-slate-900 dark:text-[#f1f5f9]" title={item.title}>{item.title}</p>
           <StatusChip status={item.status} />
           {item.category_name && <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{item.category_name}</span>}
           <span className="rounded bg-slate-50 px-2 py-0.5 text-[11px] uppercase tracking-wide text-slate-500">{item.scope === "company" ? "Company" : "Employee"}</span>
@@ -63,29 +66,30 @@ export default function ApprovalRow({ item, selectable, selected, active, onSele
           {item.rejection_reason && !pending && <span className="text-xs text-rose-700">Reason: {item.rejection_reason}</span>}
         </div>
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 @[640px]:shrink-0 @[640px]:justify-end">
         <button type="button" onClick={onPreview} aria-label={`Preview ${item.title}`}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-sm font-semibold text-blue-700 hover:bg-blue-100">
+          className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-sm font-semibold text-blue-700 hover:bg-blue-100">
           <Eye size={16} aria-hidden="true" /> Preview
         </button>
         {pending && (
           <>
             <button type="button" onClick={onReject} disabled={blocked} title={blocked ? WHY[item.cannot_decide_reason] : undefined}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-sm font-semibold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50">
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-sm font-semibold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50">
               <ThumbsDown size={16} aria-hidden="true" /> Reject
             </button>
             <button type="button" onClick={onReupload} disabled={blocked} title={blocked ? WHY[item.cannot_decide_reason] : undefined}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
               <RotateCcw size={16} aria-hidden="true" /> Re-upload
             </button>
             <button type="button" onClick={onApprove} disabled={blocked} title={blocked ? WHY[item.cannot_decide_reason] : undefined}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-semibold text-emerald-700 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50">
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-semibold text-emerald-700 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50">
               <ThumbsUp size={16} aria-hidden="true" /> Approve
             </button>
           </>
         )}
       </div>
-      {blocked && <p className="text-xs text-slate-500 sm:hidden">{WHY[item.cannot_decide_reason]}</p>}
+    </div>
+      {blocked && <p className="mt-2 text-xs text-slate-500 @[640px]:hidden">{WHY[item.cannot_decide_reason]}</p>}
     </li>
   );
 }

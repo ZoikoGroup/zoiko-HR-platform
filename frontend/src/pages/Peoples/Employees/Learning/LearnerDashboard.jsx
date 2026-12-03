@@ -26,10 +26,15 @@ export default function LearnerDashboard({ courses, programs, assessmentsByCours
   return (
     <div className="space-y-7">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard label="Courses" value={summary.total} sub={department ? `For ${department}` : "Available to you"} accentColor="text-blue-600 dark:text-blue-400" />
-        <StatCard label="Completed" value={summary.completed} sub="Courses finished" accentColor="text-emerald-600 dark:text-emerald-400" />
-        <StatCard label="In Progress" value={summary.inProgress} sub="Underway" accentColor="text-amber-600 dark:text-amber-400" />
-        <StatCard label="Badges Earned" value={summary.badges} sub="Quizzes passed" accentColor="text-violet-600 dark:text-violet-400" />
+        {/* BUG-26: each card opens what it counts */}
+        <StatCard label="Courses" value={summary.total} sub={department ? `For ${department}` : "Available to you"} accentColor="text-blue-600 dark:text-blue-400"
+          onClick={() => onOpenTab("courses")} ariaLabel="Open all courses" />
+        <StatCard label="Completed" value={summary.completed} sub="Courses finished" accentColor="text-emerald-600 dark:text-emerald-400"
+          onClick={() => onOpenTab("courses", "completed")} ariaLabel="Open completed courses" />
+        <StatCard label="In Progress" value={summary.inProgress} sub="Underway" accentColor="text-amber-600 dark:text-amber-400"
+          onClick={() => onOpenTab("courses", "in_progress")} ariaLabel="Open courses in progress" />
+        <StatCard label="Badges Earned" value={summary.badges} sub="Quizzes passed" accentColor="text-violet-600 dark:text-violet-400"
+          onClick={() => onOpenTab("assessments")} ariaLabel="Open assessments" />
       </div>
 
       {nextQuiz && (

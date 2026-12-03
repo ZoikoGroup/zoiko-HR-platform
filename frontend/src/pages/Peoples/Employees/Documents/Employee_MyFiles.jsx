@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, Eye, FileText, Loader2, RefreshCw, Trash2, UploadCloud } from "lucide-react";
+import { ChevronDown, ChevronRight, Eye, FileText, Loader2, Trash2, UploadCloud } from "lucide-react";
 import { EmployeeDocumentsLayout } from "../../../../modules/zoiko-hr/documents/ui";
 import SectionState from "../../../../modules/zoiko-hr/documents/components/SectionState";
 import StatusChip from "../../../../modules/zoiko-hr/documents/components/StatusChip";
@@ -8,6 +8,7 @@ import FilePreviewDrawer from "../../../../modules/zoiko-hr/documents/components
 import { useMyCategories, useUploadMyDocument, useWithdrawMyDocument } from "../../../../modules/zoiko-hr/documents/hooks/useMyDocuments";
 import { DocumentStatus } from "../../../../modules/zoiko-hr/documents/types";
 import { formatDate } from "../../../../utils/dateTime";
+import RefreshButton from "../../../../components/RefreshButton";
 
 const NEEDS_NEW_COPY = new Set([DocumentStatus.REJECTED, DocumentStatus.REUPLOAD_REQUESTED, DocumentStatus.EXPIRED]);
 
@@ -63,10 +64,7 @@ export default function MyFiles() {
       title="My Files"
       subtitle="Upload your documents for HR to review. Required documents are marked."
       actions={(
-        <button type="button" onClick={() => query.refetch()} disabled={query.isFetching}
-          className="flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-medium text-white hover:bg-white/15 disabled:opacity-60">
-          <RefreshCw size={16} className={query.isFetching ? "animate-spin" : ""} aria-hidden="true" /> Refresh
-        </button>
+        <RefreshButton onRefresh={() => query.refetch()} busy={query.isFetching} />
       )}
     >
       <div className="mx-auto max-w-4xl space-y-4">
