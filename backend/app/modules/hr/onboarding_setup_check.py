@@ -165,7 +165,7 @@ def test_preview_pdf(db, organization_id: int, category: str, engagement: Option
             raise HTTPException(404, "This document is not in the package for the chosen profiles.")
         ctx = P.render_context(db, hire, category, final=False, fresh=True)
         ctx.draft = True                                   # always watermarked: a sample, never a real document
-        return R.render_pdf(category, ctx)
+        return P.document_pdf(db, category, ctx)
 
 
 # ── setup score ──────────────────────────────────────────────────────────────────────────────────────────────────────

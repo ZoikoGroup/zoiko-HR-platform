@@ -259,3 +259,38 @@ def test_admins_cannot_replace_an_employees_file(api):
     api.as_("admin")
     r = api.post(f"/hr/documents/{body['id']}/versions", files={"file": ("p2.pdf", _pdf(), "application/pdf")})
     assert r.status_code == 403
+
+
+def test_rows_say_who_is_a_manager_and_who_is_an_employee(api):
+    """BUG-3: the Role column tells managers, HR and admins apart from employees; someone with direct reports is a Manager."""
+    api.people["emp2"].reporting_manager_id = api.people["emp"].id
+    api.db.commit()
+    api.as_("hr")
+    rows = {r["name"]: r for r in api.get("/hr/documents/employees").json()["items"]}
+    assert (rows["Mgr User"]["role"], rows["Mgr User"]["role_label"]) == ("manager", "Manager")
+    assert (rows["Hr User"]["role"], rows["Hr User"]["role_label"]) == ("hr_admin", "HR Admin")
+    assert (rows["Emp2 User"]["role"], rows["Emp2 User"]["role_label"]) == ("employee", "Employee")
+    assert rows["Emp User"]["role_label"] == "Manager"                       # an employee others report to
+    detail = api.get(f"/hr/documents/employees/{api.people['emp'].id}").json()
+    assert detail["employee"]["role_label"] == "Manager"
+    filtered = api.get("/hr/documents/employees", params={"status": "pending"}).json()["items"]
+    assert all("role_label" in r for r in filtered)
+
+
+def test_dashboard_cards_match_the_lists_they_open_and_owners_are_all_listed(api):
+    """BUG-6/7: each dashboard card counts what the Approval Workflow shows for that status; the owner breakdown lists
+    Employees, Managers, HR & Admins and Company every time, 0 included."""
+    _approve(api, _upload(api, key="identity_proof", who="emp").json())
+    _upload(api, key="address_proof", who="emp")
+    _upload(api, key="education", who="mgr")
+    api.as_("hr")
+    stats = api.get("/hr/documents/dashboard/stats").json()
+    cards = stats["cards"]
+    listed = lambda **p: api.get("/hr/documents/approvals", params=p).json()["total"]   # noqa: E731
+    assert cards["total"] == listed(tab="all") == 3
+    assert cards["pending_review"] == listed(tab="pending") == 2
+    assert cards["approved"] == listed(tab="all", status="approved") == 1
+    assert cards["rejected"] == listed(tab="all", status="rejected") == 0
+    assert cards["completion_rate"] == 33
+    owners = {o["key"]: o["count"] for o in stats["by_owner"]}
+    assert owners == {"employee": 2, "manager": 1, "hr_admin": 0, "company": 0}

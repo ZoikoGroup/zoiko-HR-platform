@@ -45,5 +45,36 @@ function useCategoryChange(fn) {
   } });
 }
 export const useCreateEmployeeCategory = () => useCategoryChange(createEmployeeCategory);
-export const useUpdateEmployeeCategory = () => useCategoryChange(({ id, data }) => updateEmployeeCategory(id, data));
+/**
+ * A settings change shows at once (BUG-14): the row in the cached list is updated before the request goes out, put back
+ * if the server refuses, and replaced by the server's copy when it answers. The list is re-read only once the last of
+ * several quick changes has finished, so an older answer never flips a newer tick back.
+ */
+const CATEGORY_UPDATE = ["documents", "employee-category-update"];
+export function useUpdateEmployeeCategory() {
+  const qc = useQueryClient();
+  const listKey = keys.documents.employeeCategories();
+  const patchRow = (id, change) => qc.setQueryData(listKey, (old) => (old?.items
+    ? { ...old, items: old.items.map((c) => (c.id === id ? { ...c, ...change } : c)) } : old));
+  return useMutation({
+    mutationKey: CATEGORY_UPDATE,
+    mutationFn: ({ id, data }) => updateEmployeeCategory(id, data),
+    onMutate: async ({ id, data }) => {
+      await qc.cancelQueries({ queryKey: listKey });
+      const row = qc.getQueryData(listKey)?.items?.find((c) => c.id === id);
+      const before = row ? Object.fromEntries(Object.keys(data).map((k) => [k, row[k]])) : null;
+      patchRow(id, data);
+      return { before };
+    },
+    onError: (_e, { id }, ctx) => { if (ctx?.before) patchRow(id, ctx.before); },
+    onSuccess: (saved, { id, data }) => {
+      if (saved && typeof saved === "object") patchRow(id, Object.fromEntries(Object.keys(data).map((k) => [k, saved[k] ?? data[k]])));
+    },
+    onSettled: () => {
+      if (qc.isMutating({ mutationKey: CATEGORY_UPDATE }) <= 1) qc.invalidateQueries({ queryKey: listKey });
+      qc.invalidateQueries({ queryKey: keys.documents.employees.all });
+      qc.invalidateQueries({ queryKey: keys.documents.me.all });
+    },
+  });
+}
 export const useDeleteEmployeeCategory = () => useCategoryChange(deleteEmployeeCategory);

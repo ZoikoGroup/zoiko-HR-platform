@@ -196,7 +196,7 @@ export default function UploadStep({ session, onSession, locked }) {
 
   const dropHelp = wordOnly ? "Word documents (.docx). An old .doc file? Open it in Word and use Save As › Word Document."
     : `${kinds.map((k) => KIND_NAME[k]).join(", ")} files.${kinds.includes("pdf") && kinds.includes("docx")
-      ? " A PDF template becomes plain paragraphs and headings; upload the Word file to keep lists, tables and bold text." : ""}`;
+      ? " Your template's own design is kept exactly (letterhead, logo, fonts, background): each new hire's document is your file with only their details filled in." : ""}`;
   return (
     <div className="space-y-4">
       <p className="text-sm text-gray-600">

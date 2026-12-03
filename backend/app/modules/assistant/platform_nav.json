@@ -88,7 +88,7 @@
    "roles": [
     "hr_admin"
    ],
-   "about": "Document readiness, review activity and expiry tracking across your organization. · Upload a document to see it here. · Could not load document stats. Check your connection. · Documents to Action · Awaiting My Signature · Documents to action"
+   "about": "Document readiness, review activity and expiry tracking across your organization. · Upload a document to see it here. · Documents by owner · Could not load document stats. Check your connection. · Open the list · Documents to Action · Awaiting My Signature · Documents to action · File missing on the server · Upload it again · This record has no content. · Add all shown · Needs legal review · Could not load employees."
   },
   {
    "section": "PRODUCTS",
@@ -116,7 +116,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Document readiness, review activity and expiry tracking across your organization. · Upload a document to see it here. · Could not load document stats. Check your connection. · Documents to Action · Awaiting My Signature · Documents to action"
+   "about": "Document readiness, review activity and expiry tracking across your organization. · Upload a document to see it here. · Documents by owner · Could not load document stats. Check your connection. · Open the list · Documents to Action · Awaiting My Signature · Documents to action · File missing on the server · Upload it again · This record has no content. · Add all shown · Needs legal review · Could not load employees."
   },
   {
    "section": "PRODUCTS",
@@ -130,7 +130,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Documents to Action · Awaiting My Signature · Documents to action · You don't have access to this · Ask your organization admin if you think you should. · Send on (optional) · Send now instead · The reminder could not be sent. · They will be asked to upload every required document that is missing or needs a new copy. · Sent at this time, in your time zone. · Leave empty to send it now."
+   "about": "Choose which document categories employees upload, which are required, and which need an expiry date · Joined on or after · Joined on or before · Documents to Action · Awaiting My Signature · Documents to action · You don't have access to this · Ask your organization admin if you think you should. · Send on (optional) · Send now instead · The reminder could not be sent. · They will be asked to upload every required document that is missing or needs a new copy. · Sent at this time, in your time zone. · Leave empty to send it now."
   },
   {
    "section": "PRODUCTS",
@@ -653,7 +653,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "How to reach the new hire. The pre-onboarding link and login details go to this email. · The position they are joining, the team and who they report to. · Where the record starts and whether onboarding kicks off right away. · Internal notes for HR. The new hire does not see them. · Pre-onboarding link sent · Pre-onboarding link not sent yet · Joining date not set · Profile details entered by the new hire · Send the pre-onboarding portal link · Accepted-offer candidates and their onboarding progress. Switch to All Onboarding to view other records. · Start onboarding now · Applies Settings: checklists, document requests and emails the pre-onboarding link. · Email bounced – check the address"
+   "about": "How to reach the new hire. The pre-onboarding link and login details go to this email. · The position they are joining, the team and who they report to. · Where the record starts and whether onboarding kicks off right away. · Internal notes for HR. The new hire does not see them. · Pre-onboarding link sent · Pre-onboarding link not sent yet · Joining date not set · Profile details entered by the new hire · Send the pre-onboarding portal link · Add new employees and follow their onboarding: candidates who accept an offer appear here automatically. Switch to All Onboarding to view other records. · Start onboarding now"
   },
   {
    "section": "PRODUCTS",

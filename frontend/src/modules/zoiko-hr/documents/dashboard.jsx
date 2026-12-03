@@ -1,11 +1,14 @@
 import { useState, useEffect } from "react";
 import {
   FileText, Clock, AlertTriangle, CheckCircle, XCircle, TrendingUp,
-  RefreshCw, CalendarClock, Users, Ban, Settings2
+  RefreshCw, CalendarClock, Users, Ban, Settings2, FolderCog
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import { OrganizationDocumentsLayout } from "./ui";
+import FilePreviewDrawer from "./components/FilePreviewDrawer";
+import ActionMenu from "./components/ActionMenu";
+import { fmtDateTime, toDate } from "./generated/docUi";
 import { getDocuments, getDocumentDashboardStats } from "../../../service/hrService";
 import { formatDate } from "../../../utils/dateTime";
 
@@ -43,6 +46,19 @@ const fmtDate = (iso) => {
   return formatDate(iso);
 };
 
+const APPROVALS = "/zoiko-hr/documents/approvals";
+// Where each card / row opens: the Approval Workflow lists every document and filters by status in the URL.
+const approvalsLink = (patch) => `${APPROVALS}?${new URLSearchParams(patch).toString()}`;
+
+// BUG-9: say what the number means instead of a bare "0d".
+const expiryLabel = (days) => {
+  if (days == null) return "No expiry date";
+  if (days < 0) return `Expired ${-days} day${days === -1 ? "" : "s"} ago`;
+  if (days === 0) return "Expires today";
+  if (days === 1) return "Expires tomorrow";
+  return `Expires in ${days} days`;
+};
+
 const PIE_COLORS = { pending: "#f59e0b", approved: "#10b981", rejected: "#f43f5e", expired: "#94a3b8" };
 
 export default function DocumentsDashboard() {
@@ -50,6 +66,9 @@ export default function DocumentsDashboard() {
   const [stats, setStats]     = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState(null);
+  const [notice, setNotice]   = useState(null);
+  const [previewing, setPreviewing] = useState(null);   // { id, title } of the document open in the preview drawer
+  const navigate = useNavigate();
 
   const load = () => {
     setLoading(true);
@@ -64,12 +83,15 @@ export default function DocumentsDashboard() {
 
   useEffect(() => { load(); }, []);
 
-  const total    = docs.length;
-  const pending  = docs.filter(d => d.status === "pending").length;
-  const approved = docs.filter(d => d.status === "approved").length;
-  const rejected = docs.filter(d => d.status === "rejected").length;
-  const expired  = docs.filter(d => d.status === "expired").length;
-  const rate     = total ? Math.round((approved / total) * 100) : 0;
+  // Card numbers come from the server and count exactly what the Approval Workflow list shows for that status,
+  // so a card and the list it opens always agree (BUG-7). Older servers without `cards` fall back to the document list.
+  const c        = stats?.cards;
+  const total    = c ? c.total          : docs.length;
+  const pending  = c ? c.pending_review : docs.filter(d => d.status === "pending").length;
+  const approved = c ? c.approved       : docs.filter(d => d.status === "approved").length;
+  const rejected = c ? c.rejected       : docs.filter(d => d.status === "rejected").length;
+  const expired  = c ? c.expired        : docs.filter(d => d.status === "expired").length;
+  const rate     = c ? c.completion_rate : (total ? Math.round((approved / total) * 100) : 0);
 
   const pieData = [
     { name: "Pending",  value: pending,  color: PIE_COLORS.pending  },
@@ -78,25 +100,28 @@ export default function DocumentsDashboard() {
     { name: "Expired",  value: expired,  color: PIE_COLORS.expired  },
   ].filter(d => d.value > 0);
 
-  const catCounts = docs.reduce((acc, d) => {
-    const c = d.category || "other"; acc[c] = (acc[c] || 0) + 1; return acc;
-  }, {});
-  const categories = Object.entries(catCounts).sort((a, b) => b[1] - a[1]);
+  // "Documents by owner" (BUG-6): every group listed, 0 included, so the breakdown reads clearly.
+  const owners     = stats?.by_owner || [];
+  const ownerTotal = owners.reduce((n, o) => n + o.count, 0);
+  const OWNER_LINKS = { company: "/zoiko-hr/documents/company-documents" };
+  const OWNER_BARS  = { employee: "bg-emerald-500", manager: "bg-indigo-500", hr_admin: "bg-fuchsia-500", company: "bg-blue-500", unassigned: "bg-slate-400" };
 
+  // Newest first (BUG-8): by the full timestamp (stored as UTC), the higher id breaking a same-second tie.
+  const addedAt = (d) => toDate(d.created_at)?.getTime() || 0;
   const recent = [...docs]
-    .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0))
+    .sort((a, b) => (addedAt(b) - addedAt(a)) || ((b.id || 0) - (a.id || 0)))
     .slice(0, 6);
 
   const expiring = stats?.expiring_soon || [];
 
   const statCards = [
-    { label: "Total Documents", value: total,    Icon: FileText,      bg: "bg-blue-50",  text: "text-blue-600",  border: "border-l-4 border-blue-500"  },
-    { label: "Pending Review",  value: pending,  Icon: Clock,         bg: "bg-amber-50",   text: "text-amber-600",   border: "border-l-4 border-amber-500"   },
-    { label: "Approved",        value: approved, Icon: CheckCircle,   bg: "bg-emerald-50", text: "text-emerald-600", border: "border-l-4 border-emerald-500" },
-    { label: "Rejected",        value: rejected, Icon: XCircle,       bg: "bg-rose-50",    text: "text-rose-600",    border: "border-l-4 border-rose-500"    },
-    { label: "Expired",         value: expired,  Icon: Ban,           bg: "bg-slate-100",  text: "text-slate-500",   border: "border-l-4 border-slate-400"   },
+    { label: "Total Documents", value: total, count: total, to: approvalsLink({ tab: "all" }), empty: "No documents have been added yet.",    Icon: FileText,      bg: "bg-blue-50",  text: "text-blue-600",  border: "border-l-4 border-blue-500"  },
+    { label: "Pending Review",  value: pending, count: pending, to: approvalsLink({ tab: "pending" }), empty: "No documents are waiting for review.",  Icon: Clock,         bg: "bg-amber-50",   text: "text-amber-600",   border: "border-l-4 border-amber-500"   },
+    { label: "Approved",        value: approved, count: approved, to: approvalsLink({ tab: "all", status: "approved" }), empty: "No documents have been approved yet.", Icon: CheckCircle,   bg: "bg-emerald-50", text: "text-emerald-600", border: "border-l-4 border-emerald-500" },
+    { label: "Rejected",        value: rejected, count: rejected, to: approvalsLink({ tab: "all", status: "rejected" }), empty: "No documents have been rejected.", Icon: XCircle,       bg: "bg-rose-50",    text: "text-rose-600",    border: "border-l-4 border-rose-500"    },
+    { label: "Expired",         value: expired, count: expired, to: approvalsLink({ tab: "all", status: "expired" }), empty: "No documents have expired.",  Icon: Ban,           bg: "bg-slate-100",  text: "text-slate-500",   border: "border-l-4 border-slate-400"   },
     { label: "Completion Rate",
-      value: `${rate}%`,
+      value: `${rate}%`, count: total, to: "/zoiko-hr/documents/employees", empty: "No documents yet, so there is no completion rate to show.",
       Icon: TrendingUp, bg: "bg-blue-50", text: "text-blue-600", border: "border-l-4 border-blue-500" },
   ];
 
@@ -106,12 +131,16 @@ export default function DocumentsDashboard() {
       subtitle="Document readiness, review activity and expiry tracking across your organization."
       actions={
         <>
-          <Link to="/zoiko-hr/documents/settings/automation" className="flex items-center gap-2 rounded-xl bg-white/10 px-3 py-2 text-sm font-semibold text-white ring-1 ring-white/20 transition-colors hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300">
-            <Settings2 className="h-4 w-4" aria-hidden="true" /> Automation
-          </Link>
           <button onClick={load} className="flex items-center gap-2 rounded-xl bg-white/10 px-3 py-2 text-sm font-semibold text-white ring-1 ring-white/20 transition-colors hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300">
             <RefreshCw className="h-4 w-4" /> Refresh
           </button>
+          {/* BUG-5: Automation is a setting, not a dashboard action: it lives in the "⋯" menu, out of the way. */}
+          <ActionMenu label="More actions"
+            buttonClassName="flex items-center rounded-xl bg-white/10 p-2 text-white ring-1 ring-white/20 transition-colors hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
+            items={[
+              { label: "Automation settings", icon: Settings2, onSelect: () => navigate("/zoiko-hr/documents/settings/automation") },
+              { label: "Manage categories", icon: FolderCog, onSelect: () => navigate("/zoiko-hr/documents/settings/categories") },
+            ]} />
         </>
       }
     >
@@ -131,13 +160,22 @@ export default function DocumentsDashboard() {
             {/* KPI Cards */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
               {statCards.map(s => (
-                <div key={s.label} className={`bg-white rounded-xl border border-gray-100 shadow-sm p-4 hover:shadow-md transition-shadow ${s.border}`}>
+                <button key={s.label} type="button"
+                  onClick={() => { if (s.count > 0) navigate(s.to); else setNotice(s.empty); }}
+                  aria-label={`${s.label}: ${s.value}. ${s.count > 0 ? "Open the list" : s.empty}`}
+                  className={`text-left cursor-pointer bg-white rounded-xl border border-gray-100 shadow-sm p-4 hover:shadow-md hover:-translate-y-0.5 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${s.border}`}>
                   <div className={`p-2 rounded-lg ${s.bg} w-fit mb-3`}><s.Icon className={`w-4 h-4 ${s.text}`} /></div>
                   <p className="text-2xl font-bold text-slate-900">{s.value}</p>
                   <p className="text-xs text-slate-400 mt-0.5 font-medium">{s.label}</p>
-                </div>
+                </button>
               ))}
             </div>
+            {notice && (
+              <div role="status" className="flex items-center justify-between gap-3 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-800">
+                <span>{notice}</span>
+                <button type="button" onClick={() => setNotice(null)} className="text-xs font-semibold text-blue-700 hover:underline">Dismiss</button>
+              </div>
+            )}
 
             {/* Expiring Soon Alert */}
             {expiring.length > 0 && (
@@ -148,7 +186,8 @@ export default function DocumentsDashboard() {
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {expiring.map(e => (
-                    <div key={e.id} className="bg-white rounded-xl border border-rose-100 p-4 flex items-center justify-between shadow-sm">
+                    <button key={e.id} type="button" onClick={() => setPreviewing(e)} aria-label={`Open ${e.title}`}
+                      className="text-left cursor-pointer bg-white rounded-xl border border-rose-100 p-4 flex items-center justify-between shadow-sm hover:shadow-md hover:border-rose-300 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300">
                       <div>
                         <p className="text-sm font-semibold text-slate-800">{e.title}</p>
                         <p className="text-xs text-slate-500 mt-0.5">
@@ -156,10 +195,11 @@ export default function DocumentsDashboard() {
                           Expires {fmtDate(e.expiry_date)}
                         </p>
                       </div>
-                      <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${e.days_remaining <= 7 ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-700"}`}>
-                        {e.days_remaining}d
+                      <span title={`${expiryLabel(e.days_remaining)} (${fmtDate(e.expiry_date)}). Click to open the document.`}
+                        className={`ml-3 shrink-0 whitespace-nowrap text-xs font-bold px-2.5 py-1 rounded-full ${e.days_remaining <= 7 ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-700"}`}>
+                        {expiryLabel(e.days_remaining)}
                       </span>
-                    </div>
+                    </button>
                   ))}
                 </div>
               </div>
@@ -170,7 +210,7 @@ export default function DocumentsDashboard() {
               <div className="lg:col-span-2 bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
                 <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
                   <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wide">Recently Added</h3>
-                  <span className="text-xs text-slate-400">{recent.length} shown</span>
+                  <Link to={approvalsLink({ tab: "all" })} className="text-xs font-semibold text-blue-600 hover:underline">{recent.length} shown · View all</Link>
                 </div>
                 {recent.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-16 text-center px-4">
@@ -190,11 +230,15 @@ export default function DocumentsDashboard() {
                     </thead>
                     <tbody className="divide-y divide-gray-100">
                       {recent.map(d => (
-                        <tr key={d.id} className="hover:bg-gray-50/60 transition-colors">
-                          <td className="px-6 py-3 font-medium text-slate-800 truncate max-w-[160px]">{d.title}</td>
+                        <tr key={d.id} onClick={() => setPreviewing(d)} title={`Open ${d.title}`}
+                          className="cursor-pointer hover:bg-blue-50/60 transition-colors">
+                          <td className="px-6 py-3 font-medium text-slate-800 truncate max-w-[160px]">
+                            <button type="button" onClick={(ev) => { ev.stopPropagation(); setPreviewing(d); }}
+                              className="max-w-full truncate text-left hover:text-blue-700 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 rounded">{d.title}</button>
+                          </td>
                           <td className="px-6 py-3"><CategoryPill category={d.category} /></td>
                           <td className="px-6 py-3"><StatusBadge status={d.status} /></td>
-                          <td className="px-6 py-3 text-slate-400 text-xs">{fmtDate(d.created_at)}</td>
+                          <td className="px-6 py-3 text-slate-500 text-xs whitespace-nowrap">{fmtDateTime(d.created_at)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -224,35 +268,37 @@ export default function DocumentsDashboard() {
                   )}
                 </div>
 
-                {/* Category breakdown */}
+                {/* Documents by owner */}
                 <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
-                  <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wide mb-4">By Category</h3>
-                  {categories.length === 0 ? (
-                    <p className="text-sm text-slate-400">No categories yet.</p>
-                  ) : (
-                    <div className="space-y-3">
-                      {categories.map(([cat, count]) => {
-                        const pct = total ? Math.round((count / total) * 100) : 0;
-                        return (
-                          <div key={cat}>
-                            <div className="flex justify-between text-sm mb-1">
-                              <span className="capitalize font-medium text-slate-700">{cat}</span>
-                              <span className="text-slate-400">{count} ({pct}%)</span>
-                            </div>
-                            <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
-                              <div className="h-full bg-blue-500 rounded-full" style={{ width: `${pct}%` }} />
-                            </div>
+                  <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wide">Documents by owner</h3>
+                  <p className="text-xs text-slate-400 mt-1 mb-4">Whose documents these are, out of {ownerTotal} in total.</p>
+                  <div className="space-y-3">
+                    {owners.map((o) => {
+                      const pct = ownerTotal ? Math.round((o.count / ownerTotal) * 100) : 0;
+                      return (
+                        <Link key={o.key} to={OWNER_LINKS[o.key] || "/zoiko-hr/documents/employees"} title={o.hint}
+                          className="block -mx-2 rounded-lg px-2 py-1 cursor-pointer hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300">
+                          <div className="flex justify-between text-sm mb-1">
+                            <span className="font-medium text-slate-700">{o.label}</span>
+                            <span className={o.count ? "text-slate-500" : "text-slate-300"}>
+                              {o.count} document{o.count === 1 ? "" : "s"} ({pct}%)
+                            </span>
                           </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                          <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
+                            <div className={`h-full rounded-full ${OWNER_BARS[o.key] || "bg-blue-500"}`} style={{ width: `${pct}%` }} />
+                          </div>
+                        </Link>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             </div>
           </>
         )}
       </div>
+      <FilePreviewDrawer open={Boolean(previewing)} documentId={previewing?.id} title={previewing?.title}
+        onClose={() => setPreviewing(null)} />
     </OrganizationDocumentsLayout>
   );
 }

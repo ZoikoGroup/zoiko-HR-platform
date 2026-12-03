@@ -133,8 +133,34 @@ def bulk_summaries(db: Session, org: int, employees: list) -> dict:
     return out
 
 
-def _employee_row(emp, summary: dict) -> dict:
+_ROLE_LABELS = {"super_admin": "Admin", "admin": "Admin", "hr_admin": "HR Admin", "billing_admin": "Billing Admin",
+                "manager": "Manager", "employee": "Employee"}
+
+
+def _managers_among(db: Session, org: int, people: list) -> set:
+    """Ids of the people that someone (still working here) reports to: they are managers whatever their login role."""
+    Employee, _ = _employee_model()
+    ids = [e.id for e in people]
+    if not ids:
+        return set()
+    rows = (db.query(Employee.reporting_manager_id)
+            .filter(Employee.organization_id == org, Employee.reporting_manager_id.in_(ids), Employee.is_active.is_(True))
+            .distinct().all())
+    return {r[0] for r in rows}
+
+
+def _role_of(emp, managers: set) -> tuple:
+    """(role key, label) for the Role column: login role first; an 'employee' with direct reports is a Manager."""
+    role = str(getattr(getattr(emp, "role", None), "value", getattr(emp, "role", None)) or "employee").lower()
+    if role == "employee" and emp.id in managers:
+        role = "manager"
+    return role, _ROLE_LABELS.get(role, role.replace("_", " ").title())
+
+
+def _employee_row(emp, summary: dict, managers: Optional[set] = None) -> dict:
+    role, role_label = _role_of(emp, managers or set())
     return {"id": emp.id, "name": _name(emp), "employee_id_str": emp.employee_id or emp.employee_code,
+            "role": role, "role_label": role_label,
             "department_id": emp.department_id, "designation_id": getattr(emp, "designation_id", None),
             "department": getattr(getattr(emp, "department", None), "name", None),
             "designation": getattr(getattr(emp, "designation", None), "name", None) or getattr(emp, "job_title", None),
@@ -166,14 +192,17 @@ def employee_summaries(db: Session, actor, *, search: Optional[str] = None, depa
     if status in STATUSES:
         people = q.all()                                 # the status is computed: filter, then page
         summaries = bulk_summaries(db, org, people)
-        rows = [_employee_row(emp, summaries[emp.id]) for emp in people if summaries[emp.id]["status"] == status]
-        total = len(rows)
-        items = rows[(page - 1) * per_page: page * per_page]
+        matched = [emp for emp in people if summaries[emp.id]["status"] == status]
+        total = len(matched)
+        shown = matched[(page - 1) * per_page: page * per_page]
+        managers = _managers_among(db, org, shown)
+        items = [_employee_row(emp, summaries[emp.id], managers) for emp in shown]
     else:
         total = q.count()
         people = q.offset((page - 1) * per_page).limit(per_page).all()
         summaries = bulk_summaries(db, org, people)
-        items = [_employee_row(emp, summaries[emp.id]) for emp in people]
+        managers = _managers_among(db, org, people)
+        items = [_employee_row(emp, summaries[emp.id], managers) for emp in people]
     return Page(items=items, total=total, page=page, per_page=per_page).model_dump()
 
 
@@ -205,7 +234,7 @@ def employee_detail(db: Session, actor, employee_id: int) -> dict:
         c["is_required"] = c["id"] in required_ids
         at = recent.get(c["id"])
         c["reminded_at"] = at.isoformat() + "Z" if at else None      # within the 24-hour cooldown of this document
-    return {"employee": _employee_row(emp, s), "categories": s["containers"],
+    return {"employee": _employee_row(emp, s, _managers_among(db, org, [emp])), "categories": s["containers"],
             "last_reminder_at": last.isoformat() + "Z" if last else None,
             "scheduled_reminders": scheduled_reminders(db, org, emp.id)}
 

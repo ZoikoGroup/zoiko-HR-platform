@@ -20,7 +20,9 @@ export const STATUS_META = Object.freeze({
   [DocumentStatus.SUPERSEDED]: { label: "Superseded", tone: "slate" },
   // employee-level summary statuses
   complete: { label: "Complete", tone: "emerald" },
-  pending: { label: "Pending", tone: "amber" },
+  // BUG-20: "pending" here means the employee still has required files to upload (nothing waits on the admin), so it
+  // reads the same as the "Missing documents" card instead of a bare "Pending".
+  pending: { label: "Missing documents", tone: "amber" },
   needs_review: { label: "Needs review", tone: "violet" },
 });
 
@@ -42,6 +44,19 @@ export const REJECT_REASONS = Object.freeze([
 ]);
 
 /** @param {string} status */
+/** What an employee-level status means, for the chip's hover text in the Employee Documents list. */
+export function employeeStatusHint(e) {
+  const c = e?.completion || {};
+  const left = Math.max((c.required || 0) - (c.approved || 0), 0);
+  switch (e?.status) {
+    case "complete": return "Every required document is uploaded and approved.";
+    case "pending": return `Waiting for the employee to upload ${left || "some"} required document${left === 1 ? "" : "s"}. Nothing to approve yet.`;
+    case "needs_review": return "Files are waiting for a decision in Approval Workflow.";
+    case "expired": return "At least one approved document has expired and needs a new copy.";
+    default: return undefined;
+  }
+}
+
 export function statusMeta(status) {
   return STATUS_META[status] || { label: status ? String(status).replace(/_/g, " ") : "Unknown", tone: "slate" };
 }

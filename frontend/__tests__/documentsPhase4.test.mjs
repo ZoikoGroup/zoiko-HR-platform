@@ -87,6 +87,9 @@ test("one employee's containers: a missing required one offers a reminder; HR-is
   assert.ok(screen.getByRole("navigation", { name: "Document path" }).textContent.includes("Asha Rao"));
   const education = screen.getByRole("link", { name: "Education" }).closest("li");
   assert.ok(within(education).getByText("Not uploaded"));
+  // BUG-21: empty optional categories (Payslips here) fold away until asked for
+  assert.equal(screen.queryByRole("link", { name: "Payslips" }), null);
+  fireEvent.click(screen.getByRole("button", { name: /Show 1 optional category with no files/ }));
   const payslips = screen.getByRole("link", { name: "Payslips" }).closest("li");
   assert.equal(within(payslips).queryByRole("button", { name: /Send reminder/ }), null);
   assert.equal(screen.queryByRole("button", { name: /Upload|Approve/ }), null);

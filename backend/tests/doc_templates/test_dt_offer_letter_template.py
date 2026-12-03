@@ -414,11 +414,47 @@ def test_the_organisations_letter_is_never_sent_with_a_detail_missing(world):
     assert world.post("a_hr", f"/hr/recruitment/offers/{o['id']}/letter/send").status_code == 200
 
 
-def test_only_the_uploaded_design_is_used_a_word_file_without_a_converter_is_refused(world, monkeypatch):
-    from app.modules.hr import offer_letter_overlay as O
-    monkeypatch.setattr(O, "docx_converter_available", lambda: False)
+def test_a_word_file_keeps_its_design_without_libreoffice_or_word(world, monkeypatch):
+    """Servers have neither LibreOffice nor Microsoft Word: the built-in drawing keeps a Word letter's design."""
+    from app.modules.hr import docx_pdf, offer_letter_overlay as O, onboarding_docx_master as M
+    monkeypatch.setattr(M, "available", lambda: False)
+    monkeypatch.setattr(O, "_word_exe", lambda: None)
+    monkeypatch.setattr(O, "docx_to_pdf", lambda data: docx_pdf.to_pdf(data))
     r = _upload(world)
-    assert r.status_code == 422 and "PDF" in r.text, "never turned into wording on the standard letterhead"
+    assert r.status_code == 200, r.text
+    v = r.json()
+    assert v["draft"]["mode"] == "keep_design" and v["draft"]["kind"] == "docx"
+    assert _by_field(v)["candidate.full_name"] == "Satti Harish Reddy"
+    html = world.get("a_admin", f"{BASE}/preview").json()["html"]
+    assert "data:image/jpeg;base64," in html and "data-zhr-letterhead" not in html, "drawn on the Word file's own design"
+
+
+def test_the_built_in_word_drawing_keeps_header_footer_and_placed_pictures():
+    import fitz
+    from docx import Document
+    from docx.shared import Cm
+    from app.modules.hr import docx_pdf
+    from PIL import Image
+    d = Document()
+    logo = io.BytesIO()
+    Image.new("RGB", (80, 40), (6, 80, 141)).save(logo, "PNG")
+    d.sections[0].header.paragraphs[0].add_run().add_picture(io.BytesIO(logo.getvalue()), width=Cm(3))
+    d.sections[0].footer.paragraphs[0].text = "www.acme.example | hr@acme.example"
+    d.add_paragraph("Dear Priya Sharma,")
+    d.add_paragraph("Your stipend is INR 25,000 per month.")
+    t = d.add_table(rows=1, cols=2)
+    t.cell(0, 0).text, t.cell(0, 1).text = "Manager", "Anita Rao"
+    buf = io.BytesIO()
+    d.save(buf)
+    pdf = docx_pdf.to_pdf(buf.getvalue())
+    assert pdf, "drawn"
+    doc = fitz.open("pdf", pdf)
+    text = " ".join(doc[0].get_text().split())
+    assert "Dear Priya Sharma," in text and "INR 25,000" in text and "Anita Rao" in text
+    assert "www.acme.example" in text, "the footer is on the page"
+    footer_y = next(b[3] for b in doc[0].get_text("blocks") if "acme.example" in b[4])
+    assert footer_y > doc[0].rect.height * 0.85, "near the bottom, where Word puts it"
+    assert doc[0].get_images(), "the header logo is drawn"
 
 
 def test_a_letter_already_made_on_the_standard_letterhead_is_remade_on_the_uploaded_design(world):

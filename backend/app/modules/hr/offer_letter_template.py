@@ -285,7 +285,7 @@ KEEP = "keep|"               # "keep|<label>|<field>": a blank line after a labe
 # a label followed by a blank line to write on: "Date: ________", "Name of the candidate ..........", "Salary: …"
 _BLANK_LINE = re.compile(r"([A-Za-z][A-Za-z0-9 .'/&()\-]{1,48}?)\s*[:\-–]?\s*(_{3,}|\.{6,}|…{2,})")
 # lines that are for the candidate's own hand (signing, accepting): their blanks are left to write on
-_HAND = re.compile(r"\b(sign|signature|signed|accept|acceptance|witness|place)\b", re.I)
+_HAND = re.compile(r"\b(sign|signature|signed|signatory|accept|acceptance|witness|place)\b", re.I)
 
 
 def keep_field(key: str) -> tuple[str, str]:
@@ -739,8 +739,8 @@ def upload(db, actor, data: bytes, filename: str) -> dict:
             logger.warning("offer letter sample of org %s: the Word file could not be converted", actor.organization_id, exc_info=True)
         pdf_layout = _layout_of("pdf", as_pdf) if as_pdf else None
         if not pdf_layout:
-            raise HTTPException(422, "This Word file's design cannot be kept here. Save the letter as a PDF in Word "
-                                     "(File › Save As › PDF) and upload that PDF: it is used exactly as designed.")
+            raise HTTPException(422, "This Word file could not be opened. Save it again in Word as a .docx (or as a PDF: "
+                                     "File › Save As › PDF) and upload that.")
         pdf_key = storage.get_store().put(actor.organization_id, f"offer-letter-sample-{uuid.uuid4().hex[:12]}.pdf",
                                           as_pdf, encrypt=True)
     elif not (layout and any(p.get("words") for p in layout["pages"])):

@@ -8,13 +8,18 @@ the content it was converted to. When a document is issued from that version:
 1. the master is filled in place: every ``{{field}}``, ``{{custom.<key>}}`` and ``{{clause:<key>}}`` in body paragraphs,
    table cells, headers and footers is replaced with the hire's value (the mapping step's sample values and blanks are
    replaced by their fields first);
-2. the filled Word file is converted to PDF with LibreOffice (``soffice --headless``) when the server has it;
-3. that PDF becomes the issued document, and the filled Word file is kept for "Download Word".
+2. any fill-in spot still in the file ("[Name]", "Date: ____", "{{x}}") is filled from the detail it names or removed;
+3. the filled Word file becomes a PDF: LibreOffice, else Microsoft Word, else the built-in drawing (app.modules.hr.docx_pdf),
+   so it works on every server;
+4. that PDF becomes the issued document, and the filled Word file is kept for "Download Word".
 
-The block renderer is used instead – exactly as before – whenever the Word route cannot give a complete document: no
-LibreOffice on the server, the template's wording was edited after upload (content checksum differs), a placeholder is left
-unfilled, a blank such as "[Name]" is left in the file, or anything fails. The readiness rules are the same either way: a
-document is only issued when every value it prints is present.
+An organisation's own PDF template is kept the same way (``options["pdf_master"]``, 2026-12-03): its page stays exactly as
+designed and each detail is redrawn in place (app.modules.hr.offer_letter_overlay), as for offer letters.
+
+Documents drawn on the organisation's design get signing marks on their signature and date lines (add_sign_anchors), so
+signatures are stamped where the person signs. The block renderer is used only when the template's wording was edited after
+upload (the file no longer matches it) or the file cannot be read. The readiness rules are the same either way: a document is
+only issued when every value it prints is present.
 
 Paragraph-level filling keeps each paragraph's style, numbering and alignment; a paragraph that contained a placeholder
 takes the formatting of its first run.
@@ -37,6 +42,7 @@ from app.modules.doc_templates import storage
 logger = logging.getLogger("zoiko.onboarding.docx_master")
 
 OPTION = "docx_master"
+PDF_OPTION = "pdf_master"
 TIMEOUT = 90
 _TOKEN = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
 _BLANK = re.compile(r"\[[^\[\]\n]{1,40}\]|_{5,}")
@@ -60,6 +66,41 @@ def attach(db, variant, data: bytes, *, replacements: Optional[list] = None, fil
     variant.options = options
     variant.checksum = CT.variant_checksum(variant)
     db.flush()
+
+
+def attach_pdf(db, variant, data: bytes, *, replacements: Optional[list] = None, filename: str = "") -> bool:
+    """Keep `data` (a PDF with real text) as the design of `variant`: issued documents keep its pages and only the details
+    change. False when the PDF has no readable text (a scan): its wording is used on the standard design then."""
+    from app.modules.doc_templates import content as CT
+    from app.modules.hr import offer_letter_overlay as O
+    layout = O.layout_from_pdf(data)
+    if not any(page.get("words") for page in layout.get("pages") or []):
+        return False
+    key = storage.get_store().put(variant.owner_organization_id, f"pdf-master-{variant.canonical_id}-v{variant.version}.pdf", data)
+    options = dict(variant.options or {})
+    options[PDF_OPTION] = {"key": key, "sha256": hashlib.sha256(data).hexdigest(), "content_checksum": content_checksum(variant.content),
+                           "layout": layout, "filename": (filename or "")[:200],
+                           "replacements": [r for r in (replacements or []) if isinstance(r, dict) and r.get("text") and r.get("key")]}
+    variant.options = options
+    variant.checksum = CT.variant_checksum(variant)
+    db.flush()
+    return True
+
+
+def design_of(db, source: Optional[dict]) -> Optional[tuple]:
+    """("docx" | "pdf", master) of the version a document resolves to, if that version keeps an uploaded file's design and
+    its wording still matches the file."""
+    if not source or source.get("kind") != "variant" or not source.get("variant_id"):
+        return None
+    from app.modules.doc_templates.models import TemplateVariant
+    v = db.get(TemplateVariant, source["variant_id"])
+    if v is None:
+        return None
+    for kind, option in (("docx", OPTION), ("pdf", PDF_OPTION)):
+        m = (v.options or {}).get(option)
+        if m and m.get("key") and m.get("content_checksum") == content_checksum(v.content):
+            return kind, m
+    return None
 
 
 def master_of(db, source: Optional[dict]) -> Optional[dict]:
@@ -219,30 +260,215 @@ def _value_of(ctx) -> Callable[[str], Optional[str]]:
     return value_of
 
 
-def render_for_issue(db, ctx) -> Optional[dict]:
-    """{"pdf", "docx"} for a document issued from a Word-layout template, or None (use the block renderer)."""
-    try:
-        m = master_of(db, ctx.source)
-        if m is None or not available():
-            return None
-        data = storage.get_store().get(m["key"])
-        filled, left = fill(data, _value_of(ctx), m.get("replacements"))
-        if left:
-            logger.info("Word master of %s left %d placeholder(s) unfilled; block renderer used", ctx.source.get("canonical_id"),
-                        len(left))
-            return None
-        if leftover_blanks(filled):
-            return None
-        pdf = to_pdf(filled)
+# offer-letter field names (what a fill-in spot's label names, offer_letter_template.field_for_label) → onboarding fields
+OFFER_TO_ONBOARDING = {
+    "candidate.full_name": "worker.full_name", "candidate.first_name": "worker.full_name",
+    "candidate.postal_address": "worker.postal_address", "candidate.email": "worker.email",
+    "document.date": "generated_at", "employment.manager_name": "employment.reports_to",
+    "employment.pay_summary": "employment.pay_terms", "offer.pay_amount": "employment.base_pay",
+    "employment.employment_type_label": "employment.employment_type", "offer.probation_months": "employment.probation_period",
+    "offer.hours_per_week": "employment.working_hours", "offer.benefits_summary": "employment.benefits_reference",
+    "employer.hr_contact_name": "employer.hr_contact", "employer.hr_contact_email": "employer.hr_contact",
+    "offer.reference": "contract.id", "offer.work_arrangement_label": "employment.work_arrangement",
+}
+
+
+def _design_values(ctx) -> tuple:
+    """(value of a {{token}}, value of a field a label names or a "keep|label|field" spot) for drawing on the design."""
+    from app.modules.hr.offer_letter_template import BLANK, keep_field
+    token_value = _value_of(ctx)
+
+    def field_value(key: str) -> str:
+        if not key or key == BLANK:
+            return ""
+        label, field = keep_field(key)
+        value = token_value(OFFER_TO_ONBOARDING.get(field, field))
+        if field == "candidate.first_name" and value:
+            value = str(value).split()[0]
+        value = "" if value is None else str(value).replace("**", "")
+        return f"{label} {value}".strip() if label else value
+    return token_value, field_value
+
+
+def _draw(kind: str, data: bytes, master: dict, token_value, field_value, title: str) -> Optional[dict]:
+    """{"pdf", "docx"?}: the uploaded file (Word or PDF) with every detail filled on its own design, nothing left blank."""
+    from app.modules.hr import offer_letter_overlay as O
+    if kind == "docx":
+        filled, _left = fill(data, token_value, master.get("replacements"))
+        filled = O.fill_leftovers(filled, field_value, token_value)
+        pdf = O.docx_to_pdf(filled)
         if not pdf:
             return None
-        from app.modules.doc_templates import renderer
-        if "{{" in renderer.pdf_text(pdf):
+        out = {"pdf": pdf, "docx": filled}
+    else:
+        from app.modules.hr import offer_letter_template as T
+        layout = master.get("layout") or O.layout_from_pdf(data)
+        if not any(page.get("words") for page in layout.get("pages") or []):
+            return None                                # a scan: no text to fill in
+        lines = [b["text"] for b in T._visual_lines(layout)]
+        mappings = T.completed_mappings([{"text": r["text"], "field": r["key"]} for r in master.get("replacements") or []], lines)
+        for line in lines:                             # a {{token}} written in the PDF itself fills from its own field
+            for tok in _TOKEN.finditer(line):
+                mappings.append({"text": tok.group(0), "field": tok.group(1).strip()})
+
+        def value(key: str) -> str:
+            if key.startswith("keep|") or key in OFFER_TO_ONBOARDING or key == T.BLANK:
+                return field_value(key)
+            v = token_value(key)
+            return "" if v is None else str(v).replace("**", "")
+        made = O.render("pdf", data, layout, mappings, value, title=title)
+        if not made:
             return None
-        return {"pdf": pdf, "docx": filled}
+        out = {"pdf": made[0]}
+    out["pdf"] = add_sign_anchors(out["pdf"])
+    return out
+
+
+def render_design(db, ctx, title: str = "Document") -> Optional[dict]:
+    """{"pdf", "docx"?} of a document drawn on the organisation's own uploaded design (Word or PDF), or None (no such
+    design, or it cannot be drawn: the block renderer is used)."""
+    try:
+        found = design_of(db, ctx.source)
+        if found is None:
+            return None
+        kind, m = found
+        token_value, field_value = _design_values(ctx)
+        return _draw(kind, storage.get_store().get(m["key"]), m, token_value, field_value, title)
     except Exception:
-        logger.exception("Word master could not be used for %s", (ctx.source or {}).get("canonical_id"))
+        logger.exception("the organisation's design could not be used for %s", (ctx.source or {}).get("canonical_id"))
         return None
+
+
+def example_value(key: str, organization_name: str = "") -> str:
+    """An example new hire's value for an onboarding field (the set-up preview; never a real person)."""
+    from app.modules.hr import offer_letter_template as T
+    reverse = {v: k for k, v in OFFER_TO_ONBOARDING.items() if k != "candidate.first_name"}   # the full name, not the first
+    examples = {"worker.phone": "+91 98765 43210", "worker.employee_id": "EMP-0042", "employment.employment_type": "Full-time",
+                "employment.working_hours": "40 hours per week", "employment.probation_period": "6 months",
+                "employment.leave_entitlement": "24 days per year", "employment.base_pay": "INR 12,00,000 per year",
+                "employment.pay_frequency": "Monthly", "employment.country": "India", "employer.hr_contact": "Rahul Verma (hr@example.com)",
+                "contract.id": "CON-2026-0042", "offer.secure_link": "https://portal.example.com/onboarding"}
+    if key in examples:
+        return examples[key]
+    return T.example_value(reverse.get(key, key), organization_name) or T.example_value(key, organization_name)
+
+
+def preview_file(data: bytes, media_type: str, replacements: list, title: str, organization_name: str = "") -> Optional[bytes]:
+    """The PDF of an uploaded template (Word or PDF) drawn on its own design with an example new hire's details, or None
+    (a scanned PDF, or a file that cannot be read)."""
+    try:
+        kind = "docx" if media_type.endswith("wordprocessingml.document") else "pdf" if (media_type == "application/pdf"
+                                                                                            or data[:4] == b"%PDF") else None
+        if kind is None:
+            return None
+        from app.modules.hr.offer_letter_template import BLANK, keep_field
+
+        def token_value(tok: str) -> Optional[str]:
+            if tok.startswith("clause:"):
+                return ""                              # clause wording is set per organisation; the preview leaves it out
+            return example_value(tok, organization_name)
+
+        def field_value(key: str) -> str:
+            if not key or key == BLANK:
+                return ""
+            label, field = keep_field(key)
+            v = example_value(OFFER_TO_ONBOARDING.get(field, field), organization_name)
+            return f"{label} {v}".strip() if label else v
+        made = _draw(kind, data, {"replacements": replacements}, token_value, field_value, title)
+        return made["pdf"] if made else None
+    except Exception:
+        logger.exception("the set-up preview of %s could not be drawn", title)
+        return None
+
+
+def render_for_issue(db, ctx) -> Optional[dict]:
+    """{"pdf", "docx"?} for a document issued from an organisation's own uploaded template (Word or PDF), or None."""
+    return render_design(db, ctx, title=(getattr(ctx, "meta", None) or {}).get("title") or "Document")
+
+
+# ── signing marks on a design ────────────────────────────────────────────────────────────────────────────────────────
+_SIGN_WORDS = re.compile(r"\b(signature|signed|signatory|sign here|sign)\b", re.I)
+_EMPLOYER_WORDS = re.compile(r"\b(employer|authori[sz]ed|on behalf|for and on|director|hr manager|head of)\b", re.I)
+_FOR_COMPANY = re.compile(r"(?:^|\s)For\s+[A-Z]")                     # "For Acme Industries Pvt. Ltd."
+_PERSON_WORDS = re.compile(r"\b(employee|candidate|accepted|acknowledg\w*|new hire|intern|i,)", re.I)
+_DATE_WORD = re.compile(r"\bdate\b", re.I)
+
+
+def add_sign_anchors(pdf: bytes) -> bytes:
+    """Signing marks (the named destinations renderer.stamp_signatures looks for) on the design's signature and date lines:
+    the employer's on the line under "For <Company>" / "Authorised signatory", the person's elsewhere. Each mark sits at the
+    start of the line's blank ("Signature: ______") and carries, as its zoom value, the height free above that line, so a
+    signature never covers the design's own text. A document without any signature line is returned unchanged."""
+    try:
+        import fitz
+        from pypdf import PdfReader, PdfWriter
+        from pypdf.generic import Destination, Fit
+        from app.modules.doc_templates.renderer import DATE_ANCHOR, SIGNATURE_ANCHOR
+        doc = fitz.open("pdf", pdf)
+        found: dict = {}
+
+        def blank_after(page, clip, x_from):
+            """x where the blank line ("____") starts on this line after x_from, or None."""
+            starts = [r.x0 for r in page.search_for("___", clip=clip) if r.x0 >= x_from - 1]
+            return min(starts) if starts else None
+
+        for page_no, page in enumerate(doc):
+            lines = []
+            for b in page.get_text("dict")["blocks"]:
+                for ln in b.get("lines", []):
+                    text = "".join(sp["text"] for sp in ln["spans"])
+                    if text.strip():
+                        lines.append((fitz.Rect(ln["bbox"]), text))
+            lines.sort(key=lambda t: (round(t[0].y0), t[0].x0))
+            h = page.rect.height
+            for i, (rect, text) in enumerate(lines):
+                if not _SIGN_WORDS.search(text):
+                    continue
+                context = " ".join(t for _r, t in lines[max(0, i - 3): i + 1])
+                near = " ".join(t for _r, t in lines[max(0, i - 1): i + 1])
+                party = ("candidate" if _PERSON_WORDS.search(near) else
+                         "employer" if (_EMPLOYER_WORDS.search(context) or _FOR_COMPANY.search(context)) else "candidate")
+                if f"sig-{party}" in found:
+                    continue
+                clip = fitz.Rect(page.rect.x0, rect.y0 - 1, page.rect.x1, rect.y1 + 1)
+                label = page.search_for(_SIGN_WORDS.search(text).group(0), clip=clip)
+                label_end = max((r.x1 for r in label), default=rect.x0)
+                x = blank_after(page, clip, label_end)
+                if x is None:
+                    x = label_end + 6
+                above = [r.y1 for r, _t in lines if r.y1 <= rect.y0 + 0.5 and r.x1 > x and r.x0 < x + 175]
+                free = rect.y0 - (max(above) if above else rect.y0 - 60) + (rect.y1 - rect.y0) * 0.75
+                found[f"sig-{party}"] = (page_no, x, h - rect.y1 + 2, max(free, 12.0))
+                # the date line that goes with this signature: the same line, or one of the next two
+                for rect2, text2 in lines[i: i + 3]:
+                    if rect2 is not rect and _SIGN_WORDS.search(text2):
+                        break                            # the next signature block's date is its own
+                    if not _DATE_WORD.search(text2) or f"date-{party}" in found:
+                        continue
+                    clip2 = fitz.Rect(page.rect.x0, rect2.y0 - 1, page.rect.x1, rect2.y1 + 1)
+                    dates = [r for r in page.search_for("Date", clip=clip2) if rect2 is not rect or r.x0 > x]
+                    if not dates:
+                        continue
+                    d = dates[0]
+                    dx = blank_after(page, clip2, d.x1) or d.x1 + 6
+                    found[f"date-{party}"] = (page_no, dx, h - rect2.y1 + 2, 0)
+                    break
+        doc.close()
+        if not found:
+            return pdf
+        writer = PdfWriter(clone_from=PdfReader(io.BytesIO(pdf)))
+        for key, (page_no, x, y, free) in found.items():
+            kind, party = key.split("-", 1)
+            for who in [party] + (["employee"] if party == "candidate" else []):
+                name = (SIGNATURE_ANCHOR if kind == "sig" else DATE_ANCHOR).format(party=who)
+                writer.add_named_destination_object(Destination(name, writer.pages[page_no].indirect_reference,
+                                                                Fit.xyz(left=x, top=y, zoom=free or None)))
+        buf = io.BytesIO()
+        writer.write(buf)
+        return buf.getvalue()
+    except Exception:
+        logger.warning("signing marks could not be added to the design", exc_info=True)
+        return pdf
 
 
 def status(db, organization_id: int) -> dict:
@@ -250,4 +476,5 @@ def status(db, organization_id: int) -> dict:
     from app.modules.doc_templates.models import TemplateVariant
     rows = (db.query(TemplateVariant).filter(TemplateVariant.owner_organization_id == organization_id).all())
     with_master = sorted({v.canonical_id for v in rows if (v.options or {}).get(OPTION)})
-    return {"converter_available": available(), "templates_with_word_layout": with_master}
+    with_master = sorted(set(with_master) | {v.canonical_id for v in rows if (v.options or {}).get(PDF_OPTION)})
+    return {"converter_available": True, "templates_with_word_layout": with_master}   # the built-in drawing always works
