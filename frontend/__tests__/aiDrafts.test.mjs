@@ -96,3 +96,10 @@ test("handoff is offered only when the document workflow can take it", async (t)
   assert.deepEqual(calls.handoff, []);
   cleanup();
 });
+
+test("a missing-facts refusal names the missing record fields", async () => {
+  const { draftErrorText } = await import("../src/service/copilotDraftsService.js");
+  const text = draftErrorText({ code: "MISSING_FACTS", fields: ["date_of_leaving", "job_title"] });
+  assert.match(text, /Missing: last working day .*, job title\./);
+  assert.equal(draftErrorText({ code: "MISSING_FACTS" }), "Some required details are missing from the employee record.");
+});

@@ -67,8 +67,18 @@ const FAILURES = {
   POLICY_REVOKED: "Drafting was switched off while the draft was being prepared.",
 };
 
+// The record fields a refusal names (problem details `fields`), in the words HR sees on the employee record.
+const FACT_LABELS = {
+  full_name: "name", employee_code: "employee ID", job_title: "job title", department: "department",
+  date_of_joining: "date of joining", employment_status: "employment status", work_location: "work location",
+  organization_name: "employer legal name",
+  date_of_leaving: "last working day (from an approved or completed offboarding case)",
+};
+
 export function draftErrorText(e) {
-  return MESSAGES[e?.code] || e?.message || "Something went wrong.";
+  const base = MESSAGES[e?.code] || e?.message || "Something went wrong.";
+  if (e?.code !== "MISSING_FACTS" || !Array.isArray(e?.fields) || !e.fields.length) return base;
+  return `${base} Missing: ${e.fields.map((f) => FACT_LABELS[f] || f.replace(/_/g, " ")).join(", ")}.`;
 }
 
 export function failureText(code) {
