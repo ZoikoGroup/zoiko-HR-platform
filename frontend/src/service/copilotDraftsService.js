@@ -52,6 +52,29 @@ const MESSAGES = {
   DEPENDENCY_UNAVAILABLE: "A service is temporarily unavailable. Try again shortly.",
 };
 
+// Why the document workflow cannot take an approved draft yet (draft.handoff_disabled_reason): the draft's own codes above,
+// or the document engine's preflight reason. Unknown engine codes still say where to look, never "Something went wrong".
+const HANDOFF_REASONS = {
+  NO_ACTIVE_VARIANT: "The document template for this letter is not released for this employee's country yet. Release it in the document templates, then reopen this draft.",
+  NO_ACTIVE_PACK: "Documents are not set up for this employee's work country yet.",
+  NO_EMPLOYER_ENTITY: "No employing legal entity is set up for this employee.",
+  EMPLOYER_ENTITY_INCOMPLETE: "The employing legal entity is missing details the template needs.",
+  NO_AUTHORISED_SIGNATORY: "No authorised signatory is set up for the employing entity.",
+  WORK_COUNTRY_UNKNOWN: "The employee's work country is not set.",
+  CROSS_BORDER_UNRESOLVED: "The employer and the work country are in different countries, which this template does not cover.",
+  VARIANT_EXPIRED: "The released template for this country has expired. Release a current version.",
+  TENANT_VARIANTS_DISABLED: "Organization-released templates are switched off in the document settings.",
+  NOT_ENTITLED: "Your plan does not include document generation.",
+  ROLE_NOT_ALLOWED: "Your role cannot create this document.",
+  NOT_IMPLEMENTED: "This document template is not available yet.",
+  HANDOFF_UNAVAILABLE: "The document workflow could not be checked. Try again shortly.",
+};
+
+export function handoffReasonText(code) {
+  return MESSAGES[code] || HANDOFF_REASONS[code]
+    || `The document workflow cannot create this document yet (${code}). Check the template setup for this employee's country.`;
+}
+
 // Why generation failed (draft.failure_code)
 const FAILURES = {
   NO_APPROVED_SOURCES: "No published policy covers this, so nothing could be cited.",

@@ -7,7 +7,7 @@ import { AlertTriangle, CheckCircle2, FilePlus2, History, RefreshCw, Send, Shiel
 import HRPage from "../../../../components/HRPage";
 import SandboxedHtmlPreview from "../../../../components/documents/SandboxedHtmlPreview";
 import {
-  cancelDraft, createDraft, decideDraft, draftErrorText, editDraft, failureText, getDraft, getDraftRevisions,
+  cancelDraft, createDraft, decideDraft, draftErrorText, handoffReasonText, editDraft, failureText, getDraft, getDraftRevisions,
   getDraftingCapabilities, handoffDraft, listDrafts, submitDraft,
 } from "../../../../service/copilotDraftsService";
 import { useAuth } from "../../../../context/AuthContext";
@@ -185,7 +185,7 @@ function DraftDetail({ draft, me, onChanged, onError }) {
         )}
         {draft.state === "approved_for_handoff" && !draft.handoff && (
           draft.handoff_disabled_reason
-            ? <p className="text-sm text-gray-600">{draftErrorText({ code: draft.handoff_disabled_reason })}</p>
+            ? <p className="text-sm text-gray-600">{handoffReasonText(draft.handoff_disabled_reason)}</p>
             : (
               <PrimaryButton icon={Send} loading={busy === "handoff"} onClick={() => run("handoff", () => handoffDraft(draft))}>
                 Hand off to Generated documents

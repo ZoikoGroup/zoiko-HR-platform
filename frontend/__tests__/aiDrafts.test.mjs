@@ -46,6 +46,7 @@ async function renderPage(t, { caps, drafts = [], one, me = { id: 1 } }) {
       cancelDraft: async () => one,
       handoffDraft: async (d) => { calls.handoff.push(d.id); return one; },
       draftErrorText: (e) => (e?.code === "NO_TEMPLATE_FOR_TYPE" ? "There is no document template for this type" : "error"),
+      handoffReasonText: (code) => (code === "NO_TEMPLATE_FOR_TYPE" ? "There is no document template for this type" : "error"),
       failureText: () => "failed",
     },
   });
@@ -102,4 +103,11 @@ test("a missing-facts refusal names the missing record fields", async () => {
   const text = draftErrorText({ code: "MISSING_FACTS", fields: ["date_of_leaving", "job_title"] });
   assert.match(text, /Missing: last working day .*, job title\./);
   assert.equal(draftErrorText({ code: "MISSING_FACTS" }), "Some required details are missing from the employee record.");
+});
+
+test("an engine reason for a disabled handoff is explained, never 'Something went wrong'", async () => {
+  const { handoffReasonText } = await import("../src/service/copilotDraftsService.js");
+  assert.match(handoffReasonText("NO_ACTIVE_VARIANT"), /not released for this employee's country/);
+  assert.match(handoffReasonText("NO_TEMPLATE_FOR_TYPE"), /no document template for this type/);
+  assert.match(handoffReasonText("SOMETHING_NEW"), /\(SOMETHING_NEW\)/);
 });
