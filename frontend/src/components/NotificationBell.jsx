@@ -31,7 +31,7 @@ const FRESH_MS = 30_000;
 const fetchLatest = ({ signal }) => notificationService.list(LATEST_PARAMS, { signal });
 
 export default function NotificationBell() {
-  const { count } = useUnreadNotifications();
+  const { count, ready } = useUnreadNotifications();
   const qc = useQueryClient();
   const { soundEnabled, toggleSound } = useNotificationSound(count);
   const [open, setOpen] = useState(false);
@@ -68,12 +68,14 @@ export default function NotificationBell() {
 
   // BUG-39: the list must never lag the badge. When the polled count goes UP a new notification arrived: reload the
   // latest rows (in the background while closed, at once while open) so opening the bell shows it straight away.
-  const lastCount = useRef(count);
+  // (the first count the server returns is not "new": only a rise after that is)
+  const lastCount = useRef(null);
   useEffect(() => {
+    if (!ready) return;
     const before = lastCount.current;
     lastCount.current = count;
-    if (count > before) qc.invalidateQueries({ queryKey: LATEST_KEY, refetchType: "all" });
-  }, [count, qc]);
+    if (before !== null && count > before) qc.invalidateQueries({ queryKey: LATEST_KEY, refetchType: "all" });
+  }, [count, ready, qc]);
   // ...and opening re-checks a cached list whose count no longer matches the badge
   useEffect(() => {
     if (!open) return;

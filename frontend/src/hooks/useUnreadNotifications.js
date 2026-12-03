@@ -49,5 +49,5 @@ export function useUnreadNotifications({ enabled = true, pollMs = POLL_MS } = {}
   }, [enabled, qc]);
   // The query that is mounted reads the shared cache, so the count it shows is the one last written by any source.
   const count = enabled ? Number(query.data?.unread_count) || 0 : 0;
-  return { count, refresh: () => query.refetch() };
+  return { count, ready: enabled && query.data !== undefined, refresh: () => query.refetch() };
 }

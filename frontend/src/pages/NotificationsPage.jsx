@@ -13,7 +13,9 @@ import NotificationDetailDialog from "../components/notifications/NotificationDe
 import { useAuth } from "../context/AuthContext";
 import { ROLES } from "../config/roles";
 import { notificationService } from "../service/notificationService";
-import { publishUnreadCount, useUnreadNotifications } from "../hooks/useUnreadNotifications";
+import { publishUnreadCount } from "../hooks/useUnreadNotifications";
+import { useQueryClient } from "@tanstack/react-query";
+import { keys } from "../service/queryKeys";
 import { formatDateTimeWithZone, formatUtc } from "../utils/dateTime";
 import { relativeTime } from "../utils/notificationFormat";
 import { notificationTypeMeta, safeNotificationLink } from "../utils/notificationType";
@@ -48,15 +50,23 @@ export default function NotificationsPage() {
 
   useEffect(() => { if (role !== ROLES.SUPER_ADMIN) load(); }, [load, role]);
 
-  // BUG-39: a notification that arrives while this page is open shows up by itself (the badge count is polled; when
-  // it goes up, the list reloads quietly, without the loading state)
-  const { count: unread } = useUnreadNotifications({ enabled: role !== ROLES.SUPER_ADMIN });
-  const seenUnread = useRef(unread);
+  // BUG-39: a notification that arrives while this page is open shows up by itself. The header bell polls the unread
+  // count into the query cache; when it goes UP, the list reloads quietly (no loading state). No polling of its own here.
+  const qc = useQueryClient();
+  const loadRef = useRef(load);
+  loadRef.current = load;
   useEffect(() => {
-    const before = seenUnread.current;
-    seenUnread.current = unread;
-    if (unread > before && role !== ROLES.SUPER_ADMIN) load({ quiet: true });
-  }, [unread, load, role]);
+    if (role === ROLES.SUPER_ADMIN) return undefined;
+    const key = JSON.stringify(keys.notifications.unreadCount());
+    let seen = qc.getQueryData(keys.notifications.unreadCount())?.unread_count ?? null;
+    return qc.getQueryCache().subscribe((event) => {
+      if (event?.type !== "updated" || JSON.stringify(event.query.queryKey) !== key) return;
+      const next = event.query.state.data?.unread_count;
+      if (typeof next !== "number") return;
+      if (seen !== null && next > seen) loadRef.current({ quiet: true });
+      seen = next;
+    });
+  }, [qc, role]);
 
   if (role === ROLES.SUPER_ADMIN) return <Navigate to="/super-admin/notifications" replace />;
 
