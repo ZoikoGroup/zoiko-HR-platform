@@ -173,6 +173,7 @@ const products = {
           { label: "Employee Documents",   href: "/zoiko-hr/documents/employees",           icon: UploadCloud },
           { label: "Company Documents",    href: "/zoiko-hr/documents/company-documents",   icon: Building2 },
           { label: "Approval Workflow",    href: "/zoiko-hr/documents/approvals",           icon: ClipboardCheck, featureKey: "hr.documents.workflow" },
+          { label: "AI Drafts",            href: "/zoiko-hr/documents/ai-drafts",           icon: FileText, featureKey: "hr.ai.draft_summary" },
         ]},
         { label: "Departments",        icon: Building2, children: [
           { label: "Dashboard",            href: "/zoiko-hr/departments",             icon: LayoutDashboard },

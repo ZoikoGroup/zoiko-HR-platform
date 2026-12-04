@@ -29,7 +29,8 @@ def main(argv):
     if "--dry-run" in argv:
         print(";\n".join(stmts) + ";")
         return 0
-    url = os.environ.get("HR_DATABASE_URL")
+    from app.config import settings
+    url = os.environ.get("HR_MIGRATION_DATABASE_URL") or settings.MIGRATION_DATABASE_URL or os.environ.get("HR_DATABASE_URL")
     if not url or not url.startswith("postgresql"):
         print("HR_DATABASE_URL must be a PostgreSQL URL (use --dry-run to just print the SQL)")
         return 2

@@ -18,6 +18,7 @@ import {
 import { useAuth } from "../../context/AuthContext";
 import { ROLE_LABELS } from "../../config/roles";
 import DeleteOrganizationDialog from "../../components/DeleteOrganizationDialog";
+import EmployeeJurisdictionCard from "../../components/employee/EmployeeJurisdictionCard";
 
 // Role options come from GET /hr/admin/roles (single source of truth on the
 // server: label, description, platform/organization scope, and what the
@@ -989,7 +990,7 @@ export default function UserManagementPage() {
 
         {showModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" onClick={() => { setShowModal(false); resetForm(); }}>
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg mx-4 overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
               <div className="flex justify-between items-center px-6 py-5 border-b border-gray-100 bg-gray-50/50">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 bg-blue-50 rounded-xl flex items-center justify-center">
@@ -1098,6 +1099,11 @@ export default function UserManagementPage() {
                   </button>
                 </div>
               </form>
+              {/* Work country and employing entity choose which jurisdiction's documents apply (document engine, AI drafts).
+                  The employee profile that also shows this card is not open to admins and HR admins, so they edit it here. */}
+              {editId && !isSuperAdmin && (
+                <div className="px-6 pb-6"><EmployeeJurisdictionCard employeeId={editId} /></div>
+              )}
             </div>
           </div>
         )}

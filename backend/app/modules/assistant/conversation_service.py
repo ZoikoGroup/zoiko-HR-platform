@@ -246,6 +246,17 @@ def serialize_turn(db: Session, turn: ChatTurn) -> dict:
         "workflow_id": workflow_id,
         "subject_employee_id": subject_employee_id,
         "subject_name": subject_name,
+        "read_aloud_allowed": _read_aloud_allowed(turn, response, sources, subject_employee_id),
         "created_at": turn.created_at,
         "completed_at": turn.completed_at,
     }
+
+
+def _read_aloud_allowed(turn, response, sources, subject_employee_id) -> bool:
+    """D10: only a completed general answer that drew on no personal record may be read aloud."""
+    from app.modules.assistant import voice_policy
+    if not response or not response.answer_text or subject_employee_id is not None:
+        return False
+    if any(s.get("hr_record_ref") for s in sources):
+        return False
+    return voice_policy.read_aloud_allowed(turn.intent)

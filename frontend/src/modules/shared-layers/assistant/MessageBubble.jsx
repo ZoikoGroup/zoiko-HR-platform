@@ -1,4 +1,5 @@
-import { AlertCircle, AlertTriangle, Clock, ShieldAlert, Loader2, UserCircle2, Volume2, Pause, Play, Square } from "lucide-react";
+import { AlertCircle, AlertTriangle, Clock, FileText, ShieldAlert, Loader2, UserCircle2, Volume2, Pause, Play, Square } from "lucide-react";
+import { Link } from "react-router-dom";
 import zoikoHrIcon from "../../../assets/zoikohr-icon-svg.svg";
 import SourceChip from "./SourceChip";
 import FeedbackControl from "./FeedbackControl";
@@ -27,7 +28,8 @@ const READ_BTN =
 
 /** M4: hear an answer — read aloud, pause, resume, stop. Only shown where the browser can speak. */
 function ReadAloudControls({ turn, readAloud }) {
-  if (!readAloud?.supported || !turn.answer_text) return null;
+  // D10: on request only, and only for answers the server marks safe to speak (no personal or pay data)
+  if (!readAloud?.supported || !turn.answer_text || !turn.read_aloud_allowed) return null;
   const active = readAloud.speakingId === turn.id;
   if (!active) {
     return (
@@ -51,6 +53,24 @@ function ReadAloudControls({ turn, readAloud }) {
         <Square className="h-3 w-3 fill-current" aria-hidden="true" /> Stop
       </button>
     </span>
+  );
+}
+
+// Buttons the server attached to an answer, such as "Open in AI Drafts" after the Copilot prepared a draft. Only in-app
+// paths set by the server are followed (never a link from the answer text).
+const IN_APP_ROUTE = /^\/[A-Za-z0-9/_-]+(\?[A-Za-z0-9=&_-]*)?$/;
+export function RouteActions({ actions }) {
+  const links = (actions || []).filter((a) => a?.route && IN_APP_ROUTE.test(a.route));
+  if (!links.length) return null;
+  return (
+    <div className="mt-2 flex flex-wrap gap-2">
+      {links.map((a) => (
+        <Link key={a.route} to={a.route}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--zhr-border,#d1d5db)] bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+          <FileText className="h-3.5 w-3.5" aria-hidden="true" /> {a.label}
+        </Link>
+      ))}
+    </div>
   );
 }
 
@@ -128,6 +148,8 @@ export default function AssistantAnswer({ turn, streamingText, isStreaming, conv
             {turn.sources.map((s, i) => <SourceChip key={i} source={s} />)}
           </div>
         )}
+
+        {!isStreaming && <RouteActions actions={turn.next_actions} />}
 
         {turn.workflow_id && !isStreaming && (
           <WorkflowPanel workflowId={turn.workflow_id} onExecuted={onWorkflowExecuted} />

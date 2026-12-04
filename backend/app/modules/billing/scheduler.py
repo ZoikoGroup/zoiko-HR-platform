@@ -12,6 +12,7 @@ This scheduler checks for due plan changes every minute so immediate
 changes are applied promptly while period-end changes run when due.
 """
 
+from app.core.privacy import context as privacy_ctx
 import logging
 from datetime import datetime, timezone
 
@@ -171,7 +172,7 @@ def _ensure_scheduler():
         _scheduler = BackgroundScheduler()
 
     _scheduler.add_job(
-        _execute_plan_changes_job,
+        privacy_ctx.scheduled(_execute_plan_changes_job, reason="scheduled job: visits every organization"),
         CronTrigger(minute="*"),
         id="plan_change_execution",
         name="Execute due plan changes",
@@ -180,7 +181,7 @@ def _ensure_scheduler():
     )
 
     _scheduler.add_job(
-        _execute_delinquency_walk_job,
+        privacy_ctx.scheduled(_execute_delinquency_walk_job, reason="scheduled job: visits every organization"),
         CronTrigger(hour=2, minute=5),
         id="delinquency_walk",
         name="Advance delinquency timeline and dispatch notices",
@@ -189,7 +190,7 @@ def _ensure_scheduler():
     )
 
     _scheduler.add_job(
-        _execute_evaluation_expiry_job,
+        privacy_ctx.scheduled(_execute_evaluation_expiry_job, reason="scheduled job: visits every organization"),
         CronTrigger(hour=2, minute=10),
         id="evaluation_expiry_walk",
         name="Expire evaluations past evaluation_ends_at",
@@ -204,7 +205,7 @@ def _ensure_scheduler():
     # org-access decision still denies), so this job only tightens bookkeeping;
     # the 02:10 daily cron remains as a backstop most likely to run exactly once.
     _scheduler.add_job(
-        _execute_evaluation_expiry_job,
+        privacy_ctx.scheduled(_execute_evaluation_expiry_job, reason="scheduled job: visits every organization"),
         "interval",
         seconds=600,
         id="evaluation_expiry_interval",
@@ -216,7 +217,7 @@ def _ensure_scheduler():
     )
 
     _scheduler.add_job(
-        _execute_evaluation_reminder_job,
+        privacy_ctx.scheduled(_execute_evaluation_reminder_job, reason="scheduled job: visits every organization"),
         CronTrigger(hour=2, minute=15),
         id="evaluation_reminder_walk",
         name="Send evaluation 7-day/2-day reminder emails",
@@ -225,7 +226,7 @@ def _ensure_scheduler():
     )
 
     _scheduler.add_job(
-        _execute_exception_expiry_job,
+        privacy_ctx.scheduled(_execute_exception_expiry_job, reason="scheduled job: visits every organization"),
         CronTrigger(hour=2, minute=20),
         id="exception_expiry_walk",
         name="Expire time-bound commercial exception entitlements",
@@ -235,7 +236,7 @@ def _ensure_scheduler():
     # Onboarding: remind new hires about documents they still owe (every Settings.reminder_days days).
     from app.modules.hr.onboarding_flow import reminder_job as _onboarding_reminders
     _scheduler.add_job(
-        _onboarding_reminders,
+        privacy_ctx.scheduled(_onboarding_reminders, reason="scheduled job: visits every organization"),
         CronTrigger(hour=8, minute=0),
         id="onboarding_document_reminders",
         name="Remind new hires about outstanding onboarding documents",
@@ -245,7 +246,7 @@ def _ensure_scheduler():
     # Onboarding package documents due N days before a start date, and documents held earlier (checked again every morning).
     from app.modules.hr.onboarding_doc_automation import daily_job as _onboarding_doc_automation
     _scheduler.add_job(
-        _onboarding_doc_automation,
+        privacy_ctx.scheduled(_onboarding_doc_automation, reason="scheduled job: visits every organization"),
         CronTrigger(hour=7, minute=30),
         id="onboarding_document_automation",
         name="Prepare or send onboarding documents that are due",

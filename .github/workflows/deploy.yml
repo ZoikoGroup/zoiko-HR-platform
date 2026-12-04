@@ -125,6 +125,11 @@ jobs:
               python scripts/predeploy_backup.py --label "$DEPLOY_SHA"
             fi
             alembic upgrade head
+            # M5: once the database has its own roles (HR_MIGRATION_DATABASE_URL set, docs/privacy/rls_switch_runbook.md),
+            # every table a migration added gets its row-level-security policy and the runtime roles' grants. Until then: skipped.
+            if grep -q '^HR_MIGRATION_DATABASE_URL=.' .env 2>/dev/null; then
+              python scripts/privacy_apply_rls.py --grants
+            fi
             deactivate
             sudo systemctl restart zoiko-hr-backend
 

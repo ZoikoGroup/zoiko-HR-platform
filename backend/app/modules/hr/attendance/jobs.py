@@ -1,6 +1,7 @@
 """Attendance scheduled jobs (attendance plan M8). Registered from doc_templates.jobs.register, so they run on the
 background leader only. Every organization is closed in its own transaction under its tenant context; paused
 organizations (and a global pause) are skipped. Logs carry ids only."""
+from app.core.privacy import context as privacy_ctx
 import logging
 from datetime import datetime
 from typing import Optional
@@ -36,6 +37,6 @@ def end_of_day_job(now: Optional[datetime] = None) -> Optional[int]:
 
 def register(scheduler) -> None:
     from apscheduler.triggers.cron import CronTrigger
-    scheduler.add_job(end_of_day_job, CronTrigger(minute="*/30"), id="hr_attendance_end_of_day",
+    scheduler.add_job(privacy_ctx.scheduled(end_of_day_job, reason="scheduled job: visits every organization"), CronTrigger(minute="*/30"), id="hr_attendance_end_of_day",
                       name="Close finished attendance days (absent, leave, holiday, weekly off, missed punch-out)",
                       replace_existing=True, misfire_grace_time=1800, coalesce=True, max_instances=1)

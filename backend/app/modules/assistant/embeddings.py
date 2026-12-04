@@ -19,7 +19,8 @@ def _get_model():
     global _model
     if _model is None:
         from fastembed import TextEmbedding
-        _model = TextEmbedding(model_name=settings.EMBEDDING_MODEL)
+        kwargs = {"cache_dir": settings.EMBEDDING_CACHE_DIR} if settings.EMBEDDING_CACHE_DIR else {}
+        _model = TextEmbedding(model_name=settings.EMBEDDING_MODEL, **kwargs)
     return _model
 
 

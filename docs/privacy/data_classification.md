@@ -175,6 +175,21 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
 - **PERSONAL_CONFIDENTIAL**: `employee_id`, `title`, `is_archived`
 
+## `chat_draft_decisions` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
+- **PLATFORM_META**: `id`, `organization_id`, `created_at`
+- **PERSONAL_BASIC**: `draft_id`, `revision_id`, `reviewer_id`
+- **PERSONAL_CONFIDENTIAL**: `decision`, `reviewer_role`, `content_hash`, `artifact_hash`, `reason_code`, `note_enc`, `superseded_at`
+
+## `chat_draft_revisions` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
+- **PLATFORM_META**: `id`, `organization_id`, `created_at`
+- **PERSONAL_BASIC**: `draft_id`, `parent_revision_id`, `author_id`
+- **PERSONAL_CONFIDENTIAL**: `seq`, `author_kind`, `content_enc`, `content_hash`, `artifact_hash`, `source_versions`, `model`, `prompt_version`, `validation`
+
+## `chat_drafts` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
+- **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
+- **PERSONAL_BASIC**: `type_id`, `requester_id`, `current_revision_id`
+- **PERSONAL_CONFIDENTIAL**: `type_version`, `category`, `state`, `subject_employee_id`, `purpose_enc`, `instructions_enc`, `locale`, `jurisdiction`, `row_version`, `idempotency_key`, `request_hash`, `failure_code`, `expires_at`, `handoff_reference`, `handoff_at`, `handoff_by`
+
 ## `chat_feedback` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `created_at`
 - **PERSONAL_BASIC**: `turn_id`, `response_id`

@@ -12,11 +12,11 @@ from app.core.rate_limiter import limiter, tenant_key
 from app.core.exceptions import NotFoundException
 
 from app.modules.assistant import plan_gate
-from app.modules.assistant import conversation_service, audit_service, orchestration_service, voice_consent
+from app.modules.assistant import conversation_service, audit_service, orchestration_service, voice_policy
 from app.modules.assistant.models import ChatFeedback
 from app.modules.assistant.schemas import (
     ConversationCreate, ConversationResponse, ConversationListResponse, ConversationRename,
-    TurnCreate, TurnResponse, TurnListResponse, FeedbackCreate, SuccessResponse, VoiceConsentUpdate,
+    TurnCreate, TurnResponse, TurnListResponse, FeedbackCreate, SuccessResponse, VoiceAcknowledgment,
 )
 
 conversation_router = APIRouter(prefix="/assistant", tags=["Assistant"], dependencies=plan_gate.CHAT)
@@ -34,23 +34,30 @@ def get_capabilities(
         "actions_enabled": guardrails.is_actions_enabled(db, organization_id, employee_id=current_user.id),
         "supported_workflow_types": ["book_leave"],
         "employee_restricted": guardrails.is_employee_processing_restricted(db, current_user.id),
-        # M4: may this person use the microphone here, and have they agreed to how it works
-        "voice_enabled": guardrails.is_voice_enabled(db, organization_id, employee_id=current_user.id),
-        "voice_consent": voice_consent.has_consented(db, organization_id, current_user.id),
+        # D10: per mode (speech input / read aloud): offered here, and has the person acknowledged the current notice
+        "voice": voice_policy.capabilities(db, organization_id, current_user.id),
     }
 
 
-@conversation_router.post("/voice/consent")
-def set_voice_consent(
-    payload: VoiceConsentUpdate,
+@conversation_router.post("/voice/acknowledgments")
+def record_voice_acknowledgment(
+    payload: VoiceAcknowledgment,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
     organization_id: int = Depends(get_organization_id),
 ):
-    """M4: the person agrees to (or withdraws from) voice input. Recorded as audit evidence; no audio is ever sent."""
-    voice_consent.record(db, organization_id, current_user.id, payload.given)
+    """D10: the person's choice for one voice mode (accepted / declined / revoked) against the notice version they saw.
+    Audit evidence only: no audio and no transcript ever reach the server."""
+    from fastapi import HTTPException
+    try:
+        voice_policy.record(db, organization_id, current_user.id, mode=payload.mode,
+                            notice_version=payload.notice_version, locale=payload.locale, choice=payload.choice)
+    except voice_policy.VoiceUnavailable:
+        raise HTTPException(status_code=403, detail="Voice is not available in your organization.")
+    except voice_policy.StaleNotice:
+        raise HTTPException(status_code=409, detail="The voice notice has changed. Please review it again.")
     db.commit()
-    return {"voice_consent": payload.given}
+    return voice_policy.capabilities(db, organization_id, current_user.id)
 
 
 @conversation_router.post("/conversations", response_model=ConversationResponse)

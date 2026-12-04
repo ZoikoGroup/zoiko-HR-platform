@@ -147,7 +147,9 @@ def main() -> None:
     args = parser.parse_args()
 
     from app.config import settings
-    url = (settings.DATABASE_URL or "").strip()          # the direct URL, not the pooler: pg_dump needs a session
+    # the tables' owner when one is configured (M5): pg_dump as the row-level-security-bound app role would silently
+    # back up only the rows that role may see
+    url = (settings.MIGRATION_DATABASE_URL or settings.DATABASE_URL or "").strip()   # direct URL, not the pooler
     if not url.startswith(("postgresql", "postgres")):
         fail("HR_DATABASE_URL is not a PostgreSQL URL")
 

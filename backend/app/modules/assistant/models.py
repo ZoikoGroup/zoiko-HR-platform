@@ -102,7 +102,11 @@ class HandoffStatus(str, enum.Enum):
 class ControlType(str, enum.Enum):
     GENERATION_KILL_SWITCH = "generation_kill_switch"
     ACTION_KILL_SWITCH = "action_kill_switch"
-    VOICE_KILL_SWITCH = "voice_kill_switch"           # M4: the organization turns voice off
+    VOICE_KILL_SWITCH = "voice_kill_switch"           # M4: voice off (platform-wide or the organization's), overrides the two below
+    VOICE_INPUT_ENABLED = "voice_input_enabled"       # D10: the organization turns on-device speech input ON (default off)
+    VOICE_PLAYBACK_ENABLED = "voice_playback_enabled" # D10: the organization turns on-device read aloud ON (default off)
+    DRAFTING_ENABLED = "drafting_enabled"             # D9: the organization turns Category A drafting ON (default off)
+    DRAFTING_KILL_SWITCH = "drafting_kill_switch"     # D9: drafting off (platform-wide or the organization's); overrides the above
 
 
 class PrivacyRequestType(str, enum.Enum):
@@ -615,3 +619,80 @@ class PublicRateLimit(Base):
     ip_hash        = Column(String(64), nullable=False, index=True)
     window_start   = Column(DateTime, nullable=False)
     request_count  = Column(Integer, nullable=False, default=0)
+
+
+# ── D9 controlled drafting (app/modules/assistant/drafting) ─────────────────
+# Content (what the requester wrote and every revision's text) is stored encrypted; the audit trail holds metadata only.
+
+class ChatDraft(Base):
+    """One drafting request and its workflow state. The state only changes through drafting.states.check()."""
+    __tablename__ = "chat_drafts"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "requester_id", "idempotency_key", name="uq_chat_draft_idempotency"),
+        Index("ix_chat_drafts_org_state", "organization_id", "state"),
+    )
+
+    id                  = Column(Integer, primary_key=True, index=True)
+    organization_id     = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    type_id             = Column(String(40), nullable=False)
+    type_version        = Column(String(20), nullable=False)
+    category            = Column(String(1), nullable=False)
+    state               = Column(String(24), nullable=False)
+    requester_id        = Column(Integer, ForeignKey("employees.id"), nullable=False, index=True)
+    subject_employee_id = Column(Integer, ForeignKey("employees.id"), nullable=True, index=True)
+    purpose_enc         = Column(Text, nullable=True)       # what the requester wrote, encrypted
+    instructions_enc    = Column(Text, nullable=True)
+    locale              = Column(String(35), nullable=False, default="en")
+    jurisdiction        = Column(JSON, nullable=True)       # {entity_id, country, region} from authoritative records
+    current_revision_id = Column(Integer, nullable=True)
+    row_version         = Column(Integer, nullable=False, default=1)   # the ETag
+    idempotency_key     = Column(String(100), nullable=True)
+    request_hash        = Column(String(64), nullable=True)
+    failure_code        = Column(String(40), nullable=True)
+    expires_at          = Column(DateTime, nullable=True)
+    handoff_reference   = Column(JSON, nullable=True)       # receipt from the document workflow; never an issue/send/sign
+    handoff_at          = Column(DateTime, nullable=True)
+    handoff_by          = Column(Integer, ForeignKey("employees.id"), nullable=True)
+    created_at          = Column(DateTime, server_default=func.now(), nullable=False)
+    updated_at          = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class ChatDraftRevision(Base):
+    """Immutable: an edit adds a revision, nothing is updated in place."""
+    __tablename__ = "chat_draft_revisions"
+    __table_args__ = (UniqueConstraint("draft_id", "seq", name="uq_chat_draft_revision_seq"),)
+
+    id                 = Column(Integer, primary_key=True, index=True)
+    organization_id    = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    draft_id           = Column(Integer, ForeignKey("chat_drafts.id", ondelete="CASCADE"), nullable=False, index=True)
+    seq                = Column(Integer, nullable=False)
+    parent_revision_id = Column(Integer, nullable=True)
+    author_kind        = Column(String(10), nullable=False)  # "model" | "person"
+    author_id          = Column(Integer, ForeignKey("employees.id"), nullable=True)
+    content_enc        = Column(Text, nullable=False)        # canonical JSON manifest (facts, slots, citations), encrypted
+    content_hash       = Column(String(64), nullable=False)  # sha256 of the canonical manifest
+    artifact_hash      = Column(String(64), nullable=False)  # sha256 of the rendered preview bytes
+    source_versions    = Column(JSON, nullable=True)         # type/template/fact/policy versions it was built from
+    model              = Column(String(100), nullable=True)
+    prompt_version     = Column(String(30), nullable=True)
+    validation         = Column(JSON, nullable=True)
+    created_at         = Column(DateTime, server_default=func.now(), nullable=False)
+
+
+class ChatDraftDecision(Base):
+    """A reviewer's approve/reject, bound to the exact revision and hashes. Superseded when a newer revision appears."""
+    __tablename__ = "chat_draft_decisions"
+
+    id              = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    draft_id        = Column(Integer, ForeignKey("chat_drafts.id", ondelete="CASCADE"), nullable=False, index=True)
+    revision_id     = Column(Integer, ForeignKey("chat_draft_revisions.id"), nullable=False)
+    decision        = Column(String(10), nullable=False)     # "approved" | "rejected"
+    reviewer_id     = Column(Integer, ForeignKey("employees.id"), nullable=False)
+    reviewer_role   = Column(String(30), nullable=True)
+    content_hash    = Column(String(64), nullable=False)
+    artifact_hash   = Column(String(64), nullable=False)
+    reason_code     = Column(String(40), nullable=True)
+    note_enc        = Column(Text, nullable=True)
+    superseded_at   = Column(DateTime, nullable=True)
+    created_at      = Column(DateTime, server_default=func.now(), nullable=False)

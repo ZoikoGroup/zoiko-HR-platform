@@ -45,3 +45,4 @@ CHAT = [Depends(_require("hr.ai.navigation"))]
 KNOWLEDGE_ADMIN = [Depends(_require("hr.ai.policy_qa"))]
 HANDOFF_ADMIN = [Depends(_require("hr.ai.workflow_assist"))]
 CONTROLS_ADMIN = [Depends(_require("hr.ai.governance_admin"))]
+DRAFTING = [Depends(_require("hr.ai.draft_summary"))]   # D9 controlled drafting (also needs the D9 policy gate)

@@ -15,7 +15,9 @@ const FOCUS_RING =
 export default function Composer({
   value, onChange, onSubmit, disabled, busy = false, placeholder,
   pendingAttachment, attachmentUploading, onAttachFile, onClearAttachment,
-  voice = null, // M4: { listening, onToggle, error, onDismissError } — absent when voice is off or unsupported
+  // D10: { status, listening, active, onToggle, onCancel, error, onDismissError, onInstall, onDeclineDownload } —
+  // absent when speech input is not enabled here or this browser cannot recognise speech on the device
+  voice = null,
 }) {
   const fileInputRef = useRef(null);
   const textareaRef = useRef(null);
@@ -49,16 +51,40 @@ export default function Composer({
           )}
         </div>
       )}
-      {voice?.listening && (
-        <p role="status" className="mb-1.5 flex w-fit items-center gap-2 rounded-full bg-red-50 px-3 py-1 text-[12px] font-semibold text-red-700">
-          <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-400 opacity-75" />
-            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-600" />
+      {voice?.active && (
+        <div role="status" className="mb-1.5 flex w-fit max-w-full items-center gap-2 rounded-full bg-red-50 px-3 py-1 text-[12px] font-semibold text-red-700">
+          {voice.listening ? (
+            <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-400 opacity-75" />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-600" />
+            </span>
+          ) : (
+            <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+          )}
+          <span>
+            {{
+              checking: "Checking on-device speech…",
+              downloading: "Installing the on-device speech pack…",
+              starting: "Starting the microphone…",
+              listening: "Microphone on (on-device). Speak, then check the text and press Send",
+              stopping: "Finishing…",
+            }[voice.status] || "Microphone"}
           </span>
-          Listening… speak, then check the text and press send
-        </p>
+          <button type="button" onClick={voice.onCancel} className="ml-1 underline underline-offset-2 hover:text-red-900">
+            Cancel
+          </button>
+        </div>
       )}
-      {voice?.error && !voice.listening && (
+      {voice?.status === "needs-download" && (
+        <div role="alert" className="mb-1.5 rounded-xl bg-[var(--zhr-chat-surface-alt)] px-3 py-2 text-[12px] text-[var(--zhr-text-secondary)]">
+          <p className="mb-1.5">On-device speech recognition needs a one-time language pack from your browser. Audio still never leaves your device.</p>
+          <div className="flex gap-2">
+            <button type="button" onClick={voice.onInstall} className="rounded-full bg-[var(--zhr-chat-blue)] px-3 py-1 font-semibold text-white">Install</button>
+            <button type="button" onClick={voice.onDeclineDownload} className="rounded-full border border-[var(--zhr-chat-border)] bg-white px-3 py-1 font-semibold text-[var(--zhr-chat-navy)]">Keep typing</button>
+          </div>
+        </div>
+      )}
+      {voice?.error && !voice.active && (
         <p role="alert" className="mb-1.5 flex w-fit max-w-full items-start gap-2 rounded-xl bg-amber-50 px-3 py-1.5 text-[12px] text-amber-800">
           <span className="flex-1">{voice.error}</span>
           <button type="button" onClick={voice.onDismissError} aria-label="Dismiss" className="shrink-0"><X className="h-3.5 w-3.5" /></button>
@@ -113,14 +139,14 @@ export default function Composer({
               type="button"
               onClick={voice.onToggle}
               disabled={disabled}
-              aria-pressed={voice.listening}
-              aria-label={voice.listening ? "Stop listening" : "Speak your question"}
-              title={voice.listening ? "Stop listening" : "Speak your question"}
+              aria-pressed={voice.active}
+              aria-label={voice.active ? "Stop dictation" : "Dictate your question"}
+              title={voice.active ? "Stop dictation" : "Dictate your question"}
               className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-50 ${FOCUS_RING} ${
-                voice.listening ? "bg-red-600 text-white hover:bg-red-700" : "text-[var(--zhr-text-muted)] hover:text-[var(--zhr-chat-blue)]"
+                voice.active ? "bg-red-600 text-white hover:bg-red-700" : "text-[var(--zhr-text-muted)] hover:text-[var(--zhr-chat-blue)]"
               }`}
             >
-              {voice.listening ? <Square className="h-4 w-4 fill-current" /> : <Mic className="h-5 w-5" />}
+              {voice.active ? <Square className="h-4 w-4 fill-current" /> : <Mic className="h-5 w-5" />}
             </button>
           )}
           <button

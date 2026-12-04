@@ -34,6 +34,18 @@ ALLOWED_SYSTEM_MODULES = (
     "app.modules.super_admin",               # platform control-plane code
     "app.modules.billing",                   # subscription billing, webhooks, schedulers
     "app.modules.integrations",
+    # M5: scheduled jobs that visit every organization (privacy context.scheduled), and public links / sign-ins that
+    # find their organization from a token before acting for it (context.system_context / identified_as)
+    "app.modules.employee.identity",
+    "app.modules.doc_templates.jobs",
+    "app.modules.doc_templates.router",
+    "app.modules.hr.attendance.jobs",
+    "app.modules.hr.documents.automation.jobs",
+    "app.modules.hr.offboarding.jobs",
+    "app.modules.hr.offboarding.router",
+    "app.modules.support_access.scheduler",
+    "app.modules.support_login",
+    "app.modules.sales_leads.demo",
     # knowledge eligibility: the tenant's own sources PLUS platform-wide and public ones, filtered explicitly in the query
     "app.modules.assistant.retrieval_service",
     "app.core.dependencies",

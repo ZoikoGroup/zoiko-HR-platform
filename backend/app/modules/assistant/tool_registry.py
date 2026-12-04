@@ -71,11 +71,16 @@ def ai_subject(user, *, scope_employee_ids: Iterable[int] = ()) -> Subject:
 # probation one by one, so an employee or a manager only ever sees what they may see)
 COMPOSITE_INTENTS = ("next_actions", "person_status")
 
+# intents whose tool authorizes itself with a stricter, dedicated policy on every call: "prepare a welcome letter for Ada"
+# goes through drafting.service.create (kill switch, release flag, organization opt-in, HR role, Category B/C refusal,
+# jurisdiction, verified facts, limits) exactly like the AI Drafts page; the chat adds no rights of its own
+DELEGATED_INTENTS = ("draft_request",)
+
 
 def authorize_intent(user, intent: str, *, organization_id: Optional[int], target_employee_id: Optional[int] = None, department_id: Optional[int] = None,
                      scope_employee_ids: Iterable[int] = ()) -> policy.Decision:
     """May this person's assistant run the tool for `intent`? Unknown intents are refused (fail closed)."""
-    if intent in NO_DATA_INTENTS or intent in COMPOSITE_INTENTS:
+    if intent in NO_DATA_INTENTS or intent in COMPOSITE_INTENTS or intent in DELEGATED_INTENTS:
         return policy.Decision(True, policy.ALLOWED)
     tool = tool_for(intent)
     if tool is None:

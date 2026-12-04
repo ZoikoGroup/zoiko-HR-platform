@@ -512,7 +512,12 @@ def classify_intent(text: str) -> str:
         return "chitchat:ack"
     if _CAPABILITIES_RE.match(text):
         return "chitchat:capabilities"
-    # generated documents: Mira lists your own pending ones and explains templates; it never reads, drafts or approves them
+    # D9: "Prepare a welcome letter for Ada" starts an AI-assisted draft through the drafting service (HR only, all of its
+    # checks); review, approval and handoff stay on the AI Drafts page. Checked before the document refusal below.
+    from app.modules.assistant import draft_intents
+    if draft_intents.is_draft_request(text):
+        return "draft_request"
+    # generated documents: Mira lists your own pending ones and explains templates; it never reads, approves or issues them
     from app.modules.assistant import document_intents
     doc_intent = document_intents.classify(text)
     if doc_intent:
@@ -653,6 +658,8 @@ def process_turn(db: Session, turn: ChatTurn, employee, subject=None) -> ChatTur
         if intent == "document_actions":
             return _finalize(db, turn, document_intents.pending_answer(db, employee), AnswerType.GROUNDED, ConfidenceState.SUPPORTED)
         return _finalize(db, turn, document_intents.template_answer(db, turn.user_input_text), AnswerType.GROUNDED, ConfidenceState.SUPPORTED)
+    if intent == "draft_request":
+        return _answer_draft_request(db, turn, employee)
     if intent == "next_actions":
         return _answer_next_actions(db, turn, employee)
     if intent == "person_status":
@@ -700,15 +707,27 @@ def process_turn(db: Session, turn: ChatTurn, employee, subject=None) -> ChatTur
                              assessment=assessment, query=query)
 
 
+def _answer_draft_request(db: Session, turn: ChatTurn, employee) -> ChatTurn:
+    """D9 from the chat: create the draft through the drafting service and point to AI Drafts. The draft text is not shown
+    here; the labelled preview, edits, review and approval live on the AI Drafts page."""
+    from app.modules.assistant import draft_intents
+    db.commit()                          # keep the turn's routing even if a refusal rolls the drafting work back
+    outcome = draft_intents.prepare(db, employee, turn.id, turn.user_input_text)
+    if outcome.restricted:
+        return _finalize(db, turn, outcome.text, AnswerType.RESTRICTED, ConfidenceState.RESTRICTED)
+    return _finalize(db, turn, outcome.text, AnswerType.GROUNDED, ConfidenceState.SUPPORTED,
+                     next_actions=draft_intents.next_actions(outcome.draft_ids))
+
+
 def _finalize(db: Session, turn: ChatTurn, answer_text: str, answer_type: AnswerType,
               confidence_state: ConfidenceState, provenance: list[dict] | None = None,
-              outcome: str | None = None) -> ChatTurn:
+              outcome: str | None = None, next_actions: list[dict] | None = None) -> ChatTurn:
     response = ChatResponse(
         turn_id=turn.id,
         answer_text=answer_text,
         answer_type=answer_type,
         confidence_state=confidence_state,
-        next_actions=[],
+        next_actions=next_actions or [],
     )
     db.add(response)
     db.flush()
