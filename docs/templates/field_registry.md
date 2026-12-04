@@ -7,6 +7,10 @@ Engine-only keys are bound by governance records (HR-DOC family) and are not off
 
 | Key | Label | Type | Classification | Engine-only |
 |---|---|---|---|---|
+| `ai_draft.checklist_items` | Reviewed AI-assisted text (checklist items) | text | PERSONAL_BASIC |  |
+| `ai_draft.closing_note` | Reviewed AI-assisted text (closing note) | text | PERSONAL_BASIC |  |
+| `ai_draft.first_day_notes` | Reviewed AI-assisted text (first day notes) | text | PERSONAL_BASIC |  |
+| `ai_draft.welcome_message` | Reviewed AI-assisted text (welcome message) | text | PERSONAL_BASIC |  |
 | `allowance.amount` | Allowance amount | text | FINANCIAL |  |
 | `allowance.amount_summary` | Allowance amount | text | FINANCIAL |  |
 | `allowance.conditions` | Eligibility conditions | text | FINANCIAL |  |

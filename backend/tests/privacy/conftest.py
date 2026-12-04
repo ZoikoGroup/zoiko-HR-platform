@@ -66,8 +66,10 @@ def world(monkeypatch):
     # Keep those reads on the same isolated fixture database instead of the process-level DB URL.
     from app.modules.billing.entitlement_middleware import EntitlementMiddleware
     isolated_sessions = sessionmaker(bind=engine, expire_on_commit=False)
+    original_factories = []                    # put back after the test: later tests use the app's real sessions
     for middleware in app.user_middleware:
         if middleware.cls is EntitlementMiddleware:
+            original_factories.append((middleware, middleware.kwargs.get("db_session_factory")))
             middleware.kwargs["db_session_factory"] = isolated_sessions
     # FastAPI caches the built middleware chain after the first TestClient is
     # created; rebuild it so the isolated session factory takes effect.
@@ -110,6 +112,9 @@ def world(monkeypatch):
     app.dependency_overrides[get_db] = lambda: db
     yield w
     app.dependency_overrides.pop(get_db, None)
+    for middleware, factory in original_factories:
+        middleware.kwargs["db_session_factory"] = factory
+    app.middleware_stack = None               # rebuilt with the real factory by the next TestClient
     db.close()
     from tests.db_backend import dispose
     dispose(engine)
