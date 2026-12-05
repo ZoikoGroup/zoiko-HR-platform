@@ -252,3 +252,9 @@ def register(scheduler) -> None:
         register_offboarding_jobs(scheduler)
     except Exception:
         logger.exception("offboarding jobs could not be registered")
+    # AI-assisted drafts (Copilot D9): drafts past their expiry become expired without waiting for a read.
+    try:
+        from app.modules.assistant.drafting.jobs import register as register_drafting_jobs
+        register_drafting_jobs(scheduler)
+    except Exception:
+        logger.exception("drafting jobs could not be registered")
