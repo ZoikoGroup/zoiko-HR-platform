@@ -22,6 +22,14 @@ export const decideDraft = (draft, decision, extra = {}) =>
 export const cancelDraft = (draft, reason) => api.post(`${base}/${draft.id}/cancel`, reason ? { reason } : {}, ifMatch(draft.etag));
 export const handoffDraft = (draft) => api.post(`${base}/${draft.id}/handoff`, {}, ifMatch(draft.etag));
 
+// One-step onboarding document setup (backend app/modules/hr/onboarding_letter_setup.py): an organization admin releases the
+// unchanged starter welcome letter and onboarding checklist for a country, so approved drafts of those types can be handed off.
+export const ONBOARDING_SETUP_TYPES = ["welcome_letter", "onboarding_checklist"];
+export const ONBOARDING_SETUP_REASONS = ["NO_ACTIVE_VARIANT", "NO_ACTIVE_PACK"];
+export const getOnboardingSetup = (country) =>
+  api.get("/hr/onboarding/document-setup", country ? { params: { country } } : undefined);
+export const runOnboardingSetup = (body) => api.post("/hr/onboarding/document-setup", body);
+
 // What each refusal means for the person, in plain words (no policy internals).
 const MESSAGES = {
   POLICY_DENIED: "Drafting is not available to you right now.",

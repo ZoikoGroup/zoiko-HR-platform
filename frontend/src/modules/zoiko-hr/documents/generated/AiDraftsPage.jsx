@@ -8,7 +8,8 @@ import HRPage from "../../../../components/HRPage";
 import SandboxedHtmlPreview from "../../../../components/documents/SandboxedHtmlPreview";
 import {
   cancelDraft, createDraft, decideDraft, draftErrorText, handoffReasonText, editDraft, failureText, getDraft, getDraftRevisions,
-  getDraftingCapabilities, handoffDraft, listDrafts, submitDraft,
+  getDraftingCapabilities, getOnboardingSetup, handoffDraft, listDrafts, ONBOARDING_SETUP_REASONS, ONBOARDING_SETUP_TYPES,
+  runOnboardingSetup, submitDraft,
 } from "../../../../service/copilotDraftsService";
 import { useAuth } from "../../../../context/AuthContext";
 import { Card, EmployeePicker, ErrorBanner, PrimaryButton, SecondaryButton, Toast, fmtDateTime, inputCls, useToast } from "./docUi";
@@ -122,6 +123,67 @@ function NewDraftForm({ types, onCreated, onError }) {
   );
 }
 
+const SETUP_STATE = { released: "Released", ready_from_starter: "Ready to release", needs_wording: "Needs your own wording", unavailable: "Not available" };
+
+// Shown when an approved welcome letter / checklist cannot be handed off because the template is not released for the
+// employee's country. An organization admin releases the unchanged starters here by typing their name (the same attestation
+// as "Set up offer letters"); HR admins are told who can do it.
+export function OnboardingSetup({ country, onDone, onError }) {
+  const [open, setOpen] = useState(false);
+  const [info, setInfo] = useState(null);
+  const [accepted, setAccepted] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = async () => {
+    setOpen(true);
+    try { setInfo(await getOnboardingSetup(country)); } catch (err) { onError(err); setOpen(false); }
+  };
+  const release = async () => {
+    setBusy(true);
+    try {
+      await runOnboardingSetup({ country: info.country, attestation_accepted: accepted, signed_name: name });
+      setOpen(false);
+      onDone();
+    } catch (err) {
+      onError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!open) {
+    return <SecondaryButton icon={FilePlus2} onClick={load}>Set up onboarding documents{country ? ` for ${country}` : ""}</SecondaryButton>;
+  }
+  if (!info) return <p className="text-sm text-gray-500">Loading…</p>;
+  return (
+    <Card title={`Set up onboarding documents${info.country ? ` for ${info.country}` : ""}`}>
+      <ul className="mb-3 space-y-1 text-sm">
+        {info.templates.map((t) => (
+          <li key={t.canonical_id}>{t.title} <span className="text-gray-500">({t.canonical_id}) · {SETUP_STATE[t.state] || t.state}</span></li>
+        ))}
+      </ul>
+      {!info.entity ? (
+        <p className="text-sm text-gray-600">Add your employing legal entity first (Recruitment → Offer Management → Set up offer letters).</p>
+      ) : !info.can_attest ? (
+        <p className="text-sm text-gray-600">An organization admin can release these from the platform's starter wording. Ask one to open this draft and choose "Set up onboarding documents".</p>
+      ) : (
+        <div className="space-y-2 text-sm">
+          <label className="flex items-start gap-2">
+            <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} className="mt-1" />
+            <span>{info.attestation_text}</span>
+          </label>
+          <label className="block">
+            <span className="text-xs text-gray-500">Type your full name ({info.attester_name})</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={200} className={`${inputCls} mt-1`} />
+          </label>
+          <PrimaryButton loading={busy} disabled={!accepted || !name.trim()} onClick={release}>Release onboarding documents</PrimaryButton>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function DraftDetail({ draft, me, onChanged, onError }) {
   const [edits, setEdits] = useState({});
   const [busy, setBusy] = useState("");
@@ -216,6 +278,12 @@ function DraftDetail({ draft, me, onChanged, onError }) {
           <SecondaryButton icon={History} onClick={showHistory}>Compare revisions</SecondaryButton>
         )}
       </div>
+
+      {draft.state === "approved_for_handoff" && !draft.handoff && ONBOARDING_SETUP_TYPES.includes(draft.type_id)
+        && ONBOARDING_SETUP_REASONS.includes(draft.handoff_disabled_reason) && (
+        <OnboardingSetup key={draft.id} country={draft.country} onError={onError}
+                         onDone={() => run("setup", () => getDraft(draft.id))} />
+      )}
 
       {draft.state === "in_review" && (
         draft.can_review ? (

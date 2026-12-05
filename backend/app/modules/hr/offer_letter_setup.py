@@ -71,9 +71,9 @@ def _people(db, org_id: int) -> list[dict]:
     return [{"id": e.id, "name": content._name(e), "role": getattr(e.role, "value", e.role), "job_title": e.job_title} for e in rows]
 
 
-def _template_plan(db, org_id: int, pack: Optional[JurisdictionPack]) -> list[dict]:
+def _template_plan(db, org_id: int, pack: Optional[JurisdictionPack], templates: tuple = OFFER_TEMPLATES) -> list[dict]:
     out = []
-    for cid in OFFER_TEMPLATES:
+    for cid in templates:
         d = db.get(TemplateDefinition, cid)
         s = starters.latest(db, cid)
         row = {"canonical_id": cid, "title": d.title if d else cid}
@@ -199,7 +199,8 @@ def _save_signatory(db, actor, entity: EmployerEntity, employee_id: int, title: 
     return s
 
 
-def _activate_pack(db, actor, country: str, signed_name: str, *, automatic: bool = False) -> JurisdictionPack:
+def _activate_pack(db, actor, country: str, signed_name: str, *, automatic: bool = False,
+                   notes: str = "Created by the offer letter setup.") -> JurisdictionPack:
     from app.core import regions
     if not regions.country_name(country):
         raise HTTPException(422, "Choose a valid ISO country code.")
@@ -208,7 +209,7 @@ def _activate_pack(db, actor, country: str, signed_name: str, *, automatic: bool
     if p is None:
         p = JurisdictionPack(scope_type="TENANT", owner_organization_id=actor.organization_id, country=country, status="DRAFT",
                              source_references=[], retention_rules={}, requirements={}, created_by=actor.id,
-                             notes="Created by the offer letter setup.")
+                             notes=notes)
         db.add(p)
     if p.status != "ACTIVE":
         if p.status == "SUSPENDED":
