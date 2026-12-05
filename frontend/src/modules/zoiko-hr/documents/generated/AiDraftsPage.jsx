@@ -27,7 +27,14 @@ const REJECT_REASONS = [
   ["inaccurate", "Inaccurate"], ["missing_information", "Missing information"], ["tone", "Tone or wording"],
   ["out_of_scope", "Out of scope"], ["not_needed", "No longer needed"], ["other", "Other"],
 ];
-const SLOT_LABEL = (s) => s.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+// why drafting is off, by the capabilities reason code (backend drafting/policy.denial, checked in this order)
+const OFF_REASONS = {
+  DRAFTING_SWITCHED_OFF: "AI-assisted drafting has been switched off (\"Disable AI-assisted drafts\" under Copilot → Operational controls, or by the platform). Existing drafts are kept.",
+  DRAFTING_NOT_RELEASED: "AI-assisted drafting has not been released on this server yet. Ask your platform administrator to release it.",
+  DRAFTING_NOT_ENABLED: "Your organization has not turned on AI-assisted drafting. An admin can turn it on under Copilot → Operational controls.",
+  ROLE_NOT_PERMITTED: "Only HR admins and organization admins can use AI-assisted drafting.",
+};
+const SLOT_LABEL =(s) => s.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 const newKey = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
 function StateChip({ state }) {
@@ -311,11 +318,7 @@ export default function AiDraftsPage() {
       {caps && !caps.enabled && (
         <Card title="Drafting is off">
           <p className="text-sm text-gray-600">
-            {caps.reason === "ROLE_NOT_PERMITTED"
-              ? "Only HR admins and organization admins can use AI-assisted drafting."
-              : caps.reason === "DRAFTING_NOT_ENABLED"
-                ? "Your organization has not turned on AI-assisted drafting. An admin can turn it on under Copilot → Operational controls."
-                : "AI-assisted drafting is not available right now."}
+            {OFF_REASONS[caps.reason] || "AI-assisted drafting is not available right now."}
           </p>
         </Card>
       )}

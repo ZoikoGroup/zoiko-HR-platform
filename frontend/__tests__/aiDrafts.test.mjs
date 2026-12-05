@@ -66,6 +66,19 @@ test("drafting off for the organization says so and shows no form", async (t) =>
   cleanup();
 });
 
+test("drafting not released on the server says so, not a generic message", async (t) => {
+  await renderPage(t, { caps: { enabled: false, reason: "DRAFTING_NOT_RELEASED", label: LABEL, types: [] } });
+  assert.ok(screen.getByText(/not been released on this server/));
+  cleanup();
+});
+
+test("drafting switched off says so, with where it is switched back on", async (t) => {
+  await renderPage(t, { caps: { enabled: false, reason: "DRAFTING_SWITCHED_OFF", label: LABEL, types: [] } });
+  assert.ok(screen.getByText(/has been switched off/));
+  assert.equal(screen.queryByText("Prepare draft"), null);
+  cleanup();
+});
+
 test("the requester sees the label and cannot approve their own draft", async (t) => {
   const d = draft();
   await renderPage(t, { caps: ON, drafts: [d], one: d, me: { id: 1 } });
