@@ -4804,7 +4804,7 @@ def check_travel_dates(start: Optional[date], end: Optional[date], *, allow_past
     """Dates of a travel request. Everyone: the trip cannot end before it starts. Employees raising their own request
     (allow_past=False): it cannot start in the past either."""
     if start and end and end < start:
-        raise BadRequestException("The end date cannot be before the start date.")
+        raise BadRequestException("The return date cannot be before the departure date.")
     if not allow_past:
         if start and start < date.today():
             raise BadRequestException(PAST_TRAVEL_MESSAGE)
@@ -4870,7 +4870,7 @@ def create_travel_request(db: Session, data: TravelRequestCreate, organization_i
         from app.modules.employee.ownership import get_org_employee_or_404
         get_org_employee_or_404(db, organization_id, data.employee_id)        # this organization, still working here
     if data.start_date and data.end_date and data.end_date < data.start_date:
-        raise BadRequestException("The end date cannot be before the start date.")
+        raise BadRequestException("The return date cannot be before the departure date.")
     check_trip_length(db, organization_id, data.start_date, data.end_date)
     request = TravelRequest(**data.model_dump(), organization_id=organization_id)
     db.add(request)

@@ -102,3 +102,19 @@ test("the edit form has a Status field and sends it", async (t) => {
   assert.equal(calls.update[0][0], 2);
   assert.equal(calls.update[0][1].is_active, true);
 });
+
+test("BUG-49: the result is a top-right toast that closes itself; the X closes it sooner", async (t) => {
+  await open(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  fireEvent.click(screen.getByRole("button", { name: "Deactivate Engineering" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Deactivate department" })).getByRole("button", { name: "Deactivate" }));
+  await act(async () => { t.mock.timers.tick(10); await Promise.resolve(); await Promise.resolve(); });
+  await act(async () => { await Promise.resolve(); });
+  const toast = screen.getByTestId("department-toast");
+  assert.match(toast.className, /fixed/);
+  assert.match(toast.className, /top-4/);
+  assert.match(toast.className, /right-4/);
+  act(() => { t.mock.timers.tick(4100); });
+  assert.equal(screen.queryByTestId("department-toast"), null, "gone after about 4 seconds");
+  t.mock.timers.reset();
+});

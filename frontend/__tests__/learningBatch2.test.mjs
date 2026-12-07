@@ -77,13 +77,13 @@ test("L9: the course list asks the server for one page and shows catalog-wide fi
       return { items: [{ id: 1, course_name: "Course 1", description: "d", category: "A", provider: "p", course_type: "online", duration_hours: 1 }],
         total: 130, page: params.page, per_page: params.per_page, catalog_total: 140, categories: ["A", "B", "C"], incomplete: 4 };
     },
-    getCourseById: async () => ({}), createCourse: async () => ({}), updateCourse: async () => ({}), deleteCourse: async () => ({}),
+    getDepartments: async () => ({ data: [{ name: "Engineering", is_active: true }, { name: "L&D", is_active: true }] }), getCourseById: async () => ({}), createCourse: async () => ({}), updateCourse: async () => ({}), deleteCourse: async () => ({}),
     searchLearningPeople: async () => ({ items: [] }), assignCourse: async () => ({}),
   } });
   const { default: Page } = await import(`../src/modules/zoiko-hr/learning/courses.jsx?t=${Math.random()}`);
   render(React.createElement(Page));
   await settle();
-  assert.deepEqual(asked[0], { page: 1, per_page: 8, search: undefined, category: undefined });
+  assert.deepEqual(asked[0], { page: 1, per_page: 8, search: undefined, category: undefined, details: undefined });
   const text = document.body.textContent;
   assert.match(text, /Courses in catalogs*140/);       // catalog-wide, not this page's rows or the search total (130)
   assert.match(text, /Categoriess*3/);
@@ -95,7 +95,7 @@ test("L9: the course list asks the server for one page and shows catalog-wide fi
   assert.equal(asked.at(-1).page, 2);
   fireEvent.change(screen.getByPlaceholderText(/Search by title/), { target: { value: "fire" } });
   await settle(400);
-  assert.deepEqual(asked.at(-1), { page: 1, per_page: 8, search: "fire", category: undefined });
+  assert.deepEqual(asked.at(-1), { page: 1, per_page: 8, search: "fire", category: undefined, details: undefined });
 });
 
 function reportsPage(t, svc) {

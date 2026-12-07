@@ -80,6 +80,23 @@ def _claim_available(db: Session, asset: Asset, employee_id: int, by: Optional[i
         raise AssetConflict(_not_available_message(asset))
 
 
+EMPLOYEE_ASSETS_LINK = "/employee/profile/assets"
+ADMIN_REQUESTS_LINK = "/organization-admin/assets/requests"
+
+
+def _asset_label(asset: Asset) -> str:
+    return f"{asset.name} ({asset.asset_tag})" if asset.asset_tag else (asset.name or "an asset")
+
+
+def _notify_holder(db: Session, asset: Asset, employee_id: Optional[int], event: str, actor_id: Optional[int] = None) -> None:
+    """BUG-51: tell the employee an asset event is about (never the admin who did it to their own record). Never raises."""
+    if not employee_id or employee_id == actor_id:
+        return
+    from app.modules.hr import hr_notifications
+    hr_notifications.notify_employee(db, asset.organization_id, employee_id, event, link=EMPLOYEE_ASSETS_LINK,
+                                     title=_asset_label(asset))
+
+
 def _after_assigned(db: Session, asset: Asset, actor_id: Optional[int]) -> None:
     """HR-ONB-015 equipment issuance form; never undoes the assignment if the document step fails. Someone who is leaving
     gets the asset on their offboarding Asset recovery list."""
@@ -93,6 +110,7 @@ def _after_assigned(db: Session, asset: Asset, actor_id: Optional[int]) -> None:
         db.refresh(asset)
     except Exception:
         db.rollback()
+    _notify_holder(db, asset, asset.employee_id, "asset.assigned", actor_id)   # BUG-51
 
 
 ASSIGNABLE_EMPLOYEES_MAX = 50
@@ -402,6 +420,9 @@ def update_asset(db: Session, asset_id: int, data: AssetUpdate, updated_by: int 
     if released_from:                                 # a leaver's asset: their Asset recovery list records the outcome
         from app.modules.hr.offboarding import service as offboarding
         offboarding.on_asset_released(db, asset, released_from, updated_by)
+        _notify_holder(db, asset, released_from, "asset.returned", updated_by)          # BUG-51
+    elif changes and asset.employee_id:
+        _notify_holder(db, asset, asset.employee_id, "asset.updated", updated_by)       # BUG-51
     return asset
 
 
@@ -453,6 +474,7 @@ def return_asset(db: Session, asset_id: int, reason: str, condition: Optional[st
     if previous_holder:                                       # a leaver's asset: their Asset recovery list records it
         from app.modules.hr.offboarding import service as offboarding
         offboarding.on_asset_released(db, asset, previous_holder, returned_by)
+    _notify_holder(db, asset, previous_holder, "asset.returned", returned_by)   # BUG-51
     return asset
 
 
@@ -615,7 +637,36 @@ def create_asset_request(
     db.add(req)
     db.commit()
     db.refresh(req)
+    _notify_admins_of_request(db, req)
     return req
+
+
+def _notify_admins_of_request(db: Session, req: AssetRequest) -> None:
+    """BUG-53: the organization's admins and HR admins hear about a new asset request; it opens the Requests tab."""
+    if not req.organization_id:
+        return
+    try:
+        from app.modules.hr import hr_notifications
+        from app.modules.super_admin.admin_notifications import org_admin_user_ids
+        admins = [i for i in org_admin_user_ids(db, req.organization_id) if i != req.employee_id]
+        if not admins:
+            return
+        who = req.employee_name or "an employee"
+        hr_notifications.notify_employee(db, req.organization_id, admins, "asset.request_submitted",
+                                         link=ADMIN_REQUESTS_LINK, title=who)
+    except Exception:
+        logger.warning("asset request %s: admins could not be notified", req.id, exc_info=True)
+
+
+def _notify_requester(db: Session, req: AssetRequest, event: str) -> None:
+    """BUG-51: the requester hears when their request is approved or not."""
+    if not req.employee_id or not req.organization_id:
+        return
+    from app.modules.hr import hr_notifications
+    what = req.asset_type or "an asset"
+    if req.quantity and req.quantity > 1:
+        what = f"{req.quantity} × {what}"
+    hr_notifications.notify_employee(db, req.organization_id, req.employee_id, event, link=EMPLOYEE_ASSETS_LINK, title=what)
 
 
 def get_asset_requests(
@@ -711,6 +762,7 @@ def approve_asset_request(db: Session, request_id: int, approved_by: int, organi
     req.approved_on = datetime.utcnow()
     db.commit()
     db.refresh(req)
+    _notify_requester(db, req, "asset.request_approved")
     return req
 
 
@@ -721,6 +773,7 @@ def reject_asset_request(db: Session, request_id: int, organization_id: Optional
     req.status = AssetRequestStatus.REJECTED
     db.commit()
     db.refresh(req)
+    _notify_requester(db, req, "asset.request_rejected")
     return req
 
 

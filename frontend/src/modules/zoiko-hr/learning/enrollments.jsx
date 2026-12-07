@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { urlParam } from "../../../utils/learningAccess";
 import { getCourses, getEnrollments, createEnrollment, updateEnrollment, deleteEnrollment } from "../../../service/hrService";
 import { fetchAllPages } from "../../../utils/learningPaging";
 import EmployeePicker from "./EmployeePicker.jsx";
@@ -19,7 +20,8 @@ export default function LearningEnrollments() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [courseFilter, setCourseFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  // BUG-58: the dashboard's Completed card opens this list already filtered (?status=completed)
+  const [statusFilter, setStatusFilter] = useState(() => urlParam("status", ENROLLMENT_STATUSES.map((o) => o.value)));
   const [courses, setCourses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");

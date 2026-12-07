@@ -149,6 +149,14 @@ def _managers_among(db: Session, org: int, people: list) -> set:
     return {r[0] for r in rows}
 
 
+ROLE_GROUPS = ("managers", "employees")
+
+
+def role_group_of(role: str) -> str:
+    """BUG-3: managers, HR and admins ('managers') vs everyone else ('employees') for the Employee Documents filter."""
+    return "employees" if role == "employee" else "managers"
+
+
 def _role_of(emp, managers: set) -> tuple:
     """(role key, label) for the Role column: login role first; an 'employee' with direct reports is a Manager."""
     role = str(getattr(getattr(emp, "role", None), "value", getattr(emp, "role", None)) or "employee").lower()
@@ -173,7 +181,7 @@ def _employee_row(emp, summary: dict, managers: Optional[set] = None, actor_id: 
     role, role_label = _role_of(emp, managers or set())
     blocked = remind_block(emp, summary["completion"], actor_id)
     return {"id": emp.id, "name": _name(emp), "employee_id_str": emp.employee_id or emp.employee_code,
-            "role": role, "role_label": role_label,
+            "role": role, "role_label": role_label, "role_group": role_group_of(role),
             "department_id": emp.department_id, "designation_id": getattr(emp, "designation_id", None),
             "department": getattr(getattr(emp, "department", None), "name", None),
             "designation": getattr(getattr(emp, "designation", None), "name", None) or getattr(emp, "job_title", None),
@@ -184,7 +192,8 @@ def _employee_row(emp, summary: dict, managers: Optional[set] = None, actor_id: 
 
 def employee_summaries(db: Session, actor, *, search: Optional[str] = None, department_id: Optional[int] = None,
                        status: Optional[str] = None, joined_from: Optional[date] = None, joined_to: Optional[date] = None,
-                       include_inactive: bool = False, page: int = 1, per_page: int = 25) -> dict:
+                       role_group: Optional[str] = None, include_inactive: bool = False,
+                       page: int = 1, per_page: int = 25) -> dict:
     Employee, _ = _employee_model()
     org = actor.organization_id
     ensure_categories(db, org)
@@ -203,21 +212,21 @@ def employee_summaries(db: Session, actor, *, search: Optional[str] = None, depa
     if joined_to:
         q = q.filter(Employee.date_of_joining <= joined_to)
     q = q.order_by(Employee.first_name, Employee.last_name, Employee.id)
-    if status in STATUSES:
-        people = q.all()                                 # the status is computed: filter, then page
-        summaries = bulk_summaries(db, org, people)
-        matched = [emp for emp in people if summaries[emp.id]["status"] == status]
+    if status in STATUSES or role_group in ROLE_GROUPS:
+        people = q.all()                                 # status and role are computed: filter, then page
+        summaries = bulk_summaries(db, org, people) if status in STATUSES else {}
+        managers = _managers_among(db, org, people) if role_group in ROLE_GROUPS else set()
+        matched = [emp for emp in people
+                   if (status not in STATUSES or summaries[emp.id]["status"] == status)
+                   and (role_group not in ROLE_GROUPS or role_group_of(_role_of(emp, managers)[0]) == role_group)]
         total = len(matched)
-        shown = matched[(page - 1) * per_page: page * per_page]
-        managers = _managers_among(db, org, shown)
-        items = [_employee_row(emp, summaries[emp.id], managers, actor.id) for emp in shown]
-        people = shown
+        people = matched[(page - 1) * per_page: page * per_page]
     else:
         total = q.count()
         people = q.offset((page - 1) * per_page).limit(per_page).all()
-        summaries = bulk_summaries(db, org, people)
-        managers = _managers_among(db, org, people)
-        items = [_employee_row(emp, summaries[emp.id], managers, actor.id) for emp in people]
+    summaries = bulk_summaries(db, org, people)
+    managers = _managers_among(db, org, people)
+    items = [_employee_row(emp, summaries[emp.id], managers, actor.id) for emp in people]
     asked = open_requests_by_employee(db, org, [emp.id for emp in people])          # BUG-32: open requests per row
     for row in items:
         row["requests"] = asked.get(row["id"], [])

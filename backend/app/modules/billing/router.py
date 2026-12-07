@@ -2381,7 +2381,66 @@ def get_me_subscription(
     # facing /organizations/{org_id}/overview, which intentionally trims
     # both admin and hr_admin for that call site.)
     trimmed = _get_billing_role(current_user) in ("hr_admin",)
+    _backfill_renewal_date(db, subscription)
     return service.to_overview_response(db, subscription, trimmed=trimmed)
+
+
+def _stripe_subscription_id(db: Session, org_id: int) -> Optional[str]:
+    from app.modules.billing.models import ProviderRef
+    ref = db.query(ProviderRef).filter(ProviderRef.organization_id == org_id).first()
+    return getattr(ref, "stripe_subscription_id", None) if ref else None
+
+
+def _epoch_or_datetime(value) -> Optional[datetime]:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.replace(tzinfo=None) if value.tzinfo else value
+    try:
+        return datetime.fromtimestamp(int(value), tz=timezone.utc).replace(tzinfo=None)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def _backfill_renewal_date(db: Session, subscription) -> None:
+    """BUG-47: a paid subscription whose renewal date was never synced (a missed webhook) showed "Not scheduled". Read the
+    end of the current paid period from Stripe once and keep it. Best effort: the page still loads if Stripe is down."""
+    from app.modules.billing.models import SubscriptionStatus
+    if subscription.renewal_anchor_date is not None or not stripe_enabled():
+        return
+    if subscription.status not in (SubscriptionStatus.ACTIVE, SubscriptionStatus.CANCEL_AT_PERIOD_END, SubscriptionStatus.PAST_DUE):
+        return
+    stripe_id = _stripe_subscription_id(db, subscription.organization_id)
+    if not stripe_id:
+        return
+    try:
+        from app.modules.billing import stripe_client
+        end = _epoch_or_datetime(stripe_client.retrieve_subscription(stripe_id).get("current_period_end"))
+    except Exception as e:  # noqa: BLE001 — never fail the page over a missing date
+        logger.warning("[billing] renewal date backfill failed for org %s: %s", subscription.organization_id, e)
+        return
+    if end is not None:
+        subscription.renewal_anchor_date = end
+        db.commit()
+        db.refresh(subscription)
+
+
+def _tell_stripe_cancel(db: Session, org_id: int, subscription, cancel: bool) -> None:
+    """BUG-47: cancelling or resuming here must change the Stripe subscription too, otherwise Stripe keeps charging after a
+    "cancel" (or ends the subscription after a "resume"). Also records when the paid period ends."""
+    if not stripe_enabled():
+        return
+    stripe_id = _stripe_subscription_id(db, org_id)
+    if not stripe_id:
+        return
+    from app.modules.billing import stripe_client
+    try:
+        result = stripe_client.set_cancel_at_period_end(stripe_id, cancel)
+    except RuntimeError as e:
+        raise BadRequestException(f"{e}. Nothing was changed; please try again.")
+    end = _epoch_or_datetime(result.get("current_period_end"))
+    if end is not None:
+        subscription.renewal_anchor_date = end
 
 
 @billing_router.get(
@@ -2419,6 +2478,11 @@ def cancel_me_subscription(
 ):
     _me_billing_actor(current_user)
     org_id = _me_org_id(current_user)
+    from app.modules.billing.models import SubscriptionStatus
+    current = service.get_or_create_subscription(db, org_id)
+    if current.status != SubscriptionStatus.ACTIVE:
+        raise BadRequestException("Only an active subscription can be cancelled.")
+    _tell_stripe_cancel(db, org_id, current, cancel=True)
     subscription = service.cancel_subscription(
         db,
         organization_id=org_id,
@@ -2460,7 +2524,7 @@ def reactivate_me_subscription(
 
     if subscription.status != SubscriptionStatus.CANCEL_AT_PERIOD_END:
         raise BadRequestException(
-            "Only a cancel_at_period_end subscription can be reactivated."
+            "Only a subscription with a scheduled cancellation can be resumed."
         )
 
     billing_empty_card = False
@@ -2482,6 +2546,7 @@ def reactivate_me_subscription(
                 "Stripe Billing Portal before reactivating, then retry."
             )
 
+    _tell_stripe_cancel(db, org_id, subscription, cancel=False)
     subscription.status = SubscriptionStatus.ACTIVE
     db.commit()
     db.refresh(subscription)
@@ -2539,6 +2604,7 @@ def me_schedule_downgrade(
         raise BadRequestException("Only an active paid subscription can be downgraded.")
     if not plan_change_service._is_downgrade(service.role_value(subscription.plan_code), data.target_plan_code):
         raise BadRequestException("That plan is not a lower tier than your current plan.")
+    _backfill_renewal_date(db, subscription)          # BUG-48: a date the webhook never stored is read from Stripe
     if subscription.renewal_anchor_date is None:
         raise BadRequestException("Your renewal date is not available yet, so the downgrade cannot be scheduled. Please contact support.")
     blockers = detect_all_blockers(db, org_id, data.target_plan_code)
@@ -2602,6 +2668,7 @@ def me_downgrade_impact(
         if subscription.plan_code
         else None
     )
+    _backfill_renewal_date(db, subscription)
     blockers = detect_all_blockers(db, org_id, data.target_plan_code)
     return MeDowngradeImpactResponse(
         organization_id=org_id,
@@ -2609,7 +2676,26 @@ def me_downgrade_impact(
         blockers=blockers_to_dict(blockers),
         current_plan_code=current_plan,
         target_plan_code=data.target_plan_code,
+        effective_at=subscription.renewal_anchor_date,
+        features_lost=_features_lost(db, org_id, data.target_plan_code),
     )
+
+
+def _features_lost(db: Session, org_id: int, target_plan_code: str) -> list[str]:
+    """BUG-48: names of the features the organization has now and would not have on the target plan (best effort)."""
+    from app.modules.billing.plan_baseline import feature_label
+    try:
+        target = plan_change_service._get_plan_by_code(db, target_plan_code)
+        lost = plan_change_service.preview_plan_change(db, org_id, target.id)["entitlement_delta"]["lost"]
+    except Exception as e:  # noqa: BLE001 — the list is informative; the blockers decide eligibility
+        logger.warning("[billing] features-lost preview failed for org %s: %s", org_id, e)
+        return []
+    names: list[str] = []
+    for key in lost:
+        label = feature_label(key)
+        if label and label not in names:
+            names.append(label)
+    return names
 
 
 @billing_router.get(

@@ -102,7 +102,7 @@ def test_editing_an_approved_trip_checks_its_dates(world):
     trip = _trip(world, status=RequestStatus.APPROVED)
     before = (SOON - timedelta(days=5)).isoformat()
     r = world.put("a_admin", f"/hr/travel/{trip.id}", json={"end_date": before})
-    assert r.status_code == 400 and "end date cannot be before" in r.text
+    assert r.status_code == 400 and "return date cannot be before" in r.text
     r = world.put("a_admin", f"/hr/travel/{trip.id}", json={"start_date": (SOON + timedelta(days=30)).isoformat()})
     assert r.status_code == 400
     world.db.expire_all()

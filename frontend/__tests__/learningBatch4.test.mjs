@@ -115,7 +115,7 @@ test("L13: an older server without awaiting_review still fills the tile from pen
 test("L17: the course form stacks on a phone and has dark variants", async (t) => {
   t.mock.module("../src/components/HRPage.jsx", { exports: page() });
   t.mock.module("../src/service/hrService.js", { exports: {
-    getCourses: async () => ({ items: [], total: 0 }), getCourseById: async () => ({}), searchLearningPeople: async () => ({ items: [] }), assignCourse: async () => ({}),
+    getCourses: async () => ({ items: [], total: 0 }), getDepartments: async () => ({ data: [{ name: "Engineering", is_active: true }, { name: "L&D", is_active: true }] }), getCourseById: async () => ({}), searchLearningPeople: async () => ({ items: [] }), assignCourse: async () => ({}),
     createCourse: async () => ({}), updateCourse: async () => ({}), deleteCourse: async () => ({}),
   } });
   const { default: Courses } = await import(`../src/modules/zoiko-hr/learning/courses.jsx?t=${Math.random()}`);
@@ -127,4 +127,44 @@ test("L17: the course form stacks on a phone and has dark variants", async (t) =
   assert.ok(grids.length > 0 && grids.every((g) => g.classList.contains("grid-cols-1") && g.classList.contains("sm:grid-cols-2")));
   assert.ok(form.closest(".bg-white").classList.contains("dark:bg-[#1e293b]"));
   assert.ok(document.getElementById("c-title").classList.contains("dark:bg-[#0f172a]"));
+});
+
+test("BUG-58: every dashboard card is a button that opens its tab, with the matching filter", async (t) => {
+  const { kpiHref, KPI_CONFIG } = await import(`../src/modules/zoiko-hr/learning/dashboard.jsx?t=${Math.random()}`);
+  const want = {
+    total_courses: "/zoiko-hr/learning/courses", active_courses: "/zoiko-hr/learning/courses?status=active",
+    total_enrollments: "/zoiko-hr/learning/enrollments", completed_enrollments: "/zoiko-hr/learning/enrollments?status=completed",
+    completion_rate: "/zoiko-hr/learning/enrollments", total_certifications: "/zoiko-hr/learning/certifications",
+    awaiting_review: "/zoiko-hr/learning/assessments?view=review", in_progress_attempts: "/zoiko-hr/learning/assessments?view=attempts",
+    upcoming_events: "/zoiko-hr/learning/training-programs",
+  };
+  for (const k of KPI_CONFIG) assert.equal(kpiHref(k, "/zoiko-hr/learning"), want[k.key], k.key);
+  assert.equal(kpiHref(KPI_CONFIG[3], "/hr-admin/learning"), "/hr-admin/learning?tab=enrollments&status=completed");
+
+  t.mock.module("../src/components/HRPage.jsx", { exports: page() });
+  t.mock.module("../src/service/hrService.js", { exports: { getLearningDashboard: async () => ({ total_courses: 2, awaiting_review: 1 }) } });
+  const { MemoryRouter, Routes, Route, useLocation } = await import("react-router-dom");
+  const { default: Dashboard } = await import(`../src/modules/zoiko-hr/learning/dashboard.jsx?t=${Math.random()}`);
+  const seen = [];
+  const Spy = () => { const l = useLocation(); seen.push(l.pathname + l.search); return null; };
+  render(React.createElement(MemoryRouter, { initialEntries: ["/zoiko-hr/learning"] },
+    React.createElement(Routes, null,
+      React.createElement(Route, { path: "/zoiko-hr/learning", element: React.createElement(Dashboard, { isTab: true }) }),
+      React.createElement(Route, { path: "*", element: React.createElement(Spy) }))));
+  await settle();
+  const tile = screen.getByTestId("kpi-awaiting_review").querySelector("button");
+  assert.ok(tile, "the card is a button");
+  assert.match(tile.className, /cursor-pointer/);
+  assert.equal(tile.getAttribute("aria-pressed"), null, "a link card is not a toggle");
+  fireEvent.click(tile);
+  await settle();
+  assert.equal(seen.at(-1), "/zoiko-hr/learning/assessments?view=review");
+});
+
+test("BUG-58: the sub-pages start from the filter in the address", async () => {
+  const { urlParam } = await import("../src/utils/learningAccess.js");
+  window.history.pushState({}, "", "/zoiko-hr/learning/enrollments?status=completed&view=attempts");
+  assert.equal(urlParam("status", ["completed", "dropped"]), "completed");
+  assert.equal(urlParam("view", ["review"]), "", "a value outside the allowed list is ignored");
+  window.history.pushState({}, "", "/");
 });

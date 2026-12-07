@@ -16,6 +16,7 @@ Covers:
   - POST /billing/me/downgrade-impact
 """
 
+from datetime import datetime
 from unittest.mock import patch
 
 import pytest
@@ -229,6 +230,49 @@ class TestMeCancel:
         # Audit trail written.
         assert "subscription_canceled" in tenants.audit_action_names(db, fx.org.id)
 
+    def test_cancel_tells_stripe_and_records_when_access_ends(self, db, client):
+        """BUG-47: the Stripe subscription is set to end at period end, and the page can show "Access until <date>"."""
+        fx = tenants.active_tenant(db)
+        db.add(ProviderRef(organization_id=fx.org.id, stripe_customer_id="cus_1", stripe_subscription_id="sub_1"))
+        db.commit()
+        _as(client, "admin@z", fx.org.id, role="admin")
+        with patch("app.modules.billing.router.stripe_enabled", return_value=True),              patch("app.modules.billing.stripe_client.set_cancel_at_period_end",
+                   return_value={"cancel_at_period_end": True, "current_period_end": 1893456000}) as stripe_call:
+            r = client.post("/billing/me/cancel", json={"reason": "budget"})
+        assert r.status_code == 200, r.text
+        stripe_call.assert_called_once_with("sub_1", True)
+        assert r.json()["status"] == "cancel_at_period_end"
+        assert r.json()["renewal_anchor_date"].startswith("2030-01-01")
+
+    def test_a_stripe_failure_cancels_nothing(self, db, client):
+        fx = tenants.active_tenant(db)
+        db.add(ProviderRef(organization_id=fx.org.id, stripe_customer_id="cus_1", stripe_subscription_id="sub_1"))
+        db.commit()
+        _as(client, "admin@z", fx.org.id, role="admin")
+        with patch("app.modules.billing.router.stripe_enabled", return_value=True),              patch("app.modules.billing.stripe_client.set_cancel_at_period_end", side_effect=RuntimeError("Stripe down")):
+            r = client.post("/billing/me/cancel", json={})
+        assert r.status_code == 400
+        db.refresh(fx.sub)
+        assert fx.sub.status == SubscriptionStatus.ACTIVE
+
+    def test_only_an_active_subscription_can_be_cancelled(self, db, client):
+        fx = tenants.active_tenant(db)
+        __import__("app.modules.billing.service", fromlist=["x"]).cancel_subscription(db, fx.org.id, reason="t")
+        _as(client, "admin@z", fx.org.id, role="admin")
+        assert client.post("/billing/me/cancel", json={}).status_code == 400
+
+    def test_a_missing_renewal_date_is_read_from_stripe(self, db, client):
+        """BUG-47: an active paid plan showed "Not scheduled" when the webhook never stored the period end."""
+        fx = tenants.active_tenant(db)
+        fx.sub.renewal_anchor_date = None
+        db.add(ProviderRef(organization_id=fx.org.id, stripe_customer_id="cus_1", stripe_subscription_id="sub_1"))
+        db.commit()
+        _as(client, "admin@z", fx.org.id, role="admin")
+        with patch("app.modules.billing.router.stripe_enabled", return_value=True),              patch("app.modules.billing.stripe_client.retrieve_subscription", return_value={"current_period_end": 1893456000}):
+            r = client.get("/billing/me/subscription")
+        assert r.status_code == 200, r.text
+        assert r.json()["renewal_anchor_date"].startswith("2030-01-01")
+
     def test_hr_admin_cannot_cancel(self, db, client):
         fx = tenants.active_tenant(db)
         _as(client, "hr@z", fx.org.id, role="hr_admin")
@@ -290,6 +334,18 @@ class TestMeReactivate:
         assert r.status_code == 200, r.text
         assert r.json()["status"] == "active"
 
+    def test_resume_tells_stripe_to_keep_renewing(self, db, client):
+        fx = tenants.active_tenant(db)
+        db.add(ProviderRef(organization_id=fx.org.id, stripe_customer_id="cus_1", stripe_subscription_id="sub_1"))
+        __import__("app.modules.billing.service", fromlist=["x"]).cancel_subscription(db, fx.org.id, reason="t")
+        db.commit()
+        _as(client, "owner@z", fx.org.id, role="super_admin")
+        with patch("app.modules.billing.router.stripe_enabled", return_value=True),              patch("app.modules.billing.stripe_client.payment_method_valid", return_value=True),              patch("app.modules.billing.stripe_client.set_cancel_at_period_end",
+                   return_value={"cancel_at_period_end": False, "current_period_end": 1893456000}) as stripe_call:
+            r = client.post("/billing/me/reactivate", json={})
+        assert r.status_code == 200, r.text
+        stripe_call.assert_called_once_with("sub_1", False)
+
     def test_cannot_reactivate_active_subscription(self, db, client):
         fx = tenants.active_tenant(db)  # already ACTIVE
         _as(client, "owner@z", fx.org.id, role="super_admin")
@@ -342,6 +398,20 @@ class TestMeDowngradeImpact:
         assert body["eligible"] is False
         categories = {b["category"] for b in body["blockers"]}
         assert "storage" in categories  # hr.documents.core / bulk_distribution
+
+    def test_impact_says_when_and_what_is_lost(self, db, client):
+        """BUG-48: the confirmation popup shows the date the downgrade takes effect and the features that stop working."""
+        fx = tenants.advanced_tenant(db)
+        fx.sub.renewal_anchor_date = datetime(2030, 1, 1)
+        from app.modules.billing.models import BillingPlan
+        db.add(BillingPlan(code=PlanCode.CORE, name="Core", catalog_version="v2", billing_metric=fx.sub.billing_metric))
+        db.commit()
+        _as(client, "owner@z", fx.org.id, role="super_admin")
+        with patch("app.modules.billing.router.plan_change_service.preview_plan_change",
+                   return_value={"entitlement_delta": {"lost": ["hr.performance.reviews", "hr.performance.reviews"]}}):
+            body = client.post("/billing/me/downgrade-impact", json={"target_plan_code": "core"}).json()
+        assert body["effective_at"].startswith("2030-01-01")
+        assert len(body["features_lost"]) == 1 and body["features_lost"][0]
 
     def test_requires_decision_maker(self, db, client):
         fx = tenants.core_tenant(db)

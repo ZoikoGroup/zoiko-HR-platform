@@ -1,4 +1,6 @@
 import { useState, useEffect } from "react";
+import { useInRouterContext, useNavigate } from "react-router-dom";
+import { learningLink } from "../../../utils/learningAccess";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
 import {
   Award, BarChart3, BookOpen, BookOpenCheck, CalendarClock, CheckCircle2, ClipboardCheck, FolderTree, Hourglass, Loader2,
@@ -10,16 +12,17 @@ import { EmptyState, Notice, SectionCard, StatTile, initialsOf } from "../../../
 
 // Each tile counts exactly what its label says (audit L13): "Awaiting Review" is the quiz attempts whose essay answers
 // wait for a mark; quizzes opened but not yet submitted are counted apart.
+// BUG-58: `to` is the tab (and filter) each card opens
 export const KPI_CONFIG = [
-  { key: "total_courses", label: "Total Courses", color: "text-blue-600", tone: "blue", icon: BookOpen },
-  { key: "active_courses", label: "Active Courses", color: "text-blue-600", tone: "blue", icon: BookOpenCheck },
-  { key: "total_enrollments", label: "Total Enrollments", color: "text-yellow-600", tone: "violet", icon: Users },
-  { key: "completed_enrollments", label: "Completed", color: "text-green-600", tone: "green", icon: CheckCircle2 },
-  { key: "completion_rate", label: "Completion Rate", color: "text-teal-600", suffix: "%", tone: "green", icon: Target },
-  { key: "total_certifications", label: "Certifications", color: "text-blue-600", tone: "amber", icon: Award },
-  { key: "awaiting_review", fallback: "pending_assessments", label: "Awaiting Review", color: "text-orange-600", tone: "red", icon: Hourglass },
-  { key: "in_progress_attempts", label: "Quizzes In Progress", color: "text-indigo-600", tone: "violet", icon: PlayCircle },
-  { key: "upcoming_events", label: "Upcoming Events", color: "text-pink-600", tone: "blue", icon: CalendarClock },
+  { key: "total_courses", label: "Total Courses", color: "text-blue-600", tone: "blue", icon: BookOpen, to: ["courses"] },
+  { key: "active_courses", label: "Active Courses", color: "text-blue-600", tone: "blue", icon: BookOpenCheck, to: ["courses", { status: "active" }] },
+  { key: "total_enrollments", label: "Total Enrollments", color: "text-yellow-600", tone: "violet", icon: Users, to: ["enrollments"] },
+  { key: "completed_enrollments", label: "Completed", color: "text-green-600", tone: "green", icon: CheckCircle2, to: ["enrollments", { status: "completed" }] },
+  { key: "completion_rate", label: "Completion Rate", color: "text-teal-600", suffix: "%", tone: "green", icon: Target, to: ["enrollments"] },
+  { key: "total_certifications", label: "Certifications", color: "text-blue-600", tone: "amber", icon: Award, to: ["certifications"] },
+  { key: "awaiting_review", fallback: "pending_assessments", label: "Awaiting Review", color: "text-orange-600", tone: "red", icon: Hourglass, to: ["assessments", { view: "review" }] },
+  { key: "in_progress_attempts", label: "Quizzes In Progress", color: "text-indigo-600", tone: "violet", icon: PlayCircle, to: ["assessments", { view: "attempts" }] },
+  { key: "upcoming_events", label: "Upcoming Events", color: "text-pink-600", tone: "blue", icon: CalendarClock, to: ["training-programs"] },
 ];
 
 /** "2026-03" as "Mar 2026". */
@@ -64,7 +67,30 @@ function CompletionRing({ rate, completed, total }) {
   );
 }
 
-export default function LearningDashboard({ isTab }) {
+/** Where a dashboard card goes (BUG-58), for this portal (/zoiko-hr/learning/… or /hr-admin/learning?tab=…). */
+export function kpiHref(kpi, pathname = typeof window !== "undefined" ? window.location.pathname : "") {
+  if (!kpi?.to) return null;
+  const [tab, params] = kpi.to;
+  return learningLink(pathname, tab, params);
+}
+
+function RoutedGo({ children }) {
+  const navigate = useNavigate();
+  return children((href) => navigate(href));
+}
+function PlainGo({ children }) {
+  return children((href) => { window.location.assign(href); });
+}
+/** go(href): the router's navigate inside the app, a plain page change elsewhere (tests, embeds). */
+function WithGo({ children }) {
+  return useInRouterContext() ? <RoutedGo>{children}</RoutedGo> : <PlainGo>{children}</PlainGo>;
+}
+
+export default function LearningDashboard(props) {
+  return <WithGo>{(go) => <LearningDashboardView {...props} go={go} />}</WithGo>;
+}
+
+function LearningDashboardView({ isTab, go }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -122,14 +148,16 @@ export default function LearningDashboard({ isTab }) {
                 <CompletionRing rate={data.completion_rate} completed={data.completed_enrollments} total={data.total_enrollments} />
               </div>
               <div className="relative mt-5 grid grid-cols-2 gap-3 text-sm">
-                <div className="rounded-xl bg-white/10 px-3 py-2 ring-1 ring-inset ring-white/10">
+                <button type="button" onClick={() => go(kpiHref(KPI_CONFIG[6]))} title="Open the answers waiting for a mark"
+                  className="cursor-pointer rounded-xl bg-white/10 px-3 py-2 text-left ring-1 ring-inset ring-white/10 transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300">
                   <p className="text-[11px] uppercase tracking-wide text-slate-300">Needs your mark</p>
                   <p className="font-['Sora',system-ui,sans-serif] text-xl font-bold">{valueOf(KPI_CONFIG[6]) ?? 0}</p>
-                </div>
-                <div className="rounded-xl bg-white/10 px-3 py-2 ring-1 ring-inset ring-white/10">
+                </button>
+                <button type="button" onClick={() => go(kpiHref(KPI_CONFIG[8]))} title="Open the training programs"
+                  className="cursor-pointer rounded-xl bg-white/10 px-3 py-2 text-left ring-1 ring-inset ring-white/10 transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300">
                   <p className="text-[11px] uppercase tracking-wide text-slate-300">Coming up</p>
                   <p className="font-['Sora',system-ui,sans-serif] text-xl font-bold">{data.upcoming_events ?? 0}</p>
-                </div>
+                </button>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:col-span-2">
@@ -138,7 +166,8 @@ export default function LearningDashboard({ isTab }) {
                 const display = kpi.suffix ? `${val ?? 0}${kpi.suffix}` : (val ?? 0);
                 return (
                   <div key={kpi.key} data-testid={`kpi-${kpi.key}`}>
-                    <StatTile label={kpi.label} value={display} icon={kpi.icon} tone={kpi.tone} />
+                    <StatTile label={kpi.label} value={display} icon={kpi.icon} tone={kpi.tone}
+                      onClick={kpi.to ? () => go(kpiHref(kpi)) : undefined} title={kpi.to ? `Open ${kpi.label}` : undefined} />
                   </div>
                 );
               })}

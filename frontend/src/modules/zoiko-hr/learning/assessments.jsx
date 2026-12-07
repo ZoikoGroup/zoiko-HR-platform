@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { urlParam } from "../../../utils/learningAccess";
 import HRPage from "../../../components/HRPage";
 import { AlertTriangle, ClipboardCheck, ListPlus, PauseCircle, PlayCircle } from "lucide-react";
 import { Notice, StatTile } from "../../../components/ui/moduleKit";
@@ -211,7 +212,8 @@ function QuestionForm({ editing, form, setForm, errors, setErrors, submitting, o
 }
 
 export default function ZoikoHRAssessments({ isTab }) {
-  const [activeTab, setActiveTab] = useState("assessments");
+  // BUG-58: Awaiting Review / Quizzes In Progress on the dashboard open their view (?view=review / ?view=attempts)
+  const [activeTab, setActiveTab] = useState(() => urlParam("view", ["attempts", "review"]) || "assessments");
   const [assessments, setAssessments] = useState([]);
   const [quizAttempts, setQuizAttempts] = useState([]);
   const [courses, setCourses] = useState([]);

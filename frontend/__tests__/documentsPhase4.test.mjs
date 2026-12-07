@@ -183,3 +183,26 @@ test("BUG-32: request one document from one employee, with a message and a due d
   assert.deepEqual(calls.request, [{ employeeId: 7, categoryId: 1, message: "The scan is blurred", dueInDays: 3 }]);
   assert.match(screen.getByRole("status").textContent, /requested from Asha Rao\. They have been notified/);
 });
+
+test("BUG-3: managers and employees are told apart (Role badge, row marker) and can be listed separately", async (t) => {
+  const BOSS = { ...EMPLOYEE, id: 8, name: "Chris Admin", role: "manager", role_label: "Manager", role_group: "managers" };
+  const WORKER = { ...EMPLOYEE, id: 9, name: "Van Ros", role: "employee", role_label: "Employee", role_group: "employees" };
+  const calls = mockService(t, { listDocumentEmployees: async (p) => { calls.list.push(p); return { items: [BOSS, WORKER], total: 2, page: 1, per_page: 25 }; } });
+  await renderAt("employee-documents/EmployeeDocumentsListPage.jsx", "/zoiko-hr/documents/employees", "/zoiko-hr/documents/employees");
+  assert.ok(screen.getByRole("columnheader", { name: "Role" }));
+  const bossRow = screen.getByRole("link", { name: "Chris Admin" }).closest("tr");
+  const workerRow = screen.getByRole("link", { name: "Van Ros" }).closest("tr");
+  assert.ok(within(bossRow).getByText("Manager"));
+  assert.ok(within(workerRow).getByText("Employee"));
+  assert.equal(bossRow.getAttribute("data-role-group"), "managers");
+  assert.equal(workerRow.getAttribute("data-role-group"), "employees");
+  fireEvent.click(screen.getByRole("button", { name: "Managers & admins" }));
+  await settle();
+  assert.equal(calls.list.at(-1).role_group, "managers");
+  fireEvent.click(screen.getByRole("button", { name: "Employees" }));
+  await settle();
+  assert.equal(calls.list.at(-1).role_group, "employees");
+  fireEvent.click(screen.getByRole("button", { name: "Everyone" }));
+  await settle();
+  assert.equal(calls.list.at(-1).role_group, undefined);
+});

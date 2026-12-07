@@ -67,7 +67,7 @@ test("a new request appears with the person's name straight away, and a refusal 
   fireEvent.change(end, { target: { value: "2026-12-05" } });
   fireEvent.submit(form);
   await settle();
-  assert.match(document.querySelector(".fixed").textContent, /end date cannot be before the start date/);
+  assert.match(document.querySelector(".fixed").textContent, /return date cannot be before the departure date/);
   assert.equal(calls.post.length, 0);
   fireEvent.change(end, { target: { value: "2026-12-12" } });
   fireEvent.submit(form);

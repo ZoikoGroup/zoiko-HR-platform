@@ -812,3 +812,6 @@ class MeDowngradeImpactResponse(BaseModel):
     blockers: List[dict] = []
     current_plan_code: Optional[str] = None
     target_plan_code: str
+    # BUG-48: what the confirmation shows — when the change happens and which features stop working then
+    effective_at: Optional[datetime] = None
+    features_lost: List[str] = []

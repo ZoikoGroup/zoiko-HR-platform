@@ -3,7 +3,7 @@
  * -------------------------
  * The icon and label shown next to a notification, by its notification_type (A5). Unknown types fall back to a bell.
  */
-import { Bell, CalendarCheck, Clock, Receipt, Plane, FileText, ClipboardList, TrendingUp, ShieldCheck, Info } from "lucide-react";
+import { Bell, CalendarCheck, Clock, Receipt, Plane, FileText, ClipboardList, TrendingUp, ShieldCheck, Info, Package } from "lucide-react";
 
 const TYPES = {
   leave: { icon: CalendarCheck, label: "Leave" },
@@ -14,6 +14,7 @@ const TYPES = {
   onboarding: { icon: ClipboardList, label: "Onboarding" },
   performance: { icon: TrendingUp, label: "Performance" },
   approval: { icon: ShieldCheck, label: "Approvals" },
+  asset: { icon: Package, label: "Assets" },
   info: { icon: Info, label: "Information" },
 };
 

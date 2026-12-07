@@ -114,7 +114,7 @@ export function HeaderButton({ icon: Icon, primary = false, children, ...props }
  * A figure with its icon, a coloured top edge and, when `of` is given, a bar showing its share of that total. With
  * `onClick` it is a filter button (`active` while that filter is on).
  */
-export function StatTile({ label, value, icon: Icon, tone = "blue", of, hint, testId, onClick, active = false }) {
+export function StatTile({ label, value, icon: Icon, tone = "blue", of, hint, testId, onClick, active, title }) {
   const k = kpiTheme(tone);
   const t = TONES[tone] || TONES.blue;
   const shown = value === undefined || value === null ? "..." : value;
@@ -146,8 +146,8 @@ export function StatTile({ label, value, icon: Icon, tone = "blue", of, hint, te
   const cls = `${KPI_CARD} ${k.card} ${active ? `ring-2 ring-offset-2 ring-offset-white dark:ring-offset-[#0f172a] ${t.ring}` : ""}`;
   if (!onClick) return <div className={cls}>{body}</div>;
   return (
-    <button type="button" onClick={onClick} aria-pressed={active} title={active ? "Show all" : `Show only: ${label}`}
-      className={`${cls} w-full text-left`}>
+    <button type="button" onClick={onClick} aria-pressed={active === undefined ? undefined : Boolean(active)} title={title || (active ? "Show all" : `Show only: ${label}`)}
+      className={`${cls} w-full cursor-pointer text-left transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400`}>
       {body}
     </button>
   );

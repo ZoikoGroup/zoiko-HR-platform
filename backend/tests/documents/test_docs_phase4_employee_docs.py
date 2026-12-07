@@ -278,6 +278,24 @@ def test_rows_say_who_is_a_manager_and_who_is_an_employee(api):
     assert all("role_label" in r for r in filtered)
 
 
+def test_role_filter_lists_managers_and_employees_separately(api):
+    """BUG-3: the Role filter shows managers, HR and admins apart from employees, and pages after filtering."""
+    api.people["emp2"].reporting_manager_id = api.people["emp"].id
+    api.db.commit()
+    api.as_("hr")
+    everyone = api.get("/hr/documents/employees").json()
+    managers = api.get("/hr/documents/employees", params={"role_group": "managers"}).json()
+    employees = api.get("/hr/documents/employees", params={"role_group": "employees"}).json()
+    assert {r["role_group"] for r in managers["items"]} == {"managers"}
+    assert {r["role_group"] for r in employees["items"]} == {"employees"}
+    assert "Emp User" in {r["name"] for r in managers["items"]}            # has a direct report
+    assert "Emp2 User" in {r["name"] for r in employees["items"]}
+    assert managers["total"] + employees["total"] == everyone["total"]
+    both = api.get("/hr/documents/employees", params={"role_group": "employees", "status": "pending"}).json()["items"]
+    assert all(r["role_group"] == "employees" and r["status"] == "pending" for r in both)
+    assert api.get("/hr/documents/employees", params={"role_group": "bosses"}).status_code == 422
+
+
 def test_dashboard_cards_match_the_lists_they_open_and_owners_are_all_listed(api):
     """BUG-6/7: each dashboard card counts what the Approval Workflow shows for that status; the owner breakdown lists
     Employees, Managers, HR & Admins and Company every time, 0 included."""

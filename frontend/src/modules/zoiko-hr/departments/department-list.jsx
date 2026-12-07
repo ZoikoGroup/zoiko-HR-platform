@@ -104,6 +104,12 @@ export default function DepartmentList() {
   const [confirmStatus, setConfirmStatus] = useState(null); // { dept, next }
   const [statusBusyId, setStatusBusyId] = useState(null);
   const [statusMessage, setStatusMessage] = useState(null); // { type, text }
+  // BUG-49: the result shows as a toast (top right, over the page) that closes itself; the X closes it sooner
+  useEffect(() => {
+    if (!statusMessage) return undefined;
+    const t = setTimeout(() => setStatusMessage(null), statusMessage.type === "error" ? 8000 : 4000);
+    return () => clearTimeout(t);
+  }, [statusMessage]);
 
   const emptyForm = {
     is_active: true,
@@ -393,10 +399,11 @@ export default function DepartmentList() {
       {statusMessage && (
         <div
           role={statusMessage.type === "error" ? "alert" : "status"}
-          className={`mb-5 flex items-start justify-between gap-3 rounded-xl border px-4 py-3.5 text-sm shadow-sm transition-all animate-fadeIn ${
+          data-testid="department-toast"
+          className={`fixed right-4 top-4 z-[120] flex w-[min(24rem,calc(100vw-2rem))] items-start justify-between gap-3 rounded-xl border px-4 py-3.5 text-sm shadow-lg transition-all animate-fadeIn ${
             statusMessage.type === "error"
-              ? "bg-red-50/90 border-red-200 text-red-800"
-              : "bg-emerald-50/90 border-emerald-200 text-emerald-800"
+              ? "bg-red-50 border-red-200 text-red-800"
+              : "bg-emerald-50 border-emerald-200 text-emerald-800"
           }`}
         >
           <div className="flex items-center gap-2.5">

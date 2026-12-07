@@ -61,6 +61,7 @@ def get_courses(
     status: Optional[str] = None,
     course_type: Optional[str] = None,
     organization_id: Optional[int] = None,
+    details: Optional[str] = None,
 ) -> dict:
     # The router allows up to 200 per page; the old silent cap of 100 cut a 200-row request in half (audit L9).
     per_page = min(per_page, MAX_LIST_PAGE)
@@ -82,18 +83,28 @@ def get_courses(
     if course_type:
         query = query.filter(LearningCourse.course_type == course_type)
 
-    total = query.count()
-    courses = query.order_by(LearningCourse.created_at.desc(), LearningCourse.id.desc()).offset((page - 1) * per_page).limit(per_page).all()
-
     def _blank(col):
         return or_(col.is_(None), func.trim(col) == "")
 
-    categories = [c for (c,) in scope.with_entities(LearningCourse.category).filter(LearningCourse.category.isnot(None))
-                  .distinct().order_by(LearningCourse.category).all() if c and c.strip()]
-    incomplete = scope.filter(or_(
+    missing_any = or_(
         _blank(LearningCourse.description), _blank(LearningCourse.category), _blank(LearningCourse.provider),
         _blank(LearningCourse.course_type), LearningCourse.duration_hours.is_(None), LearningCourse.duration_hours <= 0,
-    )).count()
+    )
+    # BUG-55: the Complete details / Need details cards list exactly the courses they count
+    if details == "incomplete":
+        query = query.filter(missing_any)
+    elif details == "complete":
+        query = query.filter(~missing_any)
+
+    total = query.count()
+    courses = query.order_by(LearningCourse.created_at.desc(), LearningCourse.id.desc()).offset((page - 1) * per_page).limit(per_page).all()
+
+    categories = [c for (c,) in scope.with_entities(LearningCourse.category).filter(LearningCourse.category.isnot(None))
+                  .distinct().order_by(LearningCourse.category).all() if c and c.strip()]
+    # BUG-54: the Provider dropdown offers what the catalog already uses
+    providers = sorted({p.strip() for (p,) in scope.with_entities(LearningCourse.provider)
+                        .filter(LearningCourse.provider.isnot(None)).distinct().all() if p and p.strip()}, key=str.lower)
+    incomplete = scope.filter(missing_any).count()
 
     counts = dict(db.query(LearningEnrollment.course_id, func.count(LearningEnrollment.id))
                   .filter(LearningEnrollment.course_id.in_([c.id for c in courses] or [0]), LearningEnrollment.status != "dropped")
@@ -111,6 +122,7 @@ def get_courses(
         # catalog-wide figures, so a paged list can still show every category and the incomplete count
         "catalog_total": scope.count(),
         "categories": categories,
+        "providers": providers,
         "incomplete": incomplete,
     }
 

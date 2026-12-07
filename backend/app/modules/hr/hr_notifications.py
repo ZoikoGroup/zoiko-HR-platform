@@ -84,6 +84,13 @@ EVENTS = {
     "interview.scheduled": ("recruitment", "Interview scheduled", "{title} on {date}."),
     "interview.rescheduled": ("recruitment", "Interview rescheduled", "{title} moved to {date}."),
     "interview.cancelled": ("recruitment", "Interview cancelled", "{title} on {date} was cancelled."),
+    # assets (BUG-51/53): {title} = "<asset name> (<tag>)" for the holder, "<requester>" for admins
+    "asset.assigned": ("asset", "New asset assigned", "New asset assigned: {title}. See it in Asset Details."),
+    "asset.returned": ("asset", "Asset returned", "{title} has been returned to the organization."),
+    "asset.updated": ("asset", "Asset details updated", "The details of {title} were updated. See Asset Details."),
+    "asset.request_submitted": ("asset", "New asset request", "New asset request from {title} awaiting approval."),
+    "asset.request_approved": ("asset", "Asset request approved", "Your request for {title} has been approved. You'll be told when it is handed over."),
+    "asset.request_rejected": ("asset", "Asset request not approved", "Your request for {title} was not approved. See Asset Details."),
     "learning.course_assigned": ("learning", "New course assigned", "You have been assigned the course {title}. Open Learning to start it."),
     "learning.program_assigned": ("learning", "Added to a training program", "You have been added to the training program {title}."),
 }

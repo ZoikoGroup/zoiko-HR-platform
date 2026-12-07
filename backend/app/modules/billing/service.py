@@ -205,6 +205,10 @@ def to_overview_response(db: Session, subscription: BillingSubscription, trimmed
         "committed_quantity": subscription.committed_quantity,
         "service_start_at": subscription.service_start_at,
         "evaluation_ends_at": evaluation_ends_at,
+        # BUG-47: the Billing & Plan page shows this as "Renews on" (or "Access until" once a cancellation is scheduled);
+        # it was never sent, so every paid plan said "Not scheduled".
+        "renewal_anchor_date": subscription.renewal_anchor_date,
+        "billing_cycle": role_value(subscription.billing_cycle) if subscription.billing_cycle else None,
     }
 
 
