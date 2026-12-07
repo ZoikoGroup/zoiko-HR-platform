@@ -346,12 +346,13 @@ export default function AdminKnowledgePage() {
               <span className="text-xs font-semibold text-slate-600">
                 {{
                   generation_kill_switch: "Disable AI answers",
-                  action_kill_switch: "Disable actions (bookings)",
+                  action_kill_switch: "Disable actions (bookings and workflow steps)",
                   voice_kill_switch: "Disable voice (overrides the two voice options)",
                   voice_input_enabled: "Allow speech input (on-device only)",
                   voice_playback_enabled: "Allow read aloud (on-device only)",
                   drafting_enabled: "Allow AI-assisted drafts (Category A, HR only)",
                   drafting_kill_switch: "Disable AI-assisted drafts (overrides the option above)",
+                  agent_enabled: "Allow the Copilot to run confirmed workflow steps (HR only; stopped by “Disable actions”)",
                 }[c.control_type] || c.control_type}
               </span>
             </label>

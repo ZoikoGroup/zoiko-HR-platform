@@ -107,6 +107,8 @@ class ControlType(str, enum.Enum):
     VOICE_PLAYBACK_ENABLED = "voice_playback_enabled" # D10: the organization turns on-device read aloud ON (default off)
     DRAFTING_ENABLED = "drafting_enabled"             # D9: the organization turns Category A drafting ON (default off)
     DRAFTING_KILL_SWITCH = "drafting_kill_switch"     # D9: drafting off (platform-wide or the organization's); overrides the above
+    AGENT_ENABLED = "agent_enabled"                   # M6: the organization lets the Copilot run confirmed workflow steps (default off);
+                                                      # ACTION_KILL_SWITCH stops it, as it stops every Copilot action
 
 
 class PrivacyRequestType(str, enum.Enum):
@@ -695,4 +697,61 @@ class ChatDraftDecision(Base):
     reason_code     = Column(String(40), nullable=True)
     note_enc        = Column(Text, nullable=True)
     superseded_at   = Column(DateTime, nullable=True)
+    created_at      = Column(DateTime, server_default=func.now(), nullable=False)
+
+
+# ── M6 workflow agent (app/modules/assistant/agent) ──────────────────────────
+# A plan is built by code from the record (never by the model), shown to the HR person, and runs nothing until they confirm
+# it. Each step then runs through the product's own service, in its own transaction, with its own result. The rows hold
+# references and reason codes only: no document text, no personal free text.
+
+class ChatAgentPlan(Base):
+    """One goal for one subject ("prepare the onboarding for Jane"). The state only changes through agent.service."""
+    __tablename__ = "chat_agent_plans"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "requester_id", "idempotency_key", name="uq_chat_agent_plan_idempotency"),
+        Index("ix_chat_agent_plans_org_state", "organization_id", "state"),
+    )
+
+    id              = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    goal_id         = Column(String(40), nullable=False)       # e.g. "prepare_onboarding"
+    goal_version    = Column(String(20), nullable=False)
+    subject_type    = Column(String(30), nullable=False)       # e.g. "new_hire"
+    subject_id      = Column(Integer, nullable=False)
+    requester_id    = Column(Integer, ForeignKey("employees.id"), nullable=False, index=True)
+    turn_id         = Column(Integer, nullable=True)           # the chat turn it came from, if any
+    state           = Column(String(24), nullable=False)       # proposed|confirmed|running|completed|partial|failed|stopped|cancelled|expired|stale
+    snapshot_hash   = Column(String(64), nullable=False)       # sha256 of what the plan was built from (record state)
+    fingerprint     = Column(String(64), nullable=False)       # sha256 of goal, subject, snapshot and steps: echoed at confirm
+    row_version     = Column(Integer, nullable=False, default=1)
+    idempotency_key = Column(String(100), nullable=True)
+    expires_at      = Column(DateTime, nullable=True)
+    confirmed_at    = Column(DateTime, nullable=True)
+    finished_at     = Column(DateTime, nullable=True)
+    stop_code       = Column(String(40), nullable=True)        # why a run stopped early (e.g. AGENT_SWITCHED_OFF)
+    created_at      = Column(DateTime, server_default=func.now(), nullable=False)
+    updated_at      = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class ChatAgentStep(Base):
+    """One step of a plan. A completed step is never run again (idempotency key = plan + step)."""
+    __tablename__ = "chat_agent_steps"
+    __table_args__ = (UniqueConstraint("plan_id", "step_id", name="uq_chat_agent_step"),)
+
+    id              = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    plan_id         = Column(Integer, ForeignKey("chat_agent_plans.id", ondelete="CASCADE"), nullable=False, index=True)
+    seq             = Column(Integer, nullable=False)
+    step_id         = Column(String(40), nullable=False)
+    kind            = Column(String(10), nullable=False)       # "internal" | "outward" (e-mails or notifies someone)
+    state           = Column(String(16), nullable=False)       # proposed|not_needed|not_selected|pending|done|skipped|refused|failed|blocked|not_run
+    selected        = Column(Boolean, nullable=False, default=False)
+    outward_confirmed_at = Column(DateTime, nullable=True)     # the separate confirmation an outward step needs
+    detail          = Column(String(300), nullable=True)       # what it will do / did, in words built by code (no free text)
+    result          = Column(JSON, nullable=True)              # references only, e.g. {"record_type": "...", "record_id": 7}
+    failure_code    = Column(String(40), nullable=True)
+    failure_message = Column(String(500), nullable=True)       # the product's own refusal message, for the person
+    started_at      = Column(DateTime, nullable=True)
+    finished_at     = Column(DateTime, nullable=True)
     created_at      = Column(DateTime, server_default=func.now(), nullable=False)

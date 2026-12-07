@@ -95,6 +95,7 @@ class NextAction(BaseModel):
     label: str
     workflow_id: Optional[int] = None
     route: Optional[str] = None          # an in-app path set by the server (e.g. "Open in AI Drafts"), never from model text
+    plan_id: Optional[int] = None        # M6: the workflow agent plan the chat panel shows (nothing runs until confirmed there)
 
 
 class TurnResponse(BaseModel):
@@ -297,7 +298,7 @@ class OperationalControlUpdate(BaseModel):
     # every switch the controls page lists (AI and action switches, voice switch and the two voice modes, D9 drafting)
     control_type: Literal["generation_kill_switch", "action_kill_switch", "voice_kill_switch",
                           "voice_input_enabled", "voice_playback_enabled",
-                          "drafting_enabled", "drafting_kill_switch"]
+                          "drafting_enabled", "drafting_kill_switch", "agent_enabled"]
     is_enabled: bool
 
 
