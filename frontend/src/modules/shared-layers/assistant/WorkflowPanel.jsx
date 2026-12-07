@@ -110,6 +110,11 @@ export default function WorkflowPanel({ workflowId, onExecuted }) {
           <CheckCircle2 className="h-4 w-4" /> Leave request submitted successfully.
         </p>
       )}
+      {status === "failed" && (
+        <p role="status" className="mt-3 flex items-center gap-1.5 text-xs font-semibold text-rose-600">
+          <AlertTriangle className="h-4 w-4" /> The leave request was not submitted (see why above). Nothing was booked.
+        </p>
+      )}
 
       {!isTerminal && (
         <div className="mt-3 flex gap-2">

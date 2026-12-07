@@ -15,6 +15,7 @@ from typing import Callable, Optional
 
 from sqlalchemy.orm import Session
 
+from app.modules.assistant.adapters.base import ActionRefused
 from app.modules.hr.models import LeaveBalance, LeaveRequest, LeaveType
 
 
@@ -148,6 +149,23 @@ def _balance_for(db: Session, employee_id: int, organization_id: int, leave_type
     )
 
 
+def _application_problem(db: Session, workflow, fields: dict) -> str | None:
+    """Why Leaves → Apply Leave would refuse this request (hr.service.check_leave_application), or None."""
+    from app.core.exceptions import ZoikoException
+    from app.modules.hr import service as hr_service
+    from app.modules.hr.schemas import LeaveRequestCreate
+    try:
+        data = LeaveRequestCreate(employee_id=workflow.employee_id, leave_type=_normalize_leave_type(fields["leave_type"]),
+                                  start_date=datetime.date.fromisoformat(fields["start_date"]),
+                                  end_date=datetime.date.fromisoformat(fields["end_date"]), reason=fields.get("reason"))
+        hr_service.check_leave_application(db, data, workflow.organization_id)
+    except ZoikoException as exc:
+        return getattr(exc, "message", None) or str(exc.detail)
+    except (ValueError, KeyError):
+        return "The leave type or dates are not valid."
+    return None
+
+
 def validate_book_leave(db: Session, workflow, fields: dict) -> list[tuple[str, bool, str]]:
     checks = []
 
@@ -175,31 +193,11 @@ def validate_book_leave(db: Session, workflow, fields: dict) -> list[tuple[str, 
         except ValueError:
             checks.append(("dates_parseable", False, "Dates must be in YYYY-MM-DD format."))
 
-    if leave_type and leave_type in valid_types and start_date and end_date:
-        try:
-            sd = datetime.date.fromisoformat(start_date)
-            ed = datetime.date.fromisoformat(end_date)
-            from app.modules.hr import leave_policy
-            # the organisation's leave policy: days counted its way, and the type's rules (offered, notice, eligibility…)
-            requested_days = leave_policy.leave_days(db, workflow.organization_id, sd, ed)
-            try:
-                from app.modules.employee.models import Employee as _Emp
-                me = db.query(_Emp).filter(_Emp.id == workflow.employee_id).first()
-                leave_policy.check_application(db, workflow.organization_id, me, leave_type, sd, requested_days)
-                checks.append(("leave_policy", True, "OK"))
-            except Exception as exc:                          # the policy's own message, shown to the person
-                checks.append(("leave_policy", False, getattr(exc, "message", None) or str(exc)))
-            bal = _balance_for(db, workflow.employee_id, workflow.organization_id, leave_type, sd.year)
-            if bal is not None:
-                # Same rule as Leaves → Apply Leave: a balance that is set up must cover the days. With no balance set
-                # up for this type, the request still goes to the approver, who decides (the app does not block it).
-                remaining = bal.total_days - bal.used_days - bal.pending_days
-                checks.append(("balance_sufficient", requested_days <= remaining,
-                                "OK" if requested_days <= remaining else
-                                f"You requested {requested_days} day(s) but only have {remaining:g} {leave_type} "
-                                f"day(s) left for {sd.year}."))
-        except ValueError:
-            pass
+    if leave_type and leave_type in valid_types and all(ok for _, ok, _ in checks):
+        # Everything Leaves → Apply Leave checks, by the same function: the leave policy (offered, notice, longest
+        # stretch, eligibility), a required reason, overlapping requests and the balance.
+        problem = _application_problem(db, workflow, fields)
+        checks.append(("leave_application", problem is None, problem or "OK"))
 
     return checks
 
@@ -208,6 +206,10 @@ def execute_book_leave(db: Session, workflow, fields: dict, employee_id: int) ->
     # Inserted directly rather than via attendance_service.create_leave_request:
     # that helper unconditionally passes created_by= to the LeaveRequest
     # constructor, but LeaveRequest has no created_by column, so it raises.
+    # checked again at the moment of writing: another request may have been made since confirmation
+    problem = _application_problem(db, workflow, fields)
+    if problem:
+        raise ActionRefused(problem)
     from app.modules.hr import leave_policy
     start_date = datetime.date.fromisoformat(fields["start_date"])
     end_date = datetime.date.fromisoformat(fields["end_date"])

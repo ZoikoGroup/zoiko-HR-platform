@@ -121,9 +121,56 @@ def test_no_balance_set_up_goes_to_the_approver_like_apply_leave(world):
 def test_a_booking_reserves_the_days_on_the_balance(world):
     db, ada, conv = world
     turn = conversation_service.create_and_process_turn(
-        db, conv, ada, f"Book annual leave {START.isoformat()} to {END.isoformat()}")
+        db, conv, ada, f"Book annual leave {START.isoformat()} to {END.isoformat()} for a family wedding")
     wf_id = next(a["workflow_id"] for a in conversation_service.serialize_turn(db, turn)["next_actions"])
     wf = action_service.validate_workflow(db, 1, ada.id, wf_id)
     action_service.confirm_workflow(db, 1, ada.id, wf_id, action_service.get_confirmation_token(db, wf))
     action_service.execute_workflow(db, 1, ada.id, wf_id, "key-2")
     assert db.query(LeaveBalance).filter_by(employee_id=ada.id, leave_type=LeaveType.ANNUAL).one().pending_days == 2
+
+
+def _validated(db, ada, conv, text):
+    turn = conversation_service.create_and_process_turn(db, conv, ada, text)
+    wf_id = next(a["workflow_id"] for a in conversation_service.serialize_turn(db, turn)["next_actions"])
+    return wf_id, action_service.validate_workflow(db, 1, ada.id, wf_id)
+
+
+def _messages(db, wf_id):
+    from app.modules.assistant.models import ChatWorkflowValidation
+    return [v.message for v in db.query(ChatWorkflowValidation).filter_by(workflow_id=wf_id) if not v.passed]
+
+
+def test_leave_overlapping_an_existing_request_does_not_validate_like_apply_leave(world):
+    """M6.0: the Copilot runs the same checks as Leaves → Apply Leave (hr.service.check_leave_application)."""
+    db, ada, conv = world
+    db.add(LeaveRequest(employee_id=ada.id, organization_id=1, leave_type=LeaveType.ANNUAL, start_date=END,
+                        end_date=END + dt.timedelta(days=2), days=3))
+    db.commit()
+    wf_id, wf = _validated(db, ada, conv, f"Book annual leave {START.isoformat()} to {END.isoformat()} for a family wedding")
+    assert wf.status == WorkflowStatus.DRAFT
+    assert any("overlaps these dates" in m for m in _messages(db, wf_id))
+
+
+def test_a_clash_made_after_confirmation_is_refused_at_execution_and_nothing_is_written(world):
+    db, ada, conv = world
+    wf_id, wf = _validated(db, ada, conv, f"Book annual leave {START.isoformat()} to {END.isoformat()} for a family wedding")
+    assert wf.status == WorkflowStatus.VALIDATED, _messages(db, wf_id)
+    action_service.confirm_workflow(db, 1, ada.id, wf_id, action_service.get_confirmation_token(db, wf))
+    # meanwhile the same days are requested on the Leaves screen
+    db.add(LeaveRequest(employee_id=ada.id, organization_id=1, leave_type=LeaveType.ANNUAL, start_date=START,
+                        end_date=START, days=1))
+    db.commit()
+    wf = action_service.execute_workflow(db, 1, ada.id, wf_id, "key-clash")
+    assert wf.status == WorkflowStatus.FAILED                       # a plain refusal, not a reconciliation case
+    assert db.query(LeaveRequest).filter_by(employee_id=ada.id).count() == 1
+    assert any("overlaps these dates" in m for m in _messages(db, wf_id))
+    from app.modules.assistant.models import ChatWorkflowReconciliation
+    assert db.query(ChatWorkflowReconciliation).count() == 0
+    bal = db.query(LeaveBalance).filter_by(employee_id=ada.id).one()
+    assert bal.pending_days == 0                                    # nothing reserved
+
+
+def test_a_reason_is_required_where_apply_leave_requires_one(world):
+    db, ada, conv = world
+    wf_id, wf = _validated(db, ada, conv, f"Book annual leave {START.isoformat()} to {END.isoformat()}")
+    assert wf.status == WorkflowStatus.DRAFT and "Give a reason of at least 10 characters." in _messages(db, wf_id)

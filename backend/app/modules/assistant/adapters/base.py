@@ -31,6 +31,11 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional, Protocol
 
 
+class ActionRefused(Exception):
+    """An action's executor re-ran the product's own checks just before writing and they refused it (for example a
+    clashing request created after confirmation). Nothing was written; the message is for the person."""
+
+
 @dataclass
 class WorkItem:
     """One thing that needs doing, in words a person reads. Never carries sensitive fields (no leave reasons, pay, health)."""

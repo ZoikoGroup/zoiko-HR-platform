@@ -27,6 +27,7 @@ from app.modules.assistant.models import (
     ChatActionEvidence, ChatIdempotencyKey, ChatResponse, TurnStatus, WorkflowStatus,
     AnswerType, ConfidenceState,
 )
+from app.modules.assistant.adapters.base import ActionRefused
 from app.modules.assistant.adapters.zoiko_hr import ADAPTER
 
 def start_book_leave_workflow(db: Session, turn: ChatTurn, employee) -> ChatTurn:
@@ -249,6 +250,18 @@ def execute_workflow(db: Session, organization_id: int, employee_id: int, workfl
         after = ADAPTER.actions[workflow.workflow_type].after
         if after is not None:
             after(db, record_id, employee_id)                              # isolated: never fails the action
+    except ActionRefused as refused:
+        # the product's own checks refused it at the moment of writing (e.g. a clashing request made since
+        # confirmation): nothing was written, so this is a plain failure with the reason, not a reconciliation case
+        db.rollback()
+        workflow.status = WorkflowStatus.FAILED
+        db.add(ChatWorkflowValidation(workflow_id=workflow.id, rule_name="checked_at_execution", passed=False,
+                                      message=str(refused)))
+        db.add(ChatWorkflowExecution(workflow_id=workflow.id, idempotency_key=idempotency_key, status="refused",
+                                     result={"refused": str(refused)}))
+        _write_evidence(db, workflow.id, organization_id, "refused", {"reason": str(refused)})
+        audit_service.record(db, organization_id, "workflow_execution_refused", "chat_workflow", workflow.id, employee_id)
+        db.commit()
     except Exception as e:
         db.rollback()
         workflow.status = WorkflowStatus.RECONCILIATION_REQUIRED
