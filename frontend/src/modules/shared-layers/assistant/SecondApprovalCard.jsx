@@ -7,15 +7,18 @@ import { decideSecondApproval, getPendingApprovals } from "../../../service/assi
  * Shown only to people who may approve them; nothing when nothing is waiting or the check fails. Approve or decline: the
  * person who asked can never approve their own request.
  */
-export default function SecondApprovalCard() {
+// Waits a moment before asking, so the conversation itself loads first.
+export default function SecondApprovalCard({ delayMs = 1500 }) {
   const [items, setItems] = useState([]);
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   useEffect(() => {
     let live = true;
-    getPendingApprovals().then((d) => { if (live) setItems(Array.isArray(d) ? d : []); }).catch(() => { if (live) setItems([]); });
-    return () => { live = false; };
-  }, []);
+    const timer = setTimeout(() => {
+      getPendingApprovals().then((d) => { if (live) setItems(Array.isArray(d) ? d : []); }).catch(() => { if (live) setItems([]); });
+    }, delayMs);
+    return () => { live = false; clearTimeout(timer); };
+  }, [delayMs]);
   if (!items.length) return null;
   const decide = async (id, approve) => {
     setBusy(id);

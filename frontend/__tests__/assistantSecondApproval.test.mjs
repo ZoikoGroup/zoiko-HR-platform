@@ -20,7 +20,7 @@ const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 30
 
 test("shows who asked and what, and approve removes the row", async () => {
   server.pending = [{ id: 7, requested_by: "Hana User", plan: ["Change Jane Doe's department from Sales to Engineering"], title: "t" }];
-  render(React.createElement(SecondApprovalCard));
+  render(React.createElement(SecondApprovalCard, { delayMs: 0 }));
   await settle();
   assert.ok(screen.getByText("1 change waiting for your approval"));
   assert.ok(screen.getByText("Hana User"));
@@ -34,7 +34,7 @@ test("shows who asked and what, and approve removes the row", async () => {
 test("decline is sent as a decline", async () => {
   server.decided = [];
   server.pending = [{ id: 8, requested_by: "", plan: [], title: "Change employee record" }];
-  render(React.createElement(SecondApprovalCard));
+  render(React.createElement(SecondApprovalCard, { delayMs: 0 }));
   await settle();
   await act(async () => { fireEvent.click(screen.getByText("Decline")); });
   assert.deepEqual(server.decided, [[8, false]]);
@@ -43,13 +43,27 @@ test("decline is sent as a decline", async () => {
 
 test("shows nothing when nothing waits or the check fails", async () => {
   server.pending = [];
-  let r = render(React.createElement(SecondApprovalCard));
+  let r = render(React.createElement(SecondApprovalCard, { delayMs: 0 }));
   await settle();
   assert.equal(r.container.innerHTML, "");
   cleanup();
   server.fail = true;
-  r = render(React.createElement(SecondApprovalCard));
+  r = render(React.createElement(SecondApprovalCard, { delayMs: 0 }));
   await settle();
   assert.equal(r.container.innerHTML, "");
+  cleanup();
+});
+
+test("asks the server only after the delay, so the conversation loads first", async () => {
+  let asked = 0;
+  server.fail = false;
+  server.pending = [];
+  const orig = server.pending;
+  Object.defineProperty(server, "pending", { configurable: true, get() { asked += 1; return orig; }, set() {} });
+  render(React.createElement(SecondApprovalCard, { delayMs: 200 }));
+  await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
+  assert.equal(asked, 0, "nothing requested yet");
+  await act(async () => { await new Promise((r) => setTimeout(r, 250)); });
+  assert.equal(asked, 1, "requested once after the delay");
   cleanup();
 });

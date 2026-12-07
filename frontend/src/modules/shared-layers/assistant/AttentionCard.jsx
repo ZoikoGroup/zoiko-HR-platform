@@ -7,13 +7,18 @@ import { getAttention } from "../../../service/assistantService";
  * records "What needs to be done next?" reads, for this person only. Nothing is shown when nothing is waiting or when the
  * check fails: the chat must never look broken because a badge could not load.
  */
-export default function AttentionCard({ onAsk, ready = true, pageRoute }) {
+// Waits a moment before asking, so the conversation itself loads first (this card is a nicety, never the priority).
+export const LOAD_AFTER_MS = 1500;
+
+export default function AttentionCard({ onAsk, ready = true, pageRoute, delayMs = LOAD_AFTER_MS }) {
   const [data, setData] = useState(null);
   useEffect(() => {
     let live = true;
-    getAttention(pageRoute).then((d) => { if (live) setData(d); }).catch(() => { if (live) setData(null); });
-    return () => { live = false; };
-  }, [pageRoute]);
+    const timer = setTimeout(() => {
+      getAttention(pageRoute).then((d) => { if (live) setData(d); }).catch(() => { if (live) setData(null); });
+    }, delayMs);
+    return () => { live = false; clearTimeout(timer); };
+  }, [pageRoute, delayMs]);
   if (!data || !data.total || !data.sections?.length) return null;
   return (
     <section aria-labelledby="zhr-attention-heading" className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
