@@ -1,6 +1,6 @@
 # M6 Workflow Agent: plan (for approval before coding)
 
-Status: **approved 2026-12-07** (all four recommendations below accepted). M6.0 done; M6.1 next.
+Status: **approved 2026-12-07** (all four recommendations below accepted). M6.0–M6.3 done; M6.4 next.
 
 Source requirements: "ZOIKOHR AI Development Requirements" §4 and "ZOIKOHR AI Copilot" §5 (docs/ai-copilot/, not in git).
 Guiding rule from both: *let AI do the work, let the system enforce the rules, let people remain in control.*
@@ -95,3 +95,16 @@ About **8–9 working days**. Each part is committed separately on `ravi-changes
   as Leaves → Apply Leave. This closes two gaps: overlapping requests, and the reason Apply Leave requires (10+
   characters for most leave types). The check runs again at execution; a clash created after confirmation ends the
   request as *failed* with the reason (nothing written, no reconciliation case) instead of booking a duplicate.
+- **M6.1 done.** Plan engine in `assistant/agent/` (policy, registry, service, router `/assistant/agent`), tables
+  `chat_agent_plans` and `chat_agent_steps` (migration `b4d6f8a0c2e5`, re-runnable, tenant isolation policy; checked on
+  PostgreSQL: upgrade, repeat, downgrade, upgrade). Switches: `HR_COPILOT_AGENT_RELEASED`, organization opt-in
+  `agent_enabled`, the existing action kill switch (checked again before every step), HR role, plan feature
+  `hr.ai.workflow_assist`. Plans expire after `HR_COPILOT_AGENT_PLAN_EXPIRY_HOURS` (24) unconfirmed.
+- **M6.2 done.** `adapters/zoiko_hr/agent_onboarding.py`: assign checklists (outward: assigning notifies the task
+  owners, so there is no separate "notify task owners" step), request documents (the new hire is not e-mailed),
+  prepare the welcome letter (HR-ONB-007, for the employee account created at offer acceptance, because the letter
+  carries the employee number; never issued), send the portal invite (outward). A step that cannot run yet is shown as
+  unavailable with the reason (missing setting, template not released, no employee account, bounced e-mail).
+  "Prepare the onboarding for Jane" routes to the agent; "the onboarding documents / checklist" stays a D9 draft.
+- **M6.3 done.** Chat plan panel (`AgentPlanPanel.jsx`): choose steps, "Yes, send it" for each outward step, confirm and
+  run, results with links, retry of what did not complete, cancel.
