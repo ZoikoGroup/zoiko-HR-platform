@@ -617,7 +617,7 @@ def test_a_blocked_jurisdiction_says_exactly_what_to_fix(world):
     assert b.value.missing == ["entity_country", "entity_legal_name", "work_country"]
     text = draft_intents.refusal_text("JURISDICTION_UNRESOLVED", b.value.missing)
     assert "has no country" in text and "has no legal name" in text and "work country is not set" in text
-    assert "Set up offer letters" in text and "Work location & employer" in text
+    assert "Organization Admin → Legal Entities" in text and "Work location & employer" in text
     assert "cross-border" in draft_intents.refusal_text("JURISDICTION_UNRESOLVED", ["cross_border"])
     # an unknown or missing reason still gets the general message
     assert draft_intents.refusal_text("JURISDICTION_UNRESOLVED") == draft_intents.REFUSALS["JURISDICTION_UNRESOLVED"]

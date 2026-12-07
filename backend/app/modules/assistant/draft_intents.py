@@ -165,7 +165,7 @@ FAILURES = {
 
 # Which part of the employer / work-country record is wrong (draft_facts.JURISDICTION_PROBLEMS), and where to fix it
 _RECORD = "User Management → Edit user → Work location & employer"
-_ENTITIES = "Recruitment → Offer Management → Set up offer letters"
+_ENTITIES = "Organization Admin → Legal Entities (an organization admin does this)"
 JURISDICTION_TEXT = {
     "no_employing_entity": f"No employing legal entity is set for this employee, and your organization has no active "
                            f"default one. Add one in {_ENTITIES}, or choose it in {_RECORD}.",
