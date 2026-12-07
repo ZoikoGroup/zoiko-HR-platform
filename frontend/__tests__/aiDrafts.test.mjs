@@ -122,6 +122,15 @@ test("a missing-facts refusal names the missing record fields", async () => {
   assert.equal(draftErrorText({ code: "MISSING_FACTS" }), "Some required details are missing from the employee record.");
 });
 
+test("a jurisdiction refusal says exactly what to fix and where", async () => {
+  const { draftErrorText } = await import("../src/service/copilotDraftsService.js");
+  const both = draftErrorText({ code: "JURISDICTION_UNRESOLVED", fields: ["entity_country", "work_country"] });
+  assert.match(both, /legal entity has no country\. Add it in Recruitment → Offer Management → Set up offer letters\./);
+  assert.match(both, /work country is not set\. Set it in User Management → Edit user → Work location & employer\. .*Then try again\.$/);
+  assert.match(draftErrorText({ code: "JURISDICTION_UNRESOLVED", fields: ["cross_border"] }), /different country from their work country/);
+  assert.match(draftErrorText({ code: "JURISDICTION_UNRESOLVED" }), /missing or does not match/);
+});
+
 test("an engine reason for a disabled handoff is explained, never 'Something went wrong'", async () => {
   const { handoffReasonText } = await import("../src/service/copilotDraftsService.js");
   assert.match(handoffReasonText("NO_ACTIVE_VARIANT"), /not released for this employee's country/);

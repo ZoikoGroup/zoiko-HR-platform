@@ -163,7 +163,23 @@ FAILURES = {
 }
 
 
+# Which part of the employer / work-country record is wrong (draft_facts.JURISDICTION_PROBLEMS), and where to fix it
+_RECORD = "User Management → Edit user → Work location & employer"
+_ENTITIES = "Recruitment → Offer Management → Set up offer letters"
+JURISDICTION_TEXT = {
+    "no_employing_entity": f"No employing legal entity is set for this employee, and your organization has no active "
+                           f"default one. Add one in {_ENTITIES}, or choose it in {_RECORD}.",
+    "entity_country": f"The employee's employing legal entity has no country. Add it in {_ENTITIES}.",
+    "entity_legal_name": f"The employee's employing legal entity has no legal name. Add it in {_ENTITIES}.",
+    "work_country": f"The employee's work country is not set. Set it in {_RECORD}.",
+    "cross_border": f"The employee's employing legal entity is in a different country from their work country. I can't "
+                    f"draft for cross-border employees yet. If one of them is wrong, correct it in {_RECORD}.",
+}
+
+
 def refusal_text(code: str, fields=()) -> str:
+    if code == "JURISDICTION_UNRESOLVED" and any(f in JURISDICTION_TEXT for f in fields):
+        return " ".join(JURISDICTION_TEXT[f] for f in fields if f in JURISDICTION_TEXT) + " Then ask again."
     text = REFUSALS.get(code, "I couldn't prepare that draft.")
     if code == "MISSING_FACTS" and fields:
         text += " Missing: " + ", ".join(FACT_LABELS.get(f, f.replace("_", " ")) for f in fields) + "."

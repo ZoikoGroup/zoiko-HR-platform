@@ -34,6 +34,10 @@ FACT_LABELS = {
 }
 
 
+# Why the jurisdiction could not be settled (FactsBlocked.missing for JURISDICTION_UNRESOLVED; no personal data)
+JURISDICTION_PROBLEMS = ("no_employing_entity", "entity_country", "entity_legal_name", "work_country", "cross_border")
+
+
 class FactsBlocked(ValueError):
     def __init__(self, code: str, missing: list[str] | None = None):
         super().__init__(code)
@@ -78,17 +82,26 @@ def _leaving_date(db: Session, organization_id: int, employee_id: int):
 
 
 def resolve_jurisdiction(db: Session, organization_id: int, emp: Employee) -> dict:
-    """The employing entity and work location from the employee record; blocks when they are missing or disagree."""
+    """The employing entity and work location from the employee record; blocks when they are missing or disagree.
+
+    The block carries which part is wrong (JURISDICTION_PROBLEMS), so the person is told exactly what to fix."""
     entity = _entity(db, organization_id, emp.employing_entity_id)
     country = (emp.work_country or "").upper() or None
-    if entity is None or not country:
-        raise FactsBlocked("JURISDICTION_UNRESOLVED")
-    entity_country = (entity.country or "").upper() or None
-    if not entity_country or not getattr(entity, "legal_name", None):
-        raise FactsBlocked("JURISDICTION_UNRESOLVED")
+    problems = []
+    if entity is None:
+        problems.append("no_employing_entity")
+    else:
+        if not (entity.country or "").strip():
+            problems.append("entity_country")
+        if not getattr(entity, "legal_name", None):
+            problems.append("entity_legal_name")
+    if not country:
+        problems.append("work_country")
+    if problems:
+        raise FactsBlocked("JURISDICTION_UNRESOLVED", problems)
     # an entity in one country employing someone who works in another is a cross-border case: not settled here
-    if entity_country != country:
-        raise FactsBlocked("JURISDICTION_UNRESOLVED")
+    if entity.country.strip().upper() != country:
+        raise FactsBlocked("JURISDICTION_UNRESOLVED", ["cross_border"])
     return {"entity_id": entity.id, "country": country, "region": emp.work_region or entity.region or None}
 
 

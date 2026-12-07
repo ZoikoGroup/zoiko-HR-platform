@@ -123,7 +123,7 @@ def test_unknown_and_ambiguous_names_ask_again(chat, world, model):
     _, answer = chat("hr", "Prepare a welcome letter for Joiner")
     assert "More than one employee matches" in answer.answer_text and "C-1-J2" in answer.answer_text
     _, answer = chat("hr", "Prepare a welcome letter for C-1-J2")                 # the employee ID settles who it is...
-    assert "work country is missing" in answer.answer_text                          # ...and they have no country on record
+    assert "work country is not set" in answer.answer_text                          # ...and they have no country on record
     assert db.query(ChatDraft).count() == 0 and model.calls == []
 
 

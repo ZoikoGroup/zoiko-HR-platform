@@ -61,7 +61,7 @@ def run_setup(db, actor, body: SetupBody, ip: Optional[str] = None) -> dict:
     if preflight.default_entity(db, actor.organization_id) is None:
         raise HTTPException(409, {"code": "NO_EMPLOYER_ENTITY",
                                   "message": "Add your employing legal entity first (Recruitment → Offer Management → "
-                                             "Set up offer letters, or Document templates → Legal entities)."})
+                                             "Set up offer letters)."})
     country = body.country.upper()
     from app.modules.billing import country_policy
     country_policy.check_country(db, actor.organization_id, country, what="The onboarding documents country")
