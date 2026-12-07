@@ -514,6 +514,11 @@ def classify_intent(text: str) -> str:
         return "chitchat:capabilities"
     # D9: "Prepare a welcome letter for Ada" starts an AI-assisted draft through the drafting service (HR only, all of its
     # checks); review, approval and handoff stay on the AI Drafts page. Checked before the document refusal below.
+    # M6: "Prepare the onboarding for Jane" builds a workflow agent plan (HR only, nothing runs until confirmed). Only
+    # onboarding as a whole: "the onboarding documents / checklist" stays a draft request (next check).
+    from app.modules.assistant import agent_intents
+    if agent_intents.is_agent_request(text):
+        return "agent_plan"
     from app.modules.assistant import draft_intents
     if draft_intents.is_draft_request(text):
         return "draft_request"
@@ -660,6 +665,8 @@ def process_turn(db: Session, turn: ChatTurn, employee, subject=None) -> ChatTur
         return _finalize(db, turn, document_intents.template_answer(db, turn.user_input_text), AnswerType.GROUNDED, ConfidenceState.SUPPORTED)
     if intent == "draft_request":
         return _answer_draft_request(db, turn, employee)
+    if intent == "agent_plan":
+        return _answer_agent_plan(db, turn, employee)
     if intent == "next_actions":
         return _answer_next_actions(db, turn, employee)
     if intent == "person_status":
@@ -717,6 +724,18 @@ def _answer_draft_request(db: Session, turn: ChatTurn, employee) -> ChatTurn:
         return _finalize(db, turn, outcome.text, AnswerType.RESTRICTED, ConfidenceState.RESTRICTED)
     return _finalize(db, turn, outcome.text, AnswerType.GROUNDED, ConfidenceState.SUPPORTED,
                      next_actions=draft_intents.next_actions(outcome.draft_ids))
+
+
+def _answer_agent_plan(db: Session, turn: ChatTurn, employee) -> ChatTurn:
+    """M6 from the chat: build the plan through the agent service and show it. Nothing runs here; the steps are confirmed
+    (outward ones separately) and run from the plan panel."""
+    from app.modules.assistant import agent_intents
+    db.commit()                          # keep the turn's routing even if a refusal rolls the plan back
+    outcome = agent_intents.prepare(db, employee, turn.id, turn.user_input_text)
+    if outcome.restricted:
+        return _finalize(db, turn, outcome.text, AnswerType.RESTRICTED, ConfidenceState.RESTRICTED)
+    return _finalize(db, turn, outcome.text, AnswerType.GROUNDED, ConfidenceState.SUPPORTED,
+                     next_actions=agent_intents.next_actions(outcome.plan_id))
 
 
 def _finalize(db: Session, turn: ChatTurn, answer_text: str, answer_type: AnswerType,

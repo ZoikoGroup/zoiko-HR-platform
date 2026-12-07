@@ -18,6 +18,8 @@ class U:
 EMP, OTHER_EMP, MGR, HR = U(11, "employee", 1), U(12, "employee", 1), U(20, "manager", 1), U(30, "hr_admin", 1)
 
 PROMPTS = {
+    "Prepare the onboarding for Jane Smith": "agent_plan",
+    "Prepare the onboarding documents for Jane Smith": "draft_request",
     "what is my leave balance": "leave_balance",
     "what is my attendance status": "attendance_status",
     "how many employees are in my organization": "org_headcount",
