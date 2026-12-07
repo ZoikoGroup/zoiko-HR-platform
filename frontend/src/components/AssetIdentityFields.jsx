@@ -87,7 +87,7 @@ export default function AssetIdentityFields({
             className={`${inputCls} ${errors.name ? "border-red-300" : ""}`} />
           {err("name")}
           {!creating && !errors.name && (
-            <p className="mt-1 text-[11px] text-slate-400">Not in the list? Type it and choose “Use …”, or add it with New type.</p>
+            <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">Not in the list? Type it and choose “Use …”, or add it with New type.</p>
           )}
         </div>
         <div>
@@ -99,7 +99,7 @@ export default function AssetIdentityFields({
               className={`${inputCls} min-w-0 flex-1 ${errors.assetTag ? "border-red-300" : ""}`} />
             <button type="button" onClick={() => suggestTag()} disabled={suggesting || !value.name}
               title={value.name ? "Suggest the next free tag" : "Choose the asset first"}
-              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-200 px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-[#334155] dark:text-slate-300">
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-300 px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-[#334155] dark:text-slate-300">
               {suggesting ? <Loader2 size={13} className="animate-spin" /> : <Wand2 size={13} />}Suggest
             </button>
           </div>
@@ -117,7 +117,7 @@ export default function AssetIdentityFields({
           allowCustom allowEmpty emptyLabel="No category" options={categoryOptions(categories, value.category)}
           placeholder="Select or type a category" searchLabel="Search categories" searchPlaceholder="Search or type a new category…"
           listLabel="Categories" className={inputCls} />
-        <p className="mt-1 text-[11px] text-slate-400">A new category is added to your organisation's list when the asset is saved.</p>
+        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">A new category is added to your organisation's list when the asset is saved.</p>
       </div>
     </>
   );

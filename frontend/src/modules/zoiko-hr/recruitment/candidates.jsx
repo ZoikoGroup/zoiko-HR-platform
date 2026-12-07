@@ -12,6 +12,8 @@ import EmailSuggestion from "../../../components/EmailSuggestion";
 import { experienceText, sourceLabel, shown, candidateCsv, candidateTimeline } from "../../../utils/candidateDisplay";
 import { bulkRejectCandidates, getCandidateDocumentsStatus, sendCandidatePrivacyNotice } from "../../../service/recruitmentDocumentsService";
 
+const CANDIDATE_STATUS_FILTERS = ["active", "applied", "screening", "interview", "offer", "hired", "rejected"];
+
 function formatDate(dateStr) {
   if (!dateStr) return "-";
   try { return formatDateUtil(dateStr); }
@@ -122,7 +124,8 @@ export default function Candidates() {
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  // BUG-61: the dashboard cards open this list already filtered (?status=active | hired | …)
+  const [statusFilter, setStatusFilter] = useState(() => (CANDIDATE_STATUS_FILTERS.includes(searchParams.get("status")) ? searchParams.get("status") : ""));
   const [sourceFilter, setSourceFilter] = useState("");
   const [requisitionFilter, setRequisitionFilter] = useState(searchParams.get("requisition_id") || "");
   const [page, setPage] = useState(1);
@@ -191,7 +194,7 @@ export default function Candidates() {
 
   const filtered = candidates.filter((c) => {
     if (search && !c.name?.toLowerCase().includes(search.toLowerCase()) && !c.email?.toLowerCase().includes(search.toLowerCase()) && !c.position?.toLowerCase().includes(search.toLowerCase())) return false;
-    if (statusFilter && c.status !== statusFilter) return false;
+    if (statusFilter === "active" ? ["hired", "rejected"].includes(c.status) : statusFilter && c.status !== statusFilter) return false;
     if (sourceFilter && c.source !== sourceFilter) return false;
     if (requisitionFilter && String(c.requisition_id) !== String(requisitionFilter)) return false;
     return true;
@@ -939,6 +942,7 @@ export default function Candidates() {
           </div>
           <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm sm:w-auto">
             <option value="">All Statuses</option>
+            <option value="active">Active (not hired or rejected)</option>
             <option value="applied">Applied</option>
             <option value="screening">Screening</option>
             <option value="interview">Interviewed</option>

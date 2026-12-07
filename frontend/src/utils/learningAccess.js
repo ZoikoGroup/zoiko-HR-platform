@@ -52,3 +52,20 @@ export function learningTabHref(pathname, key) {
   if (base === "/zoiko-hr/learning" && tab?.path) return key === "dashboard" ? base : `${base}/${key}`;
   return `${base}?tab=${key}`;
 }
+
+/** BUG-58: a Learning tab with filters, e.g. learningLink(pathname, "enrollments", { status: "completed" }). */
+export function learningLink(pathname, key, params = {}) {
+  const href = learningTabHref(pathname, key);
+  const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== "")).toString();
+  return qs ? `${href}${href.includes("?") ? "&" : "?"}${qs}` : href;
+}
+
+/** The value of one query parameter of the current address (a Learning sub-page's starting filter). */
+export function urlParam(name, allowed) {
+  try {
+    const v = new URLSearchParams(window.location.search).get(name) || "";
+    return !allowed || allowed.includes(v) ? v : "";
+  } catch {
+    return "";
+  }
+}

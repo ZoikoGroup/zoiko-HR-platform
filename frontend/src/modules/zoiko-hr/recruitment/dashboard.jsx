@@ -218,6 +218,16 @@ function TopSources({ rows }) {
   );
 }
 
+/** Where each dashboard card leads (BUG-61); the target pages read ?status= to start filtered. */
+export const KPI_LINKS = {
+  open_requisitions: "/zoiko-hr/recruitment/job-requisitions?status=open",
+  active_candidates: "/zoiko-hr/recruitment/candidates?status=active",
+  interviews_this_week: "/zoiko-hr/recruitment/interviews",
+  offers_in_progress: "/zoiko-hr/recruitment/offers?status=in_progress",
+  time_to_hire: "/zoiko-hr/recruitment/candidates?status=hired",
+  offer_acceptance_rate: "/zoiko-hr/recruitment/offers-issued",
+};
+
 export default function RecruitmentDashboard() {
   const navigate = useNavigate();
   const { data, loading, error, reload } = useInsights("dashboard");
@@ -240,12 +250,19 @@ export default function RecruitmentDashboard() {
       ) : (
         <div className="space-y-6">
           <KpiGrid cols={6}>
-            <KpiCard label="Open Requisitions" icon={Briefcase} tone="blue" kpi={k.open_requisitions} loading={loading} />
-            <KpiCard label="Active Candidates" icon={Users} tone="green" kpi={k.active_candidates} loading={loading} />
-            <KpiCard label="Interviews This Week" icon={Calendar} tone="violet" kpi={k.interviews_this_week} loading={loading} />
-            <KpiCard label="Offers In Progress" icon={FileText} tone="amber" kpi={k.offers_in_progress} loading={loading} />
-            <KpiCard label="Time to Hire" icon={Clock} tone="pink" kpi={k.time_to_hire} loading={loading} format={(v) => `${v} days`} />
-            <KpiCard label="Offer Acceptance Rate" icon={CheckCircle2} tone="teal" kpi={k.offer_acceptance_rate} loading={loading} format={(v) => `${Math.round(v)}%`} />
+            {/* BUG-61: each card opens the tab behind its number */}
+            <KpiCard label="Open Requisitions" icon={Briefcase} tone="blue" kpi={k.open_requisitions} loading={loading}
+              onClick={() => navigate(KPI_LINKS.open_requisitions)} title="Show open requisitions" />
+            <KpiCard label="Active Candidates" icon={Users} tone="green" kpi={k.active_candidates} loading={loading}
+              onClick={() => navigate(KPI_LINKS.active_candidates)} title="Show candidates not yet hired or rejected" />
+            <KpiCard label="Interviews This Week" icon={Calendar} tone="violet" kpi={k.interviews_this_week} loading={loading}
+              onClick={() => navigate(KPI_LINKS.interviews_this_week)} title="Show upcoming interviews" />
+            <KpiCard label="Offers In Progress" icon={FileText} tone="amber" kpi={k.offers_in_progress} loading={loading}
+              onClick={() => navigate(KPI_LINKS.offers_in_progress)} title="Show offers not yet accepted or declined" />
+            <KpiCard label="Time to Hire" icon={Clock} tone="pink" kpi={k.time_to_hire} loading={loading} format={(v) => `${v} days`}
+              onClick={() => navigate(KPI_LINKS.time_to_hire)} title="Show hired candidates" />
+            <KpiCard label="Offer Acceptance Rate" icon={CheckCircle2} tone="teal" kpi={k.offer_acceptance_rate} loading={loading} format={(v) => `${Math.round(v)}%`}
+              onClick={() => navigate(KPI_LINKS.offer_acceptance_rate)} title="Show issued offers and their responses" />
           </KpiGrid>
 
           <Card

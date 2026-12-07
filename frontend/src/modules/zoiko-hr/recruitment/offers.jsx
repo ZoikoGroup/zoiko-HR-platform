@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useDismissible } from "../../../hooks/useDismissible";
-import { NavLink } from "react-router-dom";
+import { NavLink, useSearchParams } from "react-router-dom";
 import {
   Plus, X, Edit2, Trash2, AlertCircle, CheckCircle2, Building2, ChevronDown, Loader2, Eye, FileText, ShieldCheck,
   Undo2, Send, Mail, Clock, XCircle, MoreVertical, RefreshCw, Briefcase, MapPin, Phone, Circle, ExternalLink, Inbox,
@@ -220,6 +220,10 @@ function CheckItem({ state, title, sub }) {
 
 /** mode "issued": the Offers Issued section (Recruitment → Offers Issued) — the same screen limited to offers whose letter
  * was sent, with views by the candidate's response. */
+// "In progress" = what the dashboard counts as offers in progress: draft, approved (ready), pending (sent/awaiting), countered
+const IN_PROGRESS = "in_progress";
+const IN_PROGRESS_KEYS = ["draft", "ready", "sent", "awaiting", "countered"];
+
 export default function OfferManagement({ mode = "all" }) {
   const issuedOnly = mode === "issued";
   const regions = useRegions();
@@ -256,7 +260,9 @@ export default function OfferManagement({ mode = "all" }) {
 
   const [tab, setTab] = useState(issuedOnly ? "issued" : "all");
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  // BUG-61: the dashboard's "Offers In Progress" card opens this page with ?status=in_progress
+  const [searchParams] = useSearchParams();
+  const [statusFilter, setStatusFilter] = useState(() => (searchParams.get("status") === IN_PROGRESS ? IN_PROGRESS : ""));
   const [entityFilter, setEntityFilter] = useState("");
   const [managerFilter, setManagerFilter] = useState("");
   const [startFrom, setStartFrom] = useState("");
@@ -341,8 +347,9 @@ export default function OfferManagement({ mode = "all" }) {
   const statusOptions = useMemo(() => {
     const seen = new Map();
     offers.forEach((o) => { const s = offerStatus(o); if (!seen.has(s.key)) seen.set(s.key, s.label); });
-    return [...seen.entries()].map(([value, label]) => ({ value, label }));
-  }, [offers]);
+    const list = [...seen.entries()].map(([value, label]) => ({ value, label }));
+    return issuedOnly ? list : [{ value: IN_PROGRESS, label: "In progress (not yet decided)" }, ...list];
+  }, [offers, issuedOnly]);
 
   const tabRows = useMemo(() => ({
     all: offers,
@@ -360,7 +367,7 @@ export default function OfferManagement({ mode = "all" }) {
       const hay = [o.candidate_name, o.position, o.entity_name, reqTitle, reqId ? `#${reqId}` : ""].filter(Boolean).join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
-    if (statusFilter && offerStatus(o).key !== statusFilter) return false;
+    if (statusFilter === IN_PROGRESS ? !IN_PROGRESS_KEYS.includes(offerStatus(o).key) : statusFilter && offerStatus(o).key !== statusFilter) return false;
     if (entityFilter && o.entity_name !== entityFilter) return false;
     if (managerFilter && String(o.reporting_manager_id || "") !== managerFilter) return false;
     if (startFrom && (!o.joining_date || String(o.joining_date).slice(0, 10) < startFrom)) return false;

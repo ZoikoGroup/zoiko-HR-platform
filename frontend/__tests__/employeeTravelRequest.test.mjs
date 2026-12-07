@@ -17,7 +17,7 @@ test("past dates, reversed dates and missing details are named field by field", 
   const past = validateTravelForm({ ...ok, from: addDays(-3), to: addDays(-1) });
   assert.match(past.from, /cannot be in the past/);
   assert.match(past.to, /cannot be in the past/);
-  assert.match(validateTravelForm({ ...ok, from: addDays(5), to: addDays(2) }).to, /end date cannot be before the start date/i);
+  assert.match(validateTravelForm({ ...ok, from: addDays(5), to: addDays(2) }).to, /return date cannot be before the departure date/i);
   const empty = validateTravelForm({ destination: " ", purpose: "", from: "", to: "" });
   assert.deepEqual(Object.keys(empty).sort(), ["destination", "from", "purpose", "to"]);
   assert.match(validateTravelForm({ ...ok, destination: "12345" }).destination, /real place name/);
@@ -69,4 +69,17 @@ test("moving the start date past the end date clears the end date", async (t) =>
   type("tr-from", addDays(2)); type("tr-to", addDays(3));
   type("tr-from", addDays(6));
   assert.equal(document.getElementById("tr-to").value, "");
+});
+
+test("BUG-13: the dates are labelled Departure Date and Return Date, with helper text", async (t) => {
+  await load(t);
+  assert.equal(screen.getByLabelText("Departure Date").id, "tr-from");
+  assert.equal(screen.getByLabelText("Return Date").id, "tr-to");
+  assert.match(document.getElementById("tr-from-hint").textContent, /Select departure date/);
+  assert.match(document.getElementById("tr-to-hint").textContent, /Select return date/);
+  assert.equal(screen.queryByText(/Travel Date (From|To)/), null);
+  fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+  await settle();
+  assert.match(document.body.textContent, /Choose your departure date/);
+  assert.match(document.body.textContent, /Choose your return date/);
 });

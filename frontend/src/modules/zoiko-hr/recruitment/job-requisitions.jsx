@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useSearchParams } from "react-router-dom";
 import {
   Plus, Briefcase, FileClock, Users, UserCheck, PauseCircle, MoreHorizontal, Eye, Edit2, Send, XCircle, Trash2, ShieldCheck,
   AlertCircle, CheckCircle2, X, Loader2, Building2, MapPin, UserRound, Flag, CalendarDays, Wallet, Download, Pause, Play, ThumbsDown,
@@ -813,7 +813,12 @@ export default function JobRequisitions() {
   const [error, setError] = useState(null);
 
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  // BUG-61: the dashboard's "Open Requisitions" card opens this page with ?status=open
+  const [searchParams] = useSearchParams();
+  const [statusFilter, setStatusFilter] = useState(() => {
+    const wanted = searchParams.get("status") || "";
+    return STATUS_TABS.some((t) => t.value === wanted) ? wanted : "";
+  });
   const [deptFilter, setDeptFilter] = useState("");
   const [locFilter, setLocFilter] = useState("");
   const [managerFilter, setManagerFilter] = useState("");

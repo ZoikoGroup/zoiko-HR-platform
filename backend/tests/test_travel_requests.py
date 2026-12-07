@@ -94,7 +94,7 @@ def test_a_request_for_someone_outside_the_organization_or_with_dates_reversed_i
     ghost = env.post("/hr/travel", json={"employee_id": 9999, "destination": "Pune", "start_date": "2026-11-02", "end_date": "2026-11-03"})
     assert ghost.status_code == 404
     back = _trip(env, env.ann, start_date="2026-11-10", end_date="2026-11-05")
-    assert back.status_code == 400 and "end date cannot be before" in back.text
+    assert back.status_code == 400 and "return date cannot be before" in back.text
     assert env.get("/hr/travel").json() == []
 
 
@@ -115,7 +115,7 @@ def test_an_employee_cannot_submit_travel_dates_in_the_past(env):
     for start, end in ((today - timedelta(days=3), today - timedelta(days=1)), (today - timedelta(days=1), today + timedelta(days=2))):
         r = _trip(env, env.ann, start_date=start.isoformat(), end_date=end.isoformat())
         assert r.status_code == 400 and "cannot be in the past" in r.text, r.text
-    assert "end date cannot be before" in _trip(env, env.ann, start_date=(today + timedelta(days=5)).isoformat(), end_date=(today + timedelta(days=2)).isoformat()).text
+    assert "return date cannot be before" in _trip(env, env.ann, start_date=(today + timedelta(days=5)).isoformat(), end_date=(today + timedelta(days=2)).isoformat()).text
     assert env.get("/hr/travel").json() == []
     ok = _trip(env, env.ann, start_date=today.isoformat(), end_date=today.isoformat())
     assert ok.status_code in (200, 201), ok.text                      # today is fine

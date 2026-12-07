@@ -205,11 +205,16 @@ export function Trend({ kpi }) {
   );
 }
 
-export function KpiCard({ label, icon: Icon, tone = "blue", kpi, format = (v) => v, loading }) {
+/** `onClick` (with an optional `title`) makes the whole card a button: e.g. the dashboard cards open their tab (BUG-61). */
+export function KpiCard({ label, icon: Icon, tone = "blue", kpi, format = (v) => v, loading, onClick, title }) {
   const t = kpiTheme(tone);
   const value = kpi?.value;
+  const Box = onClick ? "button" : "div";
+  const clickable = onClick
+    ? { type: "button", onClick, title: title || `Open ${label}`, "aria-label": `${label}: ${loading || value == null ? "no value yet" : format(value)}. ${title || `Open ${label}`}` }
+    : {};
   return (
-    <div className={`${KPI_CARD} ${t.card}`}>
+    <Box {...clickable} className={`${KPI_CARD} ${t.card}${onClick ? " w-full cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400" : ""}`}>
       <span aria-hidden="true" className={KPI_GLOW} />
       <div className="relative flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -226,7 +231,7 @@ export function KpiCard({ label, icon: Icon, tone = "blue", kpi, format = (v) =>
       </div>
       <div className="relative mt-1 min-h-[18px]">{!loading && <Trend kpi={kpi} />}</div>
       <div className="relative mt-auto pt-2"><Sparkline points={kpi?.series} color={t.line} /></div>
-    </div>
+    </Box>
   );
 }
 

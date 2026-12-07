@@ -150,3 +150,27 @@ test("requests: fulfilling sends the chosen available asset", async (t) => {
   const put = calls.find((c) => c.method === "put");
   assert.deepEqual([put.url, put.body], ["/hr/assets/requests/9/fulfill", { asset_id: 31 }]);
 });
+
+test("BUG-50: every status card is a pointer button, and Total Assets goes back to all assets", async (t) => {
+  const calls = await loadPage(t, "../src/modules/organization-admin/AssetsPage.jsx", {
+    "get /hr/assets": (p) => ({ total: 45, page: p.page, per_page: p.per_page, items: [asset(1)] }),
+    "get /hr/assets/dashboard": () => ({ total_assets: 45, assigned_count: 30, available_count: 12, maintenance_count: 3 }),
+    "get /hr/assets/categories": () => [],
+  });
+  const card = (id) => screen.getByTestId(id).closest("button");
+  for (const id of ["count-total", "count-assigned", "count-available", "count-maintenance"]) {
+    assert.ok(card(id), `${id} is a button`);
+    assert.match(card(id).className, /cursor-pointer/);
+  }
+  const lastStatus = () => calls.filter((c) => c.url === "/hr/assets").at(-1).params.status;
+  for (const [id, status] of [["count-assigned", "assigned"], ["count-available", "available"], ["count-maintenance", "maintenance"]]) {
+    fireEvent.click(card(id));
+    await settle();
+    assert.equal(lastStatus(), status);
+    assert.equal(card(id).getAttribute("aria-pressed"), "true");
+    fireEvent.click(card("count-total"));
+    await settle();
+    assert.ok(!lastStatus(), `Total Assets clears the ${status} filter`);
+    assert.equal(card("count-total").getAttribute("aria-pressed"), "true");
+  }
+});

@@ -229,3 +229,26 @@ def test_the_certification_report_names_every_holder_of_any_role(world):
     assert world.get("a_admin", f"{L}/reports/certifications/excel").status_code == 200
     # still admin only
     assert world.get("a_manager", f"{L}/reports/certifications").status_code == 403
+
+
+def test_the_details_filter_lists_what_the_summary_cards_count_and_providers_are_offered(world):
+    """BUG-55: Complete details / Need details open exactly the courses they count. BUG-54: providers for the dropdown."""
+    world.db.add_all([
+        LearningCourse(course_name="Full", organization_id=1, status="active", category="Tech", description="d",
+                       provider="Coursera", course_type="online", duration_hours=2),
+        LearningCourse(course_name="Full 2", organization_id=1, status="active", category="Tech", description="d",
+                       provider=" internal ", course_type="online", duration_hours=1),
+        LearningCourse(course_name="No provider", organization_id=1, status="active", category="Tech", description="d",
+                       course_type="online", duration_hours=1),
+        LearningCourse(course_name="Zero hours", organization_id=1, status="active", category="Tech", description="d",
+                       provider="Udemy", course_type="online", duration_hours=0),
+        LearningCourse(course_name="Elsewhere", organization_id=2, status="active", provider="Secret Co"),
+    ])
+    world.db.commit()
+    names = lambda params: sorted(c["course_name"] for c in world.get("a_admin", f"{L}/courses", params=params).json()["items"])
+    assert names({"details": "complete"}) == ["Full", "Full 2"]
+    assert names({"details": "incomplete"}) == ["No provider", "Zero hours"]
+    page = world.get("a_admin", f"{L}/courses", params={"details": "incomplete"}).json()
+    assert page["total"] == page["incomplete"] == 2
+    assert page["providers"] == ["Coursera", "internal", "Udemy"]                # this organization's only, trimmed
+    assert world.get("a_admin", f"{L}/courses", params={"details": "maybe"}).status_code == 422

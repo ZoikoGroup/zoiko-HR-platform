@@ -156,8 +156,8 @@ export default function SearchableSelect({
         onKeyDown={(e) => { if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setOpen(true); } }}
         className={`${className} flex items-center justify-between gap-2 text-left disabled:cursor-not-allowed disabled:opacity-60`}
       >
-        <span className={`truncate ${current ? "" : "text-gray-400"}`}>{shownLabel}</span>
-        <ChevronDown className="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
+        <span className={`truncate ${current ? "" : "text-gray-500"}`}>{shownLabel}</span>
+        <ChevronDown className="h-4 w-4 shrink-0 text-gray-500" aria-hidden="true" />
       </button>
       {open && pos && createPortal(
         <div ref={listRef} data-searchable-select-list=""
@@ -180,7 +180,7 @@ export default function SearchableSelect({
               value={query}
               onChange={(e) => { setQuery(e.target.value); setActive(0); }}
               onKeyDown={onKey}
-              className="w-full border-0 bg-transparent p-0 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-0"
+              className="w-full border-0 bg-transparent p-0 text-sm text-gray-900 placeholder:text-gray-500 focus:outline-none focus:ring-0"
             />
           </div>
           <ul id={listId} role="listbox" aria-label={listLabel || ariaLabel || "Options"}

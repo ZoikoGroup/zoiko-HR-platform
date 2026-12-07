@@ -4,7 +4,7 @@ import { AlertTriangle, BellRing, CheckCircle2, Clock, Eye, FilePlus2, FolderCog
 import { OrganizationDocumentsLayout } from "../ui";
 import SectionState from "../components/SectionState";
 import StatusChip from "../components/StatusChip";
-import RoleBadge from "../components/RoleBadge";
+import RoleBadge, { isManagerRole } from "../components/RoleBadge";
 import CompletionBadge from "../components/CompletionBadge";
 import ReminderDialog from "../components/ReminderDialog";
 import RequestDocumentDialog from "../components/RequestDocumentDialog";
@@ -24,6 +24,13 @@ export const canRemind = (e) => e?.can_remind !== false;
 const REQUEST_TONE = { waiting: "border-blue-200 bg-blue-50 text-blue-800", overdue: "border-rose-200 bg-rose-50 text-rose-800" };
 export const requestLabel = (q) => `${q.category || "Document"} requested · ${q.state === "overdue" ? "overdue" : "waiting"}`;
 
+// BUG-3: show managers (incl. HR/admins) and employees separately, or together
+export const ROLE_GROUPS = [
+  { key: "", label: "Everyone" },
+  { key: "managers", label: "Managers & admins" },
+  { key: "employees", label: "Employees" },
+];
+
 const STATUS_CARDS = [
   { key: "complete", label: "Complete", icon: CheckCircle2, tone: "text-emerald-700 bg-emerald-50" },
   { key: "pending", label: "Missing documents", icon: Clock, tone: "text-amber-700 bg-amber-50" },
@@ -40,6 +47,7 @@ export default function EmployeeDocumentsListPage() {
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
   const [status, setStatus] = useState("");
+  const [roleGroup, setRoleGroup] = useState("");
   const [joinedFrom, setJoinedFrom] = useState("");
   const [joinedTo, setJoinedTo] = useState("");      // BUG-18: a date range, both ends included
   const [page, setPage] = useState(1);
@@ -49,14 +57,14 @@ export default function EmployeeDocumentsListPage() {
   const [notice, setNotice] = useState(null);
 
   useEffect(() => { const t = setTimeout(() => setDebounced(search.trim()), 300); return () => clearTimeout(t); }, [search]);
-  useEffect(() => { setPage(1); }, [debounced, status, joinedFrom, joinedTo]);
+  useEffect(() => { setPage(1); }, [debounced, status, joinedFrom, joinedTo, roleGroup]);
   const datesFiltered = Boolean(joinedFrom || joinedTo);
   const fmtDay = (iso) => (iso ? formatDate(iso) : "");
   const rangeText = joinedFrom && joinedTo ? `between ${fmtDay(joinedFrom)} and ${fmtDay(joinedTo)}`
     : joinedFrom ? `on or after ${fmtDay(joinedFrom)}` : joinedTo ? `on or before ${fmtDay(joinedTo)}` : "";
 
   const filters = { search: debounced || undefined, status: status || undefined, joined_from: joinedFrom || undefined,
-                    joined_to: joinedTo || undefined, page, per_page: 25 };
+                    joined_to: joinedTo || undefined, role_group: roleGroup || undefined, page, per_page: 25 };
   const list = useDocumentEmployees(filters);
   const summary = useDocumentEmployeesSummary();
   const bulk = useSendBulkReminders();
@@ -107,6 +115,17 @@ export default function EmployeeDocumentsListPage() {
         </div>
 
         <div className="flex flex-wrap items-end gap-3">
+          <div className="text-sm">
+            <span id="role-group-label" className="block text-xs font-medium text-slate-600">Role</span>
+            <div role="group" aria-labelledby="role-group-label" className="mt-1 inline-flex rounded-lg border border-slate-300 bg-white p-0.5">
+              {ROLE_GROUPS.map((g) => (
+                <button key={g.key || "all"} type="button" aria-pressed={roleGroup === g.key} onClick={() => setRoleGroup(g.key)}
+                  className={`whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition ${roleGroup === g.key ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}>
+                  {g.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <label className="min-w-[240px] flex-1">
             <span className="sr-only">Search by name or employee ID</span>
             <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name or employee ID…"
@@ -142,7 +161,8 @@ export default function EmployeeDocumentsListPage() {
         )}
         <SectionState query={list} label="Loading employees" isEmpty={(d) => !d?.items?.length}
           empty={{ title: "No records found",
-                   message: datesFiltered ? `No employees joined ${rangeText}${debounced || status ? " with the other filters applied" : ""}. Change the dates or clear them.`
+                   message: datesFiltered ? `No employees joined ${rangeText}${debounced || status || roleGroup ? " with the other filters applied" : ""}. Change the dates or clear them.`
+                     : roleGroup === "managers" ? "No managers or admins match this search or filter."
                      : "No employees match this search or filter. Try a different one." }}>
           {(data) => (
             <>
@@ -165,8 +185,9 @@ export default function EmployeeDocumentsListPage() {
                     {data.items.map((e) => (
                       <tr key={e.id} onClick={() => navigate(`/zoiko-hr/documents/employees/${e.id}`)}
                         title={`Open ${e.name}'s documents`}
-                        className="cursor-pointer hover:bg-slate-50/60">
-                        <td className="px-4 py-3" onClick={(ev) => ev.stopPropagation()}>
+                        data-role-group={isManagerRole(e.role) ? "managers" : "employees"}
+                        className={`cursor-pointer hover:bg-slate-50/60 ${isManagerRole(e.role) ? "bg-indigo-50/30" : ""}`}>
+                        <td className={`border-l-4 px-4 py-3 ${isManagerRole(e.role) ? "border-l-indigo-400" : "border-l-transparent"}`} onClick={(ev) => ev.stopPropagation()}>
                           <input type="checkbox" className="cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
                             aria-label={canRemind(e) ? `Select ${e.name}` : `${e.name} can't be reminded: ${REMIND_BLOCKED[e.remind_blocked] || "nothing to remind about"}`}
                             title={canRemind(e) ? `Select ${e.name} for a reminder` : REMIND_BLOCKED[e.remind_blocked]}

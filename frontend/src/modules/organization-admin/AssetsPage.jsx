@@ -185,13 +185,15 @@ export default function OrgAdminAssetsPage() {
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <StatTile label="Total Assets" value={cardValue(totalAssets)} icon={Package} tone="slate" testId="count-total"
-          hint="every asset the organization holds" active={!statusFilter && !filtering} />
+          hint="every asset the organization holds" active={!statusFilter && !filtering}
+          onClick={() => { setStatusFilter(""); setSearch(""); setSelectedEmployee(null); }}
+          title="Show every asset (clears the status, search and employee filters)" />
         <StatTile label="Assigned" value={cardValue(counts?.assigned_count)} of={totalAssets} icon={UserCheck} tone="blue"
           testId="count-assigned" onClick={() => toggleStatus("assigned")} active={statusFilter === "assigned"} />
         <StatTile label="Available" value={cardValue(counts?.available_count)} of={totalAssets} icon={PackageCheck} tone="green"
           testId="count-available" onClick={() => toggleStatus("available")} active={statusFilter === "available"} />
         <StatTile label="In maintenance" value={cardValue(counts?.maintenance_count)} of={totalAssets} icon={Wrench} tone="amber"
-          onClick={() => toggleStatus("maintenance")} active={statusFilter === "maintenance"} />
+          testId="count-maintenance" onClick={() => toggleStatus("maintenance")} active={statusFilter === "maintenance"} />
       </div>
 
       {Array.isArray(counts?.status_breakdown) && counts.status_breakdown.some((r) => r?.count > 0) && (
@@ -352,7 +354,7 @@ export default function OrgAdminAssetsPage() {
                   value={{ name: form.name, category: form.category, assetTag: form.assetTag }}
                   onChange={(patch) => { setForm((f) => ({ ...f, ...patch })); setFormErrors((e) => ({ ...e, ...Object.fromEntries(Object.keys(patch).map((k) => [k, undefined])) })); }}
                   labelCls={labelCls} inputCls={inputCls} />
-                <p className="text-[11px] text-slate-400">A serial number is generated automatically from the asset tag.</p>
+                <p className="text-xs text-slate-600 dark:text-slate-400">A serial number is generated automatically from the asset tag.</p>
               </FormSection>
               <FormSection step="2" title="Who has it?" hint="Leave it available, or hand it to someone now.">
                 <div>
@@ -366,11 +368,11 @@ export default function OrgAdminAssetsPage() {
                     <label className={labelCls}>Status</label>
                     {form.employee_id ? (
                       <p className="w-full rounded-xl border border-slate-200 bg-blue-50 px-3 py-2.5 text-sm text-blue-700 dark:border-[#334155] dark:bg-blue-900/30 dark:text-blue-300">
-                        assigned (to the chosen employee)
+                        Assigned (to the chosen employee)
                       </p>
                     ) : (
                       <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} className={inputCls}>
-                        {CREATE_STATUS_OPTIONS.map((v) => (<option key={v} value={v}>{v.replace(/_/g, " ")}</option>))}
+                        {CREATE_STATUS_OPTIONS.map((v) => { const t = v.replace(/_/g, " "); return <option key={v} value={v}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>; })}
                       </select>
                     )}
                   </div>
@@ -382,7 +384,7 @@ export default function OrgAdminAssetsPage() {
                           onClick={() => setForm({ ...form, condition: v })}
                           className={`rounded-full px-3 py-1.5 text-xs font-semibold capitalize ring-1 ring-inset transition ${
                             form.condition === v ? "bg-[#0E1B38] text-white ring-[#0E1B38] dark:bg-blue-600 dark:ring-blue-600"
-                              : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50 dark:bg-transparent dark:text-slate-300 dark:ring-slate-600"}`}>
+                              : "bg-white text-slate-700 ring-slate-300 hover:bg-slate-50 dark:bg-transparent dark:text-slate-200 dark:ring-slate-500"}`}>
                           {v}
                         </button>
                       ))}
@@ -412,8 +414,9 @@ export default function OrgAdminAssetsPage() {
   );
 }
 
-const inputCls = "w-full border border-slate-200 dark:border-[#334155] rounded-xl px-3 py-2.5 text-sm text-slate-800 dark:text-slate-100 bg-slate-50 dark:bg-[#0f172a] outline-none focus:ring-2 focus:ring-blue-300 focus:border-blue-400 focus:bg-white dark:focus:bg-[#0f172a] transition";
-const labelCls = "text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide block mb-1.5";
+// BUG-52: white fields with a visible border, dark value text and readable (slate-500) placeholders
+const inputCls = "w-full border border-slate-300 dark:border-[#475569] rounded-xl px-3 py-2.5 text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:font-normal placeholder:text-slate-500 dark:placeholder:text-slate-400 bg-white dark:bg-[#0f172a] outline-none hover:border-slate-400 focus:ring-2 focus:ring-blue-300 focus:border-blue-500 transition";
+const labelCls = "text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wide block mb-1.5";
 
 function FormSection({ step, title, hint, children }) {
   return (
@@ -422,7 +425,7 @@ function FormSection({ step, title, hint, children }) {
         <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-blue-600 text-xs font-bold text-white">{step}</span>
         <div>
           <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">{title}</h3>
-          {hint && <p className="text-xs text-slate-400">{hint}</p>}
+          {hint && <p className="text-xs text-slate-600 dark:text-slate-400">{hint}</p>}
         </div>
         <span aria-hidden="true" className="ml-2 h-px flex-1 bg-gradient-to-r from-slate-200 to-transparent dark:from-slate-700" />
       </div>
@@ -530,13 +533,13 @@ function EmployeeSelectModal({ value, onChange }) {
   return (
     <div ref={ref} className="relative">
       <button type="button" onClick={() => setOpen(!open)}
-        className="w-full flex items-center gap-2 border border-slate-200 dark:border-[#334155] rounded-xl px-3 py-2.5 text-sm bg-slate-50 dark:bg-[#0f172a] hover:bg-white dark:hover:bg-[#1e293b] transition text-left">
+        className="w-full flex items-center gap-2 border border-slate-300 dark:border-[#475569] rounded-xl px-3 py-2.5 text-sm bg-white dark:bg-[#0f172a] hover:border-slate-400 dark:hover:bg-[#1e293b] transition text-left">
         {selectedEmp ? (
           <span className="flex-1 text-slate-800 dark:text-slate-100 font-medium">{employeeName(selectedEmp)}</span>
         ) : (
-          <span className="flex-1 text-slate-400">— Keep available —</span>
+          <span className="flex-1 text-slate-600 dark:text-slate-300">— Keep available —</span>
         )}
-        <ChevronDown size={14} className="text-slate-400 flex-shrink-0" />
+        <ChevronDown size={14} className="text-slate-500 flex-shrink-0" />
       </button>
       {open && (
         <div className="absolute top-full mt-1 left-0 right-0 z-50 bg-white dark:bg-[#1e293b] rounded-xl border border-slate-200 dark:border-[#334155] shadow-lg p-2">

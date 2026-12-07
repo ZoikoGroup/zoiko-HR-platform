@@ -7,7 +7,7 @@ import { billingService } from "../../service/billingService";
 import {
   CreditCard, ShieldCheck, ShieldX, Package,
   Loader2, CheckCircle2, XCircle, AlertTriangle, Clock, RotateCcw,
-  BadgeCheck, Ban, Info, Zap, ExternalLink, Check, X,
+  BadgeCheck, Ban, Info, Zap, ExternalLink, Check, X, ArrowRight,
 } from "lucide-react";
 import zoikoIcon from "../../assets/zoikohr-icon-svg.svg";
 import PlanComparison from "../../components/PlanComparison";
@@ -54,8 +54,19 @@ function fmtDate(value) {
     : formatDate(d);
 }
 
-function StatTile({ icon: Icon, color, bg, label, value, sub, tone }) {
-  return <KpiBox tone={tone || toneFromColor(color || BLUE)} icon={Icon} label={label} value={value} hint={sub} valueClassName="capitalize" />;
+function StatTile({ icon: Icon, color, label, value, sub, tone, onClick, actionLabel, testId }) {
+  // BUG-45: every summary card opens the part of the page it summarises (pointer, hover lift, keyboard focus)
+  return (
+    <KpiBox tone={tone || toneFromColor(color || BLUE)} icon={Icon} label={label} value={value} testId={testId}
+      hint={sub || actionLabel ? (
+        <>
+          {sub ? <span className="block">{sub}</span> : null}
+          {onClick && actionLabel ? <span className="mt-1 inline-flex items-center gap-1 font-semibold text-blue-700">{actionLabel} <ArrowRight className="h-3 w-3" aria-hidden="true" /></span> : null}
+        </>
+      ) : undefined}
+      onClick={onClick}
+      className={onClick ? "cursor-pointer transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400" : ""} />
+  );
 }
 
 function ActionButton({ Icon, label, color, bg, onClick, disabled, busy, title }) {
@@ -97,8 +108,48 @@ export function renewalCard(sub, now = new Date()) {
   if (onEvaluation) {
     return { label: "Free evaluation", value: "14 days", sub: "No card needed. Pick a plan below before it ends." };
   }
-  if (s.renewal_anchor_date) return { label: "Renews on", value: fmtDate(s.renewal_anchor_date), sub: "Next renewal date" };
-  return { label: "Renews on", value: "Not scheduled", sub: "A renewal date is set when you subscribe to a plan." };
+  if (String(s.status || "").toLowerCase() === "cancel_at_period_end") {        // BUG-47: when access ends, not "Not scheduled"
+    return { label: "Access until", value: s.renewal_anchor_date ? fmtDate(s.renewal_anchor_date) : "End of this period",
+      sub: "Your plan won't renew. Resume your subscription to keep it.", scheduled: true };
+  }
+  if (s.renewal_anchor_date) return { label: "Renews on", value: fmtDate(s.renewal_anchor_date), sub: "Next renewal date", scheduled: true };
+  return { label: "Renews on", value: "Not scheduled", sub: "A renewal date is set when you subscribe to a plan.", scheduled: false };
+}
+
+/**
+ * BUG-47: the Status card and header badge in words, never the raw value ("cancel at period end"). A cancellation that
+ * is scheduled is still Active until the paid period ends.
+ */
+export function statusSummary(sub) {
+  const s = sub || {};
+  const key = String(s.status || "").toLowerCase();
+  const until = s.renewal_anchor_date ? fmtDate(s.renewal_anchor_date) : null;
+  switch (key) {
+    case "active":
+      return { value: "Active", badge: "Active",
+        hint: until ? `Renews automatically on ${until}.` : "Your subscription is active and renews automatically." };
+    case "cancel_at_period_end":
+      return { value: until ? `Active · cancels on ${until}` : "Cancellation scheduled", badge: until ? `Cancels on ${until}` : "Cancellation scheduled",
+        hint: `You keep full access${until ? ` until ${until}` : " until the end of the current billing period"}, then the plan ends. Resume your subscription to keep it.` };
+    case "past_due":
+      return { value: "Payment overdue", badge: "Payment overdue", hint: "The last payment did not go through. Pay or update your card to keep access." };
+    case "evaluation":
+      return { value: "Free evaluation", badge: "Free evaluation", hint: "No card needed. Pick a plan before it ends." };
+    case "evaluation_ended":
+      return { value: "Evaluation ended", badge: "Evaluation ended", hint: "Pick a plan to continue using Zoiko HR." };
+    case "suspended":
+      return { value: "Suspended", badge: "Suspended", hint: "Access is paused. Contact support or pay any open invoice to restore it." };
+    case "restricted":
+      return { value: "Restricted", badge: "Restricted", hint: "Some features are limited until billing is sorted out." };
+    case "canceled":
+    case "cancelled":
+      return { value: "Cancelled", badge: "Cancelled", hint: "Your subscription has ended. Pick a plan to start again." };
+    default: {
+      const words = key ? key.split("_").join(" ") : "—";
+      const label = words.charAt(0).toUpperCase() + words.slice(1);
+      return { value: label, badge: label, hint: undefined };
+    }
+  }
 }
 
 export function offeredPlans(list) {
@@ -264,6 +315,80 @@ function ContactSalesDialog({ user, planName, onClose, notify }) {
   );
 }
 
+/**
+ * BUG-48: the downgrade confirmation is a popup over the page (it used to open far below the plan cards, so the
+ * click looked dead). It says when the change happens, which features stop working, and anything blocking it.
+ */
+export function DowngradeDialog({ target, impact, checking, error, saving, onConfirm, onRetry, onClose }) {
+  const closeRef = React.useRef(null);
+  useEffect(() => {
+    closeRef.current?.focus();
+    const onKey = (e) => { if (e.key === "Escape" && !saving) onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose, saving]);
+  const name = planDisplayName(target);
+  const when = impact?.effective_at ? fmtDate(impact.effective_at) : null;
+  const lost = impact?.features_lost || [];
+  const blockers = (impact?.blockers || []).filter((b) => (b.severity || "blocking") === "blocking");
+  const warnings = (impact?.blockers || []).filter((b) => b.severity && b.severity !== "blocking");
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !saving) onClose(); }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="downgrade-title" className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
+        <div className="flex items-start justify-between gap-3">
+          <h2 id="downgrade-title" className="font-['Sora',system-ui,sans-serif] text-[17px] font-bold" style={{ color: INK }}>Downgrade to {name}?</h2>
+          <button ref={closeRef} type="button" onClick={onClose} disabled={saving} aria-label="Close" className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 disabled:opacity-50"><X className="h-4 w-4" /></button>
+        </div>
+        {checking ? (
+          <p role="status" className="mt-4 flex items-center gap-2 text-[13px]" style={{ color: INK_SOFT }}><Loader2 className="h-4 w-4 animate-spin" /> Checking what would change…</p>
+        ) : !impact ? (
+          <div role="alert" className="mt-4 rounded-xl border border-red-200 p-3 text-[13px]" style={{ background: RED_100, color: "#991B1B" }}>
+            {error || "We couldn't check this downgrade."}
+            <button type="button" onClick={onRetry} className="ml-2 font-semibold underline">Try again</button>
+          </div>
+        ) : (
+          <>
+            <p className="mt-3 text-[13px]" style={{ color: INK }}>
+              {impact.eligible
+                ? <>Your plan changes to <b>{name}</b> {when ? <>on <b>{when}</b></> : "at the end of your current billing period"}. Until then you keep everything you have now, and none of your data is deleted.</>
+                : <>This downgrade can't be scheduled until the items below are resolved.</>}
+            </p>
+            {blockers.length > 0 ? (
+              <ul className="mt-3 space-y-1.5 rounded-xl border border-red-200 p-3" style={{ background: RED_100 }}>
+                {blockers.map((b, i) => (
+                  <li key={i} className="flex items-start gap-1.5 text-[12.5px]" style={{ color: "#991B1B" }}>
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" /><span>{b.message || b.reason || "This needs attention first."}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {impact.eligible && lost.length > 0 ? (
+              <div className="mt-3">
+                <p className="text-[12px] font-bold uppercase tracking-wide" style={{ color: INK_SOFT }}>Features you will lose{when ? ` on ${when}` : ""}</p>
+                <ul className="mt-1.5 max-h-48 space-y-1 overflow-y-auto">
+                  {lost.map((f) => (
+                    <li key={f} className="flex items-start gap-1.5 text-[12.5px]" style={{ color: INK }}><XCircle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-red-500" />{f}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {warnings.map((b, i) => <p key={i} className="mt-2 text-[12px]" style={{ color: "#92400E" }}>{b.message || b.reason}</p>)}
+            {error ? <p role="alert" className="mt-3 rounded-xl border border-red-200 p-3 text-[12.5px]" style={{ background: RED_100, color: "#991B1B" }}>{error}</p> : null}
+          </>
+        )}
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <ActionButton Icon={XCircle} label="Keep my current plan" color={INK_SOFT} bg="#F1F5F9" onClick={onClose} disabled={saving} />
+          {impact && !checking ? (
+            <ActionButton Icon={AlertTriangle} label={saving ? "Scheduling…" : `Confirm downgrade to ${name}`} color={AMBER} bg={AMBER_100}
+              onClick={onConfirm} busy={saving} disabled={!impact.eligible}
+              title={impact.eligible ? undefined : "Resolve the items above first."} />
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function OrgAdminBillingPlanPage() {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -278,6 +403,7 @@ export default function OrgAdminBillingPlanPage() {
   const [impact, setImpact] = useState(null);
   const [downgradeTarget, setDowngradeTarget] = useState(null); // the lower plan the customer is considering
   const [pending, setPending] = useState(null); // a downgrade already scheduled for the end of the period
+  const [downgradeError, setDowngradeError] = useState(null);
   const [toast, setToast] = useState(null);
   const [confirming, setConfirming] = useState(false);
   const [salesOpen, setSalesOpen] = useState(false); // contract-priced plan: a real sales request dialog
@@ -292,6 +418,18 @@ export default function OrgAdminBillingPlanPage() {
   const role = user?.role;
   const isOwner = OWNER_ROLES.includes(role);
   const canAct = ACTOR_ROLES.includes(role);
+
+  // BUG-45: the summary cards jump to (and briefly highlight) the section they summarise
+  const [flash, setFlash] = useState(null);
+  const goTo = (id) => {
+    const el = typeof document !== "undefined" ? document.getElementById(id) : null;
+    if (!el) return;
+    if (typeof el.scrollIntoView === "function") el.scrollIntoView({ behavior: "smooth", block: "start" });
+    el.focus?.({ preventScroll: true });
+    setFlash(id);
+    setTimeout(() => setFlash((f) => (f === id ? null : f)), 1800);
+  };
+  const flashRing = (id) => (flash === id ? " ring-4 ring-blue-300/70 transition-shadow" : " transition-shadow");
 
   const notify = (message, type = "success") => {
     setToast({ message, type });
@@ -442,35 +580,36 @@ export default function OrgAdminBillingPlanPage() {
 
   const handleCancel = () => {
     if (!window.confirm("Cancel your subscription at the end of the current period? Your data will be retained.")) return;
-    runAction("cancel", () => billingService.cancelMySubscription({ reason: "cancel_at_period_end" }), "Cancellation scheduled for end of period.");
+    runAction("cancel", () => billingService.cancelMySubscription({ reason: "cancel_at_period_end" }), "Cancellation scheduled. You keep full access until the end of the current billing period.");
   };
 
   const handleReactivate = () => {
-    runAction("reactivate", () => billingService.reactivateMySubscription({ reason: "reactivated-self-serve" }), "Subscription reactivated.");
+    runAction("reactivate", () => billingService.reactivateMySubscription({ reason: "reactivated-self-serve" }), "Subscription resumed. It will renew as usual.");
   };
 
   // Picking a lower plan first shows exactly what changes; nothing happens until the customer confirms.
   const openDowngrade = (plan) => {
     setDowngradeTarget(plan);
     setImpact(null);
+    setDowngradeError(null);
     setBusy("impact");
     billingService.myDowngradeImpact({ target_plan_code: String(plan.code).toLowerCase() })
       .then((res) => setImpact(res))
-      .catch((err) => { setDowngradeTarget(null); notify(err?.message || "Downgrade check failed.", "error"); })
+      .catch((err) => setDowngradeError(err?.message || "We couldn't check this downgrade. Please try again."))
       .finally(() => setBusy(null));
   };
+  const closeDowngrade = useCallback(() => { setDowngradeTarget(null); setImpact(null); setDowngradeError(null); }, []);
 
   const confirmDowngrade = () => {
     if (!downgradeTarget) return;
     setBusy("downgrade");
     billingService.scheduleMyDowngrade({ target_plan_code: String(downgradeTarget.code).toLowerCase() })
       .then((res) => {
-        notify(`Your plan will change to ${downgradeTarget.name} on ${fmtDate(res?.effective_at)}. Until then nothing changes.`, "success");
-        setDowngradeTarget(null);
-        setImpact(null);
+        notify(`Your plan will change to ${planDisplayName(downgradeTarget)} on ${fmtDate(res?.effective_at)}. Until then nothing changes.`, "success");
+        closeDowngrade();
         loadPending();
       })
-      .catch((err) => notify(err?.message || "The downgrade could not be scheduled.", "error"))
+      .catch((err) => setDowngradeError(err?.message || "The downgrade could not be scheduled. Please try again."))
       .finally(() => setBusy(null));
   };
 
@@ -551,6 +690,8 @@ export default function OrgAdminBillingPlanPage() {
   const states = ent?.states || {};
   const stateList = Object.entries(states).sort(([a], [b]) => a.localeCompare(b));
   const statusKey = String(status).toLowerCase();
+  const statusInfo = statusSummary(sub);
+  const renewal = renewalCard(sub);
   const STATUS_TONE = {
     active: "bg-emerald-400/20 text-emerald-200 border-emerald-300/30",
     evaluation: "bg-blue-400/20 text-blue-100 border-blue-300/30",
@@ -568,6 +709,11 @@ export default function OrgAdminBillingPlanPage() {
           style={{ background: toast.type === "error" ? RED : toast.type === "info" ? BLUE : EMERALD, color: "#fff" }}>
           {toast.message}
         </div>
+      ) : null}
+
+      {downgradeTarget ? (
+        <DowngradeDialog target={downgradeTarget} impact={impact} checking={busy === "impact"} error={downgradeError}
+          saving={busy === "downgrade"} onConfirm={confirmDowngrade} onRetry={() => openDowngrade(downgradeTarget)} onClose={closeDowngrade} />
       ) : null}
 
       {salesOpen ? <ContactSalesDialog user={user} planName="Enterprise" onClose={() => setSalesOpen(false)} notify={notify} /> : null}
@@ -594,7 +740,7 @@ export default function OrgAdminBillingPlanPage() {
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="text-xs font-semibold px-3 py-1.5 rounded-full bg-white/10 border border-white/20 capitalize">{planName}</span>
-              <span className={`text-xs font-semibold px-3 py-1.5 rounded-full border capitalize ${STATUS_TONE[statusKey] || "bg-white/10 border-white/20"}`}>{String(status).split("_").join(" ")}</span>
+              <span title={statusInfo.hint} className={`text-xs font-semibold px-3 py-1.5 rounded-full border ${STATUS_TONE[statusKey] || "bg-white/10 border-white/20"}`}>{statusInfo.badge}</span>
               {!isOwner ? <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-amber-400/20 text-amber-100 border border-amber-300/30">View-only for your role</span> : null}
             </div>
           </div>
@@ -618,13 +764,17 @@ export default function OrgAdminBillingPlanPage() {
         {/* Summary */}
         {/* QA bug 34: the Seats tile is gone (it showed "—" on an evaluation); seat use is on Organization › Plan Limit */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <StatTile icon={CreditCard} color={BLUE} bg={BLUE_100} label="Status" value={status.split("_").join(" ")} />
-          <StatTile icon={Package} color={EMERALD} bg={EMERALD_100} label="Current Plan" value={planName} sub={onEvaluation ? "14 days, no card needed. Pick a plan below to continue." : undefined} />
-          {(() => { const r = renewalCard(sub); return <StatTile icon={Clock} color={BLUE} bg={BLUE_100} label={r.label} value={r.value} sub={r.sub} />; })()}
+          <StatTile icon={CreditCard} color={statusKey === "cancel_at_period_end" || statusKey === "past_due" ? AMBER : BLUE} label="Status" value={statusInfo.value} sub={statusInfo.hint}
+            testId="billing-status" onClick={() => goTo("manage-subscription")} actionLabel="Subscription details" />
+          <StatTile icon={Package} color={EMERALD} label="Current Plan" value={planName} sub={onEvaluation ? "14 days, no card needed. Pick a plan below to continue." : undefined}
+            onClick={() => goTo("choose-plan")} actionLabel="Compare and change plan" />
+          <StatTile icon={Clock} color={BLUE} label={renewal.label} value={renewal.value} sub={renewal.sub} testId="billing-renewal"
+            onClick={() => goTo(renewal.scheduled ? "manage-subscription" : "choose-plan")}
+            actionLabel={renewal.scheduled ? "Renewal details" : "Subscribe to a plan"} />
         </div>
 
         {/* Plans */}
-        <section className={`${card} p-6`} aria-labelledby="plans-heading">
+        <section id="choose-plan" tabIndex={-1} className={`${card} p-6 scroll-mt-4 outline-none${flashRing("choose-plan")}`} aria-labelledby="plans-heading">
           <div className="flex flex-wrap items-center justify-between gap-4 pb-5 mb-6 border-b border-slate-100">
             <div className="flex items-center gap-3">
               <div className="p-2.5 rounded-xl bg-blue-50 text-blue-600"><Zap className="w-5 h-5" /></div>
@@ -724,7 +874,7 @@ export default function OrgAdminBillingPlanPage() {
                               : "bg-blue-600 hover:bg-blue-700 text-white shadow-sm hover:shadow cursor-pointer"
                           }`}
                         >
-                          {checkoutBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : currentIsLive ? <Check className="w-4 h-4" /> : <CreditCard className="w-4 h-4" />}
+                          {checkoutBusy || (busy === "impact" && downgradeTarget?.id === p.id) ? <Loader2 className="w-4 h-4 animate-spin" /> : currentIsLive ? <Check className="w-4 h-4" /> : <CreditCard className="w-4 h-4" />}
                           {unpublished
                             ? `${planDisplayName(p)} unavailable`
                             : currentIsLive
@@ -759,14 +909,14 @@ export default function OrgAdminBillingPlanPage() {
         </section>
 
         {/* Manage subscription */}
-        <section className={`${card} p-6`} aria-labelledby="manage-heading">
+        <section id="manage-subscription" tabIndex={-1} className={`${card} p-6 scroll-mt-4 outline-none${flashRing("manage-subscription")}`} aria-labelledby="manage-heading">
           <div className="flex flex-wrap items-center gap-3">
             <h2 id="manage-heading" className="font-['Sora',system-ui,sans-serif] text-[15px] font-bold" style={{ color: INK }}>Manage subscription</h2>
             {canAct && status === "active" ? (
-              <ActionButton Icon={Ban} label="Cancel at period end" color={RED} bg={RED_100} onClick={handleCancel} busy={busy === "cancel"} disabled={busy} />
+              <ActionButton Icon={Ban} label="Cancel subscription" title="Ends at the close of the current billing period; you keep access until then." color={RED} bg={RED_100} onClick={handleCancel} busy={busy === "cancel"} disabled={busy} />
             ) : null}
             {canAct && status === "cancel_at_period_end" ? (
-              <ActionButton Icon={RotateCcw} label="Reactivate" color={EMERALD} bg={EMERALD_100} onClick={handleReactivate} busy={busy === "reactivate"} disabled={busy} />
+              <ActionButton Icon={RotateCcw} label="Resume subscription" title="Undo the cancellation: the plan keeps renewing as before." color={EMERALD} bg={EMERALD_100} onClick={handleReactivate} busy={busy === "reactivate"} disabled={busy} />
             ) : null}
             {!canAct ? (
               <span className="text-[12px] flex items-center gap-1.5" style={{ color: INK_SOFT }}>
@@ -777,42 +927,29 @@ export default function OrgAdminBillingPlanPage() {
               <span className="text-[12px]" style={{ color: INK_SOFT }}>Nothing to manage until you have an active subscription.</span>
             ) : null}
           </div>
+          {/* BUG-45/47: what the subscription's status means, and its renewal or end date */}
+          <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3" data-testid="subscription-details">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <dt className="text-[11px] font-bold uppercase tracking-wide" style={{ color: INK_SOFT }}>Status</dt>
+              <dd className="mt-1 text-[13px] font-semibold" style={{ color: INK }}>{statusInfo.value}</dd>
+              {statusInfo.hint ? <dd className="mt-0.5 text-[12px]" style={{ color: INK_SOFT }}>{statusInfo.hint}</dd> : null}
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <dt className="text-[11px] font-bold uppercase tracking-wide" style={{ color: INK_SOFT }}>Plan</dt>
+              <dd className="mt-1 text-[13px] font-semibold" style={{ color: INK }}>{planName}{sub.billing_cycle && !onEvaluation ? ` · billed ${String(sub.billing_cycle).toLowerCase() === "annual" ? "yearly" : String(sub.billing_cycle).toLowerCase()}` : ""}</dd>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <dt className="text-[11px] font-bold uppercase tracking-wide" style={{ color: INK_SOFT }}>{renewal.label}</dt>
+              <dd className="mt-1 text-[13px] font-semibold" style={{ color: INK }}>{renewal.value}</dd>
+              {renewal.sub ? <dd className="mt-0.5 text-[12px]" style={{ color: INK_SOFT }}>{renewal.sub}</dd> : null}
+            </div>
+          </dl>
           {pending ? (
             <div className="mt-4 rounded-xl border border-amber-200 p-4 flex flex-wrap items-center justify-between gap-3" style={{ background: AMBER_100 }}>
               <p className="text-[13px]" style={{ color: INK }}>
                 <b>Downgrade scheduled.</b> Your plan changes from {String(pending.from_plan_code || "").toUpperCase()} to {String(pending.to_plan_code || "").toUpperCase()} on <b>{fmtDate(pending.effective_at)}</b>. Until then everything stays as it is.
               </p>
               {canAct ? <ActionButton Icon={RotateCcw} label="Keep my current plan" color={EMERALD} bg={EMERALD_100} onClick={keepCurrentPlan} busy={busy === "keep"} disabled={busy} /> : null}
-            </div>
-          ) : null}
-          {downgradeTarget ? (
-            <div role="dialog" aria-label="Confirm downgrade" className="mt-4 rounded-xl border border-slate-200 p-4" style={{ background: impact && !impact.eligible ? RED_100 : "#F8FAFC" }}>
-              <p className="text-[13.5px] font-bold" style={{ color: INK }}>Downgrade to {downgradeTarget.name}</p>
-              {busy === "impact" || !impact ? (
-                <p className="text-[12px] mt-1" style={{ color: INK_SOFT }}>Checking what would change...</p>
-              ) : (
-                <>
-                  <p className="text-[12px] mt-1" style={{ color: INK }}>
-                    {impact.eligible
-                      ? "It takes effect at the end of your current billing period. You keep everything you have until then, and your data is kept."
-                      : "This downgrade is blocked until the items below are resolved."}
-                  </p>
-                  {(impact.blockers || []).length > 0 ? (
-                    <ul className="mt-2 space-y-1">
-                      {(impact.blockers || []).map((b, i) => (
-                        <li key={i} className="text-[12px] flex items-start gap-1.5" style={{ color: INK }}>
-                          <BadgeCheck className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
-                          <span>{b.message || b.reason || "A feature would be lost."}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  <div className="mt-3 flex gap-2">
-                    <ActionButton Icon={AlertTriangle} label={`Confirm downgrade to ${downgradeTarget.name}`} color={AMBER} bg={AMBER_100} onClick={confirmDowngrade} busy={busy === "downgrade"} disabled={busy || !impact.eligible} />
-                    <ActionButton Icon={XCircle} label="Cancel" color={INK_SOFT} bg="#F1F5F9" onClick={() => { setDowngradeTarget(null); setImpact(null); }} disabled={busy} />
-                  </div>
-                </>
-              )}
             </div>
           ) : null}
         </section>

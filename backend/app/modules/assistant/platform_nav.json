@@ -44,7 +44,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Thank you, we have your request · Your reference is · Where you'll hear from us · I agree that Zoiko HR may contact me about this request. · Your plan, payments and subscription in one place. · View-only for your role · Your payment went through at Stripe, but we have not been able to confirm it on your plan yet. · Check payment again · Choose your plan · Pick a plan and billing cycle. Payment is taken on the secure Stripe checkout. · Payments are processed by Stripe. Card details never reach our servers. · Changes require an organization billing authority. · Nothing to manage until you have an active subscription. · What each plan includes · Technical entitlement status (for support)"
+   "about": "Undo the cancellation: the plan keeps renewing as before. · Thank you, we have your request · Your reference is · Where you'll hear from us · I agree that Zoiko HR may contact me about this request. · Your plan changes to · This downgrade can't be scheduled until the items below are resolved. · Your plan, payments and subscription in one place. · View-only for your role · Your payment went through at Stripe, but we have not been able to confirm it on your plan yet. · Check payment again · Choose your plan · Pick a plan and billing cycle. Payment is taken on the secure Stripe checkout. · Payments are processed by Stripe. Card details never reach our servers."
   },
   {
    "section": "ORGANIZATION ADMIN",
@@ -130,7 +130,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Choose which document categories employees upload, which are required, and which need an expiry date · Joined on or after · Joined on or before · This is you. You can't send a document reminder to yourself. · This person is no longer active. · Nothing to upload or fix: every required document is uploaded (any waiting ones are in Approval Workflow). · Nobody on this page needs a reminder · Documents to Action · Awaiting My Signature · Documents to action · You don't have access to this · Ask your organization admin if you think you should. · Send on (optional) · Send now instead · The reminder could not be sent."
+   "about": "Choose which document categories employees upload, which are required, and which need an expiry date · Joined on or after · Joined on or before · This is you. You can't send a document reminder to yourself. · This person is no longer active. · Nothing to upload or fix: every required document is uploaded (any waiting ones are in Approval Workflow). · Managers & admins · Nobody on this page needs a reminder · Documents to Action · Awaiting My Signature · Documents to action · You don't have access to this · Ask your organization admin if you think you should. · Send on (optional) · Send now instead · The reminder could not be sent."
   },
   {
    "section": "PRODUCTS",
@@ -550,7 +550,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Top Candidate Sources · Hiring pipeline, open requisitions, and recruitment telemetry · Candidates you add or who apply appear here by stage. · Live candidate stages · 1px solid #E2E8F0 · 0 10px 25px -5px rgba(0,0,0,0.1) · Interviews This Week · Offers In Progress · Time to Hire · Offer Acceptance Rate · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded."
+   "about": "Top Candidate Sources · Hiring pipeline, open requisitions, and recruitment telemetry · Show open requisitions · Show candidates not yet hired or rejected · Show upcoming interviews · Show offers not yet accepted or declined · Show hired candidates · Show issued offers and their responses · Candidates you add or who apply appear here by stage. · Live candidate stages · 1px solid #E2E8F0 · 0 10px 25px -5px rgba(0,0,0,0.1) · Interviews This Week · Offers In Progress · Time to Hire · Offer Acceptance Rate · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded."
   },
   {
    "section": "PRODUCTS",
@@ -580,7 +580,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "How the recruiting team reaches the candidate. · The role they applied for and where they came from. · Background that helps the hiring team shortlist. · Visible to the recruiting team only. · Manage applicant pool · Applicant details and activity · Review, screen, and move applicants through every hiring stage. · Import from CV · View in Onboarding → · Email bounced – check the address · Candidate privacy notice · Optional reviewed note for final-stage offer rejections · Review bulk rejection · Review the server preflight results before confirming these candidate status changes. · Confirming rejects eligible candidates. Candidates skipped or not found will remain unchanged."
+   "about": "How the recruiting team reaches the candidate. · The role they applied for and where they came from. · Background that helps the hiring team shortlist. · Visible to the recruiting team only. · Manage applicant pool · Applicant details and activity · Review, screen, and move applicants through every hiring stage. · Import from CV · View in Onboarding → · Email bounced – check the address · Candidate privacy notice · Optional reviewed note for final-stage offer rejections · Active (not hired or rejected) · Review bulk rejection · Review the server preflight results before confirming these candidate status changes."
   },
   {
    "section": "PRODUCTS",
@@ -924,7 +924,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Manage your organization's assets and assign them to employees · Where your assets are · Every asset by status. Pick one to filter the inventory. · Return to the organization · Condition and notes · Laptops, phones, ID cards, furniture: anything your people use. Types not in the list can be added too. · Create and optionally assign to an employee · A serial number is generated automatically from the asset tag. · Assign to Employee · Too many assets were added in a short time. Wait a few minutes and save again. · Categories set up · Added in 30 days · Filter by status · Pick a type from the list, type your own, or add a new type. · Leave it available, or hand it to someone now."
+   "about": "Manage your organization's assets and assign them to employees · Show every asset (clears the status, search and employee filters) · Where your assets are · Every asset by status. Pick one to filter the inventory. · Return to the organization · Condition and notes · Laptops, phones, ID cards, furniture: anything your people use. Types not in the list can be added too. · Create and optionally assign to an employee · A serial number is generated automatically from the asset tag. · Assign to Employee · Assigned (to the chosen employee) · Too many assets were added in a short time. Wait a few minutes and save again. · Categories set up · Added in 30 days · Filter by status"
   },
   {
    "section": "PRODUCTS",
@@ -952,7 +952,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Enrollments per Month · New enrollments over the last 12 months · Courses by Category · Where your catalog's courses sit · The latest people to join a course"
+   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Open the answers waiting for a mark · Open the training programs · Enrollments per Month · New enrollments over the last 12 months · Courses by Category"
   },
   {
    "section": "PRODUCTS",
@@ -967,7 +967,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Enrollments per Month · New enrollments over the last 12 months · Courses by Category · Where your catalog's courses sit · The latest people to join a course"
+   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Open the answers waiting for a mark · Open the training programs · Enrollments per Month · New enrollments over the last 12 months · Courses by Category"
   },
   {
    "section": "PRODUCTS",
@@ -981,7 +981,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Enrollments per Month · New enrollments over the last 12 months · Courses by Category · Where your catalog's courses sit · The latest people to join a course"
+   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Open the answers waiting for a mark · Open the training programs · Enrollments per Month · New enrollments over the last 12 months · Courses by Category"
   },
   {
    "section": "PRODUCTS",
@@ -996,7 +996,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Enrollments per Month · New enrollments over the last 12 months · Courses by Category · Where your catalog's courses sit · The latest people to join a course"
+   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Open the answers waiting for a mark · Open the training programs · Enrollments per Month · New enrollments over the last 12 months · Courses by Category"
   },
   {
    "section": "PRODUCTS",
@@ -1010,7 +1010,7 @@
     "manager",
     "hr_admin"
    ],
-   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Enrollments per Month · New enrollments over the last 12 months · Courses by Category · Where your catalog's courses sit · The latest people to join a course"
+   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Open the answers waiting for a mark · Open the training programs · Enrollments per Month · New enrollments over the last 12 months · Courses by Category"
   },
   {
    "section": "PRODUCTS",
@@ -1023,7 +1023,7 @@
    "roles": [
     "hr_admin"
    ],
-   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Enrollments per Month · New enrollments over the last 12 months · Courses by Category · Where your catalog's courses sit · The latest people to join a course"
+   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Open the answers waiting for a mark · Open the training programs · Enrollments per Month · New enrollments over the last 12 months · Courses by Category"
   },
   {
    "section": "PRODUCTS",
@@ -1262,7 +1262,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Submit and monitor operational items · New Travel Request · Purpose of Travel · The travel requests could not be loaded. · Choose the staff member, and enter the destination, start date and end date. · The end date cannot be before the start date. · The travel request could not be created. Please try again. · Travel request deleted. · The travel request could not be deleted."
+   "about": "Submit and monitor operational items · New Travel Request · Purpose of Travel · The travel requests could not be loaded. · Choose the staff member, and enter the destination, departure date and return date. · The return date cannot be before the departure date. · The travel request could not be created. Please try again. · Travel request deleted. · The travel request could not be deleted."
   },
   {
    "section": "PRODUCTS",
@@ -1729,7 +1729,7 @@
     "employee",
     "manager"
    ],
-   "about": "Raise and track your business travel requests. · New Travel Request · Travel Date From · Travel Date To · Employee Self Service"
+   "about": "Raise and track your business travel requests. · New Travel Request · Employee Self Service"
   },
   {
    "section": "MY WORKSPACE",

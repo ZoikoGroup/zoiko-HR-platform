@@ -48,10 +48,12 @@ class CategoryIn(BaseModel):
 def employees(search: Optional[str] = Query(None, max_length=120), department_id: Optional[int] = Query(None),
               status: Optional[str] = Query(None, pattern="^(complete|pending|needs_review|expired)$"),
               joined_from: Optional[date] = Query(None), joined_to: Optional[date] = Query(None),
+              role_group: Optional[str] = Query(None, pattern="^(managers|employees)$"),
               page: int = Query(1, ge=1), per_page: int = Query(25, ge=1, le=200),
               db: Session = Depends(get_db), user=Depends(require_doc_permission(DocAction.EMP_DOCS_VIEW))):
     return svc.employee_summaries(db, user, search=search, department_id=department_id, status=status,
-                                  joined_from=joined_from, joined_to=joined_to, page=page, per_page=per_page)
+                                  joined_from=joined_from, joined_to=joined_to, role_group=role_group,
+                                  page=page, per_page=per_page)
 
 
 @router.get("/employees/summary", summary="How many employees are complete, pending, need review or have expired files")
