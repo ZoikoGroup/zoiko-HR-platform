@@ -14,6 +14,8 @@ import HandoffPanel from "./HandoffPanel";
 import MyTicketsPanel from "./MyTicketsPanel";
 import HistoryRail from "./HistoryRail";
 import VoiceConsentPanel from "./VoiceConsentPanel";
+import AttentionCard from "./AttentionCard";
+import SecondApprovalCard from "./SecondApprovalCard";
 import { speechLanguage, useReadAloud, useVoiceInput } from "./useVoice";
 import { createPrivacyRequest, recordVoiceAcknowledgment } from "../../../service/assistantService";
 import { formatTime12h } from "../../../utils/dateTime";
@@ -364,6 +366,9 @@ export default function ConversationView({
                 </div>
               </div>
               )}
+
+              {!topicsOpen && <SecondApprovalCard />}
+              {!topicsOpen && <AttentionCard ready={ready} onAsk={submit} pageRoute={window.location.pathname} />}
 
               {/* CH-03 Task cards */}
               <ul className="grid grid-cols-2 gap-3 max-[360px]:grid-cols-1">

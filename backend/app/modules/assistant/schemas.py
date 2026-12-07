@@ -200,10 +200,30 @@ class WorkflowResponse(BaseModel):
     confirmation_token: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime]
+    # what the card shows (adapters/zoiko_hr/actions.py ActionSpec): the action's wording, the plan to approve, the result
+    title: str = ""
+    submit_label: str = ""
+    confirm_label: str = ""
+    success_text: str = ""
+    editable: bool = True
+    summary: str = ""
+    plan: list[str] = []
+    notes: list[str] = []
+    result_lines: list[str] = []
+    # second-person approval: why another person must approve, whether they have, who asked (shown to the approver)
+    needs_second_approval: bool = False
+    second_reason: str = ""
+    second_approved: bool = False
+    requested_by: str = ""
 
 
 class WorkflowConfirmRequest(BaseModel):
     confirmation_token: str
+
+
+class SecondApprovalRequest(BaseModel):
+    approve: bool = True
+    note: Optional[str] = Field(None, max_length=300)
 
 
 # ── Knowledge admin ────────────────────────────────────────────────────────────

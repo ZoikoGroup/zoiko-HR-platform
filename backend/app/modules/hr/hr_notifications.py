@@ -55,6 +55,8 @@ EVENTS = {
     "document.signed_filed": ("document", "Signed copy saved", "The signed copy of “{title}” is saved in your documents."),
     "document.retention_due": ("document", "Retention period ended", "The retention period ended for {title}. Review them before anything is removed."),
     "document.weekly_digest": ("document", "Weekly documents summary", "This week: {title}. Open Approval Workflow for details."),
+    "onboarding.task_overdue": ("onboarding", "Onboarding task overdue", "“{title}” is overdue. Open Onboarding › Checklists."),
+    "assistant.daily_digest": ("assistant", "Your morning summary from Mira", "{title}. Ask Mira \"What needs to be done next?\" for the list."),
     "onboarding.tasks_assigned": ("onboarding", "Onboarding tasks assigned", "You have new onboarding tasks to complete."),
     # onboarding package automation (to the organisation's admins and HR admins); {title} = "<n> document(s) for <hire>"
     "onboarding.documents_ready": ("onboarding", "Documents ready to send", "{title} are prepared. Review and send them in Onboarding › Documents."),

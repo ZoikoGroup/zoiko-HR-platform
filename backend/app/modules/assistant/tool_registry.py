@@ -74,7 +74,13 @@ COMPOSITE_INTENTS = ("next_actions", "person_status")
 # intents whose tool authorizes itself with a stricter, dedicated policy on every call: "prepare a welcome letter for Ada"
 # goes through drafting.service.create (kill switch, release flag, organization opt-in, HR role, Category B/C refusal,
 # jurisdiction, verified facts, limits) exactly like the AI Drafts page; the chat adds no rights of its own
-DELEGATED_INTENTS = ("draft_request",)
+DELEGATED_INTENTS = ("draft_request",
+                     # "prepare the onboarding for Jane": the action asks the privacy policy for the update right on
+                     # onboarding_new_hires (HR and organization admins) before it drafts anything, then plan -> approve -> run
+                     "prepare_onboarding", "prepare_documents", "update_employee_record", "send_task_reminders",
+                     # "show employees whose probation reviews are due this week": each kind of list authorizes the asker inside
+                     # the adapter (HR/admins: their organization; managers: their checked reports; others refused in words)
+                     "list_query")
 
 
 def authorize_intent(user, intent: str, *, organization_id: Optional[int], target_employee_id: Optional[int] = None, department_id: Optional[int] = None,
