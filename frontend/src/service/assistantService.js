@@ -42,6 +42,8 @@ export const liftRestriction = () => api.post("/assistant/privacy-requests/unres
 
 // ── Capabilities / feedback / handoff ───────────────────────────────────────
 export const getCapabilities = () => api.get("/assistant/capabilities");
+// What needs this person's attention without their asking: counts and one line per area, from live records.
+export const getAttention = (pageRoute) => api.get(`/assistant/attention${pageRoute ? `?page_route=${encodeURIComponent(pageRoute)}` : ""}`);
 // D10: the person's choice for one voice mode ("input" | "playback"): "accepted" | "declined" | "revoked", against the
 // notice version they were shown. Audit evidence only; no audio or transcript is ever sent. Returns the voice capabilities.
 export const recordVoiceAcknowledgment = (mode, noticeVersion, locale, choice) =>
@@ -64,6 +66,10 @@ export const confirmWorkflow = (id, confirmationToken) =>
 export const executeWorkflow = (id, idempotencyKey) =>
   api.post(`/assistant/workflows/${id}/execute`, {}, { headers: { "Idempotency-Key": idempotencyKey } });
 export const cancelWorkflow = (id) => api.post(`/assistant/workflows/${id}/cancel`, {});
+// A second person's approval for changes someone else asked for (department / reporting manager)
+export const getPendingApprovals = () => api.get("/assistant/workflows/approvals/pending");
+export const decideSecondApproval = (id, approve, note) =>
+  api.post(`/assistant/workflows/${id}/second-approval`, { approve, note: note || null });
 
 // ── Admin tools (knowledge base, tickets, controls) ─────────────────────────
 // A Super Admin has no organization of their own, so they pick one and every
