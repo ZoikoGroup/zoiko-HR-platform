@@ -262,7 +262,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Comprehensive catalogue of organizational roles, hierarchy mapping, and workforce assignments · Refresh from the server · Add User form · People with this designation · Reason for position request · Reports to designation ID · Pay grade ID · Approved job description · Submit position request · Define role parameters, department alignment, and hierarchy level · Designation list refreshed. · Could not save the designation. · Could not load the position authorization record. · Could not submit the position request. · Could not save the position decision. · Filter by source · Filter by department · Filter by status · Add New Designation · Give it to employees (optional)"
+   "about": "Comprehensive catalogue of organizational roles, hierarchy mapping, and workforce assignments · Refresh from the server · Add User form · People with this designation · Reason for position request · Reports to designation ID · Pay grade ID · Approved job description · Submit position request · Define role parameters, department alignment, and hierarchy level · Designation list refreshed. · Could not save the designation. · Could not load the position authorization record. · Could not submit the position request. · Could not save the position decision. · Filter by source · Filter by department · Filter by status · Close role details · Add New Designation · Give it to employees (optional)"
   },
   {
    "section": "PRODUCTS",
@@ -337,7 +337,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Team leave calendar view · View team leaves and company holidays · Change leave dates · New start date · New end date · Add Company Holiday · Name and date are required · Choose both the start and the end date. · The end date cannot be before the start date. · Choose new dates to move this leave. · The leave could not be moved. · Save new dates"
+   "about": "Team leave calendar view · View team leaves and company holidays · Change leave dates · New start date · New end date · Add Company Holiday · Name and date are required · Choose both the start and the end date. · The end date cannot be before the start date. · Choose new dates to move this leave. · The leave could not be moved. · Leave type colour legend · Save new dates"
   },
   {
    "section": "PRODUCTS",
@@ -396,7 +396,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Daily Attendance Records · Every punch, correction and change, with who made it and why. · The export failed. · This record could not be opened. · Record removed. It stays in the history. · The record was not removed. · Attendance could not be loaded. · Nobody has punched in or been marked for these dates yet. · Shifts & Work Policy · 2026-11-18 09:40 AM · The history could not be loaded. · Work it out from the times · Go back to the status worked out from the times · Kept in the record's history with your name. · This person already has a record for that day. Edit it instead. · Add attendance record"
+   "about": "Daily Attendance Records · Every punch, correction and change, with who made it and why. · The export failed. · This record could not be opened. · Record removed. It stays in the history. · The record was not removed. · Attendance could not be loaded. · Nobody has punched in or been marked for these dates yet. · Shifts & Work Policy · Day summary and history · Beyond the standard day · 2026-11-18 09:40 AM · The history could not be loaded. · Work it out from the times · Go back to the status worked out from the times · Kept in the record's history with your name. · This person already has a record for that day. Edit it instead. · Add attendance record"
   },
   {
    "section": "PRODUCTS",
