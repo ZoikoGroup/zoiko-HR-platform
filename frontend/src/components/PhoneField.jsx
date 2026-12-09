@@ -36,7 +36,7 @@ function matchCountry(option, query) {
 }
 
 export default function PhoneField({
-  id, value, onChange, onBlur, country, invalid, describedBy, className = "", selectClassName = "", disabled, required, placeholder,
+  id, value, onChange, onBlur, onCountryChange, country, invalid, describedBy, className = "", selectClassName = "", disabled, required, placeholder,
 }) {
   const fallbackIso = countryIso(country) || DEFAULT_PHONE_REGION;
   const initial = useMemo(() => split(value, fallbackIso), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -75,7 +75,7 @@ export default function PhoneField({
         options={options}
         value={iso}
         disabled={disabled}
-        onChange={(next) => { setIso(next); emit(next, national); }}
+        onChange={(next) => { setIso(next); emit(next, national); onCountryChange?.(next); }}
         ariaLabel="Phone country code"
         searchLabel="Search countries"
         listLabel="Countries"

@@ -108,11 +108,32 @@ function DuePill({ task }) {
   return <StatusPill tone="gray">{date}</StatusPill>;
 }
 
+function DocStatusSummary({ counts }) {
+  if (!counts.total) return <span className="text-xs text-gray-400">None requested</span>;
+  const items = [
+    { key: "requested", label: "Requested", value: counts.total, cls: "bg-slate-100 text-slate-700 ring-slate-200/80" },
+    { key: "waiting", label: "Awaiting upload", value: counts.waiting, cls: counts.waiting > 0 ? "bg-blue-50 text-blue-700 ring-blue-200/80" : "bg-slate-50 text-slate-500 ring-slate-200/70" },
+    { key: "review", label: "To review", value: counts.review, cls: counts.review > 0 ? "bg-amber-50 text-amber-800 ring-amber-200/80" : "bg-slate-50 text-slate-500 ring-slate-200/70" },
+    { key: "approved", label: "Approved", value: counts.approved, cls: counts.approved > 0 ? "bg-emerald-50 text-emerald-700 ring-emerald-200/80" : "bg-slate-50 text-slate-500 ring-slate-200/70" },
+  ];
+  return (
+    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+      {items.map((it) => (
+        <span key={it.key}
+          className={`inline-flex items-center justify-between gap-2 whitespace-nowrap rounded-lg px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${it.cls}`}>
+          <span>{it.label}</span>
+          <span className="tabular-nums font-semibold">{it.value}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function TaskProgress({ done, total }) {
   if (!total) return <span className="text-xs text-gray-400">No tasks</span>;
   const pct = Math.round((done * 100) / total);
   return (
-    <div className="min-w-[7rem]">
+    <div className="min-w-[8rem]">
       <div className="flex items-center justify-between text-xs text-gray-600"><span>{done}/{total} done</span><span className="text-gray-400">{pct}%</span></div>
       <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-gray-100" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Tasks done">
         <div className={`h-full rounded-full ${pct === 100 ? "bg-emerald-500" : "bg-blue-500"}`} style={{ width: `${pct}%` }} />
@@ -572,7 +593,8 @@ export default function PreOnboarding() {
         <EmptyState icon={Users} title={records.length === 0 ? "Nobody is in pre-onboarding right now." : "No records match your search."} />
       ) : (
         <Table columns={[{ label: "New hire" }, { label: "Position", className: "hidden md:table-cell" }, { label: "Status" }, { label: "Joining" },
-          { label: "Pre-onboarding Link" }, { label: "Documents" }, { label: "Tasks" }, { label: "Actions", className: "text-right" }]}>
+          { label: "Pre-onboarding Link", className: "min-w-[10.5rem] pr-5" }, { label: "Documents", className: "min-w-[15.5rem] px-5" },
+          { label: "Tasks", className: "min-w-[9.5rem] pl-5" }, { label: "Actions", className: "text-right" }]}>
           {filteredRecords.map((r) => {
             const ls = linkStatus(r);
             const dc = docCounts(docs[r.id] || []);
@@ -599,18 +621,14 @@ export default function PreOnboarding() {
                     </>
                   ) : "—"}
                 </td>
-                <td className={`${td} min-w-[9rem]`}>
+                <td className={`${td} min-w-[10.5rem] pr-5 align-middle`}>
                   <StatusPill tone={ls.tone}>{ls.short}</StatusPill>
                   {r.portal_invited_at && <p className={`mt-1 text-xs ${ls.cls}`} title={ls.text}>{relativeTime(r.portal_invited_at) || formatDate(r.portal_invited_at)}</p>}
                 </td>
-                <td className={`${td} min-w-[10rem] text-xs`}>
-                  {dc.total === 0 ? <span className="text-gray-400">None requested</span> : (
-                    <span>
-                      {dc.total} requested · {dc.waiting} awaiting upload · <span className={dc.review ? "font-medium text-amber-600" : ""}>{dc.review} to review</span> · <span className="text-emerald-600">{dc.approved} approved</span>
-                    </span>
-                  )}
+                <td className={`${td} min-w-[15.5rem] px-5 align-middle`}>
+                  <DocStatusSummary counts={dc} />
                 </td>
-                <td className={td}><TaskProgress done={rt.filter((t) => t.completed).length} total={rt.length} /></td>
+                <td className={`${td} min-w-[9.5rem] pl-5 align-middle`}><TaskProgress done={rt.filter((t) => t.completed).length} total={rt.length} /></td>
                 <td className={`${td} text-right`}>
                   <div className="flex flex-wrap items-center justify-end gap-1">
                     <button type="button" onClick={stop(() => handleSendLink(r))} disabled={busy} className={`${btn} text-blue-600 hover:bg-blue-50`}>

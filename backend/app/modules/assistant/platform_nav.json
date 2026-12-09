@@ -681,7 +681,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Request, collect and review new hires' onboarding documents. · Add a file for a new hire, or one that belongs to no one yet. · The new hire is emailed a link to upload these through their pre-onboarding page. · Offer letter, job description, KPIs, NDA, contract, affidavit, self-disclosure, application, DWR and velocity report. Only documents that are ready are sent. · Sent – voluntary · Request documents from a new hire · Not sent yet – see why · Not sent yet · Nothing to preview yet. · If this new hire has an open request for the same category, the upload fills that request. · There are no active new hires. · Documents to request"
+   "about": "Request, collect and review new hires' onboarding documents. · Add a file for a new hire, or one that belongs to no one yet. · The new hire is emailed a link to upload these through their pre-onboarding page. · Offer letter, job description, KPIs, NDA, contract, affidavit, self-disclosure, application, DWR and velocity report. Only documents that are ready are sent. · Sent – voluntary · Request documents from a new hire · Not sent yet · Nothing to preview yet. · If this new hire has an open request for the same category, the upload fills that request. · There are no active new hires. · Documents to request · The new hire is emailed this reason and asked to upload the document again."
   },
   {
    "section": "PRODUCTS",

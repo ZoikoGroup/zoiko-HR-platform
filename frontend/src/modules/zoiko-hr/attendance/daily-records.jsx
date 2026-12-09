@@ -153,8 +153,8 @@ export default function DailyAttendanceRecords() {
               <thead className="whitespace-nowrap bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Employee</th><th className="px-4 py-3">Department</th><th className="px-4 py-3">Date</th>
-                  <th className="px-4 py-3">Check-in</th><th className="px-4 py-3">Check-out</th><th className="px-4 py-3">Break</th>
-                  <th className="px-4 py-3">Total</th><th className="px-4 py-3">Overtime</th><th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Check-in</th><th className="px-4 py-3">Check-out</th><th className="px-4 py-3">Breaks</th>
+                  <th className="px-4 py-3">Worked (net)</th><th className="px-4 py-3">Overtime</th><th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">Source</th><th className="px-4 py-3"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>

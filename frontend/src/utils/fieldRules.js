@@ -224,6 +224,22 @@ export function callingCode(country) {
   }
 }
 
+/** ISO country code for a phone value (e.g. "+44 7911..." -> "GB"), falling back to fallbackCountry or DEFAULT_PHONE_REGION. */
+export function phoneRegion(value, fallbackCountry) {
+  const fallbackIso = countryIso(fallbackCountry) || DEFAULT_PHONE_REGION;
+  const text = String(value || "").trim();
+  if (text.startsWith("+")) {
+    const parsed = parsePhoneNumberFromString(text);
+    if (parsed?.country) return parsed.country;
+    const code = text.match(/^\+(\d{1,3})\s*/);
+    if (code) {
+      const hit = COUNTRY_CHOICES.find((c) => callingCode(c.code) === `+${code[1]}`);
+      if (hit) return hit.code;
+    }
+  }
+  return fallbackIso;
+}
+
 // ── postal code ─────────────────────────────────────────────────────────────────────────────────────────────────────
 const POSTAL_GENERIC = /^[A-Z0-9][A-Z0-9 -]{1,8}[A-Z0-9]$/;
 
