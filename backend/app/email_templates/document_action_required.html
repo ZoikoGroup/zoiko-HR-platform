@@ -1,19 +1,15 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Document action required" %}
-{% set preheader = "A document is waiting for you in Zoiko HR." %}
-{% set badge = "Action required" %}
+{% set _from = issuer_name[:1]|upper ~ issuer_name[1:] %}
+{% set title = "A document for you to " ~ action_phrase %}
+{% set preheader = _from ~ " has sent you a document to " ~ action_phrase ~ (" by " ~ due_at_local if due_at_local else "") ~ "." %}
+{% set badge = action_label %}
 {% set badge_tone = "info" %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Document action required</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">{{ document_label }} has been issued to you by {{ issuer_name }}. Action required: please {{ action_phrase }} it in Zoiko HR{% if due_at_local %} by {{ due_at_local }}{% endif %}.</p>
-{% call ui.details() %}
-{{ ui.detail_row("Document number", document_number, first=True, mono=True) }}
-{{ ui.detail_row("Action", action_label) }}
-{% if due_at_local %}{{ ui.detail_row("Due by", due_at_local) }}{% endif %}
-{% endcall %}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">You have a document to {{ action_phrase }}</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">{{ _from }} has sent you a document to {{ action_phrase }}: <strong class="dm-text-strong" style="{{ S.strong }}">{{ document_label }}</strong>.{% if due_at_local %} Please have it done by {{ due_at_local }}.{% endif %}</p>
 {{ ui.button(action_url, "Open the document") }}
-<p class="t-body dm-text-body" style="{{ S.p }}">For your privacy this e-mail does not contain the document itself. Sign in to read it.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">For your privacy, the document isn't attached to this email. You'll read it securely in Zoiko HR once you've signed in. If you have a question about it, just reply to this email.</p>
 {{ ui.signoff() }}
 {% endblock %}

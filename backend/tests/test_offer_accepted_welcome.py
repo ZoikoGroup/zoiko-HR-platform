@@ -216,7 +216,7 @@ def test_one_email_on_acceptance_with_link_steps_and_html_and_text_parts(env, mo
 
     rendered = _render(env, m)
     long_start = f"{JOIN:%A}, {JOIN.day} {JOIN:%B %Y}"
-    for expected in ("Offer accepted", "Your next steps", "Start pre-onboarding", "Link valid until",
+    for expected in ("Offer accepted", "Your next steps", "Start pre-onboarding", "works until",
                      "Never send ID documents by email; upload them only in the secure portal.", "Priya Shah",
                      "people@acme.test", "accessible alternative", "Your People &amp; Culture Team", long_start,
                      "<h2 class=\"dm-text-strong\"", "Welcome to the Team!"):

@@ -32,7 +32,8 @@ export default function LearnerAssessments({ courses, assessmentsByCourse, attem
         const result = quizResult(assessment, attempts);
         const left = attemptsLeft(assessment, attempts);
         const waiting = awaitingReview(attempts);
-        const canTake = !result?.passed && !waiting && left !== 0;
+        // BUG-17: a passed quiz can be retaken while tries remain (the best score counts); none left = no button
+        const canTake = !waiting && left !== 0;
         const status = result?.passed ? "completed" : result ? "in_progress" : "not_started";
 
         return (
@@ -51,21 +52,28 @@ export default function LearnerAssessments({ courses, assessmentsByCourse, attem
                 {course.course_name}
                 {assessment.questions_count != null ? ` · ${assessment.questions_count} question${assessment.questions_count === 1 ? "" : "s"}` : ""}
                 {assessment.duration_minutes ? ` · ${assessment.duration_minutes} min` : ""}
-                {` · ${left === null ? "Unlimited tries" : `${left} ${left === 1 ? "try" : "tries"} left`}`}
+                {` · ${left === null ? "Unlimited tries" : left === 0 ? "No tries left" : `${left} ${left === 1 ? "try" : "tries"} left`}`}
               </p>
             </div>
 
             <div className="shrink-0">
               {canTake ? (
-                <button
-                  onClick={() => onStartQuiz(course, assessment)}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold transition-colors"
-                >
-                  <FileText size={13} /> {result ? "Retake quiz" : "Take quiz"} <ChevronRight size={13} />
-                </button>
+                <div className="flex flex-col items-start gap-1 sm:items-end">
+                  {result?.passed && <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">Passed</span>}
+                  <button
+                    onClick={() => onStartQuiz(course, assessment)}
+                    title={`${result ? "Retake" : "Take"} ${assessment.title || course.course_name}`}
+                    className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${result?.passed
+                      ? "border border-blue-200 bg-white text-blue-700 hover:bg-blue-50 dark:bg-transparent dark:border-blue-400/40 dark:text-blue-300"
+                      : "bg-blue-600 hover:bg-blue-700 text-white"}`}
+                  >
+                    <FileText size={13} /> {result ? "Retake quiz" : "Take quiz"} <ChevronRight size={13} />
+                  </button>
+                  {result?.passed && <span className="text-[11px] text-gray-500 dark:text-[#94a3b8]">Your best score counts.</span>}
+                </div>
               ) : (
-                <span className="text-xs font-semibold text-gray-400 dark:text-[#64748b]">
-                  {result?.passed ? "Passed" : waiting ? "Awaiting review" : "No tries left"}
+                <span className="text-xs font-semibold text-gray-500 dark:text-[#94a3b8]">
+                  {waiting ? "Awaiting review" : result?.passed ? "Passed" : "No tries left"}
                 </span>
               )}
             </div>

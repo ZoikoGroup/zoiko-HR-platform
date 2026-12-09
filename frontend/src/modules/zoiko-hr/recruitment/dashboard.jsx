@@ -1,9 +1,9 @@
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   AlertCircle, Briefcase, Calendar, CheckCircle2, ChevronRight, Clock, FileText, Filter, Globe, Plus, RefreshCw,
   UserPlus, Users, Video, ArrowUpRight, TrendingUp, Sparkles
 } from "lucide-react";
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
   Avatar, Card, EmptyState, KpiCard, KpiGrid, PersonCell, PrimaryButton, RecruitmentLayout, SecondaryButton, TONES,
   relativeTime, shortDate, useInsights
@@ -70,26 +70,79 @@ function Pipeline({ stages }) {
   );
 }
 
-function RequisitionHealth({ rows }) {
-  if (!rows.length) return <EmptyState icon={Briefcase} title="No requisitions yet" />;
-  const data = rows.map((r) => ({ name: r.department, Open: r.open, "In Progress": r.in_progress, Filled: r.filled }));
+/** BUG-6: one thin stacked bar per department (every active department), with its total and a hover breakdown. */
+export const HEALTH_PARTS = [
+  { key: "open", label: "Open", hint: "nobody past screening yet", color: "bg-blue-500", dot: "bg-blue-500" },
+  { key: "in_progress", label: "In progress", hint: "someone at interview or offer", color: "bg-sky-300", dot: "bg-sky-300" },
+  { key: "pending", label: "Pending approval", hint: "waiting for an admin", color: "bg-amber-400", dot: "bg-amber-400" },
+  { key: "on_hold", label: "On hold", hint: "paused", color: "bg-slate-400", dot: "bg-slate-400" },
+  { key: "filled", label: "Filled", hint: "every opening filled", color: "bg-emerald-500", dot: "bg-emerald-500" },
+];
+const HEALTH_VISIBLE = 8;
+
+function RequisitionHealth({ rows, onOpen }) {
+  const [all, setAll] = useState(false);
+  const [hover, setHover] = useState(null);                       // department name
+  const list = rows.map((r) => ({ ...r, total: r.total ?? HEALTH_PARTS.reduce((n, p) => n + (r[p.key] || 0), 0) }));
+  const counted = list.reduce((n, r) => n + r.total, 0);
+  if (!list.length || !counted) {
+    return (
+      <EmptyState icon={Briefcase} title={list.length ? "No active requisitions yet" : "No departments yet"}>
+        {list.length ? `${list.length} department${list.length === 1 ? "" : "s"} with nothing to hire for. Open, pending, on-hold and filled requisitions show here by department.`
+          : "Add departments, then raise requisitions to see their health here."}
+      </EmptyState>
+    );
+  }
+  const max = Math.max(...list.map((r) => r.total), 1);
+  const shown = all ? list : list.slice(0, HEALTH_VISIBLE);
+  const sums = Object.fromEntries(HEALTH_PARTS.map((p) => [p.key, list.reduce((n, r) => n + (r[p.key] || 0), 0)]));
   return (
-    <div className="h-64">
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 8, right: 8, left: -20, bottom: 0 }} barGap={3}>
-          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(10,17,40,0.06)" />
-          <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#64748B" }} axisLine={false} tickLine={false} interval={0} />
-          <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#94A3B8" }} axisLine={false} tickLine={false} />
-          <Tooltip
-            cursor={{ fill: "rgba(59,130,246,0.04)" }}
-            contentStyle={{ borderRadius: 12, border: "1px solid #E2E8F0", fontSize: 12, boxShadow: "0 10px 25px -5px rgba(0,0,0,0.1)" }}
-          />
-          <Legend verticalAlign="top" align="right" iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 11, paddingBottom: 12 }} />
-          <Bar dataKey="Open" fill="#3B82F6" radius={[4, 4, 0, 0]} />
-          <Bar dataKey="In Progress" fill="#93C5FD" radius={[4, 4, 0, 0]} />
-          <Bar dataKey="Filled" fill="#10B981" radius={[4, 4, 0, 0]} />
-        </BarChart>
-      </ResponsiveContainer>
+    <div data-testid="requisition-health">
+      <ul className="mb-4 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-600" aria-label="Legend">
+        {HEALTH_PARTS.map((p) => (
+          <li key={p.key} className="inline-flex items-center gap-1.5" title={p.hint}>
+            <span aria-hidden="true" className={`h-2 w-2 rounded-full ${p.dot}`} />{p.label}
+            <span className="font-semibold text-slate-800">{sums[p.key]}</span>
+          </li>
+        ))}
+      </ul>
+      <ul className="space-y-2.5">
+        {shown.map((r) => {
+          const summary = HEALTH_PARTS.filter((p) => r[p.key]).map((p) => `${r[p.key]} ${p.label.toLowerCase()}`).join(", ") || "no requisitions";
+          return (
+            <li key={r.department} className="relative">
+              <button type="button" onClick={() => onOpen?.(r.department)} onMouseEnter={() => setHover(r.department)} onMouseLeave={() => setHover(null)}
+                onFocus={() => setHover(r.department)} onBlur={() => setHover(null)}
+                aria-label={`${r.department}: ${r.total} requisition${r.total === 1 ? "" : "s"} — ${summary}. Show them`}
+                className="grid w-full grid-cols-[minmax(0,9rem)_1fr_2.5rem] items-center gap-3 rounded-lg px-1 py-1 text-left hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300">
+                <span className="truncate text-sm text-slate-700" title={r.department}>{r.department}</span>
+                <span className="flex h-2.5 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+                  {HEALTH_PARTS.map((p) => (r[p.key] ? (
+                    <span key={p.key} data-part={p.key} className={`${p.color} h-full first:rounded-l-full last:rounded-r-full`}
+                      style={{ width: `${(r[p.key] / max) * 100}%` }} />
+                  ) : null))}
+                </span>
+                <span className={`text-right text-sm font-semibold tabular-nums ${r.total ? "text-slate-900" : "text-slate-400"}`}>{r.total}</span>
+              </button>
+              {hover === r.department && (
+                <div role="tooltip" className="pointer-events-none absolute left-[10rem] top-full z-20 mt-1 min-w-[12rem] rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg">
+                  <p className="mb-1 font-semibold text-slate-900">{r.department}</p>
+                  {r.total ? HEALTH_PARTS.filter((p) => r[p.key]).map((p) => (
+                    <p key={p.key} className="flex items-center gap-1.5 text-slate-600">
+                      <span className={`h-2 w-2 rounded-full ${p.dot}`} />{p.label}<span className="ml-auto pl-3 font-semibold text-slate-800">{r[p.key]}</span>
+                    </p>
+                  )) : <p className="text-slate-500">No requisitions yet</p>}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {list.length > HEALTH_VISIBLE && (
+        <button type="button" onClick={() => setAll((v) => !v)} className="mt-3 text-xs font-semibold text-blue-600 hover:text-blue-700">
+          {all ? "Show fewer" : `Show all ${list.length} departments`}
+        </button>
+      )}
     </div>
   );
 }
@@ -218,6 +271,8 @@ function TopSources({ rows }) {
   );
 }
 
+const SpinningRefresh = ({ className = "", ...props }) => <RefreshCw {...props} className={`${className} animate-spin`} aria-hidden="true" />;
+
 /** Where each dashboard card leads (BUG-61); the target pages read ?status= to start filtered. */
 export const KPI_LINKS = {
   open_requisitions: "/zoiko-hr/recruitment/job-requisitions?status=open",
@@ -232,20 +287,48 @@ export default function RecruitmentDashboard() {
   const navigate = useNavigate();
   const { data, loading, error, reload } = useInsights("dashboard");
   const k = data?.kpis || {};
+  // BUG-5: Refresh asks the server again for the cards and the pipeline, spins while it runs, then says how it went
+  const [refreshing, setRefreshing] = useState(false);
+  const [result, setResult] = useState(null);                 // { ok, text, id }
+  const refresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setResult(null);
+    const fresh = await reload();
+    setRefreshing(false);
+    const at = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    setResult(fresh ? { ok: true, text: `Dashboard refreshed at ${at}.`, id: Date.now() }
+      : { ok: false, text: "The dashboard could not be refreshed. Check your connection and try again.", id: Date.now() });
+  };
+  useEffect(() => {
+    if (!result) return undefined;
+    const t = setTimeout(() => setResult(null), result.ok ? 4000 : 8000);
+    return () => clearTimeout(t);
+  }, [result]);
 
   return (
     <RecruitmentLayout
       title="Recruitment Dashboard"
       subtitle="Hiring pipeline, open requisitions, and recruitment telemetry"
       actions={<>
-        <SecondaryButton icon={RefreshCw} onClick={reload} aria-label="Refresh">Refresh</SecondaryButton>
+        <SecondaryButton icon={refreshing ? SpinningRefresh : RefreshCw} onClick={refresh} disabled={refreshing} aria-busy={refreshing}
+          aria-label={refreshing ? "Refreshing" : "Refresh"}>{refreshing ? "Refreshing…" : "Refresh"}</SecondaryButton>
         <PrimaryButton icon={Plus} onClick={() => navigate("/zoiko-hr/recruitment/job-requisitions")}>New Requisition</PrimaryButton>
       </>}
     >
+      {result && (
+        <div role={result.ok ? "status" : "alert"} data-testid="dashboard-refresh-result"
+          className={`fixed right-4 top-20 z-[120] flex max-w-sm items-start gap-2 rounded-xl border px-4 py-3 text-sm shadow-lg ${result.ok
+            ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-rose-200 bg-rose-50 text-rose-700"}`}>
+          {result.ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> : <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />}
+          <span className="flex-1">{result.text}</span>
+          <button type="button" onClick={() => setResult(null)} aria-label="Dismiss message" className="-m-1 p-1 opacity-70 hover:opacity-100">×</button>
+        </div>
+      )}
       {error ? (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center">
           <p className="inline-flex items-center gap-2 text-sm text-rose-700"><AlertCircle className="h-5 w-5" />{error}</p>
-          <div className="mt-3"><PrimaryButton onClick={reload}>Try Again</PrimaryButton></div>
+          <div className="mt-3"><PrimaryButton onClick={refresh} disabled={refreshing}>{refreshing ? "Trying…" : "Try Again"}</PrimaryButton></div>
         </div>
       ) : (
         <div className="space-y-6">
@@ -276,7 +359,8 @@ export default function RecruitmentDashboard() {
             title="Requisition Health"
             action={<button type="button" onClick={() => navigate("/zoiko-hr/recruitment/job-requisitions")} className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer">View All <ChevronRight className="w-3.5 h-3.5" /></button>}
           >
-            {loading ? <div className="h-64 animate-pulse rounded-xl bg-slate-100" /> : <RequisitionHealth rows={data?.requisition_health || []} />}
+            {loading && !data ? <div className="h-40 animate-pulse rounded-xl bg-slate-100" /> : <RequisitionHealth rows={data?.requisition_health || []}
+              onOpen={(dept) => navigate(`/zoiko-hr/recruitment/job-requisitions?department=${encodeURIComponent(dept)}`)} />}
           </Card>
 
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">

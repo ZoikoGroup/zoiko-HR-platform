@@ -1,19 +1,18 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Support access granted" %}
-{% set preheader = "A time-bounded Billing Operations support access grant was issued." %}
+{% set title = "Support access granted for organization #" ~ organization_id %}
+{% set preheader = grant_duration_hours ~ "-hour Billing Operations access to organization #" ~ organization_id ~ ", expiring " ~ expires_at ~ " UTC." %}
 {% set badge = "Support access" %}
 {% set badge_tone = "info" %}
 {% set footer_reason %}You are receiving this because you are on the Zoiko HR Billing Operations team.{% endset %}
 {% block content %}
 <h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Support access granted</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">A time-bounded Billing Operations support-access grant has been issued for organization <strong class="dm-text-strong" style="{{ S.strong }}">#{{ organization_id }}</strong>.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">A time-limited Billing Operations support access grant is now active for organization <strong class="dm-text-strong" style="{{ S.strong }}">#{{ organization_id }}</strong>.</p>
 {% call ui.details() %}
-{{ ui.detail_row("Organization", "#" ~ organization_id, first=True, mono=True) }}
-{{ ui.detail_row("Grant duration", grant_duration_hours ~ " hours") }}
-{{ ui.detail_row("Expires at (UTC)", expires_at) }}
+{{ ui.detail_row("Duration", grant_duration_hours ~ " hours", first=True) }}
+{{ ui.detail_row("Expires (UTC)", expires_at) }}
 {% endcall %}
 {{ ui.button(support_url, "Open organization") }}
-<p class="dm-text-muted" style="{{ S.muted }}">Access is tenant-scoped, logged on the billing audit trail and automatically expires.</p>
-{{ ui.signoff() }}
+<p class="dm-text-muted" style="{{ S.muted }}">Access is limited to this organization, recorded on the billing audit trail, and ends automatically at the expiry time.</p>
+{{ ui.signoff("The Zoiko HR Team") }}
 {% endblock %}

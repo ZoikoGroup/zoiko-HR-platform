@@ -1,14 +1,16 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Account created successfully" %}
-{% set preheader = "Your employee account has been created and is ready to access. Welcome to " ~ workspace_name ~ "." %}
-{% set badge = "Account created" %}
+{% set _org = workspace_name or company_name %}
+{% set title = "Welcome to " ~ _org %}
+{% set preheader = "Your Zoiko HR account is ready. Here's how to get started." %}
+{% set badge = "Welcome" %}
 {% set badge_tone = "success" %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Account created successfully</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ first_name }}</strong>,</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">Your employee account has been created in <strong class="dm-text-strong" style="{{ S.strong }}">{{ workspace_name }}</strong> and is ready to access Zoiko HR.</p>
-<p class="dm-text-muted" style="{{ S.muted }}">Access is limited by the role and organizational scope assigned by your administrator. Contact your workplace administrator if you have questions about your assigned role.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Welcome to {{ _org }}</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">Your Zoiko HR account with <strong class="dm-text-strong" style="{{ S.strong }}">{{ _org }}</strong> is set up and ready. It's where you'll request leave, find your documents and keep your details up to date.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">What you can see depends on the role your administrator has given you. If you don't have your sign-in details yet, or anything doesn't look right, just ask your HR team.</p>
 {{ ui.button(login_url, "Sign in to Zoiko HR") }}
+<p class="t-body dm-text-body" style="{{ S.p }}">We're glad to have you with us.</p>
 {{ ui.signoff() }}
 {% endblock %}

@@ -1,21 +1,19 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Update on your application" %}
-{% set preheader = "An update on your application for " ~ position ~ " at " ~ organization_name ~ "." %}
+{% set title = "Your application for " ~ position %}
+{% set preheader = ("An update on your application for " if is_rejection else "We're reviewing your application for ") ~ position ~ " at " ~ organization_name ~ "." %}
 {% set badge = status_label %}
 {% set badge_tone = "neutral" if is_rejection else "info" %}
 {% set footer_reason %}You are receiving this because you applied to {{ organization_name }}.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Update on your application</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ candidate_name }}</strong>, thank you for applying for the <strong class="dm-text-strong" style="{{ S.strong }}">{{ position }}</strong> role at {{ organization_name }}.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">{% if is_rejection %}An update on your application{% else %}We're reviewing your application{% endif %}</h1>
+{{ ui.greeting(candidate_name) }}
 {% if is_rejection %}
-<p class="t-body dm-text-body" style="{{ S.p }}">After careful consideration, we will not be moving forward with your application at this time. We appreciate the time you invested and wish you every success.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">Thank you for applying for the <strong class="dm-text-strong" style="{{ S.strong }}">{{ position }}</strong> role at {{ organization_name }}, and for your interest in joining us.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">We've now reviewed your application, and we won't be taking it forward for this role. We received many strong applications and this was a difficult choice. We'd be glad to see your name again for future openings that match your experience.</p>
 {% else %}
-<p class="t-body dm-text-body" style="{{ S.p }}">Our team is now reviewing your profile and will contact you about the next steps.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">Thank you for applying for the <strong class="dm-text-strong" style="{{ S.strong }}">{{ position }}</strong> role at {{ organization_name }}. Your application is now with our hiring team for review (status: {{ status_label|lower }}).</p>
+{% call ui.next_steps() %}If your experience is a good match, we'll contact you to arrange a first conversation. We aim to get back to every applicant, whatever the outcome. You're welcome to reply to this email if you have any questions.{% endcall %}
 {% endif %}
-{% call ui.details() %}
-{{ ui.detail_row("Position", position, first=True) }}
-{{ ui.detail_row("Status", status_label) }}
-{% endcall %}
-{{ ui.signoff(organization_name) }}
+{{ ui.signoff(closing="Kind regards" if is_rejection else "Best regards") }}
 {% endblock %}

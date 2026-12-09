@@ -1,18 +1,16 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Your workspace is ready" %}
-{% set preheader = "Your workspace is ready — sign in to get started." %}
+{% set title = "Welcome to Zoiko HR" %}
+{% set preheader = organization_name ~ " is set up and ready. Confirm your email, then sign in to get started." %}
 {% set badge = "Active" %}
 {% set badge_tone = "success" %}
 {% set footer_reason %}You are receiving this email because this address was used to register {{ organization_name }} on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your workspace is ready</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello,</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">Thank you for registering <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong> with Zoiko HR. Your workspace and admin account are active immediately — no approval step required. First confirm your email address with the separate confirmation message we sent you, then sign in below to get started.</p>
-{% call ui.details() %}
-{{ ui.detail_row("Organization", organization_name, first=True) }}
-{{ ui.detail_row("Status", "Active") }}
-{% endcall %}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Welcome to Zoiko HR</h1>
+{{ ui.greeting(None) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">Thanks for registering <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong>. Your workspace and admin account are ready to use straight away — there's no approval step, and your workspace is active now.</p>
+{% call ui.next_steps("Getting started") %}First, confirm your email address using the separate confirmation email we've sent you. Then sign in to add your team and set up your company details.{% endcall %}
 {{ ui.button(action_url, "Sign in to Zoiko HR") }}
-{{ ui.signoff() }}
+<p class="t-body dm-text-body" style="{{ S.p }}">If you have any questions along the way, just reply to this email — we're happy to help.</p>
+{{ ui.signoff("The Zoiko HR Team") }}
 {% endblock %}

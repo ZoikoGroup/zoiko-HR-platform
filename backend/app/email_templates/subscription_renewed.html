@@ -1,18 +1,20 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Subscription renewal confirmed" %}
-{% set preheader = "Your Zoiko HR subscription has been renewed." %}
+{% set title = "Your " ~ plan_name ~ " subscription has renewed" %}
+{% set preheader = organization_name ~ "'s " ~ plan_name ~ " subscription renewed from " ~ effective_date_local ~ ". No action needed." %}
 {% set badge = "Renewed" %}
 {% set badge_tone = "success" %}
 {% set footer_reason %}You are receiving this email because you are a billing contact for {{ organization_name }} on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Subscription renewal confirmed</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">The subscription for <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong> changed or renewed to {{ plan_name }}, effective {{ effective_date_local }}.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your subscription has renewed</h1>
+{{ ui.greeting(first_name if first_name != organization_name else None) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">Just confirming that <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong>'s {{ plan_name }} subscription has renewed, so your team's access continues without interruption.</p>
 {% call ui.details() %}
 {{ ui.detail_row("Plan", plan_name, first=True) }}
-{{ ui.detail_row("Effective date", effective_date_local) }}
+{% if term_end is defined and term_end %}{{ ui.detail_row("Period", effective_date_local ~ " to " ~ term_end) }}{% else %}{{ ui.detail_row("Effective date", effective_date_local) }}{% endif %}
+{% if amount is defined and amount %}{{ ui.detail_row("Amount", (currency ~ " " if currency is defined and currency else "") ~ amount) }}{% endif %}
 {% endcall %}
 {{ ui.button(action_url, "Review subscription") }}
-{{ ui.signoff("Zoiko HR Billing") }}
+<p class="t-body dm-text-body" style="{{ S.p }}">There's nothing you need to do. If you have any questions about this renewal, just reply to this email.</p>
+{{ ui.signoff("The Zoiko HR Billing Team") }}
 {% endblock %}

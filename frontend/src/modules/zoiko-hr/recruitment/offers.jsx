@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { useDismissible } from "../../../hooks/useDismissible";
-import { NavLink, useSearchParams } from "react-router-dom";
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
+import { createPortal } from "react-dom";
+import { placeMenu } from "../../../utils/menuPlacement";
+import { NavLink, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Plus, X, Edit2, Trash2, AlertCircle, CheckCircle2, Building2, ChevronDown, Loader2, Eye, FileText, ShieldCheck,
   Undo2, Send, Mail, Clock, XCircle, MoreVertical, RefreshCw, Briefcase, MapPin, Phone, Circle, ExternalLink, Inbox,
@@ -23,15 +24,14 @@ import * as recDocs from "../../../service/recruitmentDocumentsService";
 import { previewGeneratedDocument, downloadGeneratedDocument } from "../../../service/docTemplatesService";
 import * as docApi from "../../../service/docTemplatesService";
 import SandboxedHtmlPreview from "../../../components/documents/SandboxedHtmlPreview";
-import OfferLetterSetupPanel from "./OfferLetterSetupPanel";
 import OfferLetterLoading from "./OfferLetterLoading";
 import { formatDate as formatDateUtil } from "../../../utils/dateTime";
-import { validateOfferForm, blockKeys, pasteOnly, PERCENT_BLOCKED, PERCENT_PASTE, serverFieldErrors } from "./recruitmentRules";
+import { validateOfferForm as checkOfferForm, localToday, blockKeys, pasteOnly, PERCENT_BLOCKED, PERCENT_PASTE, serverFieldErrors } from "./recruitmentRules";
 
 // QA report #13 (BUG-17…23): the offer form's own checks, the same rules and words as the server.
-const OFFER_FIELDS = ["candidate_name", "position", "engagement_profile_slug", "work_location", "work_pattern", "salary", "equity"];
+const OFFER_FIELDS = ["candidate_name", "position", "engagement_profile_slug", "work_location", "work_pattern", "salary", "equity", "joining_date", "response_deadline"];
 const OFFER_FIELD_IDS = { candidate_name: "offer-name", position: "offer-position", engagement_profile_slug: "offer-type", work_location: "offer-location",
-  work_pattern: "offer-pattern", salary: "offer-pay", equity: "offer-equity" };
+  work_pattern: "offer-pattern", salary: "offer-pay", equity: "offer-equity", joining_date: "offer-start-date", response_deadline: "offer-deadline" };
 // a value the offer letter prints -> the offer form field it comes from ("Fill in" on the letter's missing details)
 const LETTER_FIELD_TO_FORM = {
   "employment.position_title": "offer-position", "employment.department": "offer-department",
@@ -179,24 +179,57 @@ export function offerTypePattern(p) {
   return p.start_time && p.end_time ? `${span}, ${p.start_time}–${p.end_time}${tz}` : span;
 }
 
+/** Row "⋯" menu. BUG-16: drawn on <body> (fixed) so the table's scroll area cannot cut it off, measured once open and
+ *  placed below the button, or above it when there is no room (utils/menuPlacement). Closes on an outside click,
+ *  Escape, scrolling or resizing. */
 function RowMenu({ label, items }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef(null);
-  useDismissible(ref, open, () => setOpen(false));   // outside click, Escape, navigation (B15)
+  const [pos, setPos] = useState(null);
+  const btn = useRef(null);
+  const menu = useRef(null);
+  const open = Boolean(pos);
+  const close = useCallback(() => setPos(null), []);
+  useEffect(() => {
+    if (!open) return undefined;
+    const outside = (e) => { if (!menu.current?.contains(e.target) && !btn.current?.contains(e.target)) close(); };
+    const esc = (e) => { if (e.key === "Escape") { close(); btn.current?.focus(); } };
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("keydown", esc);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("mousedown", outside);
+      document.removeEventListener("keydown", esc);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [open, close]);
+  useLayoutEffect(() => {
+    if (!pos || pos.placed || !menu.current) return;
+    const viewport = window.innerHeight || document.documentElement.clientHeight;
+    setPos((p) => (p ? { ...p, ...placeMenu(p, menu.current.offsetHeight, viewport), placed: true } : p));
+  }, [pos]);
+  const toggle = () => {
+    if (open) { close(); return; }
+    const r = btn.current.getBoundingClientRect();
+    setPos({ top: r.bottom + 4, right: Math.max(8, window.innerWidth - r.right), anchorTop: r.top, anchorBottom: r.bottom, placed: false });
+  };
   return (
-    <div ref={ref} className="relative inline-block text-left" onClick={(e) => e.stopPropagation()}>
-      <button type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}
+    <div className="relative inline-block text-left" onClick={(e) => e.stopPropagation()}>
+      <button ref={btn} type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={toggle}
         className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-800"><MoreVertical className="h-4 w-4" /></button>
-      {open && (
-        <div role="menu" className="absolute right-0 z-30 mt-1 w-52 overflow-hidden rounded-xl border border-gray-200 bg-white py-1 shadow-lg">
+      {open && createPortal(
+        <div ref={menu} role="menu" aria-label={label} data-placement={pos.up ? "above" : "below"} onClick={(e) => e.stopPropagation()}
+          style={{ position: "fixed", top: pos.top, right: pos.right, maxHeight: pos.maxHeight, visibility: pos.placed ? "visible" : "hidden" }}
+          className="z-[130] w-52 overflow-y-auto rounded-xl border border-gray-200 bg-white py-1 shadow-xl">
           {items.filter(Boolean).map((it) => (
             <button key={it.label} type="button" role="menuitem" title={it.title} disabled={it.disabled}
-              onClick={() => { setOpen(false); it.onClick(); }}
+              onClick={() => { close(); it.onClick(); }}
               className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm disabled:opacity-40 ${it.danger ? "text-rose-600 hover:bg-rose-50" : "text-gray-700 hover:bg-gray-50"}`}>
               {it.icon && <it.icon className="h-4 w-4" />}{it.label}
             </button>
           ))}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
@@ -223,6 +256,8 @@ function CheckItem({ state, title, sub }) {
 // "In progress" = what the dashboard counts as offers in progress: draft, approved (ready), pending (sent/awaiting), countered
 const IN_PROGRESS = "in_progress";
 const IN_PROGRESS_KEYS = ["draft", "ready", "sent", "awaiting", "countered"];
+
+export const OFFER_LETTER_SETTINGS = "/zoiko-hr/recruitment/settings#own-offer-letter";
 
 export default function OfferManagement({ mode = "all" }) {
   const issuedOnly = mode === "issued";
@@ -285,7 +320,9 @@ export default function OfferManagement({ mode = "all" }) {
   const [workflowForm, setWorkflowForm] = useState({ mode: "", comment: "", category: "other", statement: "", condition: "", legal_review_completed: false, position: "", salary: "", currency: "", joining_date: "" });
 
   const [detailId, setDetailId] = useState(null);
-  const [setupCountry, setSetupCountry] = useState(null);   // the "Set up offer letters" panel (work country or "")
+  // Offer letters are set up in Recruitment › Settings ("Your offer letter"); every "set up" link goes there
+  const navigate = useNavigate();
+  const setSetupCountry = useCallback(() => navigate(OFFER_LETTER_SETTINGS), [navigate]);
   const [detailTab, setDetailTab] = useState("overview");
   const [detail, setDetail] = useState({ id: null, loading: false, error: "", doc: null, timeline: [] });
   const [templates, setTemplates] = useState({ loaded: false, loading: false, error: "", items: [] });
@@ -491,6 +528,12 @@ export default function OfferManagement({ mode = "all" }) {
     });
   };
 
+  // dates already saved on the offer being edited may stay as they are (BUG-15)
+  const keptDates = { joining_date: editItem?.joining_date ? String(editItem.joining_date).slice(0, 10) : "",
+    response_deadline: editItem?.response_deadline ? String(editItem.response_deadline).slice(0, 10) : "" };
+  const validateOfferForm = (f) => checkOfferForm(f, { kept: keptDates });
+  const minDate = (key) => (keptDates[key] && keptDates[key] < localToday() ? keptDates[key] : localToday());
+
   const handleSave = async () => {
     setFormError(null);
     const found = validateOfferForm(form);
@@ -692,7 +735,7 @@ export default function OfferManagement({ mode = "all" }) {
   const fillLetterDetail = (item) => {
     const offer = previewOffer;
     if (!offer) return;
-    if (item.action === "setup_offer_letters") { closePreview(); setSetupCountry(offer.work_country || ""); return; }
+    if (item.action === "setup_offer_letters") { closePreview(); setSetupCountry(); return; }
     if (item.action !== "edit_offer") return;
     closePreview();
     openEdit(offer);
@@ -835,7 +878,7 @@ export default function OfferManagement({ mode = "all" }) {
         className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50">
         <LayoutTemplate className="h-4 w-4" /> Create Template
       </NavLink>
-      <SecondaryButton icon={ShieldCheck} onClick={() => setSetupCountry("")}>Offer letter setup</SecondaryButton>
+      <SecondaryButton icon={ShieldCheck} onClick={setSetupCountry} title="Opens Recruitment Settings › Your offer letter">Offer letter setup</SecondaryButton>
       <PrimaryButton icon={Plus} onClick={openCreate}>New Offer</PrimaryButton>
     </>
   );
@@ -1166,11 +1209,17 @@ export default function OfferManagement({ mode = "all" }) {
                 )}
                 <div>
                   <label htmlFor="offer-start-date" className={labelCls}>Proposed start date</label>
-                  <input id="offer-start-date" type="date" value={form.joining_date} onChange={(e) => setForm({ ...form, joining_date: e.target.value })} className={field} />
+                  <input type="date" value={form.joining_date} min={minDate("joining_date")}
+                    onChange={(e) => setOfferField("joining_date", e.target.value)} {...offerInput("joining_date")} />
+                  <OfferFieldError id="offer-start-date-error">{offerErrors.joining_date}</OfferFieldError>
                 </div>
                 <div>
-                  <label className={labelCls}>Response deadline</label>
-                  <input type="date" value={form.response_deadline} onChange={(e) => setForm({ ...form, response_deadline: e.target.value })} className={field} />
+                  <label htmlFor="offer-deadline" className={labelCls}>Response deadline</label>
+                  <input type="date" value={form.response_deadline} min={minDate("response_deadline")}
+                    max={form.joining_date && form.joining_date >= minDate("response_deadline") ? form.joining_date : undefined}
+                    onChange={(e) => setOfferField("response_deadline", e.target.value)} {...offerInput("response_deadline")} />
+                  <OfferFieldError id="offer-deadline-error">{offerErrors.response_deadline}</OfferFieldError>
+                  {!offerErrors.response_deadline && <p className="mt-1 text-xs text-gray-500">On or before the start date.</p>}
                 </div>
                 <div className="flex items-end">
                   <p className="text-xs text-gray-500">{editItem ? `Current status: ${STATUS_LABEL[editItem.status] || editItem.status}. Approval and delivery status are managed in the offer letter workflow.` : "New offers are saved as drafts and approved or issued in the offer letter workflow. If your organization sends offer letters without approval, the letter is generated on save."}</p>
@@ -1398,10 +1447,6 @@ export default function OfferManagement({ mode = "all" }) {
             </div>
           </div>
         </div>
-      )}
-      {setupCountry !== null && (
-        <OfferLetterSetupPanel country={setupCountry || undefined} onClose={() => setSetupCountry(null)}
-          onDone={() => { load(); reloadInsights(); if (detailId) loadDetail(detailId); if (previewOffer) refreshLetter(previewOffer.id); }} />
       )}
     </RecruitmentLayout>
   );

@@ -61,8 +61,8 @@ FONT_STACK = Markup("-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetic
 # Inline styles for body copy in child templates (style="{{ S.p }}"). Kept
 # inline because many clients strip or ignore <style>.
 EMAIL_STYLES = {
-    "h1": Markup(f"margin:0 0 16px 0;font-family:{FONT_STACK};font-size:24px;line-height:30px;font-weight:700;color:#0f172a;"),
-    "p": Markup(f"margin:0 0 16px 0;font-family:{FONT_STACK};font-size:16px;line-height:24px;color:#1f2937;"),
+    "h1": Markup(f"margin:0 0 18px 0;font-family:{FONT_STACK};font-size:22px;line-height:30px;font-weight:700;color:#0f172a;"),
+    "p": Markup(f"margin:0 0 16px 0;font-family:{FONT_STACK};font-size:15px;line-height:24px;color:#1f2937;"),
     "muted": Markup(f"margin:0 0 16px 0;font-family:{FONT_STACK};font-size:14px;line-height:21px;color:#4b5563;"),
     "strong": Markup("color:#0f172a;font-weight:700;"),
     "link": Markup(f"color:{PALETTE['primary']};text-decoration:underline;"),
@@ -837,7 +837,11 @@ def _send_approval_email_now(
     # organization's own name: tenants choose that text, and a mailbox that shows "<their name>" as the sender of
     # a platform email looks like impersonation.
     sender_name = from_display_name_override or "Zoiko HR"
-    reply_to = context.get("support_email") or branding.get("support_email")
+    # Replies reach a person (BUG-10): the colleague who sent it (sender_email, e.g. the recruiter), else for an
+    # organization's people emails its HR contact (Company Profile), else the support address.
+    hr_reply = branding.get("org_hr_email") if organization_id and footer_contact_for(template_name) == "hr" else ""
+    reply_to = (context.get("sender_email") or context.get("support_email") or hr_reply
+                or branding.get("support_email"))
 
     msg = _build_message(rendered, attachments)
     msg["Subject"] = subject
@@ -921,7 +925,7 @@ def send_new_organization_created(
 ):
     """Notify a Super Admin that a new organization was created on the platform."""
     return send_approval_email(email, "new_organization_created.html", {
-        "subject": f"New Organization Created — {organization_name} | Zoiko HR",
+        "subject": f"New organization on Zoiko HR: {organization_name}",
         "recipient_first_name": recipient_first_name,
         "organization_name": organization_name,
         "created_at_local": created_at_local,
@@ -946,7 +950,7 @@ def send_hr_ticket_created(
     multiple recipients, and a per-admin failure (bad address, etc.)
     shouldn't stop the others from being notified."""
     return send_approval_email(email, "hr_ticket_created.html", {
-        "subject": f"New HR Support Ticket {ticket_reference} | Zoiko HR",
+        "subject": f"{employee_name} has asked to talk to HR ({ticket_reference}) | Zoiko HR".replace("{", "(").replace("}", ")"),
         "employee_name": employee_name,
         "ticket_reference": ticket_reference,
         "issue_summary": issue_summary,
@@ -970,7 +974,7 @@ def send_support_login_requested(
 ):
     """Ask one org admin to approve or reject a temporary read-only support sign-in."""
     return send_approval_email(email, "support_login_requested.html", {
-        "subject": f"Support access request {reference} | Zoiko HR",
+        "subject": f"Zoiko support is asking for access to {organization_name} ({reference})",
         "admin_name": admin_name,
         "organization_name": organization_name,
         "operator_email": operator_email,
@@ -1023,15 +1027,31 @@ def send_interview_cancelled(email, recipient_name, is_candidate, candidate_name
                                  None, None, ics=ics, db=db, organization_id=organization_id)
 
 
+def sender_context(person) -> dict:
+    """The colleague an email comes from (BUG-10): signs it ("Best regards, Priya Shah, Talent Acquisition") and receives
+    the replies. `person` is an Employee/User-like object or a dict with name/title/email; nothing when unknown."""
+    if not person:
+        return {}
+    get = (lambda k: person.get(k)) if isinstance(person, dict) else (lambda k: getattr(person, k, None))
+    name = get("name") or " ".join(p for p in (get("first_name"), get("last_name")) if p).strip()
+    email = (get("email") or "").strip()
+    if not name:
+        return {}
+    title = get("title") or get("job_title") or ""
+    return {"sender_name": name, "sender_title": str(title).strip(), "sender_email": email if "@" in email else ""}
+
+
 def send_interview_result(email, candidate_name, position, organization_name, cleared: bool, interview_type_label,
-                          date_display, message=None, db=None, organization_id=None):
-    """Tell the candidate the outcome of their interview: cleared (next steps follow) or not taken forward."""
+                          date_display, message=None, db=None, organization_id=None, sender=None):
+    """Tell the candidate the outcome of their interview: cleared (next steps follow) or not taken forward. `sender` (the
+    person who recorded it) signs the email and receives the replies."""
     template = "interview_cleared.html" if cleared else "interview_rejected.html"
-    subject = (f"Congratulations, you've cleared your interview: {position} | {organization_name}" if cleared
-               else f"An update on your interview: {position} | {organization_name}")
+    subject = (f"Good news about your interview for {position} | {organization_name}" if cleared
+               else f"Your interview for {position} | {organization_name}")
     return send_approval_email(email, template, {
         "subject": subject, "candidate_name": candidate_name, "position": position, "organization_name": organization_name,
         "interview_type_label": interview_type_label or "Interview", "date_display": date_display, "message": message,
+        **sender_context(sender),
     }, db=db, organization_id=organization_id)
 
 
@@ -1061,15 +1081,15 @@ def send_candidate_status_update(email, candidate_name, position, organization_n
 
 def send_offer_letter(email, candidate_name, position, organization_name, employment_type_label, remuneration_label,
                       remuneration_display, start_date_display=None, equity=None, entity_name=None, db=None,
-                      organization_id=None):
+                      organization_id=None, sender=None):
     """Key terms of an offer by e-mail (legacy summary). Offer letters themselves are engine documents with a signing link;
-    a browser-made PDF is never attached any more."""
+    a browser-made PDF is never attached any more. `sender` (the recruiter) signs it and receives the replies."""
     return send_approval_email(email, "offer_letter.html", {
-        "subject": f"Your offer for {position} | {organization_name}",
+        "subject": f"Your offer for the {_subject_safe(position)} role | {_subject_safe(organization_name)}",
         "candidate_name": candidate_name, "position": position, "organization_name": organization_name,
         "employment_type_label": employment_type_label, "remuneration_label": remuneration_label,
         "remuneration_display": remuneration_display, "start_date_display": start_date_display, "equity": equity,
-        "entity_name": entity_name,
+        "entity_name": entity_name, **sender_context(sender),
     }, db=db, organization_id=organization_id)
 
 
@@ -1078,7 +1098,7 @@ def send_offer_outcome(email, admin_name, candidate_name, position, organization
     """Tell the organization's admins that a candidate accepted or declined an offer."""
     outcome = "Accepted" if accepted else "Declined"
     return send_approval_email(email, "offer_outcome.html", {
-        "subject": f"Offer {outcome.lower()}: {_subject_safe(candidate_name)} ({_subject_safe(position)}) | "
+        "subject": f"{_subject_safe(candidate_name)} {outcome.lower()} the offer for {_subject_safe(position)} | "
                    f"{_subject_safe(organization_name) or 'Zoiko HR'}",
         "admin_name": admin_name, "candidate_name": candidate_name, "position": position,
         "organization_name": organization_name, "accepted": accepted, "outcome_label": outcome,
@@ -1087,24 +1107,31 @@ def send_offer_outcome(email, admin_name, candidate_name, position, organization
 
 
 def send_requisition_approval_request(email, admin_name, requester_name, title_text, department, openings, priority,
-                                      organization_name, requisitions_url, location=None, db=None, organization_id=None):
-    """Ask an organization admin to approve a submitted job requisition."""
+                                      organization_name, requisitions_url, location=None, db=None, organization_id=None,
+                                      sender=None):
+    """Ask an organization admin to approve a submitted job requisition. `sender` (the requester) signs it and receives
+    the replies."""
     return send_approval_email(email, "requisition_approval_request.html", {
-        "subject": f"Requisition awaiting approval: {title_text} | Zoiko HR",
+        "subject": f"Approval needed: {_subject_safe(requester_name)} wants to hire for {_subject_safe(title_text)} | "
+                   f"{_subject_safe(organization_name) or 'Zoiko HR'}",
         "admin_name": admin_name, "requester_name": requester_name, "title_text": title_text, "department": department,
         "openings": openings, "priority": priority, "location": location, "organization_name": organization_name,
-        "requisitions_url": requisitions_url,
+        "requisitions_url": requisitions_url, **sender_context(sender),
     }, db=db, organization_id=organization_id)
 
 
 def send_requisition_decision(email, requester_name, title_text, department, approved, decider_name, requisitions_url,
-                              db=None, organization_id=None):
-    """Tell whoever submitted a job requisition that it was approved or rejected."""
+                              db=None, organization_id=None, organization_name=None, sender=None):
+    """Tell whoever submitted a job requisition that it was approved or rejected. `sender` (the person who decided) signs
+    it and receives the replies."""
     decision = "Approved" if approved else "Rejected"
+    outcome = "is approved" if approved else "wasn't approved"
     return send_approval_email(email, "requisition_decision.html", {
-        "subject": f"Requisition {decision.lower()}: {title_text} | Zoiko HR",
+        "subject": f"Your requisition for {_subject_safe(title_text)} {outcome} | "
+                   f"{_subject_safe(organization_name) or 'Zoiko HR'}",
         "requester_name": requester_name, "title_text": title_text, "department": department, "approved": approved,
         "decision_label": decision, "decider_name": decider_name, "requisitions_url": requisitions_url,
+        **sender_context(sender),
     }, db=db, organization_id=organization_id)
 
 
@@ -1138,7 +1165,7 @@ def send_onboarding_invite(email, first_name, organization_name, position, porta
     welcome_blocks: the organization's rendered welcome message (welcome_message.blocks); welcome_message, plain text, is
     rendered here when blocks are not given."""
     return send_approval_email(email, "onboarding_invite.html", {
-        "subject": f"Welcome to {_subject_safe(organization_name)}: complete your pre-onboarding",
+        "subject": f"Welcome to {_subject_safe(organization_name)}: here's your pre-onboarding link",
         "first_name": first_name, "organization_name": organization_name, "position": position,
         "portal_url": portal_url, "expires_display": expires_display, "joining_date_display": joining_date_display,
         "manager_name": manager_name, "documents_requested": documents_requested,
@@ -1170,7 +1197,8 @@ def send_onboarding_document_request(email, first_name, organization_name, docum
                                      is_reminder=False, db=None, organization_id=None):
     """Ask a new hire for documents (new requests, rejected uploads to redo, or a reminder). documents: [{title, note}]."""
     return send_approval_email(email, "onboarding_document_request.html", {
-        "subject": f"{'Reminder: ' if is_reminder else ''}Documents needed for your onboarding | {organization_name}",
+        "subject": (f"Reminder: we're still waiting for your onboarding documents | {_subject_safe(organization_name)}"
+                    if is_reminder else f"A few documents we need for your onboarding | {_subject_safe(organization_name)}"),
         "first_name": first_name, "organization_name": organization_name, "documents": documents,
         "portal_url": portal_url, "joining_date_display": joining_date_display, "is_reminder": is_reminder,
     }, db=db, organization_id=organization_id)
@@ -1180,7 +1208,7 @@ def send_onboarding_task_assigned(email, assignee_name, candidate_name, position
                                   joining_date_display=None, db=None, organization_id=None):
     """Tell a colleague which onboarding tasks for a new hire are theirs. tasks: [{title, due}]."""
     return send_approval_email(email, "onboarding_task_assigned.html", {
-        "subject": f"Onboarding tasks for {candidate_name} | Zoiko HR",
+        "subject": f"Your onboarding tasks for {_subject_safe(candidate_name)} | {_subject_safe(organization_name) or 'Zoiko HR'}",
         "assignee_name": assignee_name, "candidate_name": candidate_name, "position": position,
         "organization_name": organization_name, "tasks": tasks, "checklists_url": checklists_url,
         "joining_date_display": joining_date_display,
@@ -1190,11 +1218,12 @@ def send_onboarding_task_assigned(email, assignee_name, candidate_name, position
 def send_orientation_invite(email, first_name, organization_name, session_title, date_display, time_display=None,
                             location=None, meeting_link=None, presenter=None, kind="invite", db=None, organization_id=None):
     """Invite a new hire to an orientation session, or tell them it changed (kind=updated) or was cancelled."""
-    labels = {"invite": ("Invitation", "You're invited to orientation"), "updated": ("Updated", "Orientation session updated"),
-              "cancelled": ("Cancelled", "Orientation session cancelled")}
+    labels = {"invite": ("Invitation", "You're invited to orientation"),
+              "updated": ("Updated", "Your orientation session has changed"),
+              "cancelled": ("Cancelled", "Your orientation session is cancelled")}
     label, heading = labels.get(kind, labels["invite"])
     return send_approval_email(email, "orientation_invite.html", {
-        "subject": f"{heading}: {session_title} | {organization_name}",
+        "subject": f"{heading}: {_subject_safe(session_title)} | {_subject_safe(organization_name)}",
         "first_name": first_name, "organization_name": organization_name, "session_title": session_title,
         "date_display": date_display, "time_display": time_display, "location": location,
         "meeting_link": _safe_https_url(meeting_link), "presenter": presenter, "kind_label": label, "heading": heading,
@@ -1219,7 +1248,7 @@ def send_onboarding_completed(email, recipient_name, candidate_name, employee_co
                               employees_url, joining_date_display=None, db=None, organization_id=None):
     """Tell admins and the manager that a new hire finished onboarding and became an employee."""
     return send_approval_email(email, "onboarding_completed.html", {
-        "subject": f"Onboarding completed: {candidate_name} | Zoiko HR",
+        "subject": f"{_subject_safe(candidate_name)} has finished onboarding | {_subject_safe(organization_name) or 'Zoiko HR'}",
         "recipient_name": recipient_name, "candidate_name": candidate_name, "employee_code": employee_code,
         "position": position, "organization_name": organization_name, "employees_url": employees_url,
         "joining_date_display": joining_date_display,
@@ -1231,7 +1260,8 @@ def send_onboarding_documents_submitted(email, recipient_name, candidate_name, p
     """The one email HR gets when a new hire has signed and submitted the whole onboarding package (each document's own
     "completed" email is not sent for onboarding documents). documents: [{"title", "status"}]."""
     return send_approval_email(email, "onboarding_documents_submitted.html", {
-        "subject": f"Onboarding documents completed: {candidate_name} | Zoiko HR",
+        "subject": f"{_subject_safe(candidate_name)} has completed their onboarding documents | "
+                   f"{_subject_safe(organization_name) or 'Zoiko HR'}",
         "recipient_name": recipient_name, "candidate_name": candidate_name, "position": position,
         "organization_name": organization_name, "documents": list(documents or []), "review_url": review_url,
         "joining_date_display": joining_date_display,
@@ -1243,7 +1273,8 @@ def send_onboarding_submissions_digest(email, recipient_name, candidate_name, po
     """The throttled digest HR gets when a new hire hands anything back (upload, form, signature, acknowledgement).
     items: [{"title", "status"}]. One mail per hire per 10 minutes; no answers or bank values are included."""
     return send_approval_email(email, "onboarding_submissions_digest.html", {
-        "subject": f"Onboarding submissions to review: {candidate_name} | Zoiko HR",
+        "subject": f"{_subject_safe(candidate_name)} sent back onboarding documents to review | "
+                   f"{_subject_safe(organization_name) or 'Zoiko HR'}",
         "recipient_name": recipient_name, "candidate_name": candidate_name, "position": position,
         "organization_name": organization_name, "items": list(items or []), "review_url": review_url,
     }, db=db, organization_id=organization_id)
@@ -1253,7 +1284,8 @@ def send_onboarding_submissions_digest(email, recipient_name, candidate_name, po
                                        db=None, organization_id=None):
     """HR's digest of what one new hire handed back (at most one per hire every 10 minutes). items: [{"title", "status"}]."""
     return send_approval_email(email, "onboarding_submissions_digest.html", {
-        "subject": f"Onboarding documents to review: {candidate_name} | Zoiko HR",
+        "subject": f"{_subject_safe(candidate_name)} sent back onboarding documents to review | "
+                   f"{_subject_safe(organization_name) or 'Zoiko HR'}",
         "recipient_name": recipient_name, "candidate_name": candidate_name, "position": position,
         "organization_name": organization_name, "items": list(items or []), "review_url": review_url,
     }, db=db, organization_id=organization_id)
@@ -1270,7 +1302,7 @@ def send_leave_request_submitted(
 ):
     """Notify the employee that their leave request was submitted."""
     return send_approval_email(email, "leave_request_submitted.html", {
-        "subject": f"Leave Request {request_reference} Submitted | Zoiko HR",
+        "subject": f"We've received your leave request for {leave_period_display} | {{{{company_name}}}}",
         "first_name": first_name,
         "request_reference": request_reference,
         "leave_period_display": leave_period_display,
@@ -1290,7 +1322,7 @@ def send_leave_approved(
 ):
     """Notify the employee that their leave request was approved."""
     return send_approval_email(email, "leave_approved.html", {
-        "subject": f"Leave Request {request_reference} Approved | Zoiko HR",
+        "subject": f"Your leave for {leave_period_display} is approved | {{{{company_name}}}}",
         "first_name": first_name,
         "request_reference": request_reference,
         "leave_period_display": leave_period_display,
@@ -1309,7 +1341,7 @@ def send_leave_rejected(
 ):
     """Notify the employee that their leave request was declined."""
     return send_approval_email(email, "leave_rejected.html", {
-        "subject": f"Leave Request {request_reference} Declined | Zoiko HR",
+        "subject": f"Your leave request {request_reference} wasn't approved | {{{{company_name}}}}",
         "first_name": first_name,
         "request_reference": request_reference,
         "leave_request_url": leave_request_url,
@@ -1325,7 +1357,7 @@ def send_approved(
     organization_id=None,
 ):
     return send_approval_email(email, "approved.html", {
-        "subject": f"Registration Approved — {org_name} | Zoiko HR",
+        "subject": f"{org_name} is approved on Zoiko HR",
         "organization_name": org_name,
         "first_name": recipient_first_name or "there",
         "login_url": login_url or _login_url(),
@@ -1342,7 +1374,7 @@ def send_rejected(
     organization_id=None,
 ):
     return send_approval_email(email, "rejected.html", {
-        "subject": f"Registration Rejected — {org_name} | Zoiko HR",
+        "subject": f"An update on your Zoiko HR registration for {org_name}",
         "organization_name": org_name,
         "first_name": recipient_first_name or "there",
         "reason": reason,
@@ -1359,7 +1391,7 @@ def send_suspended(
     organization_id=None,
 ):
     return send_approval_email(email, "suspended.html", {
-        "subject": f"Account Suspended — {org_name} | Zoiko HR",
+        "subject": f"Zoiko HR access for {org_name} is suspended",
         "organization_name": org_name,
         "first_name": recipient_first_name or "there",
         "action_url": action_url or _login_url(),
@@ -1377,7 +1409,7 @@ def send_reactivated(
     organization_id=None,
 ):
     return send_approval_email(email, "reactivated.html", {
-        "subject": f"Account Reactivated — {org_name} | Zoiko HR",
+        "subject": f"Zoiko HR access for {org_name} is restored",
         "organization_name": org_name,
         "first_name": recipient_first_name or "there",
         "event_time_local": event_time_local,
@@ -1388,7 +1420,7 @@ def send_reactivated(
 
 def send_password_reset(email: str, temp_password: str, first_name: str, db=None, organization_id=None):
     return send_approval_email(email, "password_reset.html", {
-        "subject": "Password Reset — {{company_name}}",
+        "subject": "Your temporary password for {{company_name}}",
         "first_name": first_name,
         "temporary_password": temp_password,
         "login_url": _login_url(),
@@ -1411,7 +1443,7 @@ def send_quotation_proposal_email(
     organization_id=None,
 ) -> bool:
     return send_approval_email(email, "quote_sent.html", {
-        "subject": f"Your Zoiko HR Quotation for {organization_name}",
+        "subject": f"Your Zoiko HR proposal for {organization_name}",
         "first_name": recipient_first_name,
         "organization_name": organization_name,
         "plan_name": plan_name,
@@ -1434,7 +1466,8 @@ def send_quotation_accepted_email(
     """audience: 'registrant' or 'super_admin' — only changes the message
     wording (branched in the template)."""
     return send_approval_email(email, "quote_accepted.html", {
-        "subject": f"Quotation {quote_number} Accepted — {organization_name}",
+        "subject": (f"{organization_name} accepted quotation {quote_number}" if audience == "super_admin"
+                    else f"Thanks for accepting quotation {quote_number} — {organization_name}"),
         "first_name": recipient_first_name,
         "organization_name": organization_name,
         "quote_number": quote_number,
@@ -1652,7 +1685,7 @@ def send_refund_email(
 ) -> bool:
     attachments = [(pdf_filename or f"{refund_number}.pdf", pdf_bytes)] if pdf_bytes else None
     return send_approval_email(email, "refund_processed.html", {
-        "subject": f"Your refund from Zoiko HR is complete",
+        "subject": "Your Zoiko HR refund is on its way",
         "login_url": _login_url(),
         "customer_name": customer_name,
         "refund_number": refund_number,
@@ -1683,7 +1716,7 @@ def send_employee_welcome_email(
     if not workspace_name:
         workspace_name = _get_org_branding(organization_id, db=db).get("company_name") or ""
     return send_approval_email(email, "welcome.html", {
-        "subject": f"Welcome to {{{{company_name}}}} — Your Account Is Ready",
+        "subject": f"Welcome to {{{{company_name}}}}: your Zoiko HR account is ready",
         "employee_name": employee_name,
         "first_name": first_name or employee_name,
         "workspace_name": workspace_name,
@@ -1710,7 +1743,7 @@ def send_org_admin_invite_email(
     db=None,
 ) -> bool:
     return send_approval_email(email, "org_admin_invite.html", {
-        "subject": "You have been invited to {{workspace_name}}",
+        "subject": "{{inviter_name}} invited you to join {{workspace_name}} on Zoiko HR",
         "first_name": first_name,
         "inviter_name": inviter_name,
         "workspace_name": workspace_name,
@@ -1748,7 +1781,7 @@ def send_email_verification(
     db=None,
 ) -> bool:
     return send_approval_email(email, "email_verification.html", {
-        "subject": "Confirm your email address for Zoiko HR",
+        "subject": "Please confirm your email address for Zoiko HR",
         "first_name": first_name,
         "expires_at_local": expires_at_local,
         "timezone": timezone,
@@ -1807,7 +1840,7 @@ def send_org_admin_account_locked_email(
     db=None,
 ) -> bool:
     return send_approval_email(email, "org_admin_account_locked.html", {
-        "subject": "Your Zoiko HR account has been locked",
+        "subject": "Your Zoiko HR account is locked",
         "first_name": first_name,
         "email": email,
         "action_url": action_url or _login_url(),
@@ -1825,7 +1858,7 @@ def send_org_admin_access_removed_email(
     db=None,
 ) -> bool:
     return send_approval_email(email, "org_admin_access_removed.html", {
-        "subject": "Your Zoiko HR workspace access ended",
+        "subject": "Your access to {{workspace_name}} on Zoiko HR has ended",
         "first_name": first_name,
         "workspace_name": workspace_name,
         "effective_date_local": effective_date_local,
@@ -1844,7 +1877,7 @@ def send_org_admin_access_changed_email(
     db=None,
 ) -> bool:
     return send_approval_email(email, "org_admin_access_changed.html", {
-        "subject": "Your Zoiko HR access has changed",
+        "subject": "Your access to {{workspace_name}} on Zoiko HR has changed",
         "first_name": first_name,
         "workspace_name": workspace_name,
         "effective_date_local": effective_date_local,
@@ -1875,7 +1908,8 @@ def send_employee_account_status_email(
         "archived": "Archived",
     }.get(status, status.title())
     return send_approval_email(email, "account_status.html", {
-        "subject": f"Your Account Has Been {status_label} — {{{{company_name}}}}",
+        "subject": (f"Your {{{{company_name}}}} account is now active" if status == "activated"
+                    else f"Your {{{{company_name}}}} account has been {status_label.lower()}"),
         "employee_name": employee_name,
         "first_name": employee_name,
         "status": status,
@@ -1889,11 +1923,11 @@ def send_employee_account_status_email(
 
 
 _EMPLOYEE_LIFECYCLE_LABELS = {
-    "confirmation": ("Probation Confirmed", "Your probation period has been successfully completed and your employment has been confirmed."),
-    "promotion": ("Congratulations on Your Promotion", "You have been promoted within the organization."),
-    "transfer": ("Transfer Processed", "Your transfer within the organization has been processed."),
-    "resignation": ("Resignation Acknowledged", "Your resignation has been recorded."),
-    "exit": ("Offboarding Notice", "Your exit from the organization has been processed."),
+    "confirmation": ("Your probation is complete", "Congratulations, you've completed your probation and your employment is now confirmed."),
+    "promotion": ("Congratulations on your promotion", "Congratulations, you've been promoted. Your employee record has been updated with the change."),
+    "transfer": ("Your transfer is confirmed", "Your transfer has been processed and your employee record has been updated."),
+    "resignation": ("We've received your resignation", "Thank you for letting us know. Your resignation has been recorded, and HR will be in touch about the next steps."),
+    "exit": ("Your exit has been processed", "Your exit from the organization has been processed. Thank you for everything you've contributed."),
 }
 
 
@@ -2002,10 +2036,10 @@ def _delinquency_billing_ops_email() -> str:
 
 
 DELINQUENCY_STAGE_TEMPLATES = {
-    "DAY_10_RESTRICT": ("delinquency_day10.html", "Payment Overdue — Action Required | {{company_name}}"),
-    "DAY_20_RESTRICT": ("delinquency_day20.html", "Controlled Service Restriction Applied | {{company_name}}"),
-    "DAY_45_TERMINATION": ("delinquency_day45.html", "Termination & Closure Notice | {{company_name}}"),
-    "RECOVERED": ("delinquency_recovered.html", "Payment Recovered — Service Restored | {{company_name}}"),
+    "DAY_10_RESTRICT": ("delinquency_day10.html", "Your Zoiko HR payment is {{days_overdue}} days overdue | {{company_name}}"),
+    "DAY_20_RESTRICT": ("delinquency_day20.html", "Zoiko HR service restricted: payment still overdue | {{company_name}}"),
+    "DAY_45_TERMINATION": ("delinquency_day45.html", "Your Zoiko HR subscription has been terminated | {{company_name}}"),
+    "RECOVERED": ("delinquency_recovered.html", "Payment received: your Zoiko HR service is restored | {{company_name}}"),
 }
 
 
@@ -2022,7 +2056,7 @@ def build_delinquency_context(
 ) -> tuple[str, dict]:
     """Return (template_name, context) for a delinquency stage notice."""
     template, subject = DELINQUENCY_STAGE_TEMPLATES.get(
-        stage, ("delinquency_day10.html", "Payment Overdue | {{company_name}}")
+        stage, ("delinquency_day10.html", "Your Zoiko HR payment is overdue | {{company_name}}")
     )
 
     retention_window_days = ""
@@ -2117,7 +2151,7 @@ def send_evaluation_7_days_remaining(
     login_url: str = None, db=None, organization_id=None,
 ):
     return send_approval_email(email, "evaluation_7_days_remaining.html", {
-        "subject": f"7 Days Left in Your Evaluation — {org_name} | Zoiko HR",
+        "subject": f"7 days left in your Zoiko HR evaluation — {org_name}",
         "organization_name": org_name,
         "evaluation_ends_at": evaluation_ends_at_display,
         "login_url": login_url or _login_url(),
@@ -2129,7 +2163,7 @@ def send_evaluation_2_days_remaining(
     login_url: str = None, db=None, organization_id=None,
 ):
     return send_approval_email(email, "evaluation_2_days_remaining.html", {
-        "subject": f"Only 2 Days Left in Your Evaluation — {org_name} | Zoiko HR",
+        "subject": f"2 days left in your Zoiko HR evaluation — {org_name}",
         "organization_name": org_name,
         "evaluation_ends_at": evaluation_ends_at_display,
         "login_url": login_url or _login_url(),
@@ -2141,7 +2175,7 @@ def send_evaluation_expired(
     login_url: str = None, db=None, organization_id=None,
 ):
     return send_approval_email(email, "evaluation_expired.html", {
-        "subject": f"Your Evaluation Has Ended — {org_name} | Zoiko HR",
+        "subject": f"Your Zoiko HR evaluation has ended — {org_name}",
         "organization_name": org_name,
         "evaluation_ends_at": evaluation_ends_at_display,
         "login_url": login_url or _login_url(),
@@ -2164,7 +2198,7 @@ def send_support_access_granted_email(
     except Exception:
         login_url = _login_url()
     return send_approval_email(recipient_email, "support_access_granted.html", {
-        "subject": f"Support Access Granted — Org {organization_id} | Zoiko HR",
+        "subject": f"Support access granted for organization #{organization_id}",
         "organization_id": str(organization_id),
         "grant_duration_hours": str(grant_duration_hours),
         "expires_at": expires_at,
@@ -2191,7 +2225,7 @@ def send_evaluation_halfway_email(
 ):
     """ZHR-COM-010 Evaluation midpoint review."""
     return send_approval_email(email, "evaluation_halfway.html", {
-        "subject": f"Zoiko HR evaluation midpoint review — {org_name}",
+        "subject": f"You're halfway through your Zoiko HR evaluation — {org_name}",
         "organization_name": org_name,
         "evaluation_end_date": evaluation_end_date,
         "action_url": login_url or _login_url(),
@@ -2204,7 +2238,7 @@ def send_document_assigned_email(
 ):
     """ZHR-DOC-001 / ZHR-DOC-007 Document requested/available."""
     return send_approval_email(email, "document_assigned.html", {
-        "subject": "A document is required in Zoiko HR",
+        "subject": f"{document_name} is waiting for you in Zoiko HR".replace("{", "(").replace("}", ")"),
         "first_name": first_name,
         "document_name": document_name,
         "due_at_local": due_at_local,
@@ -2218,7 +2252,8 @@ def send_performance_review_assigned_email(
 ):
     """ZHR-PER-001 / ZHR-PER-004 Performance review assigned."""
     return send_approval_email(email, "performance_review_assigned.html", {
-        "subject": f"Performance review action required — {cycle_name}",
+        "subject": f"Your performance review is ready: {cycle_name}" + (
+            f" (due {due_at_local})" if due_at_local and str(due_at_local).lower() != "as scheduled" else ""),
         "first_name": first_name,
         "cycle_name": cycle_name,
         "due_at_local": due_at_local,
@@ -2232,7 +2267,7 @@ def send_performance_review_submitted_email(
 ):
     """ZHR-PER-003 Performance review submitted."""
     return send_approval_email(email, "performance_review_submitted.html", {
-        "subject": f"Your performance review was submitted — {cycle_name}",
+        "subject": f"Your performance review is complete: {cycle_name}",
         "first_name": first_name,
         "cycle_name": cycle_name,
         "action_url": action_url or _login_url(),
@@ -2245,7 +2280,7 @@ def send_performance_review_submitted_email(
 def send_document_action_required_email(email, first_name, document_label, document_number, action_label, action_phrase,
                                         issuer_name, due_at_local=None, action_url=None, db=None, organization_id=None):
     return send_approval_email(email, "document_action_required.html", {
-        "subject": f"Action required: document {document_number}",
+        "subject": f"Please {action_phrase} document {document_number}",
         "first_name": first_name, "document_label": document_label, "document_number": document_number,
         "action_label": action_label, "action_phrase": action_phrase, "issuer_name": issuer_name,
         "due_at_local": due_at_local, "action_url": action_url or _login_url(),
@@ -2255,7 +2290,7 @@ def send_document_action_required_email(email, first_name, document_label, docum
 def send_document_reminder_email(email, first_name, document_label, document_number, action_phrase, due_at_local=None,
                                  action_url=None, db=None, organization_id=None):
     return send_approval_email(email, "document_reminder.html", {
-        "subject": f"Reminder: document {document_number} is waiting for you",
+        "subject": f"Reminder: document {document_number} still needs you to {action_phrase} it",
         "first_name": first_name, "document_label": document_label, "document_number": document_number,
         "action_phrase": action_phrase, "due_at_local": due_at_local, "action_url": action_url or _login_url(),
     }, db=db, organization_id=organization_id)
@@ -2264,7 +2299,7 @@ def send_document_reminder_email(email, first_name, document_label, document_num
 def send_document_executed_email(email, first_name, document_label, document_number, completed_at_local, action_url=None,
                                  db=None, organization_id=None):
     return send_approval_email(email, "document_executed.html", {
-        "subject": f"Document {document_number} is completed",
+        "subject": f"Everyone has signed document {document_number}",
         "first_name": first_name, "document_label": document_label, "document_number": document_number,
         "completed_at_local": completed_at_local, "action_url": action_url or _login_url(),
     }, db=db, organization_id=organization_id)
@@ -2273,7 +2308,7 @@ def send_document_executed_email(email, first_name, document_label, document_num
 def send_document_declined_email(email, first_name, document_label, document_number, declined_party, action_url=None,
                                  db=None, organization_id=None):
     return send_approval_email(email, "document_declined.html", {
-        "subject": f"Document {document_number} was declined",
+        "subject": f"The {str(declined_party or 'signer').lower()} declined to sign document {document_number}",
         "first_name": first_name, "document_label": document_label, "document_number": document_number,
         "declined_party": declined_party, "action_url": action_url or _login_url(),
     }, db=db, organization_id=organization_id)
@@ -2297,42 +2332,48 @@ def send_document_share_email(email, first_name, sender_name, target_name, files
 def send_document_expired_email(email, first_name, document_label, document_number, expired_at_local, action_url=None,
                                 db=None, organization_id=None):
     return send_approval_email(email, "document_expired.html", {
-        "subject": f"Document {document_number} expired",
+        "subject": f"Document {document_number} expired before it was completed",
         "first_name": first_name, "document_label": document_label, "document_number": document_number,
         "expired_at_local": expired_at_local, "action_url": action_url or _login_url(),
     }, db=db, organization_id=organization_id)
 
 
 def send_candidate_document_sign_email(email, first_name, organization_name, document_number, link_expires_local, action_url,
-                                       due_at_local=None, db=None, organization_id=None, wait=False, error_out=None):
+                                       due_at_local=None, db=None, organization_id=None, wait=False, error_out=None,
+                                       sender=None):
+    """A candidate's signing link (offer letters and other candidate documents). `sender` (who issued the document) signs
+    it and receives the replies."""
     return send_approval_email(email, "candidate_document_sign.html", {
-        "subject": f"{organization_name}: a document is ready for your signature",
+        "subject": f"A document from {_subject_safe(organization_name)} is ready for you to sign",
         "first_name": first_name, "organization_name": organization_name, "document_number": document_number,
         "link_expires_local": link_expires_local, "due_at_local": due_at_local, "action_url": action_url,
+        **sender_context(sender),
     }, db=db, organization_id=organization_id, wait=wait, error_out=error_out)
 
 
 
 def send_candidate_document_available_email(email, first_name, organization_name, document_label, document_number, link_expires_local,
-                                            action_url, attachment=None, db=None, organization_id=None):
+                                            action_url, attachment=None, db=None, organization_id=None, sender=None):
+    """A document the candidate only needs to read. `sender` (who issued it) signs it and receives the replies."""
     return send_approval_email(email, "candidate_document_available.html", {
-        "subject": f"{organization_name}: {document_label}",
+        "subject": f"{_subject_safe(organization_name)} has sent you a document: {_subject_safe(document_label)}",
         "first_name": first_name, "organization_name": organization_name, "document_label": document_label,
         "document_number": document_number, "link_expires_local": link_expires_local, "action_url": action_url,
+        **sender_context(sender),
     }, db=db, organization_id=organization_id, attachments=[attachment] if attachment else None)
 
 
 def send_bank_details_changed_email(email, first_name, changed_at_local, db=None, organization_id=None):
     """Sent to the employee after any change of their bank details, so an unexpected change is noticed at once."""
     return send_approval_email(email, "bank_details_changed.html", {
-        "subject": "Your bank details were changed",
+        "subject": "Your bank details were changed. Was this you?",
         "first_name": first_name, "changed_at_local": changed_at_local, "action_url": _login_url(),
     }, db=db, organization_id=organization_id)
 
 def send_leave_decision_needed_email(email, first_name, request_reference, action_url=None, db=None, organization_id=None):
     """Fast-track notice to the manager (bereavement): the reference only, never the type, dates or reason."""
     return send_approval_email(email, "leave_decision_needed.html", {
-        "subject": f"Leave request {request_reference} needs your decision today",
+        "subject": f"Please decide leave request {request_reference} today",
         "first_name": first_name, "request_reference": request_reference, "action_url": action_url or _login_url(),
     }, db=db, organization_id=organization_id)
 
@@ -2340,7 +2381,7 @@ def send_leave_decision_needed_email(email, first_name, request_reference, actio
 def send_compensation_document_available_email(email, first_name, document_number, action_url=None, db=None, organization_id=None):
     """Compensation letters: no amounts, no title, only that a document is waiting in Zoiko HR."""
     return send_approval_email(email, "compensation_document_available.html", {
-        "subject": "A compensation document is available in Zoiko HR",
+        "subject": "You have a new compensation document in Zoiko HR",
         "first_name": first_name, "document_number": document_number, "action_url": action_url or _login_url(),
     }, db=db, organization_id=organization_id)
 
@@ -2348,7 +2389,7 @@ def send_compensation_document_available_email(email, first_name, document_numbe
 def send_reporting_line_changed_email(email, first_name, change_reference, action_url=None, db=None, organization_id=None):
     """To the old and new manager when a reporting line changes: the reference only, never the person's other details."""
     return send_approval_email(email, "reporting_line_changed.html", {
-        "subject": f"A reporting line changed ({change_reference})",
+        "subject": f"A change to your team ({change_reference})",
         "first_name": first_name, "change_reference": change_reference, "action_url": action_url or _login_url(),
     }, db=db, organization_id=organization_id)
 
@@ -2368,14 +2409,14 @@ def send_document_notice_email(email, first_name, subject, heading, message, act
 def send_documents_to_action_email(email, first_name, pending_count, action_url=None, db=None, organization_id=None):
     """Weekly nudge: how many documents wait for the person (a count only)."""
     return send_approval_email(email, "documents_to_action.html", {
-        "subject": f"You have {pending_count} document{'s' if pending_count != 1 else ''} to action",
+        "subject": f"You have {pending_count} document{'s' if pending_count != 1 else ''} waiting for you",
         "first_name": first_name, "pending_count": pending_count, "action_url": action_url or _login_url(),
     }, db=db, organization_id=organization_id)
 
 
 def send_document_sign_code_email(email, first_name, document_number, code, ttl_minutes, db=None, organization_id=None):
     return send_approval_email(email, "document_sign_code.html", {
-        "subject": f"Your code to sign document {document_number}",
+        "subject": f"Your signing code for document {document_number}",
         "first_name": first_name, "document_number": document_number, "code": code, "ttl_minutes": ttl_minutes,
     }, db=db, organization_id=organization_id)
 
@@ -2383,7 +2424,8 @@ def send_document_sign_code_email(email, first_name, document_number, code, ttl_
 def send_policy_published_email(email, first_name, policy_title, document_number, action_phrase, due_at_local=None,
                                 action_url=None, db=None, organization_id=None):
     return send_approval_email(email, "policy_published.html", {
-        "subject": f"New policy to review: {policy_title}",
+        "subject": (f"New policy to read: {policy_title}" if policy_title and policy_title != "a policy"
+                    else "A new policy for you to read").replace("{", "(").replace("}", ")"),
         "first_name": first_name, "policy_title": policy_title, "document_number": document_number,
         "action_phrase": action_phrase, "due_at_local": due_at_local, "action_url": action_url or _login_url(),
     }, db=db, organization_id=organization_id)
@@ -2392,7 +2434,7 @@ def send_policy_published_email(email, first_name, policy_title, document_number
 def send_template_variant_review_required_email(email, first_name, canonical_id, version, jurisdiction, author_name, step_label,
                                                 action_url=None, db=None, organization_id=None):
     return send_approval_email(email, "template_variant_review_required.html", {
-        "subject": f"Template {canonical_id} v{version} needs your review",
+        "subject": f"{_subject_safe(author_name)} asked you to review template {canonical_id} (v{version})",
         "first_name": first_name, "canonical_id": canonical_id, "version": version, "jurisdiction": jurisdiction,
         "author_name": author_name, "step_label": step_label, "action_url": action_url or _login_url(),
     }, db=db, organization_id=organization_id)
@@ -2401,7 +2443,7 @@ def send_template_variant_review_required_email(email, first_name, canonical_id,
 def send_documents_expiry_digest_email(email, first_name, window_days, documents_count, uploads_count, templates_count,
                                        overdue_count, action_url=None, db=None, organization_id=None):
     return send_approval_email(email, "documents_expiry_digest.html", {
-        "subject": "Documents expiring soon: weekly digest",
+        "subject": f"Your weekly summary: what expires in the next {window_days} days",
         "first_name": first_name, "window_days": window_days, "documents_count": documents_count,
         "uploads_count": uploads_count, "templates_count": templates_count, "overdue_count": overdue_count,
         "action_url": action_url or _login_url(),

@@ -1,19 +1,21 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Commercial proposal ready" %}
-{% set preheader = "Your Zoiko HR commercial proposal is available for review." %}
+{% set title = "Your Zoiko HR proposal for " ~ organization_name %}
+{% set preheader = plan_name ~ " plan, " ~ amount ~ ". The proposal is valid until " ~ proposal_expiry_date ~ "." %}
 {% set badge = "Proposal" %}
 {% set badge_tone = "info" %}
+{% set footer_reason %}You are receiving this email because this address was used to register {{ organization_name }} on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Commercial proposal ready</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">Thanks for registering <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong>. Here's your commercial proposal — please review it and choose to accept or reject it.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your proposal is ready</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">Thanks for registering <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong> with Zoiko HR. We've put together a proposal for you — here are the main points.</p>
 {% call ui.details() %}
-{{ ui.detail_row("Organization", organization_name, first=True) }}
-{{ ui.detail_row("Plan", plan_name) }}
+{{ ui.detail_row("Plan", plan_name, first=True) }}
 {{ ui.detail_row("Quoted amount", amount) }}
 {{ ui.detail_row("Valid until", proposal_expiry_date) }}
 {% endcall %}
+{% call ui.next_steps() %}Open the proposal to see the full details, then accept or decline it. Once you accept, we'll send your invoice to this email address.{% endcall %}
 {{ ui.button(action_url, "Review proposal") }}
-{{ ui.signoff() }}
+<p class="t-body dm-text-body" style="{{ S.p }}">If you'd like to change anything or have questions, just reply to this email — we're happy to help.</p>
+{{ ui.signoff("The Zoiko HR Team") }}
 {% endblock %}

@@ -143,6 +143,7 @@ test("interview scorecard loads requisition criteria and submits the documented 
   t.mock.module("react-router-dom", { exports: {
     useLocation: () => ({ pathname: "/", search: "", hash: "", state: null }),   // useDismissible (B15)
     useSearchParams: () => [new URLSearchParams()],                                // offers page reads ?status= (BUG-61)
+    useNavigate: () => () => {},
     NavLink: ({ children }) => React.createElement("a", null, typeof children === "function" ? children({ isActive: false }) : children),
   } });
   t.mock.module("../src/components/HRPage.jsx", { exports: { default: ({ children }) => React.createElement("div", null, children) } });
@@ -180,6 +181,7 @@ test("offer letter lifecycle uses server approval, generation, preview and send"
   t.mock.module("react-router-dom", { exports: {
     useLocation: () => ({ pathname: "/", search: "", hash: "", state: null }),   // useDismissible (B15)
     useSearchParams: () => [new URLSearchParams()],                                // offers page reads ?status= (BUG-61)
+    useNavigate: () => () => {},
     NavLink: ({ children }) => React.createElement("a", null, typeof children === "function" ? children({ isActive: false }) : children),
   } });
   t.mock.module("../src/components/HRPage.jsx", { exports: { default: ({ children }) => React.createElement("div", null, children) } });

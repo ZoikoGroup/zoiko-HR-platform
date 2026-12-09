@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
-import { AlertCircle, CheckCircle2, Loader2, Save } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertCircle, CheckCircle2, Loader2, Save, X } from "lucide-react";
+import useFlash from "../../../hooks/useFlash";
 import HRPage from "../../../components/HRPage";
 import { getRecruitmentPrivacySettings, updateRecruitmentPrivacySettings } from "../../../service/recruitmentDocumentsService";
 
@@ -17,14 +18,19 @@ export default function RecruitmentPrivacySettings({ embedded = false }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  // BUG-13: the saved message closes itself; a slow save says it is still working; nothing to save = button off
+  const [notice, setNotice, clearNotice] = useFlash(4000);
+  const [saved, setSaved] = useState(EMPTY);
+  const [slow, setSlow] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
       const value = await getRecruitmentPrivacySettings();
-      setSettings({ ...EMPTY, ...value, candidate_data_retention_months: value?.candidate_data_retention_months ?? "" });
+      const next = { ...EMPTY, ...value, candidate_data_retention_months: value?.candidate_data_retention_months ?? "" };
+      setSettings(next);
+      setSaved(next);
     } catch (e) {
       setError(e?.message || "Recruitment privacy settings could not be loaded.");
     } finally {
@@ -34,8 +40,16 @@ export default function RecruitmentPrivacySettings({ embedded = false }) {
 
   useEffect(() => { load(); }, [load]);
 
+  const dirty = useMemo(() => Object.keys(EMPTY).some((k) => String(settings[k] ?? "") !== String(saved[k] ?? "")), [settings, saved]);
+  useEffect(() => {
+    if (!saving) { setSlow(false); return undefined; }
+    const t = setTimeout(() => setSlow(true), 2000);
+    return () => clearTimeout(t);
+  }, [saving]);
+
   const save = async (event) => {
     event.preventDefault();
+    if (saving || !dirty) return;
     setSaving(true);
     setError("");
     setNotice("");
@@ -47,7 +61,9 @@ export default function RecruitmentPrivacySettings({ embedded = false }) {
     };
     try {
       const updated = await updateRecruitmentPrivacySettings(body);
-      setSettings({ ...EMPTY, ...updated, candidate_data_retention_months: updated?.candidate_data_retention_months ?? "" });
+      const next = { ...EMPTY, ...updated, candidate_data_retention_months: updated?.candidate_data_retention_months ?? "" };
+      setSettings(next);
+      setSaved(next);
       setNotice("Recruitment privacy settings saved.");
     } catch (e) {
       setError(e?.message || "Settings could not be saved.");
@@ -61,7 +77,12 @@ export default function RecruitmentPrivacySettings({ embedded = false }) {
       <h2 className="text-lg font-semibold text-gray-900">Recruitment privacy settings</h2>
       <p className="mt-1 text-sm text-gray-500">Manage candidate privacy contacts, retention, and recruitment data practices.</p>
       {error && <div role="alert" className="mt-4 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"><AlertCircle className="h-4 w-4 shrink-0" />{error}</div>}
-      {notice && <div role="status" className="mt-4 flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700"><CheckCircle2 className="h-4 w-4 shrink-0" />{notice}</div>}
+      {notice && (
+        <div role="status" className="mt-4 flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700">
+          <CheckCircle2 className="h-4 w-4 shrink-0" /><span className="flex-1">{notice}</span>
+          <button type="button" onClick={clearNotice} aria-label="Dismiss message" className="-m-1 rounded p-1 text-green-600 hover:bg-green-100"><X className="h-4 w-4" /></button>
+        </div>
+      )}
       {loading ? <p role="status" className="py-8 text-sm text-gray-500">Loading settings…</p> : (
         <form onSubmit={save} className="mt-5 space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -97,10 +118,14 @@ export default function RecruitmentPrivacySettings({ embedded = false }) {
               </span>
             </label>
           </div>
-          <button type="submit" disabled={saving} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            Save settings
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="submit" disabled={saving || !dirty} aria-busy={saving} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+              {saving ? "Saving…" : "Save settings"}
+            </button>
+            {saving && slow && <span role="status" className="text-xs text-gray-500">Still saving, this can take a few seconds…</span>}
+            {!saving && !dirty && <span className="text-xs text-gray-500">All changes saved.</span>}
+          </div>
         </form>
       )}
     </section>

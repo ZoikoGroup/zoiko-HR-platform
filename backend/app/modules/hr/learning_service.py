@@ -1639,9 +1639,17 @@ def get_learning_dashboard(db: Session, organization_id: Optional[int] = None) -
 
     today = date.today()
     event_org_filter = [LearningCalendarEvent.organization_id == organization_id] if organization_id else []
-    upcoming_events = db.query(LearningCalendarEvent).filter(
+    upcoming_calendar = db.query(LearningCalendarEvent).filter(
         LearningCalendarEvent.event_date >= today, *event_org_filter
     ).count()
+    # BUG-20: a training program that has not started yet is an upcoming event too (the Training Programs page shows it
+    # as Planned); cancelled or completed ones are not
+    program_org_filter = [LearningTrainingProgram.organization_id == organization_id] if organization_id else []
+    upcoming_programs = db.query(LearningTrainingProgram).filter(
+        LearningTrainingProgram.start_date.isnot(None), LearningTrainingProgram.start_date >= today,
+        func.coalesce(LearningTrainingProgram.status, "planned").notin_(["cancelled", "completed"]), *program_org_filter,
+    ).count()
+    upcoming_events = upcoming_calendar + upcoming_programs
 
     # strftime is the portable month bucket; to_char is PostgreSQL-only and crashes other dialects (SQLite in tests).
     enrolled_at = LearningEnrollment.enrolled_at
@@ -1702,6 +1710,8 @@ def get_learning_dashboard(db: Session, organization_id: Optional[int] = None) -
         "awaiting_review": awaiting_review,
         "in_progress_attempts": in_progress_attempts,
         "upcoming_events": upcoming_events,
+        "upcoming_programs": upcoming_programs,
+        "upcoming_calendar_events": upcoming_calendar,
         "enrollment_trend": [{"month": m, "count": c} for m, c in enrollment_trend],
         "category_distribution": [{"category": cat, "count": cnt} for cat, cnt in category_distribution],
         "recent_enrollments": recent_enrollments,

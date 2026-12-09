@@ -1,5 +1,6 @@
 import logging
 import re
+from collections import defaultdict
 from datetime import datetime, date
 from typing import Optional
 from sqlalchemy import func
@@ -124,6 +125,19 @@ def _resolve_requisition_department(db: Session, values: dict, organization_id: 
 
 
 PAY_AMOUNT_MESSAGE = "Enter an amount greater than 0."
+PAST_START_MESSAGE = "The target start date cannot be in the past."
+
+
+def _check_target_start_date(values: dict, current=None) -> None:
+    """BUG-2: a new or changed target start date is today or later. One day of slack, so a browser behind UTC can still
+    send its own "today". A date already stored (kept unchanged on edit) is not re-checked."""
+    from datetime import date, timedelta
+    from app.core.field_rules import raise_if_errors
+    wanted = values.get("target_start_date")
+    if wanted is None or (current is not None and wanted == current):
+        return
+    if wanted < date.today() - timedelta(days=1):
+        raise_if_errors({"target_start_date": PAST_START_MESSAGE})
 
 
 def create_requisition(db: Session, data: RequisitionCreate, organization_id: Optional[int] = None, actor=None) -> RecruitmentRequisition:
@@ -131,6 +145,7 @@ def create_requisition(db: Session, data: RequisitionCreate, organization_id: Op
     from app.modules.hr.recruitment_documents import json_safe
     json_safe(safe)
     _resolve_requisition_department(db, safe, organization_id)
+    _check_target_start_date(safe)
     status_value = safe.pop("status", None) or "draft"
     req = RecruitmentRequisition(**safe)
     req.status = RequisitionStatus.PENDING if status_value == "pending" else RequisitionStatus.DRAFT
@@ -230,6 +245,7 @@ def update_requisition(db: Session, req_id: int, data: RequisitionUpdate, organi
     if update_data.get("department_id") is None:
         update_data.pop("department_id", None)
     _resolve_requisition_department(db, update_data, organization_id)
+    _check_target_start_date(update_data, current=req.target_start_date)
     if "openings" in update_data and update_data["openings"] < (req.filled or 0):
         raise BadRequestException(f"{req.filled} opening(s) are already filled; openings cannot be lower than that.")
     for field, value in update_data.items():
@@ -328,8 +344,42 @@ def close_requisition(db: Session, req_id: int, organization_id: Optional[int] =
                              "Only an open or on-hold requisition can be closed.")
 
 
+def interview_stage(interviews) -> Optional[str]:
+    """Where a candidate's interviewing stands (BUG-12), from their interviews: "scheduled" while one is still to happen
+    (scheduled / in progress), else from the latest held one: "cleared" / "rejected" once a result is recorded,
+    "completed" when it is done but has no result yet; None when there is no interview (or only cancelled ones)."""
+    live = [iv for iv in interviews if _val_status(iv.status) != "cancelled"]
+    if not live:
+        return None
+    if any(_val_status(iv.status) in ("scheduled", "in_progress") for iv in live):
+        return "scheduled"
+    latest = max(live, key=lambda iv: (iv.interview_date, iv.id or 0))
+    if latest.result in ("cleared", "rejected"):
+        return latest.result
+    return "completed" if _val_status(latest.status) == "completed" else None
+
+
+def _val_status(v) -> str:
+    return str(getattr(v, "value", v) or "scheduled")
+
+
+def _attach_interview_stages(db: Session, candidates: list) -> None:
+    """Set a live `.interview_stage` on each candidate (not persisted): see interview_stage()."""
+    for c in candidates:
+        c.interview_stage = None
+    ids = [c.id for c in candidates if c.id]
+    if not ids:
+        return
+    by_candidate = defaultdict(list)
+    for iv in db.query(RecruitmentInterview).filter(RecruitmentInterview.candidate_id.in_(ids)).all():
+        by_candidate[iv.candidate_id].append(iv)
+    for c in candidates:
+        c.interview_stage = interview_stage(by_candidate.get(c.id, []))
+
+
 def _attach_requisition_titles(db: Session, candidates: list) -> None:
-    """Set a live `.requisition_title` attribute on each candidate (not persisted)."""
+    """Set a live `.requisition_title` attribute on each candidate (not persisted), and its interview stage."""
+    _attach_interview_stages(db, candidates)
     for c in candidates:
         c.requisition_title = None
     req_ids = {c.requisition_id for c in candidates if c.requisition_id}
@@ -1124,11 +1174,44 @@ def _apply_offer_type(db: Session, values: dict, organization_id: Optional[int])
             values["employment_type"] = kind
 
 
+def _as_day(v):
+    if v in (None, ""):
+        return None
+    if isinstance(v, datetime):
+        return v.date()
+    if isinstance(v, date):
+        return v
+    try:
+        return date.fromisoformat(str(v)[:10])
+    except ValueError:
+        return None
+
+
+def _check_offer_dates(values: dict, offer=None) -> None:
+    """BUG-15: a new or changed start date / response deadline is today or later (one day of slack for time zones; a
+    date already saved may stay), and the deadline is not after the start date. 422 on the field."""
+    from datetime import timedelta
+    from app.core.field_rules import raise_if_errors
+    floor = date.today() - timedelta(days=1)
+    errors = {}
+    start = _as_day(values["joining_date"]) if "joining_date" in values else _as_day(getattr(offer, "joining_date", None))
+    deadline = (_as_day(values["response_deadline"]) if "response_deadline" in values
+                else _as_day(getattr(offer, "response_deadline", None)))
+    for key, day, message in (("joining_date", start, "The proposed start date cannot be in the past."),
+                              ("response_deadline", deadline, "The response deadline cannot be in the past.")):
+        if key in values and day is not None and day < floor and day != _as_day(getattr(offer, key, None)):
+            errors[key] = message
+    if "response_deadline" not in errors and start and deadline and deadline > start             and ("joining_date" in values or "response_deadline" in values):
+        errors["response_deadline"] = "The response deadline must be on or before the proposed start date."
+    raise_if_errors(errors)
+
+
 def create_offer(db: Session, data: OfferCreate, organization_id: Optional[int] = None, actor=None) -> RecruitmentOffer:
     safe = data.model_dump(exclude_unset=True)
     from app.modules.hr import recruitment_documents
     recruitment_documents.json_safe(safe)
     recruitment_documents.check_offer_fields(db, safe, organization_id)
+    _check_offer_dates(safe)
     if safe.get("status") is None:
         safe.pop("status", None)
     elif safe["status"] not in (OfferStatus.DRAFT, OfferStatus.PENDING):
@@ -1205,6 +1288,7 @@ def update_offer(db: Session, offer_id: int, data: OfferUpdate, organization_id:
     from app.modules.hr import recruitment_documents
     recruitment_documents.json_safe(update_data)
     recruitment_documents.check_offer_fields(db, update_data, organization_id, offer)
+    _check_offer_dates(update_data, offer)
     terms_changed = bool(set(update_data) - {"notes", "status"})
     if "candidate_id" in update_data:
         _check_offer_candidate(db, update_data["candidate_id"], organization_id)

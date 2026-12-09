@@ -54,6 +54,21 @@ const EMAILED_STAGES = { screening: "The candidate is emailed that their applica
 // stage pill look and the label HR knows the stage by
 const STAGE_TONE = { applied: "blue", screening: "violet", interview: "amber", offer: "teal", hired: "green", rejected: "red" };
 
+/** BUG-12: the badge a candidate's stage shows. At the Interview stage it says how the interviewing stands, from their
+ *  interviews (server `interview_stage`): still to happen, held (green "Interview completed"), or cleared. */
+export function candidateBadge(c) {
+  if (c?.status === "interview") {
+    if (c.interview_stage === "cleared") return { tone: "green", label: "Interview cleared", icon: CheckCircle2 };
+    if (c.interview_stage === "completed") return { tone: "green", label: "Interview completed", icon: CheckCircle2 };
+    if (c.interview_stage === "scheduled") return { tone: "amber", label: "Interview scheduled", icon: Calendar };
+  }
+  return { tone: STAGE_TONE[c?.status] || "gray", label: STAGE_LABEL[c?.status] || c?.status || "", icon: undefined };
+}
+function CandidateBadge({ candidate }) {
+  const b = candidateBadge(candidate);
+  return <StatusPill tone={b.tone} icon={b.icon}>{b.label}</StatusPill>;
+}
+
 // ── Add / Edit candidate form ───────────────────────────────────────────────────────────────────────────────────────
 const EMPTY_FORM = { name: "", email: "", phone: "", position: "", status: "applied", source: "referral", location: "", country: "", region: "", city: "", experience: "", resume_link: "", notes: "", requisition_id: "" };
 // the order fields appear in the panel: the first one with a problem gets the focus
@@ -572,7 +587,7 @@ export default function Candidates() {
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                {editItem?.status ? <StatusPill tone={STAGE_TONE[editItem.status] || "gray"}>{STAGE_LABEL[editItem.status] || editItem.status}</StatusPill> : null}
+                {editItem?.status ? <CandidateBadge candidate={editItem} /> : null}
                 <button type="button" onClick={requestClose} disabled={saving} aria-label="Close"
                   className="rounded-lg p-1.5 text-blue-100/70 hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white/50 disabled:opacity-50"><X className="h-5 w-5" /></button>
               </div>
@@ -826,7 +841,7 @@ export default function Candidates() {
             <div className="mt-6">
               <h3 className="text-sm font-semibold text-gray-900 mb-3">Status Update</h3>
               <div className="flex flex-wrap gap-2">
-                <span className="px-3 py-1.5 rounded-lg text-xs font-medium bg-blue-600 text-white">{STAGE_LABEL[candidate.status] || candidate.status}</span>
+                <span className="px-3 py-1.5 rounded-lg text-xs font-medium bg-blue-600 text-white">{candidateBadge(candidate).label}</span>
                 {(NEXT_STAGES[candidate.status] || []).map((st) => (
                   <button key={st} onClick={() => handleStatusUpdate(candidate.id, st)} title={EMAILED_STAGES[st] || ""}
                     className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${st === "rejected" ? "bg-red-50 text-red-700 hover:bg-red-100" : st === "hired" ? "bg-green-50 text-green-700 hover:bg-green-100" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>
@@ -1001,7 +1016,7 @@ export default function Candidates() {
                   </td>
                   <td className="px-2 py-3 sm:px-3">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <StatusPill tone={STAGE_TONE[c.status] || "gray"}>{STAGE_LABEL[c.status] || c.status}</StatusPill>
+                      <CandidateBadge candidate={c} />
                       {c.onboarding_new_hire_id && (
                         <span title="Onboarding started" className="text-green-600 text-xs font-medium">✓ Onboarding</span>
                       )}

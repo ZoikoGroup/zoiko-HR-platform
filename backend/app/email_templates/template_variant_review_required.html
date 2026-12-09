@@ -1,18 +1,19 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Template review required" %}
-{% set preheader = "A document template is waiting for your review." %}
+{% set title = author_name ~ " needs your review on a template" %}
+{% set preheader = canonical_id ~ " (version " ~ version ~ ", " ~ jurisdiction ~ ") is waiting for your " ~ step_label ~ "." %}
 {% set badge = "Review required" %}
 {% set badge_tone = "info" %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Template review required</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">Review required: template {{ canonical_id }} (version {{ version }}, {{ jurisdiction }}) was submitted by {{ author_name }} and is waiting for {{ step_label }}. You cannot review a template you authored.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">{{ author_name }} needs your review on a template</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">{{ author_name }} has submitted a document template, and it's waiting for your {{ step_label }}. Templates are always reviewed by someone other than their author, which is why it's come to you.</p>
 {% call ui.details() %}
 {{ ui.detail_row("Template", canonical_id, first=True, mono=True) }}
 {{ ui.detail_row("Version", version) }}
 {{ ui.detail_row("Jurisdiction", jurisdiction) }}
 {% endcall %}
-{{ ui.button(action_url, "Open the template") }}
+{% call ui.next_steps() %}Open the template to check it over and record your decision.{% endcall %}
+{{ ui.button(action_url, "Review the template") }}
 {{ ui.signoff() }}
 {% endblock %}

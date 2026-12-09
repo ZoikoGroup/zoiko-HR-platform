@@ -94,8 +94,8 @@ test("HR can record Interview cleared without e-mailing the candidate", async (t
 test("a recorded result is shown in the list and locked in the window", async (t) => {
   await load(t, [IV(1, "completed", "Dan Done", { result: "cleared", result_emailed: true }), IV(2, "completed", "Pat Pending")]);
   showAll();
-  assert.ok(within(screen.getByText("Dan Done").closest("tr")).getByText("Interview cleared"));
-  const pending = within(screen.getByText("Pat Pending").closest("tr")).getByRole("button", { name: /Result pending/ });
+  assert.ok(within(screen.getByText("Dan Done").closest("tr")).getByText("Cleared"));
+  const pending = within(screen.getByText("Pat Pending").closest("tr")).getByRole("button", { name: "Record result" });
   fireEvent.click(within(screen.getByText("Dan Done").closest("tr")).getByRole("button", { name: "More actions for Dan Done" }));
   fireEvent.click(screen.getByRole("button", { name: /Feedback & result/ }));
   const dialog = screen.getByRole("dialog");

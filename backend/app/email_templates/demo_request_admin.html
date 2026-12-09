@@ -1,27 +1,24 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "New demo request" %}
-{% set preheader = full_name ~ " from " ~ company ~ " booked a demo (" ~ reference ~ ")." %}
+{% set title = "Demo request from " ~ company %}
+{% set preheader = full_name ~ " from " ~ company ~ " booked a demo (" ~ reference ~ "). Confirm a time with them." %}
 {% set badge = "New demo request" %}
 {% set badge_tone = "info" %}
 {% set footer_reason %}You are receiving this because you are a Zoiko HR super admin or on the sales notification list.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">New demo request</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}"><strong class="dm-text-strong" style="{{ S.strong }}">{{ full_name }}</strong> from <strong class="dm-text-strong" style="{{ S.strong }}">{{ company }}</strong> booked a demo. Confirm a time with them at {{ work_email }}.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">{{ full_name }} wants a demo</h1>
+<p class="t-body dm-text-body" style="{{ S.p }}">New demo request: <strong class="dm-text-strong" style="{{ S.strong }}">{{ full_name }}</strong>{% if job_title and job_title != "Not given" %} ({{ job_title }}){% endif %} from <strong class="dm-text-strong" style="{{ S.strong }}">{{ company }}</strong> booked a demo. We've told them we'll confirm a time within one business day — please email them at {{ work_email }}.</p>
 {% call ui.details() %}
-{{ ui.detail_row("Reference", reference, first=True, mono=True) }}
-{{ ui.detail_row("Name", full_name) }}
-{{ ui.detail_row("Work email", work_email) }}
-{{ ui.detail_row("Phone", phone) }}
-{{ ui.detail_row("Company", company) }}
-{{ ui.detail_row("Job title", job_title) }}
-{{ ui.detail_row("Country", country) }}
-{{ ui.detail_row("Company size", company_size) }}
-{{ ui.detail_row("Preferred time", when) }}
+{{ ui.detail_row("Preferred time", when, first=True) }}
 {{ ui.detail_row("Format", demo_format) }}
 {{ ui.detail_row("Topics", interests) }}
+{{ ui.detail_row("Work email", work_email) }}
+{{ ui.detail_row("Phone", phone) }}
+{{ ui.detail_row("Country", country) }}
+{{ ui.detail_row("Company size", company_size) }}
 {{ ui.detail_row("Message", message) }}
+{{ ui.detail_row("Reference", reference, mono=True) }}
 {% endcall %}
 {{ ui.button(requests_url, "Open demo requests") }}
-{{ ui.signoff() }}
+{{ ui.signoff("The Zoiko HR Team") }}
 {% endblock %}

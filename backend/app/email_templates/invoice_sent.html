@@ -1,19 +1,20 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Invoice available" %}
-{% set preheader = "A new Zoiko HR invoice is available for review." %}
+{% set title = "Your Zoiko HR invoice " ~ invoice_number %}
+{% set preheader = currency ~ " " ~ amount ~ " due on " ~ payment_due_date ~ "." %}
 {% set badge = "Invoice" %}
 {% set badge_tone = "info" %}
 {% set footer_reason %}You are receiving this email because you are a billing contact for {{ organization_name }} on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Invoice available</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">A new invoice is available for <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong>. Amount: {{ currency }} {{ amount }}. Payment due date: {{ payment_due_date }}.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your invoice is ready</h1>
+{{ ui.greeting(first_name if first_name != organization_name else None) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">Here's your latest invoice for <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong>. You can review and pay it online using the button below.</p>
 {% call ui.details() %}
 {{ ui.detail_row("Invoice number", invoice_number, first=True, mono=True) }}
 {{ ui.detail_row("Amount due", currency ~ " " ~ amount) }}
 {{ ui.detail_row("Due date", payment_due_date) }}
 {% endcall %}
 {{ ui.button(action_url, "Review and pay invoice") }}
-{{ ui.signoff("Zoiko HR Billing") }}
+<p class="t-body dm-text-body" style="{{ S.p }}">If you have any questions about this invoice, just reply to this email. Thank you for your business.</p>
+{{ ui.signoff("The Zoiko HR Billing Team") }}
 {% endblock %}

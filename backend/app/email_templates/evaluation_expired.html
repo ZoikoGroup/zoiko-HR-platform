@@ -1,15 +1,18 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
 {% set title = "Your evaluation has ended" %}
-{% set preheader = "Your evaluation has ended. Activate a paid plan to restore full access." %}
+{% set preheader = "Your data is safe and nothing was charged. Activate a plan whenever you're ready to restore full access." %}
 {% set badge = "Evaluation ended" %}
 {% set badge_tone = "neutral" %}
+{% set footer_reason %}You are receiving this because you managed the Zoiko HR evaluation for {{ organization_name }}.{% endset %}
 {% block content %}
 <h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your evaluation has ended</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong> team, your Zoiko HR evaluation ended on <strong class="dm-text-strong" style="{{ S.strong }}">{{ evaluation_ends_at }}</strong>.</p>
+{{ ui.greeting(None) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">The Zoiko HR evaluation for {{ organization_name }} ended on <strong class="dm-text-strong" style="{{ S.strong }}">{{ evaluation_ends_at }}</strong>. Thank you for taking the time to try it out.</p>
 {% call ui.notice("What this means", "neutral") %}
-Advanced-only features are no longer available for your organization. Your core records and data are retained — nothing has been deleted, and no payment method has been charged. Activate a paid plan whenever you're ready to restore full access.
+Advanced-only features are no longer available for your organization. Your core records and data are retained — nothing has been deleted, and no payment method has been charged.
 {% endcall %}
+<p class="t-body dm-text-body" style="{{ S.p }}">Activate a paid plan whenever you're ready to restore full access. If you have feedback or questions, just reply to this email — we'd love to hear from you.</p>
 {{ ui.button(login_url, "Activate a plan") }}
-{{ ui.signoff() }}
+{{ ui.signoff("The Zoiko HR Team") }}
 {% endblock %}

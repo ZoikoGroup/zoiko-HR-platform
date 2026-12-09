@@ -1,17 +1,15 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Service access restored" %}
-{% set preheader = "Zoiko HR service access has been restored." %}
+{% set title = "Access to " ~ organization_name ~ " is restored" %}
+{% set preheader = "The suspension is lifted and your team can use Zoiko HR again." %}
 {% set badge = "Restored" %}
 {% set badge_tone = "success" %}
+{% set footer_reason %}You are receiving this email because you are an administrator for {{ organization_name }} on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Service access restored</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">The service restriction for <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong> was removed at {{ event_time_local }} {{ timezone }}. Authorized workspace access is now available.</p>
-{% call ui.details() %}
-{{ ui.detail_row("Organization", organization_name, first=True) }}
-{{ ui.detail_row("Restored at", event_time_local ~ " " ~ timezone) }}
-{% endcall %}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">You're back up and running</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">We've lifted the restriction on <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong>{% if event_time_local %} (at {{ event_time_local }} {{ timezone }}){% endif %}, and access is restored. You and your team can sign in and use Zoiko HR as normal.</p>
 {{ ui.button(login_url, "Sign in to Zoiko HR") }}
-{{ ui.signoff() }}
+<p class="t-body dm-text-body" style="{{ S.p }}">Thanks for your patience. If anything doesn't look right, just reply to this email.</p>
+{{ ui.signoff("The Zoiko HR Team") }}
 {% endblock %}

@@ -1,17 +1,19 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "An employee needs HR support" %}
-{% set preheader = "An employee asked the HR Assistant to talk to HR. Ticket " ~ ticket_reference ~ " needs your attention." %}
+{% set title = employee_name ~ " has asked to talk to HR" %}
+{% set preheader = "Ticket " ~ ticket_reference ~ " was opened from the HR Assistant and is waiting for someone on your team." %}
 {% set badge = "New ticket" %}
 {% set badge_tone = "info" %}
 {% set footer_reason %}You are receiving this because you are an admin for {{ organization_name }} on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">An employee needs HR support</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}"><strong class="dm-text-strong" style="{{ S.strong }}">{{ employee_name }}</strong> asked the HR Assistant to connect them with HR. A new ticket has been opened for your team.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">{{ employee_name }} has asked to talk to HR</h1>
+{{ ui.greeting(None) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">{{ employee_name }} asked the HR Assistant to put them in touch with a person, so we've opened a new ticket for your team.</p>
+{% call ui.notice("What " ~ employee_name ~ " wrote") %}{{ issue_summary }}{% endcall %}
 {% call ui.details() %}
-{{ ui.detail_row("Ticket reference", ticket_reference, first=True, mono=True) }}
-{{ ui.detail_row("Employee's message", issue_summary) }}
+{{ ui.detail_row("Ticket", ticket_reference, first=True, mono=True) }}
 {% endcall %}
-{{ ui.button(tickets_url, "View ticket") }}
-{{ ui.signoff() }}
+<p class="t-body dm-text-body" style="{{ S.p }}">They're expecting to hear from someone, so please pick it up when you can.</p>
+{{ ui.button(tickets_url, "Open the ticket") }}
+{{ ui.signoff(name="The Zoiko HR Team") }}
 {% endblock %}

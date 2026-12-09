@@ -1,18 +1,16 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "A document from " ~ organization_name %}
-{% set preheader = "A document about your application is ready to read." %}
+{% set title = organization_name ~ " has sent you a document" %}
+{% set preheader = document_label ~ " is ready to read. The secure link works until " ~ link_expires_local ~ "." %}
 {% set badge = "New document" %}
 {% set badge_tone = "info" %}
+{% set footer_reason %}You are receiving this because you applied to {{ organization_name }}.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">A document from {{ organization_name }}</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">{{ organization_name }} has sent you a new document: {{ document_label }}. Open the secure link below to read it. The link works until {{ link_expires_local }}.</p>
-{% call ui.details() %}
-{{ ui.detail_row("Document number", document_number, first=True, mono=True) }}
-{{ ui.detail_row("Link valid until", link_expires_local) }}
-{% endcall %}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">{{ organization_name }} has sent you a document</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">We've shared a new document with you about your application: <strong class="dm-text-strong" style="{{ S.strong }}">{{ document_label }}</strong>. You can read it using the secure link below{% if link_expires_local %}, which works until {{ link_expires_local }}{% endif %}.</p>
 {{ ui.button(action_url, "Read the document") }}
 {{ ui.link_fallback(action_url) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">If you have any questions about it, just reply to this email.</p>
 {{ ui.signoff() }}
 {% endblock %}

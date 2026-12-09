@@ -7,7 +7,7 @@
 {% set footer_reason %}You are receiving this because of an exit recorded at {{ company_name or "your organisation" }} on Zoiko HR.{% endset %}
 {% block content %}
 <h1 class="h1 dm-text-strong" style="{{ S.h1 }}">{{ heading }}</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ recipient_name }}</strong>,</p>
+{{ ui.greeting(recipient_name) }}
 <p class="t-body dm-text-body" style="{{ S.p }}">{{ intro }}</p>
 {% if rows %}
 {% call ui.details() %}
@@ -15,5 +15,6 @@
 {% endcall %}
 {% endif %}
 {% if button_url %}{{ ui.button(button_url, button_label or "Open Zoiko HR") }}{% endif %}
+<p class="t-body dm-text-body" style="{{ S.p }}">If anything here doesn't look right, or you have a question, just reply to this email.</p>
 {{ ui.signoff() }}
 {% endblock %}

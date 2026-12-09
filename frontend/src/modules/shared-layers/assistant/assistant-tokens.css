@@ -177,3 +177,9 @@ html[data-assistant-dock="launcher"] .portal-main {
 html[data-assistant-dock="launcher"] .portal-main :is(.sticky.bottom-0, .fixed.bottom-0.inset-x-0, .fixed.bottom-0.left-0.right-0) {
   padding-right: 6rem;
 }
+
+/* Recruitment QA BUG-3: a table's last column (row "⋯" / action icons) sat under the round launcher at the right edge.
+   While the launcher is shown, the last cell of every table in the page keeps the launcher's width clear on its right. */
+html[data-assistant-dock="launcher"] .portal-main table tr > :is(td, th):last-child {
+  padding-right: 4.5rem;
+}

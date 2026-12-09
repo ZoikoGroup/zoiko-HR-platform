@@ -22,7 +22,8 @@ test("Recruitment → Settings shows the privacy settings", async (t) => {
   t.mock.module("../src/modules/zoiko-hr/recruitment/ui.jsx", { exports: {
     RecruitmentLayout: ({ title, children }) => React.createElement("main", null, React.createElement("h1", null, title), children) } });
   const { default: Page } = await import(`../src/modules/zoiko-hr/recruitment/settings.jsx?t=${Math.random()}`);
-  render(React.createElement(Page));
+  const { MemoryRouter } = await import("react-router-dom");
+  render(React.createElement(MemoryRouter, null, React.createElement(Page)));
   await settle();
   assert.ok(screen.getByRole("heading", { name: "Recruitment Settings" }));
   assert.ok(screen.getByText("Recruitment privacy settings (embedded: true)"));
