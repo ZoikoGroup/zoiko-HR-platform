@@ -1,18 +1,15 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Workspace access ended" %}
-{% set preheader = "Your access to " ~ workspace_name ~ " has ended." %}
+{% set title = "Your access to " ~ workspace_name ~ " has ended" %}
+{% set preheader = "You can no longer sign in to " ~ workspace_name ~ " on Zoiko HR. Your access ended on " ~ effective_date_local ~ "." %}
 {% set badge = "Access ended" %}
 {% set badge_tone = "warning" %}
 {% set footer_reason %}You are receiving this security notification because it concerns your Zoiko HR account.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Workspace access ended</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">Your access to <strong class="dm-text-strong" style="{{ S.strong }}">{{ workspace_name }}</strong> ended on {{ effective_date_local }}. Contact your designated workspace administrator if this was unexpected.</p>
-{% call ui.details() %}
-{{ ui.detail_row("Workspace", workspace_name, first=True) }}
-{{ ui.detail_row("Access ended", effective_date_local) }}
-{% endcall %}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your access to {{ workspace_name }} has ended</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">An administrator has removed your account from <strong class="dm-text-strong" style="{{ S.strong }}">{{ workspace_name }}</strong> on Zoiko HR. Your access ended on {{ effective_date_local }}, so you won't be able to sign in to this workspace any more.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">If you weren't expecting this, please contact an administrator in {{ workspace_name }} — they manage who has access. If you think this happened without authority, reply to this email and our team will help.</p>
 {{ ui.button(action_url, "Get access support") }}
-{{ ui.signoff() }}
+{{ ui.signoff("The Zoiko HR Team") }}
 {% endblock %}

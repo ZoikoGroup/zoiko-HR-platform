@@ -59,11 +59,32 @@ def _date_display(d) -> str:
     return d.strftime("%a, %b %d, %Y")
 
 
+def zone_label(zone: Optional[str], on=None) -> str:
+    """A time zone as people read it (BUG-9/10): "Kolkata time, UTC+05:30" instead of "Asia/Kolkata"; the id as given
+    when it is not a known zone."""
+    if not zone:
+        return ""
+    try:
+        from datetime import datetime, time as _time
+        from zoneinfo import ZoneInfo
+        when = datetime.combine(on if isinstance(on, date) else date.today(), _time(12, 0), tzinfo=ZoneInfo(zone))
+        minutes = int(when.utcoffset().total_seconds() // 60)
+    except Exception:
+        return zone
+    sign = "-" if minutes < 0 else "+"
+    hours, mins = divmod(abs(minutes), 60)
+    city = "UTC" if zone in ("UTC", "Etc/UTC") else zone.split("/")[-1].replace("_", " ") + " time"
+    return f"{city}, UTC{sign}{hours:02d}:{mins:02d}"
+
+
 def _time_display(interview) -> Optional[str]:
     if not interview.start_time:
         return None
-    t = interview.start_time + (f" - {interview.end_time}" if interview.end_time else "")
-    return f"{t} ({interview.timezone})" if interview.timezone else t
+    t = interview.start_time + (f" – {interview.end_time}" if interview.end_time else "")
+    when = interview.interview_date
+    if isinstance(when, str):
+        when = date.fromisoformat(when[:10])
+    return f"{t} ({zone_label(interview.timezone, when)})" if interview.timezone else t
 
 
 # ── calendar invitation ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -192,7 +213,7 @@ def notify_interview_result(db: Session, interview, cleared: bool, message: Opti
             if cand is not None and cand.email:
                 out["candidate"] = bool(es.send_interview_result(
                     cand.email, cand.name or interview.candidate_name, interview.position, org, cleared, type_label, when,
-                    message=message, db=db, organization_id=interview.organization_id))
+                    message=message, db=db, organization_id=interview.organization_id, sender=recorded_by))
         people = {e.id: e for e in _hr_recipients(db, interview.organization_id)}
         if interview.interviewer_id and interview.interviewer_id not in people:
             emp = db.query(Employee).filter(Employee.id == interview.interviewer_id, Employee.is_active.is_(True)).first()
@@ -294,7 +315,7 @@ def notify_requisition_submitted(db: Session, req, requester) -> int:
             n += bool(send_requisition_approval_request(
                 admin.email, admin.first_name or "there", _person_name(requester) if requester is not None else "A colleague",
                 req.title, req.department, req.openings or 1, (req.priority or "medium").capitalize(), org, url,
-                location=req.location, db=db, organization_id=req.organization_id))
+                location=req.location, db=db, organization_id=req.organization_id, sender=requester))
         return n
     except Exception:
         logger.exception("requisition approval request email failed")
@@ -313,7 +334,8 @@ def notify_requisition_decision(db: Session, req, approved: bool, decider) -> bo
         return bool(send_requisition_decision(
             requester.email, requester.first_name or "there", req.title, req.department, approved,
             _person_name(decider) if decider is not None else "an admin",
-            f"{_app_base()}/zoiko-hr/recruitment/job-requisitions", db=db, organization_id=req.organization_id))
+            f"{_app_base()}/zoiko-hr/recruitment/job-requisitions", db=db, organization_id=req.organization_id,
+            organization_name=_org_name(db, req.organization_id), sender=decider))
     except Exception:
         logger.exception("requisition decision email failed")
         return False

@@ -1,13 +1,15 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Documents to action" %}
-{% set preheader = "You have " ~ pending_count ~ " document(s) waiting in Zoiko HR." %}
-{% set badge = "Action needed" %}
+{% set _docs = ("1 document" if pending_count == 1 else pending_count ~ " documents") %}
+{% set title = "You have " ~ _docs ~ " waiting for you" %}
+{% set preheader = _docs ~ " in Zoiko HR " ~ ("needs" if pending_count == 1 else "need") ~ " your acknowledgement, signature or input." %}
+{% set badge = "Waiting for you" %}
 {% set badge_tone = "warning" %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Documents to action</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">Action needed: you have {{ pending_count }} document(s) waiting for your acknowledgement, signature or input in Zoiko HR. This e-mail does not include their contents.</p>
-{{ ui.button(action_url, "Open documents to action") }}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">You have {{ _docs }} waiting for you</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">{% if pending_count == 1 %}There's a document{% else %}There are {{ pending_count }} documents{% endif %} in Zoiko HR waiting for you. {% if pending_count == 1 %}It needs{% else %}Each one needs{% endif %} your acknowledgement, signature or some input.</p>
+{{ ui.button(action_url, "Open your documents") }}
+<p class="dm-text-muted" style="{{ S.muted }}">For your privacy, this email doesn't include what's in {% if pending_count == 1 %}it{% else %}them{% endif %}. You'll see everything once you've signed in.</p>
 {{ ui.signoff() }}
 {% endblock %}

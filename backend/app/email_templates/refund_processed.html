@@ -1,18 +1,20 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Refund processed" %}
-{% set preheader = "Your refund has been processed successfully." %}
-{% set badge = "Refund processed" %}
+{% set title = "Your refund is on its way" %}
+{% set preheader = "We've refunded " ~ currency ~ " " ~ amount ~ " to " ~ organization_name ~ ". It usually arrives within 3–5 business days." %}
+{% set badge = "Refund" %}
 {% set badge_tone = "success" %}
 {% set footer_reason %}You are receiving this email because you are a billing contact for {{ organization_name }} on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Refund processed</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">A refund of {{ currency }} {{ amount }} has been processed for <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong>. Please allow 3–5 business days for bank processing.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your refund is on its way</h1>
+{{ ui.greeting(first_name if first_name != organization_name else None) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">We've processed a refund of <strong class="dm-text-strong" style="{{ S.strong }}">{{ currency }} {{ amount }}</strong> for {{ organization_name }}. It goes back to the original payment method — please allow 3–5 business days for your bank to show it.</p>
 {% call ui.details() %}
 {{ ui.detail_row("Refund reference", refund_id, first=True, mono=True) }}
 {{ ui.detail_row("Amount", currency ~ " " ~ amount) }}
+{% if refund_date is defined and refund_date %}{{ ui.detail_row("Refund processed", refund_date) }}{% endif %}
 {% endcall %}
 {{ ui.button(action_url, "View billing account") }}
-{{ ui.signoff("Zoiko HR Billing") }}
+<p class="t-body dm-text-body" style="{{ S.p }}">If the refund hasn't arrived after 5 business days, reply to this email with the reference above and we'll look into it.</p>
+{{ ui.signoff("The Zoiko HR Billing Team") }}
 {% endblock %}

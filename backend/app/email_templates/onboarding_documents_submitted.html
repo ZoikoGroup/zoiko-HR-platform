@@ -1,19 +1,20 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Onboarding documents completed" %}
-{% set preheader = candidate_name ~ " has signed and submitted every onboarding document." %}
-{% set badge = "Completed" %}
+{% set title = candidate_name ~ " has completed their onboarding documents" %}
+{% set preheader = "Every onboarding document is signed or acknowledged. The signed copies are ready to review." %}
+{% set badge = "Documents completed" %}
 {% set badge_tone = "success" %}
 {% set footer_reason %}You are receiving this because you are an admin or the manager at {{ organization_name }} on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Onboarding documents completed</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ recipient_name }}</strong>, <strong class="dm-text-strong" style="{{ S.strong }}">{{ candidate_name }}</strong> has completed and submitted all of their onboarding documents. The signed copies, each with its electronic signature evidence certificate, are in Zoiko HR.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">{{ candidate_name }} has completed their onboarding documents</h1>
+{{ ui.greeting(recipient_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}"><strong class="dm-text-strong" style="{{ S.strong }}">{{ candidate_name }}</strong>{% if position %} ({{ position }}){% endif %} has completed and submitted every onboarding document{% if joining_date_display %} ahead of their start on {{ joining_date_display }}{% endif %}. The signed copies, each with its electronic signature evidence certificate, are in Zoiko HR.</p>
+{% if documents %}
 {% call ui.details() %}
-{{ ui.detail_row("New hire", candidate_name, first=True) }}
-{{ ui.detail_row("Position", position or "Not set") }}
-{{ ui.detail_row("Start date", joining_date_display or "Not set") }}
-{% for d in documents %}{{ ui.detail_row(d.title, d.status) }}{% endfor %}
+{% for d in documents %}{{ ui.detail_row(d.title, d.status, first=loop.first) }}{% endfor %}
 {% endcall %}
+{% endif %}
+{% call ui.next_steps() %}Take a look through the documents and finish any remaining onboarding steps before their first day.{% endcall %}
 {{ ui.button(review_url, "Review the documents") }}
 {{ ui.signoff() }}
 {% endblock %}

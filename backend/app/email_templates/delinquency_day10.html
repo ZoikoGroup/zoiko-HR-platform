@@ -1,19 +1,21 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Payment overdue" %}
-{% set preheader = "Your account payment is overdue. Review your billing status." %}
-{% set badge = "Payment overdue" %}
+{% set title = "Your Zoiko HR payment is overdue" %}
+{% set preheader = currency ~ " " ~ overdue_amount ~ " is " ~ days_overdue ~ " days overdue. Some account changes are paused until it's paid." %}
+{% set badge = "Overdue" %}
 {% set badge_tone = "warning" %}
 {% set footer_reason %}You are receiving this email because you are a billing contact for {{ customer_name }} on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Payment overdue</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ customer_name }}</strong>, this is a reminder that your subscription payment is now overdue by <strong class="dm-text-strong" style="{{ S.strong }}">{{ days_overdue }}</strong> days.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your payment is overdue</h1>
+{{ ui.greeting(None) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">We haven't been able to collect the payment for {{ customer_name }}'s {% if plan_name %}{{ plan_name|title }} {% endif %}subscription, and it's now <strong class="dm-text-strong" style="{{ S.strong }}">{{ days_overdue }} days overdue</strong>.</p>
 {% call ui.details() %}
-{{ ui.detail_row("Subscription", subscription_number, first=True, mono=True) }}
-{{ ui.detail_row("Outstanding balance", currency ~ " " ~ overdue_amount) }}
-{{ ui.detail_row("Status", "Payment overdue") }}
+{{ ui.detail_row("Amount overdue", currency ~ " " ~ overdue_amount, first=True) }}
+{% if subscription_number %}{{ ui.detail_row("Subscription", subscription_number, mono=True) }}{% endif %}
 {% endcall %}
-<p class="t-body dm-text-body" style="{{ S.p }}">Day 10 of the delinquency timeline has been reached. New commercial expansion and cost-increasing actions on your {{ plan_name }} subscription have been restricted until the balance is resolved. Your existing reads, core HR records and billing-remediation paths remain available.</p>
+{% call ui.notice("What's restricted now", "warning") %}Until the balance is paid, new commercial expansion and other cost-increasing actions on your account (such as adding paid features) are restricted. Your existing data and core HR records stay available, and you can update billing at any time.{% endcall %}
+<p class="t-body dm-text-body" style="{{ S.p }}">Once the balance is paid, the restriction is lifted. If it is still unpaid at 20 days overdue, wider service restrictions will apply.</p>
 {{ ui.button(login_url, "Resolve overdue payment") }}
-{{ ui.signoff("Zoiko HR Billing") }}
+<p class="t-body dm-text-body" style="{{ S.p }}">If you've already paid, or something's wrong with this charge, just reply to this email and we'll sort it out.</p>
+{{ ui.signoff("The Zoiko HR Billing Team") }}
 {% endblock %}

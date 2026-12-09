@@ -1,19 +1,22 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Document ready for your signature" %}
-{% set preheader = "A document is ready for you to review and sign." %}
+{% set title = "A document from " ~ organization_name ~ " is ready for you to sign" %}
+{% set preheader = "Please review and sign" ~ (" by " ~ due_at_local if due_at_local else "") ~ ". The secure link opens only this document." %}
 {% set badge = "Signature requested" %}
 {% set badge_tone = "info" %}
+{% set footer_reason %}You are receiving this because {{ organization_name }} sent you a document to sign on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Document ready for your signature</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">{{ organization_name }} has sent you a document to review. A signature requested by {{ organization_name }} is needed{% if due_at_local %} by {{ due_at_local }}{% endif %}. The secure link below opens only this document and stops working after {{ link_expires_local }} or once you have responded.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">A document is ready for you to sign</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">{{ organization_name }} has sent you a document to review and sign.{% if due_at_local %} Please sign it by {{ due_at_local }}.{% endif %}</p>
 {% call ui.details() %}
-{{ ui.detail_row("Document number", document_number, first=True, mono=True) }}
-{{ ui.detail_row("Link valid until", link_expires_local) }}
+{{ ui.detail_row("Reference", document_number, first=True, mono=True) }}
+{% if due_at_local %}{{ ui.detail_row("Please sign by", due_at_local) }}{% endif %}
+{{ ui.detail_row("Link works until", link_expires_local) }}
 {% endcall %}
 {{ ui.button(action_url, "Review and sign") }}
 {{ ui.link_fallback(action_url) }}
-<p class="t-body dm-text-body" style="{{ S.p }}">You will be asked for a one-time code that we send to this address before you sign. If you were not expecting this, you can ignore this e-mail.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">To confirm it's you, we'll email a one-time code to this address before you sign. The link opens only this document and stops working after {{ link_expires_local }} or once you've responded.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">If you have a question about the document, just reply to this email. If you weren't expecting it, you can safely ignore this message.</p>
 {{ ui.signoff() }}
 {% endblock %}

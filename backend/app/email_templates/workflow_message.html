@@ -1,11 +1,18 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
+{#- A message written by the organization in a workflow step. Its words are shown exactly as written under its
+    subject: no greeting is added (the author usually writes their own), and our sign-off is left out when the message already
+    ends with one ("Thanks,", "Best regards, Hana"). -#}
 {% set title = subject %}
-{% set preheader = preheader_text %}
+{% set preheader = preheader_text if preheader_text is defined else "" %}
 {% block content %}
 <h1 class="h1 dm-text-strong" style="{{ S.h1 }}">{{ subject }}</h1>
 {% for line in paragraphs %}
 <p class="t-body dm-text-body" style="{{ S.p }}">{{ line }}</p>
 {% endfor %}
-{{ ui.signoff() }}
+{%- set _closings = ("thanks", "thank you", "best", "regards", "kind regards", "warm regards", "best regards", "cheers", "sincerely", "yours", "many thanks") -%}
+{%- set _tail = (paragraphs[-2:] if paragraphs else [])|map("lower")|map("trim")|list -%}
+{%- set _signed = namespace(v=False) -%}
+{%- for t in _tail -%}{%- for c in _closings -%}{%- if t.startswith(c) and t|length <= 40 -%}{%- set _signed.v = True -%}{%- endif -%}{%- endfor -%}{%- endfor -%}
+{% if not _signed.v %}{{ ui.signoff() }}{% endif %}
 {% endblock %}

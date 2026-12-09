@@ -1,19 +1,16 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Workspace access updated" %}
-{% set preheader = "Your Zoiko HR workspace access rights have changed." %}
-{% set badge = "Access updated" %}
+{% set title = "Your access to " ~ workspace_name ~ " has changed" %}
+{% set preheader = "An administrator updated your permissions in " ~ workspace_name ~ ", effective " ~ effective_date_local ~ "." %}
+{% set badge = "Access changed" %}
 {% set badge_tone = "info" %}
 {% set footer_reason %}You are receiving this security notification because it concerns your Zoiko HR account.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Workspace access updated</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">An authorized administrator changed your access permissions to <strong class="dm-text-strong" style="{{ S.strong }}">{{ workspace_name }}</strong>, effective {{ effective_date_local }}.</p>
-{% call ui.details() %}
-{{ ui.detail_row("Workspace", workspace_name, first=True) }}
-{{ ui.detail_row("Effective date", effective_date_local) }}
-{% endcall %}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your access to {{ workspace_name }} has changed</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">An administrator in <strong class="dm-text-strong" style="{{ S.strong }}">{{ workspace_name }}</strong> has changed your permissions in Zoiko HR, so some of what you can see or do may be different. The change took effect on {{ effective_date_local }}.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">Sign in to see the access you have now.</p>
 {{ ui.button(action_url, "Review my access") }}
-<p class="dm-text-muted" style="{{ S.muted }}">If you don't recognize this change, contact your workspace administrator.</p>
-{{ ui.signoff() }}
+{% call ui.notice("Access changed unexpectedly?", "info") %}Your workspace administrator manages permissions, so they're the best person to ask. If you think someone changed it without authority, reply to this email and our team will help.{% endcall %}
+{{ ui.signoff("The Zoiko HR Team") }}
 {% endblock %}

@@ -1,17 +1,14 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Leave request declined" %}
-{% set preheader = "Review the decision securely in Zoiko HR for request " ~ request_reference ~ "." %}
+{% set title = "About your leave request" %}
+{% set preheader = "A decision has been made on leave request " ~ request_reference ~ ". Any comments are in Zoiko HR." %}
 {% set badge = "Declined" %}
 {% set badge_tone = "neutral" %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Leave request declined</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ first_name }}</strong>, a decision was recorded for your leave request: it has been declined.</p>
-{% call ui.details() %}
-{{ ui.detail_row("Reference ID", request_reference, first=True, mono=True) }}
-{{ ui.detail_row("Decision status", "Declined") }}
-{% endcall %}
-{{ ui.button(leave_request_url, "Review decision") }}
-<p class="dm-text-muted" style="{{ S.muted }}">Sign in to your account to view comments or submit a new request.</p>
-{{ ui.signoff() }}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your leave request wasn't approved</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">I'm sorry to let you know that your leave request <strong class="dm-text-strong" style="{{ S.strong }}">{{ request_reference }}</strong> has been declined.</p>
+{% call ui.next_steps("What you can do") %}Any comments from your approver are with the request in Zoiko HR. If you'd like to talk it through, your manager is the best person to speak to, and you're welcome to submit a new request for different dates.{% endcall %}
+{{ ui.button(leave_request_url, "See the decision") }}
+{{ ui.signoff(closing="Kind regards") }}
 {% endblock %}

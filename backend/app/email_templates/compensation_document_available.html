@@ -1,13 +1,14 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "A compensation document is available" %}
-{% set preheader = "A compensation document is available in Zoiko HR." %}
+{% set title = "You have a new compensation document" %}
+{% set preheader = "It's waiting for you in Zoiko HR. For your privacy, no details are included in this email." %}
 {% set badge = "Confidential" %}
 {% set badge_tone = "info" %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">A compensation document is available</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">A confidential compensation document ({{ document_number }}) is available in Zoiko HR. For your privacy this e-mail does not include any amounts or details. Sign in to read it.</p>
-{{ ui.button(action_url, "Sign in to Zoiko HR") }}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">You have a new compensation document</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">A confidential compensation document (<strong class="dm-text-strong" style="{{ S.strong }}">{{ document_number }}</strong>) is waiting for you in Zoiko HR.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">For your privacy, we never put amounts or other details in email. Sign in to read it, and if you have any questions, just reply to this email.</p>
+{{ ui.button(action_url, "Sign in to read it") }}
 {{ ui.signoff() }}
 {% endblock %}

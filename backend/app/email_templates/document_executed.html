@@ -1,17 +1,14 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Document completed" %}
-{% set preheader = "Every party has signed a document in Zoiko HR." %}
-{% set badge = "Completed" %}
+{% set title = "A document is fully signed" %}
+{% set preheader = "Everyone has signed " ~ document_number ~ ". The signed copy is in Zoiko HR." %}
+{% set badge = "Fully signed" %}
 {% set badge_tone = "success" %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Document completed</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">Every required party has now signed {{ document_label }}. The document is completed and the signed copy, with its electronic signature evidence certificate, is available in Zoiko HR.</p>
-{% call ui.details() %}
-{{ ui.detail_row("Document number", document_number, first=True, mono=True) }}
-{{ ui.detail_row("Completed", completed_at_local) }}
-{% endcall %}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Everyone has signed</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">Good news: every party has now signed <strong class="dm-text-strong" style="{{ S.strong }}">{{ document_label }}</strong>{% if completed_at_local %} (completed {{ completed_at_local }}){% endif %}, so the document is fully signed.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">The signed copy and its electronic signature certificate are saved in Zoiko HR. There's nothing more you need to do.</p>
 {{ ui.button(action_url, "View the signed document") }}
 {{ ui.signoff() }}
 {% endblock %}

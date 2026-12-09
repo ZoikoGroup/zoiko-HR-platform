@@ -1,21 +1,23 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
 {% set title = "Your offer from " ~ organization_name %}
-{% set preheader = organization_name ~ " is pleased to offer you the " ~ position ~ " role." %}
+{% set preheader = "The key terms of your offer for the " ~ position ~ " role, and how to accept." %}
 {% set badge = "Offer" %}
 {% set badge_tone = "success" %}
 {% set footer_reason %}You are receiving this because {{ organization_name }} made you an offer on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Congratulations, {{ candidate_name }}</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">We are delighted to make you an offer for the <strong class="dm-text-strong" style="{{ S.strong }}">{{ position }}</strong> role at {{ organization_name }}. The key terms of the offer are below.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">We'd like to offer you the role</h1>
+{{ ui.greeting(candidate_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">I'm delighted to let you know that {{ organization_name }} would like to offer you the <strong class="dm-text-strong" style="{{ S.strong }}">{{ position }}</strong> role. Congratulations, and thank you for the time you've given us during the process.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">Here are the key terms of the offer:</p>
 {% call ui.details() %}
-{{ ui.detail_row("Position", position, first=True) }}
-{{ ui.detail_row("Engagement", employment_type_label) }}
+{{ ui.detail_row("Engagement", employment_type_label, first=True) }}
 {{ ui.detail_row(remuneration_label, remuneration_display) }}
 {% if equity %}{{ ui.detail_row("Equity", equity ~ "%") }}{% endif %}
 {{ ui.detail_row("Start date", start_date_display or "To be agreed") }}
-{% if entity_name %}{{ ui.detail_row("Contracting entity", entity_name) }}{% endif %}
+{% if entity_name %}{{ ui.detail_row("Employer", entity_name) }}{% endif %}
 {% endcall %}
-<p class="t-body dm-text-body" style="{{ S.p }}">Please reply to this email to accept the offer or to discuss any questions. The hiring team will follow up with the formal paperwork.</p>
-{{ ui.signoff(organization_name) }}
+{% call ui.next_steps() %}To accept the offer, or if you'd like to talk anything through first, just reply to this email. Once you've accepted, we'll follow up with the formal paperwork for you to sign.{% endcall %}
+<p class="t-body dm-text-body" style="{{ S.p }}">We're really looking forward to working with you.</p>
+{{ ui.signoff() }}
 {% endblock %}

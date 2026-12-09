@@ -1,16 +1,14 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Interview cancelled" %}
-{% set preheader = "The interview for " ~ position ~ " on " ~ date_display ~ " has been cancelled." %}
+{% set title = "Your interview on " ~ date_display ~ " is cancelled" %}
+{% set preheader = "The interview for " ~ position ~ " on " ~ date_display ~ " won't go ahead as planned." %}
 {% set badge = "Cancelled" %}
 {% set badge_tone = "neutral" %}
 {% set footer_reason %}You are receiving this because an interview with {{ organization_name }} changed on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Interview cancelled</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ recipient_name }}</strong>, the interview {% if is_candidate %}for the <strong class="dm-text-strong" style="{{ S.strong }}">{{ position }}</strong> role{% else %}with <strong class="dm-text-strong" style="{{ S.strong }}">{{ candidate_name }}</strong>{% endif %} on {{ date_display }} has been cancelled. Please remove it from your calendar.{% if is_candidate %} The hiring team will be in touch if a new time is arranged.{% endif %}</p>
-{% call ui.details() %}
-{{ ui.detail_row("Position", position, first=True) }}
-{{ ui.detail_row("Was scheduled for", date_display ~ (" " ~ time_display if time_display else "")) }}
-{% endcall %}
-{{ ui.signoff(organization_name) }}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">{% if is_candidate %}Your interview has been cancelled{% else %}Interview with {{ candidate_name }} cancelled{% endif %}</h1>
+{{ ui.greeting(recipient_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">{% if is_candidate %}I'm writing to let you know that your interview for the <strong class="dm-text-strong" style="{{ S.strong }}">{{ position }}</strong> role on {{ date_display }}{% if time_display %} at {{ time_display }}{% endif %} won't go ahead as planned. Sorry for the change.{% else %}The interview with <strong class="dm-text-strong" style="{{ S.strong }}">{{ candidate_name }}</strong> for the {{ position }} role on {{ date_display }}{% if time_display %} at {{ time_display }}{% endif %} has been cancelled.{% endif %} Please remove it from your calendar.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">{% if is_candidate %}Your application is still with us. If we arrange a new time, we'll send you a fresh invitation. In the meantime, feel free to reply to this email with any questions.{% else %}There's nothing else you need to do.{% endif %}</p>
+{{ ui.signoff() }}
 {% endblock %}

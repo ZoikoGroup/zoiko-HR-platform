@@ -536,7 +536,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Top Candidate Sources · Hiring pipeline, open requisitions, and recruitment telemetry · Show open requisitions · Show candidates not yet hired or rejected · Show upcoming interviews · Show offers not yet accepted or declined · Show hired candidates · Show issued offers and their responses · Candidates you add or who apply appear here by stage. · Live candidate stages · 1px solid #E2E8F0 · 0 10px 25px -5px rgba(0,0,0,0.1) · Interviews This Week · Offers In Progress · Time to Hire · Offer Acceptance Rate · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded."
+   "about": "Top Candidate Sources · Hiring pipeline, open requisitions, and recruitment telemetry · Show open requisitions · Show candidates not yet hired or rejected · Show upcoming interviews · Show offers not yet accepted or declined · Show hired candidates · Show issued offers and their responses · Candidates you add or who apply appear here by stage. · (r[p.key] ? ( · HEALTH_VISIBLE && ( · Live candidate stages · Add departments, then raise requisitions to see their health here. · The dashboard could not be refreshed. Check your connection and try again. · Interviews This Week · Offers In Progress · Time to Hire · Offer Acceptance Rate · Nothing to compare with in the previous period"
   },
   {
    "section": "PRODUCTS",
@@ -581,7 +581,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Nothing scheduled today · Notes for the panel · Not linked to a candidate record: the candidate is not emailed · Coordinate interview schedules, interview panels, and feedback completion. · All feedback is in · Interviews in the last and next 30 days · % of the busiest interviewer · Interview panels appear here once interviews are scheduled. · Boolean(a && b) && ((a.s · Not linked to a candidate record, so no invitation is emailed to them. · Pick a start time to use these. · Add the link so the invitation includes it. · Pick a start time to check for overlaps. · Send calendar invitations · Result pending · record · Held interviews with no feedback or scorecard yet"
+   "about": "Nothing scheduled today · Notes for the panel · Not linked to a candidate record: the candidate is not emailed · Coordinate interview schedules, interview panels, and feedback completion. · All feedback is in · Interviews in the last and next 30 days · % of the busiest interviewer · Interview panels appear here once interviews are scheduled. · Boolean(a && b) && ((a.s · Not linked to a candidate record, so no invitation is emailed to them. · Pick a start time to use these. · Add the link so the invitation includes it. · Pick a start time to check for overlaps. · Send calendar invitations · Held interviews with no feedback or scorecard yet"
   },
   {
    "section": "PRODUCTS",
@@ -596,7 +596,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Manage offer letter · Request offer withdrawal · Offer letter readiness · Sent to candidate · Email Delivery Status · Offer letter setup · Start Date (from) · Link to candidate · Without a linked candidate the offer can't be emailed, and accepting it won't mark them hired or start onboarding. · Choose the offer type · Work country (sets the currency) · Proposed start date · Employing / contracting entity · 0 && ![\"ISSUED\", \"EXECUTED\"].includes(letterState.data?.letter?.status) && ( · What the letter needs · Generate server letter · Send to candidate · Resend signing link · Amend issued offer · Approval comment (optional) · Someone other than the person who prepared the offer must approve it."
+   "about": "Opens Recruitment Settings › Your offer letter · Manage offer letter · Request offer withdrawal · Offer letter readiness · Sent to candidate · Email Delivery Status · (keptDates[key] && keptDates[key] · Offer letter setup · Start Date (from) · Link to candidate · Without a linked candidate the offer can't be emailed, and accepting it won't mark them hired or start onboarding. · Choose the offer type · Work country (sets the currency) · Proposed start date · On or before the start date. · Employing / contracting entity · 0 && ![\"ISSUED\", \"EXECUTED\"].includes(letterState.data?.letter?.status) && ( · What the letter needs · Generate server letter · Send to candidate · Resend signing link"
   },
   {
    "section": "PRODUCTS",
@@ -611,7 +611,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Manage offer letter · Request offer withdrawal · Offer letter readiness · Sent to candidate · Email Delivery Status · Offer letter setup · Start Date (from) · Link to candidate · Without a linked candidate the offer can't be emailed, and accepting it won't mark them hired or start onboarding. · Choose the offer type · Work country (sets the currency) · Proposed start date · Employing / contracting entity · 0 && ![\"ISSUED\", \"EXECUTED\"].includes(letterState.data?.letter?.status) && ( · What the letter needs · Generate server letter · Send to candidate · Resend signing link · Amend issued offer · Approval comment (optional) · Someone other than the person who prepared the offer must approve it."
+   "about": "Opens Recruitment Settings › Your offer letter · Manage offer letter · Request offer withdrawal · Offer letter readiness · Sent to candidate · Email Delivery Status · (keptDates[key] && keptDates[key] · Offer letter setup · Start Date (from) · Link to candidate · Without a linked candidate the offer can't be emailed, and accepting it won't mark them hired or start onboarding. · Choose the offer type · Work country (sets the currency) · Proposed start date · On or before the start date. · Employing / contracting entity · 0 && ![\"ISSUED\", \"EXECUTED\"].includes(letterState.data?.letter?.status) && ( · What the letter needs · Generate server letter · Send to candidate · Resend signing link"
   },
   {
    "section": "PRODUCTS",
@@ -625,7 +625,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Your offer letter, candidate privacy, data retention and how offer letters are approved. · Your offer letter · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Candidate privacy and retention controls · Recruitment privacy settings · Manage candidate privacy contacts, retention, and recruitment data practices. · Privacy contact email · Candidate data retention (months) · Talent pool opt-in URL · CV parsing is used to extract candidate details · Issue a confirmation when offer conditions are cleared · Offer letters without approval · Recruitment privacy settings could not be loaded."
+   "about": "Your offer letter, candidate privacy, data retention and how offer letters are approved. · Your offer letter · Offer letter setup · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Candidate privacy and retention controls · Recruitment privacy settings · Manage candidate privacy contacts, retention, and recruitment data practices. · Privacy contact email · Candidate data retention (months) · Talent pool opt-in URL · CV parsing is used to extract candidate details · Issue a confirmation when offer conditions are cleared · Offer letters without approval · All changes saved."
   },
   {
    "section": "PRODUCTS",

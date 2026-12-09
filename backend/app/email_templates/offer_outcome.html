@@ -1,19 +1,23 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Offer " ~ outcome_label|lower %}
-{% set preheader = candidate_name ~ " " ~ outcome_label|lower ~ " the offer for " ~ position ~ "." %}
-{% set badge = outcome_label %}
+{% set title = candidate_name ~ (" accepted the offer" if accepted else " declined the offer") %}
+{% set preheader = (("They're now marked as hired and their onboarding has started." if accepted else "The offer for " ~ position ~ " won't go ahead.")) %}
+{% set badge = "Offer " ~ outcome_label|lower %}
 {% set badge_tone = "success" if accepted else "neutral" %}
 {% set footer_reason %}You are receiving this because you are an admin for {{ organization_name }} on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Offer {{ outcome_label|lower }}</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ admin_name }}</strong>, <strong class="dm-text-strong" style="{{ S.strong }}">{{ candidate_name }}</strong> has {{ outcome_label|lower }} the offer for the {{ position }} role.{% if accepted %} They are now marked hired and onboarding has started.{% endif %}</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">{{ candidate_name }} {% if accepted %}accepted the offer{% else %}declined the offer{% endif %}</h1>
+{{ ui.greeting(admin_name) }}
+{% if accepted %}
+<p class="t-body dm-text-body" style="{{ S.p }}">Good news: {{ candidate_name }} has accepted the offer for the <strong class="dm-text-strong" style="{{ S.strong }}">{{ position }}</strong> role. They're now marked as hired, and their onboarding has started.</p>
 {% call ui.details() %}
-{{ ui.detail_row("Candidate", candidate_name, first=True) }}
-{{ ui.detail_row("Position", position) }}
-{{ ui.detail_row("Outcome", outcome_label) }}
-{% if accepted %}{{ ui.detail_row("Start date", start_date_display or "To be agreed") }}{% endif %}
+{{ ui.detail_row("Start date", start_date_display or "To be agreed", first=True) }}
 {% endcall %}
+{% call ui.next_steps() %}{% if not start_date_display %}Agree a start date with {{ candidate_name }}, then keep{% else %}Keep{% endif %} an eye on their onboarding so everything is ready for their first day.{% endcall %}
+{% else %}
+<p class="t-body dm-text-body" style="{{ S.p }}">{{ candidate_name }} has declined the offer for the <strong class="dm-text-strong" style="{{ S.strong }}">{{ position }}</strong> role, so this offer won't go ahead.</p>
+{% call ui.next_steps() %}You can review the offer in Offer management and decide how you'd like to proceed with the role.{% endcall %}
+{% endif %}
 {{ ui.button(offers_url, "Open offer management") }}
 {{ ui.signoff() }}
 {% endblock %}

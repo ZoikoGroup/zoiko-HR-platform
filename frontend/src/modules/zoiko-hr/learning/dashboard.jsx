@@ -22,7 +22,7 @@ export const KPI_CONFIG = [
   { key: "total_certifications", label: "Certifications", color: "text-blue-600", tone: "amber", icon: Award, to: ["certifications"] },
   { key: "awaiting_review", fallback: "pending_assessments", label: "Awaiting Review", color: "text-orange-600", tone: "red", icon: Hourglass, to: ["assessments", { view: "review" }] },
   { key: "in_progress_attempts", label: "Quizzes In Progress", color: "text-indigo-600", tone: "violet", icon: PlayCircle, to: ["assessments", { view: "attempts" }] },
-  { key: "upcoming_events", label: "Upcoming Events", color: "text-pink-600", tone: "blue", icon: CalendarClock, to: ["training-programs"] },
+  { key: "upcoming_events", label: "Upcoming Events", color: "text-pink-600", tone: "blue", icon: CalendarClock, to: ["training-programs", { status: "planned" }] },   // BUG-20: programs not started yet
 ];
 
 /** "2026-03" as "Mar 2026". */

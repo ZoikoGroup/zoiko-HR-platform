@@ -11,17 +11,29 @@
 
 {% macro detail_row(label, value, first=False, mono=False) -%}{{ _rows.detail_row(label, value, first=first, mono=mono) }}{%- endmacro %}
 
-{#- Highlighted callout, e.g. "Didn't request this?" security guidance. -#}
+{#- A short highlighted note, e.g. "Didn't request this?" or a personal note from the hiring team. -#}
 {% macro notice(title=None, tone="info") -%}
 {%- set _t = BADGE_TONES[tone] -%}
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="dm-bg-panel" style="width:100%;margin:0 0 24px 0;background-color:{{ _t.bg }};border-left:4px solid {{ _t.fg }};border-radius:6px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="dm-bg-panel" style="width:100%;margin:0 0 24px 0;background-color:#f8fafc;border-left:3px solid {{ _t.fg }};border-radius:4px;">
 <tr>
-<td class="dm-text-body" style="padding:14px 18px;font-family:{{ FONT_STACK }};font-size:15px;line-height:22px;color:#1f2937;">
+<td class="dm-text-body" style="padding:14px 18px;font-family:{{ FONT_STACK }};font-size:15px;line-height:23px;color:#1f2937;">
 {% if title %}<strong class="dm-text-strong" style="display:block;margin:0 0 4px 0;color:#0f172a;">{{ title }}</strong>{% endif %}
 {{ caller() }}
 </td>
 </tr>
 </table>
+{%- endmacro %}
+
+{#- "Hi Sam," — the first name of a full name, as a person writes it. -#}
+{% macro greeting(full_name=None, word="Hi") -%}
+{%- set _first = (full_name or "").strip().split()[0] if (full_name or "").strip() else "" -%}
+<p class="t-body dm-text-body" style="{{ S.p }}">{{ word }} {{ _first or "there" }},</p>
+{%- endmacro %}
+
+{#- "What happens next": numbered or plain steps, written as sentences. -#}
+{% macro next_steps(title="What happens next") -%}
+<p class="dm-text-strong" style="margin:8px 0 8px 0;font-family:{{ FONT_STACK }};font-size:15px;line-height:22px;font-weight:700;color:#0f172a;">{{ title }}</p>
+<div class="dm-text-body" style="margin:0 0 20px 0;font-family:{{ FONT_STACK }};font-size:15px;line-height:24px;color:#1f2937;">{{ caller() }}</div>
 {%- endmacro %}
 
 {#- Plain-link fallback under a CTA for clients that break buttons. -#}
@@ -32,9 +44,19 @@ If the button doesn't work, copy and paste this link into your browser:<br>
 </p>
 {%- endmacro %}
 
-{#- An organization's emails are signed by the organization; platform emails by Zoiko HR. Needs the template to
-    import this file "with context" so tenant_name is visible here. -#}
-{% macro signoff(name=None) -%}
-{%- if not name %}{% set name = ("The " ~ tenant_name ~ " Team") if tenant_name else "The Zoiko HR Team" %}{% endif -%}
-<p class="t-body dm-text-body" style="{{ S.p }}margin:8px 0 0 0;">Thank you,<br><strong class="dm-text-strong" style="{{ S.strong }}">{{ name }}</strong></p>
+{#- The sign-off. A person when we know one: the sender passed by the caller (sender_name / sender_title, e.g. the
+    recruiter who recorded a result), else the organization's HR contact (Company Profile); otherwise the organization's
+    team, and Zoiko HR for platform emails. Needs the template to import this file "with context". -#}
+{% macro signoff(name=None, title=None, closing="Best regards") -%}
+{%- if not name -%}
+{%- if sender_name is defined and sender_name -%}
+{%- set name = sender_name -%}{%- set title = title or (sender_title if sender_title is defined and sender_title else "") -%}
+{%- if tenant_name and title and tenant_name not in title %}{% set title = title ~ ", " ~ tenant_name %}{% elif tenant_name and not title %}{% set title = tenant_name %}{% endif -%}
+{%- elif tenant_name and org_hr_name is defined and org_hr_name -%}
+{%- set name = org_hr_name -%}{%- set title = title or ("People team, " ~ tenant_name) -%}
+{%- else -%}
+{%- set name = ("The " ~ tenant_name ~ " Team") if tenant_name else "The Zoiko HR Team" -%}
+{%- endif -%}
+{%- endif -%}
+<p class="t-body dm-text-body" style="{{ S.p }}margin:20px 0 0 0;">{{ closing }},<br><strong class="dm-text-strong" style="{{ S.strong }}">{{ name }}</strong>{% if title %}<br><span class="dm-text-muted" style="font-size:14px;line-height:21px;color:#4b5563;">{{ title }}</span>{% endif %}</p>
 {%- endmacro %}

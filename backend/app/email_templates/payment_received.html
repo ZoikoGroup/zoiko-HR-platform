@@ -1,19 +1,21 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Payment received" %}
-{% set preheader = "Your payment for Zoiko HR has been received." %}
+{% set title = "Payment received — thank you" %}
+{% set preheader = "We received " ~ currency ~ " " ~ amount ~ " on " ~ payment_date_local ~ " for invoice " ~ invoice_number ~ "." %}
 {% set badge = "Paid" %}
 {% set badge_tone = "success" %}
-{% set footer_reason %}You are receiving this email because you are a billing contact for {{ first_name }} on Zoiko HR.{% endset %}
+{% set footer_reason %}You are receiving this email because you are a billing contact for {{ customer_name }} on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Payment received</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">We received {{ currency }} {{ amount }} on {{ payment_date_local }} for invoice {{ invoice_number }}. Thank you for your payment.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Thanks, we've received your payment</h1>
+{{ ui.greeting(first_name if first_name != customer_name else None) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">Your payment for {{ customer_name }} has gone through, and invoice {{ invoice_number }} is now paid. Here's a summary for your records.</p>
 {% call ui.details() %}
 {{ ui.detail_row("Invoice number", invoice_number, first=True, mono=True) }}
 {{ ui.detail_row("Amount paid", currency ~ " " ~ amount) }}
 {{ ui.detail_row("Payment date", payment_date_local) }}
+{% if payment_method is defined and payment_method %}{{ ui.detail_row("Paid by", payment_method|capitalize) }}{% endif %}
 {% endcall %}
 {{ ui.button(action_url, "View billing account") }}
-{{ ui.signoff("Zoiko HR Billing") }}
+<p class="t-body dm-text-body" style="{{ S.p }}">There's nothing else you need to do. If anything here doesn't look right, just reply to this email.</p>
+{{ ui.signoff("The Zoiko HR Billing Team") }}
 {% endblock %}

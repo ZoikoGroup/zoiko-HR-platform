@@ -81,7 +81,15 @@ const LIMITS = { description: 10000, requirements: 10000, openings: 1000 };
  * New / edit requisition. `departments`: [{ id, name }] of the organization's active departments (null while loading);
  * `currencies`: ["INR", "USD", …] (null while loading). Returns { field: message }.
  */
-export function validateRequisition(form, filled = 0, { departments = null, currencies = null } = {}) {
+/** Today as YYYY-MM-DD in the browser's own time zone (what a date input shows). */
+export function localToday(now = new Date()) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+export const PAST_START_MESSAGE = "The target start date cannot be in the past.";
+
+/** `keptStartDate`: the date already saved on the requisition being edited; leaving it unchanged is fine even if past. */
+export function validateRequisition(form, filled = 0, { departments = null, currencies = null, today = localToday(), keptStartDate = "" } = {}) {
   const e = {};
   const put = (key, message) => { if (message) e[key] = message; };
   put("title", ruleProblem("job_title", form.title, { required: true, requiredMessage: "Give the role a title." }));
@@ -92,6 +100,9 @@ export function validateRequisition(form, filled = 0, { departments = null, curr
   if (form.openings === "" || !Number.isInteger(openings) || openings < 1) e.openings = "Openings must be a whole number of at least 1.";
   else if (openings > LIMITS.openings) e.openings = `At most ${LIMITS.openings} openings per requisition.`;
   else if (filled && openings < filled) e.openings = `${filled} position${filled === 1 ? " is" : "s are"} already filled, so openings cannot go below ${filled}.`;
+  const start = String(form.target_start_date || "");
+  if (start && !/^\d{4}-\d{2}-\d{2}$/.test(start)) e.target_start_date = "Enter a valid date.";
+  else if (start && start < today && start !== keptStartDate) e.target_start_date = PAST_START_MESSAGE;   // BUG-2
   put("budget_min", wholeAmountProblem(form.budget_min));
   put("budget_max", wholeAmountProblem(form.budget_max));
   if (!e.budget_min && !e.budget_max && !blank(form.budget_min) && !blank(form.budget_max) && Number(form.budget_min) > Number(form.budget_max)) {
@@ -105,9 +116,19 @@ export function validateRequisition(form, filled = 0, { departments = null, curr
   return e;
 }
 
-/** New / edit offer (BUG-18…23). Returns { field: message }. */
-export function validateOfferForm(form) {
+export const PAST_JOINING_MESSAGE = "The proposed start date cannot be in the past.";
+export const PAST_DEADLINE_MESSAGE = "The response deadline cannot be in the past.";
+export const DEADLINE_AFTER_START_MESSAGE = "The response deadline must be on or before the proposed start date.";
+
+/** New / edit offer (BUG-18…23). Returns { field: message }. BUG-15: start date and response deadline are today or later
+ *  (a date already saved on the offer may stay), and the deadline is not after the start date. */
+export function validateOfferForm(form, { today = localToday(), kept = {} } = {}) {
   const e = {};
+  const start = String(form.joining_date || "").slice(0, 10);
+  const deadline = String(form.response_deadline || "").slice(0, 10);
+  if (start && start < today && start !== (kept.joining_date || "")) e.joining_date = PAST_JOINING_MESSAGE;
+  if (deadline && deadline < today && deadline !== (kept.response_deadline || "")) e.response_deadline = PAST_DEADLINE_MESSAGE;
+  else if (deadline && start && deadline > start) e.response_deadline = DEADLINE_AFTER_START_MESSAGE;
   const put = (key, message) => { if (message) e[key] = message; };
   put("candidate_name", ruleProblem("person_full_name", form.candidate_name, { required: true, requiredMessage: "Candidate name is required." }));
   put("position", ruleProblem("job_title", form.position, { required: true, requiredMessage: "Position title is required." }));

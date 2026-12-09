@@ -1,22 +1,24 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "We received your demo request" %}
-{% set preheader = "Thanks for booking a Zoiko HR demo. Your reference is " ~ reference ~ ". We will confirm a time within one business day." %}
+{% set title = "Thanks for booking a Zoiko HR demo" %}
+{% set preheader = "We'll email you within one business day to confirm the time. Your reference is " ~ reference ~ "." %}
 {% set badge = "Demo request" %}
 {% set badge_tone = "info" %}
 {% set footer_reason %}You are receiving this because this address was used to book a demo on the Zoiko HR website.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">We have your demo request</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ first_name }}</strong>, thank you for booking a Zoiko HR demo. A product specialist will email you within one business day to confirm the time and send the meeting details.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Thanks for booking a demo</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">Thanks for your interest in Zoiko HR — we've got your demo request. A product specialist will email you within one business day to confirm the time and send the meeting details.</p>
 {% call ui.details() %}
-{{ ui.detail_row("Reference", reference, first=True, mono=True) }}
-{{ ui.detail_row("Preferred time", when) }}
+{{ ui.detail_row("Preferred time", when, first=True) }}
 {{ ui.detail_row("Format", demo_format) }}
 {{ ui.detail_row("Topics", interests) }}
+{{ ui.detail_row("Reference", reference, mono=True) }}
 {% endcall %}
+<p class="t-body dm-text-body" style="{{ S.p }}">If you'd like to add anything before we talk — questions, team size, or tools you use today — just reply to this email. In the meantime, you can find out more on our website.</p>
 {{ ui.button(login_url, "Visit Zoiko HR") }}
-{% call ui.notice("Did not make this request?", "info") %}
+{% call ui.notice("Didn't make this request?", "info") %}
 If you did not book a demo, you can ignore this email. Nobody will contact you unless you made the request.
 {% endcall %}
-{{ ui.signoff() }}
+{{ ui.signoff("The Zoiko HR Team") }}
 {% endblock %}

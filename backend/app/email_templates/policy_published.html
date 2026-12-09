@@ -1,17 +1,17 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "New policy to review" %}
-{% set preheader = "A policy has been published to you in Zoiko HR." %}
+{#- policy_title is "a policy" when the title itself is confidential -#}
+{% set _named = policy_title and policy_title != "a policy" %}
+{% set title = "New policy: " ~ policy_title if _named else "A new policy for you to read" %}
+{% set preheader = "Please " ~ action_phrase ~ " it in Zoiko HR" ~ (" by " ~ due_at_local if due_at_local else "") ~ "." %}
 {% set badge = "New policy" %}
 {% set badge_tone = "info" %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">New policy to review</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">A new policy has been published to you: {{ policy_title }}. Please read it and {{ action_phrase }} it{% if due_at_local %} by {{ due_at_local }}{% endif %}.</p>
-{% call ui.details() %}
-{{ ui.detail_row("Document number", document_number, first=True, mono=True) }}
-{% if due_at_local %}{{ ui.detail_row("Due by", due_at_local) }}{% endif %}
-{% endcall %}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">{% if _named %}A new policy: {{ policy_title }}{% else %}A new policy for you to read{% endif %}</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">{% if _named %}There's a new policy for you in Zoiko HR: <strong class="dm-text-strong" style="{{ S.strong }}">{{ policy_title }}</strong>.{% else %}There's a new policy for you in Zoiko HR.{% endif %} Please {{ action_phrase }} it{% if due_at_local %} by {{ due_at_local }}{% endif %}.</p>
 {{ ui.button(action_url, "Read the policy") }}
+<p class="dm-text-muted" style="{{ S.muted }}">Reference: {{ document_number }}</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">If anything in it isn't clear, just reply to this email.</p>
 {{ ui.signoff() }}
 {% endblock %}

@@ -184,6 +184,19 @@ def _week_bounds(today):
     return (start, start + timedelta(days=7)), (start - timedelta(days=7), start)
 
 
+def _department_choices(db, org: int, reqs) -> list[str]:
+    """BUG-7: the Department filter offers every active department, plus any name a requisition still uses; one entry per
+    name whatever its case, sorted alphabetically."""
+    from app.modules.hr.models import Department
+    names = {}
+    rows = db.query(Department.name).filter(Department.organization_id == org, Department.is_active.is_(True)).all()
+    for n in [n for (n,) in rows] + [r.department for r in reqs]:
+        n = (n or "").strip()
+        if n:
+            names.setdefault(n.lower(), n)
+    return sorted(names.values(), key=str.lower)
+
+
 # ── sections ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def dashboard(db, org: int, today: date) -> dict:
@@ -218,21 +231,34 @@ def dashboard(db, org: int, today: date) -> dict:
     for p in pipeline:
         p["pct"] = round(p["count"] * 100.0 / total) if total else 0
 
-    # requisition health per department: open with nobody past screening / in progress (interview or offer) / filled
+    # requisition health per department (BUG-6): every active department, even with nothing yet, then any name a
+    # requisition uses that is no longer a department. Open = nobody past screening; in progress = someone at interview or
+    # offer; filled = every opening filled; pending = awaiting approval; on hold. Drafts and closed ones are not counted.
     late = defaultdict(int)
     for c in cands:
         if c.requisition_id and _val(c.status) in ("interview", "offer"):
             late[c.requisition_id] += 1
-    health = defaultdict(lambda: {"open": 0, "in_progress": 0, "filled": 0})
+    from app.modules.hr.models import Department
+    dept_names = [n for (n,) in db.query(Department.name).filter(Department.organization_id == org,
+                                                                  Department.is_active.is_(True)).all() if n and n.strip()]
+    blank = lambda: {"open": 0, "in_progress": 0, "filled": 0, "pending": 0, "on_hold": 0}
+    health = {n.strip(): blank() for n in dept_names}
+    by_lower = {k.lower(): k for k in health}
     for r in reqs:
-        dept = (r.department or "Unassigned").strip() or "Unassigned"
-        filled = (r.openings or 0) > 0 and (r.filled or 0) >= (r.openings or 0)
-        if filled:
-            health[dept]["filled"] += 1
-        elif _val(r.status) == "open":
-            health[dept]["in_progress" if late.get(r.id) else "open"] += 1
-    requisition_health = sorted(({"department": k, **v} for k, v in health.items()),
-                                key=lambda x: -(x["open"] + x["in_progress"] + x["filled"]))[:8]
+        name = (r.department or "Unassigned").strip() or "Unassigned"
+        dept = by_lower.setdefault(name.lower(), name)
+        row = health.setdefault(dept, blank())
+        status = _val(r.status)
+        if (r.openings or 0) > 0 and (r.filled or 0) >= (r.openings or 0):
+            row["filled"] += 1
+        elif status == "open":
+            row["in_progress" if late.get(r.id) else "open"] += 1
+        elif status == "pending":
+            row["pending"] += 1
+        elif status == "on_hold":
+            row["on_hold"] += 1
+    requisition_health = sorted(({"department": k, **v, "total": sum(v.values())} for k, v in health.items()),
+                                key=lambda x: (-x["total"], x["department"].lower()))
 
     upcoming = sorted((iv for iv in ivs if _val(iv.status) == "scheduled" and iv.interview_date and iv.interview_date >= today),
                       key=lambda iv: (iv.interview_date, iv.start_time or ""))[:6]
@@ -303,7 +329,7 @@ def requisitions(db, org: int, today: date) -> dict:
     managers = _names(db, [r.hiring_manager_id for r in reqs])
     return {"kpis": kpis, "status_counts": counts,
             "hiring_managers": [{"id": i, "name": n} for i, n in sorted(managers.items(), key=lambda x: x[1])],
-            "departments": sorted({r.department for r in reqs if r.department}),
+            "departments": _department_choices(db, org, reqs),
             "locations": sorted({r.location for r in reqs if r.location})}
 
 
@@ -461,9 +487,21 @@ def candidates(db, org: int, today: date) -> dict:
     week_ends = [min(first_week + timedelta(weeks=i, days=6), today) for i in range(WEEKS)]
     pipeline = [sum(1 for a, h, r in people if a is not None and a <= end and not (h and h <= end) and not (r and r <= end))
                 for end in week_ends]
+    from app.modules.hr.recruitment_service import interview_stage
+    in_interview = [cid for (cid,) in db.query(RecruitmentCandidate.id).filter(
+        scope, RecruitmentCandidate.status == RecruitmentCandidateStatus.INTERVIEW).all()]
+    ivs_by = defaultdict(list)
+    if in_interview:
+        for iv in db.query(RecruitmentInterview).filter(RecruitmentInterview.candidate_id.in_(in_interview)).all():
+            ivs_by[iv.candidate_id].append(iv)
+    stages = [interview_stage(ivs_by.get(cid, [])) for cid in in_interview]
+    interviewed = sum(1 for st in stages if st in ("completed", "cleared"))
+    interviewing = len(in_interview) - interviewed
     kpis = {"total": _kpi(total, _count_in(applied, cur_w), _count_in(applied, prev_w), _weekly_counts(applied, today)),
             "active": {**stage("_", pipeline), "value": sum(n for status, n in by_status.items() if status not in ("hired", "rejected"))},
-            "interview": stage("interview", _weekly_counts(interviews, today)),
+            # BUG-12: "Interviewing" = an interview still to happen; done ones (awaiting a decision) are "interviewed"
+            "interview": {**stage("interview", _weekly_counts(interviews, today)), "value": interviewing},
+            "interviewed": {**stage("interview"), "value": interviewed},
             "offer": stage("offer", _weekly_counts(offers, today)),
             "hired": stage("hired", _weekly_counts(hires, today)),
             "rejected": stage("rejected", _weekly_counts(rejected_on, today))}

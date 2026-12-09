@@ -1,20 +1,21 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Job requisition awaiting approval" %}
-{% set preheader = requester_name ~ " asked to open " ~ openings ~ " position(s) for " ~ title_text ~ "." %}
+{% set title = requester_name ~ " needs your approval to hire" %}
+{% set preheader = requester_name ~ " would like to open " ~ ("a " ~ title_text ~ " position" if openings|string == "1" else openings|string ~ " " ~ title_text ~ " positions") ~ "." %}
 {% set badge = "Approval needed" %}
 {% set badge_tone = "info" %}
 {% set footer_reason %}You are receiving this because you are an admin for {{ organization_name }} on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Job requisition awaiting approval</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ admin_name }}</strong>, approval needed: {{ requester_name }} submitted a job requisition. Approve it to start accepting candidates.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">{{ requester_name }} needs your approval to hire</h1>
+{{ ui.greeting(admin_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">{{ requester_name }} has submitted a job requisition for <strong class="dm-text-strong" style="{{ S.strong }}">{{ title_text }}</strong>, and it needs your approval before the role can start taking candidates.</p>
 {% call ui.details() %}
-{{ ui.detail_row("Role", title_text, first=True) }}
-{{ ui.detail_row("Department", department) }}
-{{ ui.detail_row("Openings", openings|string) }}
+{% if department %}{{ ui.detail_row("Department", department, first=True) }}{% endif %}
+{{ ui.detail_row("Openings", openings|string, first=not department) }}
 {{ ui.detail_row("Priority", priority) }}
 {% if location %}{{ ui.detail_row("Location", location) }}{% endif %}
 {% endcall %}
-{{ ui.button(requisitions_url, "Review requisition") }}
+{% call ui.next_steps() %}Review the requisition and approve or reject it. {{ requester_name }} will get an email with your decision.{% endcall %}
+{{ ui.button(requisitions_url, "Review the requisition") }}
 {{ ui.signoff() }}
 {% endblock %}

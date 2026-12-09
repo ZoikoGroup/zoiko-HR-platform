@@ -1,16 +1,18 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
 {% set title = "Your signing code" %}
-{% set preheader = "Your one-time code to sign a document." %}
-{% set badge = "Verification code" %}
+{% set preheader = "Your one-time code for document " ~ document_number ~ ". It expires in " ~ ttl_minutes ~ " minutes." %}
+{% set badge = "Signing code" %}
 {% set badge_tone = "neutral" %}
+{% set footer_reason %}You are receiving this security notification because a signature was started on Zoiko HR with this email address.{% endset %}
 {% block content %}
 <h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your signing code</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">Use this verification code to confirm your electronic signature on document {{ document_number }}. It expires in {{ ttl_minutes }} minutes and can be used once.</p>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">Here's your signing code for document {{ document_number }}. Enter it in Zoiko HR to confirm your electronic signature.</p>
 {% call ui.details() %}
-{{ ui.detail_row("Code", code, first=True, mono=True) }}
+{{ ui.detail_row("Your code", code, first=True, mono=True) }}
+{{ ui.detail_row("Expires", "In " ~ ttl_minutes ~ " minutes, and it works once") }}
 {% endcall %}
-<p class="t-body dm-text-body" style="{{ S.p }}">If you did not ask to sign a document, do not share this code and tell your HR team.</p>
+{% call ui.notice("Not signing anything right now?", "warning") %}Don't share this code with anyone, and let your HR team know so they can check.{% endcall %}
 {{ ui.signoff() }}
 {% endblock %}

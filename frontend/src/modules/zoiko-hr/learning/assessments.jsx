@@ -463,7 +463,7 @@ export default function ZoikoHRAssessments({ isTab }) {
                     <table className="w-full text-sm">
                       <thead className="bg-slate-50/80 dark:bg-[#0f172a] border-b border-slate-100 dark:border-[#334155]">
                         <tr>
-                          {["Title", "Course", "Passing Score", "Max Attempts", "Duration", "Status"].map((h) => <th key={h} className="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">{h}</th>)}
+                          {["Title", "Course", "Passing Score", "Max Attempts", "Duration", "Status"].map((h) => <th key={h} className={`text-left px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-slate-400 ${h === "Status" ? "min-w-[10rem] pr-6" : ""}`}>{h}</th>)}
                           <th className="text-center px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">Questions</th>
                           <th className="text-center px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-slate-400" title="Employees assigned the course: the quiz is on their Assessments page">Learners</th>
                           <th className="text-right px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">Actions</th>
@@ -479,11 +479,14 @@ export default function ZoikoHRAssessments({ isTab }) {
                             <td className="px-4 py-3 text-gray-700 dark:text-[#e2e8f0]">{a.passing_score != null ? `${a.passing_score}%` : <span className="text-amber-700 text-xs font-medium">Not set</span>}</td>
                             <td className="px-4 py-3 text-gray-700 dark:text-[#e2e8f0]">{a.max_attempts ?? <span className="text-gray-400 dark:text-[#94a3b8]">Unlimited</span>}</td>
                             <td className="px-4 py-3 text-gray-700 dark:text-[#e2e8f0]">{a.duration_minutes ? `${a.duration_minutes} min` : <span className="text-gray-400 dark:text-[#94a3b8]">No limit</span>}</td>
-                            <td className="px-4 py-3">
-                              <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium ${a.is_active ? "bg-green-100 text-green-800 dark:text-green-300" : "bg-gray-100 dark:bg-[#0f172a] text-gray-600 dark:text-[#cbd5e1]"}`}>{a.is_active ? "Active" : "Inactive"}</span>
-                              {!a.questions_count && <span className="ml-1.5 inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 dark:text-amber-300" title="Learners cannot see this quiz until it has a question">Needs questions</span>}
-                              {a.course_status && a.course_status !== "active" && <span className="ml-1.5 inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 dark:text-amber-300" title="Employees cannot see this quiz while its course is inactive. Activate the course under Courses.">Course inactive</span>}
-                              {a.course_department && <span className="ml-1.5 inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 dark:text-blue-300" title={`Shown to the ${a.course_department} department and to anyone enrolled in the course`}>{a.course_department} only</span>}
+                            {/* BUG-19: the status first, then its notes, stacked the same way in every row with even spacing */}
+                            <td className="px-4 py-3 pr-6 align-middle" data-testid="quiz-status">
+                              <div className="flex flex-col items-start gap-1.5">
+                                <span className={`inline-flex max-w-[11rem] items-center whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-medium ${a.is_active ? "bg-green-100 text-green-800 dark:text-green-300" : "bg-gray-100 dark:bg-[#0f172a] text-gray-600 dark:text-[#cbd5e1]"}`}>{a.is_active ? "Active" : "Inactive"}</span>
+                                {!a.questions_count && <span className="inline-flex max-w-[11rem] items-center whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 dark:text-amber-300" title="Learners cannot see this quiz until it has a question">Needs questions</span>}
+                                {a.course_status && a.course_status !== "active" && <span className="inline-flex max-w-[11rem] items-center whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 dark:text-amber-300" title="Employees cannot see this quiz while its course is inactive. Activate the course under Courses.">Course inactive</span>}
+                                {a.course_department && <span className="inline-flex max-w-[11rem] items-center whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 dark:text-blue-300" title={`Shown to the ${a.course_department} department and to anyone enrolled in the course`}><span className="truncate">{a.course_department} only</span></span>}
+                              </div>
                             </td>
                             <td className="px-4 py-3 text-center text-gray-700 dark:text-[#e2e8f0]">{a.questions_count ?? 0}</td>
                             <td className="px-4 py-3 text-center text-gray-700 dark:text-[#e2e8f0]">{a.learners_count ?? 0}</td>

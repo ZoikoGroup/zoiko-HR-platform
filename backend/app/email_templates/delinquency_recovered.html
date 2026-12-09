@@ -1,15 +1,14 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Payment recovered" %}
-{% set preheader = "Your payment was received and full service has been restored." %}
+{% set title = "Payment received — you're all set" %}
+{% set preheader = "Thanks for paying. The restrictions are lifted and full service is back." %}
 {% set badge = "Service restored" %}
 {% set badge_tone = "success" %}
 {% set footer_reason %}You are receiving this email because you are a billing contact for {{ customer_name }} on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Payment recovered</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ customer_name }}</strong>, your {{ plan_name }} subscription payment has been received and the delinquency restriction has been lifted.</p>
-{% call ui.notice("Service restored", "success") %}
-All standard services and entitlements for {{ subscription_number }} have been restored automatically.
-{% endcall %}
-{{ ui.signoff("Zoiko HR Billing") }}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Thanks — your payment is in</h1>
+{{ ui.greeting(None) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">We've received the overdue payment for {{ customer_name }}'s {% if plan_name %}{{ plan_name|title }} {% endif %}subscription and lifted the restrictions. Full service restored: all standard features and entitlements{% if subscription_number %} for {{ subscription_number }}{% endif %} are back on automatically.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">There's nothing else you need to do. Thank you for sorting this out — if anything still looks restricted, just reply to this email.</p>
+{{ ui.signoff("The Zoiko HR Billing Team") }}
 {% endblock %}

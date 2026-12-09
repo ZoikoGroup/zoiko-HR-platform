@@ -1,17 +1,16 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Performance review action required" %}
-{% set preheader = "A performance review task is assigned to you." %}
-{% set badge = "Action required" %}
+{#- callers may pass "As scheduled" when there is no due date -#}
+{% set _due = due_at_local if due_at_local and due_at_local|lower != "as scheduled" else "" %}
+{% set title = "Your performance review for " ~ cycle_name %}
+{% set preheader = ("Your " ~ cycle_name ~ " review is set up" ~ (" and due by " ~ _due if _due else "") ~ ". Here's how to get started.") %}
+{% set badge = "Performance review" %}
 {% set badge_tone = "info" %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Performance review action required</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">A performance review task for cycle <strong class="dm-text-strong" style="{{ S.strong }}">{{ cycle_name }}</strong> is assigned to you and due by {{ due_at_local }}.</p>
-{% call ui.details() %}
-{{ ui.detail_row("Cycle", cycle_name, first=True) }}
-{{ ui.detail_row("Due date", due_at_local) }}
-{% endcall %}
-{{ ui.button(action_url, "Complete performance task") }}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your performance review is ready</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">Your performance review for the <strong class="dm-text-strong" style="{{ S.strong }}">{{ cycle_name }}</strong> cycle has been set up{% if _due %}, and it's due by {{ _due }}{% endif %}.</p>
+{% call ui.next_steps() %}Open the review in Zoiko HR to see your part and complete it{% if _due %} before {{ _due }}{% else %} when it's scheduled{% endif %}. If you have questions about the process, just reply to this email.{% endcall %}
+{{ ui.button(action_url, "Open your review") }}
 {{ ui.signoff() }}
 {% endblock %}

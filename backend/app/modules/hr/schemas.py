@@ -4520,6 +4520,7 @@ class CandidateResponse(BaseModel):
     onboarding_new_hire_id: Optional[int] = None
     email_status: Optional[str] = None            # "bounced" once a send to this address was refused
     requisition_id: Optional[int] = None
+    interview_stage: Optional[str] = None         # scheduled | completed | cleared | rejected (from the interviews)
     requisition_title: Optional[str] = None
     hired_at: Optional[datetime] = None
     created_at: Optional[datetime]

@@ -1,20 +1,17 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
 {% set title = "Confirm your email address" %}
-{% set preheader = "Confirm this is your email address to finish setting up your Zoiko HR account. The link expires at " ~ expires_at_local ~ " " ~ timezone ~ "." %}
-{% set badge = "Security" %}
+{% set preheader = "One quick step to finish setting up your Zoiko HR account. The link expires at " ~ expires_at_local ~ " " ~ timezone ~ "." %}
+{% set badge = "One-time link" %}
 {% set badge_tone = "info" %}
 {% set footer_reason %}You are receiving this security notification because this address was used to create a Zoiko HR account.{% endset %}
 {% block content %}
 <h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Confirm your email address</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ first_name }}</strong>, a Zoiko HR account was created with this email address. To make sure it is really yours, please confirm it. You can sign in once it is confirmed.</p>
-{% call ui.details() %}
-{{ ui.detail_row("Link type", "Single-use confirmation link", first=True) }}
-{{ ui.detail_row("Expires at", expires_at_local ~ " " ~ timezone) }}
-{% endcall %}
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">A Zoiko HR account was just set up with this email address. Please confirm it's yours, and then you'll be able to sign in.</p>
 {{ ui.button(action_url, "Confirm my email address") }}
-{% call ui.notice("Did not expect this?", "info") %}
-If you did not create or were not expecting a Zoiko HR account, you can safely ignore this email. Nothing happens until the link is used.
-{% endcall %}
+<p class="t-body dm-text-body" style="{{ S.p }}">This is a one-time link. It expires at <strong class="dm-text-strong" style="{{ S.strong }}">{{ expires_at_local }} {{ timezone }}</strong>.</p>
+{{ ui.link_fallback(action_url) }}
+{% call ui.notice("Didn't expect this?", "info") %}If you didn't create a Zoiko HR account or weren't expecting one, you can safely ignore this email. Nothing happens unless the link is used.{% endcall %}
 {{ ui.signoff() }}
 {% endblock %}

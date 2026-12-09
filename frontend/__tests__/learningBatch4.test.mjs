@@ -136,7 +136,7 @@ test("BUG-58: every dashboard card is a button that opens its tab, with the matc
     total_enrollments: "/zoiko-hr/learning/enrollments", completed_enrollments: "/zoiko-hr/learning/enrollments?status=completed",
     completion_rate: "/zoiko-hr/learning/enrollments", total_certifications: "/zoiko-hr/learning/certifications",
     awaiting_review: "/zoiko-hr/learning/assessments?view=review", in_progress_attempts: "/zoiko-hr/learning/assessments?view=attempts",
-    upcoming_events: "/zoiko-hr/learning/training-programs",
+    upcoming_events: "/zoiko-hr/learning/training-programs?status=planned",   // BUG-20
   };
   for (const k of KPI_CONFIG) assert.equal(kpiHref(k, "/zoiko-hr/learning"), want[k.key], k.key);
   assert.equal(kpiHref(KPI_CONFIG[3], "/hr-admin/learning"), "/hr-admin/learning?tab=enrollments&status=completed");

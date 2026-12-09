@@ -1,18 +1,15 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Leave request submitted" %}
-{% set preheader = "Your leave request " ~ request_reference ~ " was submitted and is pending review." %}
-{% set badge = "Pending review" %}
+{% set title = "We've received your leave request" %}
+{% set preheader = "Leave for " ~ leave_period_display ~ " is with your approver. We'll email you when there's a decision." %}
+{% set badge = "Awaiting approval" %}
 {% set badge_tone = "info" %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Leave request submitted</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ first_name }}</strong>, your leave request has been submitted and is pending review.</p>
-{% call ui.details() %}
-{{ ui.detail_row("Reference ID", request_reference, first=True, mono=True) }}
-{{ ui.detail_row("Leave period", leave_period_display) }}
-{{ ui.detail_row("Status", "Pending review") }}
-{% endcall %}
-{{ ui.button(leave_request_url, "View leave request") }}
-<p class="dm-text-muted" style="{{ S.muted }}">You can track or modify this request from your Zoiko HR dashboard.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">We've received your leave request</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">Thanks, your request for leave from <strong class="dm-text-strong" style="{{ S.strong }}">{{ leave_period_display }}</strong> is in and awaiting approval.</p>
+{% call ui.next_steps() %}Your approver will review it, and we'll email you as soon as there's a decision. In the meantime, you can check its status or make changes in Zoiko HR.{% endcall %}
+{{ ui.button(leave_request_url, "View your request") }}
+<p class="dm-text-muted" style="{{ S.muted }}">Reference: {{ request_reference }}</p>
 {{ ui.signoff() }}
 {% endblock %}
