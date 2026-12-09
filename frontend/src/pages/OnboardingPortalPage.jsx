@@ -26,8 +26,9 @@ import OutsideActivitiesForm from "../components/documents/OutsideActivitiesForm
 import OnboardingSubmitted from "../components/documents/OnboardingSubmitted";
 import DetailsSubmitted from "../components/documents/DetailsSubmitted";
 import PhoneField from "../components/PhoneField";
+import SearchableSelect from "../components/SearchableSelect";
 import FileInput from "../components/FileInput";
-import { validateFields } from "../utils/fieldRules";
+import { COUNTRY_CHOICES, countryIso, countryName, phoneRegion, postalExample, validateFields } from "../utils/fieldRules";
 import { formatDate } from "../utils/dateTime";
 import PortalStructuredForms from "../modules/zoiko-hr/onboarding/PortalStructuredForms";
 import { rememberOnboardingPortal } from "./public/onboardingReturn";
@@ -41,13 +42,20 @@ import PortalMyDocuments from "../components/documents/PortalMyDocuments";
 const ALLOWED_EXT = ["pdf", "jpg", "jpeg", "png", "doc", "docx"];
 const MAX_BYTES = 10 * 1024 * 1024;
 
+const COUNTRY_OPTIONS = COUNTRY_CHOICES.map((c) => ({
+  value: c.name,
+  label: `${c.name} (${c.code})`,
+  display: c.name,
+  keywords: [c.code],
+}));
+
 // Emergency contacts removed per requirement
 const DETAIL_FIELDS = [
   { key: "phone", label: "Phone Number", type: "tel", required: true },
   { key: "address", label: "Residential Street Address", wide: true, placeholder: "123 Main St, Apt 4B", required: true },
   { key: "city", label: "City", placeholder: "New York", required: true },
   { key: "state", label: "State / Province / Region", placeholder: "NY" },
-  { key: "country", label: "Country", placeholder: "United States", required: true },
+  { key: "country", label: "Country", placeholder: "Select a country", required: true },
   { key: "postal_code", label: "Postal / ZIP Code", placeholder: "10001", required: true },
 ];
 
@@ -67,6 +75,12 @@ const detailsFromView = (view) => {
   DETAIL_FIELDS.forEach(({ key }) => {
     out[key] = (key === "phone" ? view?.phone || d.phone : d[key]) || "";   // blanks come pre-filled from the new starter form
   });
+  const iso = countryIso(out.country);
+  if (iso) {
+    out.country = countryName(iso) || out.country;
+  } else if (!out.country.trim()) {
+    out.country = countryName(phoneRegion(out.phone, "")) || "";
+  }
   return out;
 };
 
@@ -538,6 +552,7 @@ export default function OnboardingPortalPage() {
   const [invalid, setInvalid] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const [details, setDetails] = useState(detailsFromView(null));
+  const [countryManual, setCountryManual] = useState(false);
   const [saving, setSaving] = useState(false);
   const [banner, setBanner] = useState({ type: "", text: "" });
   const [submitting, setSubmitting] = useState(false);
@@ -552,6 +567,7 @@ export default function OnboardingPortalPage() {
       rememberOnboardingPortal(token); // the signing page's "Back" button returns here
       setView(data);
       setDetails(detailsFromView(data));
+      setCountryManual(Boolean(countryIso(data?.details?.country)));
     } catch (err) {
       if (err?.status === 404 || err?.status === 410) setInvalid(true);
       else setLoadError(err?.message || "We could not load this onboarding portal.");
@@ -601,6 +617,7 @@ export default function OnboardingPortalPage() {
       if (data) {
         setView(data);
         setDetails(detailsFromView(data));
+        setCountryManual(Boolean(countryIso(data?.details?.country)));
         const docs = data.documents || [];
         const released = Math.max(0, docs.filter((d) => d.sign_url).length - readyBefore);
         const nextActions = data.submission?.outstanding?.length || 0;
@@ -1100,8 +1117,34 @@ export default function OnboardingPortalPage() {
                       value={details.phone}
                       country={details.country}
                       onChange={setValue}
+                      onCountryChange={(iso) => {
+                        if (countryManual) return;
+                        const matched = countryName(iso);
+                        if (!matched) return;
+                        setDetails((prev) => ({ ...prev, country: matched }));
+                        setDetailErrors((prev) => (prev.country ? { ...prev, country: undefined } : prev));
+                      }}
                       invalid={!!err}
                       required
+                      describedBy={err ? `pd-${f.key}-error` : undefined}
+                      className={inputCls}
+                    />
+                  ) : f.key === "country" ? (
+                    <SearchableSelect
+                      id={`pd-${f.key}`}
+                      value={details.country}
+                      onChange={(next) => {
+                        setCountryManual(Boolean(next));
+                        setValue(next);
+                      }}
+                      options={COUNTRY_OPTIONS}
+                      placeholder={f.placeholder}
+                      ariaLabel={f.label}
+                      searchLabel="Search countries"
+                      listLabel="Countries"
+                      searchPlaceholder="Search country or code"
+                      noMatchText="No country matches"
+                      invalid={!!err}
                       describedBy={err ? `pd-${f.key}-error` : undefined}
                       className={inputCls}
                     />
@@ -1110,7 +1153,7 @@ export default function OnboardingPortalPage() {
                       id={`pd-${f.key}`}
                       type={f.type || "text"}
                       value={details[f.key]}
-                      placeholder={f.placeholder}
+                      placeholder={f.key === "postal_code" ? (postalExample(details.country) || f.placeholder) : f.placeholder}
                       required={f.required}
                       aria-invalid={err ? "true" : undefined}
                       aria-describedby={err ? `pd-${f.key}-error` : undefined}

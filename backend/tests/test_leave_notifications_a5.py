@@ -131,6 +131,16 @@ def test_A5_approval_notifies_the_requester_with_a_link_and_bumps_the_count(env)
     assert env.get("/notifications/unread-count").json()["unread_count"] == before + 1
 
 
+def test_A5_editing_an_already_approved_leave_does_not_notify_twice(env):
+    leave = apply(env, start=date(2031, 11, 12), days=2)
+    review(env, leave["id"], "approved")
+    assert inbox(env, env.emp)["unread_count"] == 1
+    as_(env, env.admin)
+    r = env.put(f"/hr/leaves/{leave['id']}", json={"status": "approved"})
+    assert r.status_code == 200, r.text
+    assert inbox(env, env.emp)["unread_count"] == 1, "saving the same decision again must not create another notice"
+
+
 def test_A5_rejection_notifies_the_requester_without_any_reason(env):
     leave = apply(env, start=date(2031, 11, 12), days=2)
     review(env, leave["id"], "rejected")

@@ -3,7 +3,7 @@ import "./support/setup-jsdom.mjs";
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import React from "react";
-import { render, screen, cleanup, act, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, act, fireEvent, within } from "@testing-library/react";
 import { validateUploadForm, serverUploadErrors, extensionOf, fileSizeText } from "../src/utils/onboardingDocForm.js";
 
 afterEach(() => cleanup());
@@ -233,9 +233,41 @@ test("an approve error is shown in a banner and the list stays", async (t) => {
   assert.ok(document.querySelector('[data-testid="employee-row"]'), "the list is still there");
 });
 
+test("BUG-24: approval is confirmed inside the open panel and the row changes to Approved immediately", async (t) => {
+  const calls = await load(t, { docs: [
+    { id: 11, title: "Bank details", category: "bank_details", status: "pending", onboarding_new_hire_id: 7, file_url: "/f/11" },
+    { id: 12, title: "ID proof", category: "id_proof", status: "pending", onboarding_new_hire_id: 7, file_url: "/f/12" },
+  ] });
+  await openEmployee();
+  const panel = () => screen.getByRole("dialog");
+
+  fireEvent.click(within(docRow(/Bank details/)).getByRole("button", { name: "Approve" }));
+  await settle();
+
+  assert.deepEqual(calls.update, [[11, { status: "approved" }]]);
+  assert.match(panel().textContent, /"Bank details" approved\./);
+  assert.match(docRow(/Bank details/).textContent, /Approved/);
+  assert.doesNotMatch(docRow(/Bank details/).textContent, /Needs review|Approve(?!d)/);
+  assert.ok(panel().querySelector('[data-testid="panel-notice"]'), "the confirmation is inside the slide-over, not on the page behind it");
+  assert.equal(document.querySelectorAll('[data-testid="panel-notice"]').length, 1, "one message, not a detached duplicate");
+
+  // a second approval in the same panel replaces the first message and leaves both rows approved
+  fireEvent.click(within(docRow(/ID proof/)).getByRole("button", { name: "Approve" }));
+  await settle();
+
+  assert.deepEqual(calls.update, [[11, { status: "approved" }], [12, { status: "approved" }]]);
+  assert.match(panel().textContent, /"ID proof" approved\./);
+  assert.doesNotMatch(panel().textContent, /"Bank details" approved\./, "the previous confirmation does not linger");
+  assert.match(docRow(/Bank details/).textContent, /Approved/);
+  assert.match(docRow(/ID proof/).textContent, /Approved/);
+  assert.equal(document.querySelectorAll('[data-testid="panel-notice"]').length, 1);
+});
+
 test("requesting documents from a new hire sends the categories and reports who was emailed", async (t) => {
   const calls = await load(t);
   fireEvent.click(screen.getByRole("button", { name: "Request documents from a new hire" }));
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   await settle();
   const hireSelect = document.getElementById("req-hire");
   assert.doesNotMatch(hireSelect.textContent, /Old Hire/, "completed hires are not offered");
@@ -263,6 +295,8 @@ test("uploads outside pdf/jpg/png/doc/docx are refused before sending", async (t
 test("the offer package panel shows readiness, takes missing data, and sends only ready documents", async (t) => {
   const calls = await load(t);
   fireEvent.click(screen.getByRole("button", { name: "Send 10 Onboarding Docs" }));
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   await settle();
   const panel = document.querySelector(".fixed").textContent;
   assert.match(panel, /Counsel wording needed/);
@@ -292,6 +326,8 @@ test("Edit / Fill missing gaps opens the whole-document editor and saves wording
   const calls = await load(t);
   fireEvent.click(screen.getByRole("button", { name: "Send 10 Onboarding Docs" }));
   await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  await settle();
   fireEvent.click(screen.getByRole("button", { name: /Edit \/ Fill missing gaps for Offer Letter/ }));
   await settle();
   const dialog = screen.getByRole("dialog", { name: "Edit Offer Letter" });
@@ -320,6 +356,8 @@ test("the live preview in the editor uses unsaved wording and gap values", async
   try {
     fireEvent.click(screen.getByRole("button", { name: "Send 10 Onboarding Docs" }));
     await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await settle();
     fireEvent.click(screen.getByRole("button", { name: /Edit \/ Fill missing gaps for Offer Letter/ }));
     await settle();
     fireEvent.change(document.getElementById("pkg-edit-gap-employment.base_pay"), { target: { value: "GBP 47,000" } });
@@ -339,6 +377,8 @@ test("a sent document opens in the editor read-only", async (t) => {
     placeholders: { fields: [], clauses: [], list_sources: [] } } });
   fireEvent.click(screen.getByRole("button", { name: "Send 10 Onboarding Docs" }));
   await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  await settle();
   fireEvent.click(screen.getByRole("button", { name: /Edit \/ Fill missing gaps for Daily Work Report/ }));
   await settle();
   assert.match(screen.getByRole("dialog", { name: "Edit Daily Work Report (DWR)" }).textContent, /already been sent/);
@@ -348,6 +388,8 @@ test("a sent document opens in the editor read-only", async (t) => {
 test("the org admin chooses how many of the documents to send", async (t) => {
   const calls = await load(t);
   fireEvent.click(screen.getByRole("button", { name: "Send 10 Onboarding Docs" }));
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   await settle();
   const box = document.getElementById("pkg-pick-daily_kpi");
   assert.ok(box && box.checked, "a ready document starts ticked");
@@ -369,6 +411,8 @@ test("the org admin chooses how many of the documents to send", async (t) => {
 test("the upload request lists only upload categories, never package documents", async (t) => {
   await load(t);
   fireEvent.click(screen.getByRole("button", { name: "Request documents from a new hire" }));
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   await settle();
   const text = document.querySelector(".fixed").textContent;
   assert.match(text, /ID proof/);
@@ -395,7 +439,9 @@ test("an employee's panel shows all 10 package documents in order, including one
   await openEmployee();
   const panel = document.querySelector('[role="dialog"]').textContent;
   assert.match(panel, /Onboarding package \(1 of 10 sent\)/);
-  assert.equal((panel.match(/Not sent yet/g) || []).length, 9);
+  assert.equal((panel.match(/Not sent yet/g) || []).length, 9, "unsent documents keep a plain status");
+  assert.doesNotMatch(panel, /see why/i, "the 'Not sent yet – see why' prompt is gone");
+  assert.equal(document.querySelector('[data-testid^="why-not-sent-"]'), null, "no click-to-explain trigger remains");
   assert.match(docRow(/Job Description/).textContent, /Awaiting acknowledgement/);
   assert.ok([...document.querySelectorAll('[role="dialog"] button')].some((b) => b.textContent.includes("Send 10 Onboarding Docs")),
     "the employee's panel offers the package");
@@ -410,6 +456,8 @@ test("when nothing can be sent the panel says why, and offers to re-send the por
   ] };
   await load(t, { pkg });
   fireEvent.click(screen.getByRole("button", { name: "Send 10 Onboarding Docs" }));
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   await settle();
   const text = document.querySelector("[role=dialog]").textContent;
   assert.match(text, /Nothing new to send for Ann Lee right now/);
@@ -434,6 +482,8 @@ test("the All submissions view lists every submission with the hire's name, Need
 // ── QA R1-5 / R1-11 / R1-12 / R1-13 / R1-14 / R1-23 ──────────────────────────────────────────────────────────────────
 const openPackage = async () => {
   fireEvent.click(screen.getByRole("button", { name: "Send 10 Onboarding Docs" }));
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   await settle();
 };
 const toastText = () => [...document.querySelectorAll('[data-testid="toast"]')].map((n) => n.textContent).join(" | ");

@@ -3,7 +3,7 @@ import { CardGridSkeleton, TableSkeleton } from "../../../../components/LoadingS
 import { useNavigate, useSearchParams } from "react-router-dom";
 import RefreshButton from "../../../../components/RefreshButton";
 import LeaveRequestDetail, { decisionReason } from "../../../../components/employee/LeaveRequestDetail";
-import { Calendar, Clock, Plus, AlertCircle, ChevronRight, Briefcase, Filter } from "lucide-react";
+import { Calendar, Clock, Plus, AlertCircle, ChevronRight, Briefcase, Filter, X } from "lucide-react";
 import EmployeePageShell from "../../../../components/employee/EmployeePageShell";
 import StatCard from "../../../../components/employee/StatCard";
 import EmployeeStatusBadge from "../../../../components/employee/EmployeeStatusBadge";
@@ -11,6 +11,9 @@ import { formatDate } from "../../../../utils/dateTime";
 import { useMyLeaveBalances, useMyLeaveRequests } from "../../../../hooks/useMyLeave";
 import ContactHRDialog from "../../../../components/employee/ContactHRDialog";
 import { formatLeaveType, leaveTypeAccent, leaveTypeColor } from "../../../../utils/leaveTypeUtils";
+import {
+  acknowledgeDecision, decisionKey, decisionNoticeText, findStatusChanges, isAcknowledged, statusMap,
+} from "../../../../utils/leaveStatusNotice";
 
 function formatLeaveDate(dateStr) {
   if (!dateStr) return "-";
@@ -57,6 +60,36 @@ export default function MyLeaveDashboard() {
   const closeDetail = () => {
     setOpenId(null);
     if (wanted) { const next = new URLSearchParams(params); next.delete("request"); setParams(next, { replace: true }); }
+  };
+
+  // BUG-29: a decision made by HR/manager arrives on the next refresh. Compare the statuses we last saw with the
+  // current list and show one clear notice per decision, even while this page stays open (no logout/login needed).
+  const seenStatuses = useRef(null);
+  const [statusNotices, setStatusNotices] = useState([]);
+  useEffect(() => {
+    const previous = seenStatuses.current;
+    const next = statusMap(history);
+    if (previous) {
+      const changes = findStatusChanges(previous, history).filter((r) => !isAcknowledged(r));
+      if (changes.length) {
+        setStatusNotices((current) => {
+          const keys = new Set(current.map(decisionKey));
+          return [...current, ...changes.filter((r) => !keys.has(decisionKey(r)))];
+        });
+      }
+    }
+    seenStatuses.current = next;
+  }, [history]);
+
+  const dropNotice = (request) => setStatusNotices((current) => current.filter((r) => decisionKey(r) !== decisionKey(request)));
+  const dismissNotice = (request) => { acknowledgeDecision(request); dropNotice(request); };
+  const openNotice = (request) => {
+    acknowledgeDecision(request);
+    dropNotice(request);
+    setActiveTab("all");
+    setOpenId(request.id);
+    setFlash(request.id);
+    requestAnimationFrame(() => cardRefs.current[request.id]?.scrollIntoView?.({ block: "center", behavior: "smooth" }));
   };
 
   const leaveTypes = useMemo(() => {
@@ -122,6 +155,30 @@ export default function MyLeaveDashboard() {
         </button>
       }
     >
+      {/* BUG-29: a decision that arrived while the page was open, shown clearly and dismissible; it never comes back
+          for the same decision once viewed or dismissed. */}
+      {statusNotices.length > 0 && (
+        <div role="status" aria-live="polite" data-testid="leave-status-notice"
+          className="mb-6 space-y-2 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100">
+          {statusNotices.map((request) => (
+            <div key={decisionKey(request)} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <p className="font-medium">{decisionNoticeText(request)}</p>
+              <div className="flex shrink-0 items-center gap-2">
+                <button type="button" onClick={() => openNotice(request)}
+                  className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">
+                  View request
+                </button>
+                <button type="button" onClick={() => dismissNotice(request)}
+                  aria-label={`Dismiss leave status update for request ${request.id}`}
+                  className="rounded-lg p-1.5 text-blue-700 hover:bg-blue-100 dark:text-blue-200 dark:hover:bg-blue-900/60">
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Leave Balance Metrics / Empty State Banner */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mb-8">
         {hasBalances ? (

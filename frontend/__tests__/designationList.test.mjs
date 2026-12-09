@@ -113,6 +113,16 @@ test("a designation held by employees cannot be deleted from the list", async (t
   assert.equal(free.disabled, false);
 });
 
+test("BUG-25: former/inactive holders block deletion too, and the row says why", async (t) => {
+  await open(t, { getDesignations: async () => ({ data: [
+    ROW({ id: 8, title: "Software Developer", employees_count: 0, holders_count: 2 }),
+  ] }) });
+  const button = within(screen.getByText("Software Developer").closest("tr")).getByRole("button", { name: "Delete" });
+  assert.equal(button.disabled, true);
+  assert.match(button.title, /2 employees hold this designation \(2 former or inactive\)/);
+  assert.ok(within(screen.getByText("Software Developer").closest("tr")).getByText("In use"));
+});
+
 test("deleting an unused designation confirms, removes it and refreshes", async (t) => {
   const original = window.confirm;
   window.confirm = () => true;
@@ -122,7 +132,7 @@ test("deleting an unused designation confirms, removes it and refreshes", async 
     await settle();
     assert.deepEqual(calls.deleted, [2]);
     assert.equal(screen.queryByText("Analyst"), null);
-    assert.ok(screen.getByText("Designation deleted."));
+    assert.ok(screen.getByText('"Analyst" deleted.'));
   } finally { window.confirm = original; }
 });
 
@@ -179,5 +189,28 @@ test("the detail panel lists who holds the designation, current people first", a
   const list = screen.getByRole("region", { name: "People with this designation" });
   assert.ok(within(list).getByText("Asha Rao"));
   assert.ok(within(list).getByText("resigned"));
+});
+
+test("BUG-26: Role Details closes on the backdrop or Escape, and clicks inside it do not", async (t) => {
+  await open(t);
+  const openPanel = () => {
+    fireEvent.click(screen.getByText("Staff Engineer"));
+    return screen.getByRole("dialog", { name: "Role details for Staff Engineer" });
+  };
+
+  let panel = openPanel();
+  fireEvent.click(within(panel).getByText("Department"));
+  assert.ok(screen.getByRole("dialog", { name: "Role details for Staff Engineer" }), "content clicks keep it open");
+  fireEvent.click(screen.getByTestId("role-detail-backdrop"));
+  assert.equal(screen.queryByRole("dialog", { name: "Role details for Staff Engineer" }), null);
+
+  panel = openPanel();
+  fireEvent.keyDown(document, { key: "Escape" });
+  await settle();
+  assert.equal(screen.queryByRole("dialog", { name: "Role details for Staff Engineer" }), null);
+
+  panel = openPanel();
+  fireEvent.click(within(panel).getByRole("button", { name: "Close role details" }));
+  assert.equal(screen.queryByRole("dialog", { name: "Role details for Staff Engineer" }), null);
 });
 

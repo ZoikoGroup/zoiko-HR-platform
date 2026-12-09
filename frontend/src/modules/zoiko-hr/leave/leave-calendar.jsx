@@ -3,7 +3,11 @@ import { NavLink } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Plus, Calendar, Flag, Filter, AlertCircle, Pencil, X } from "lucide-react";
 import HRPage from "../../../components/HRPage";
 import { visibleLeaveTabs } from "../../../utils/leaveTabs";
-import { getLeaveCalendar, getLeaveRequests, getHolidays, createHoliday, updateLeaveRequest } from "../../../service/hrService";
+import { getLeaveCalendar, getLeaveRequests, getHolidays, createHoliday, updateLeaveRequest, getLeaveTypeConfigs } from "../../../service/hrService";
+import {
+  LEAVE_TYPE_COLORS, LEAVE_TYPE_FALLBACK_COLORS, LEAVE_TYPE_LABELS,
+  formatLeaveType, leaveTypeColor, leaveTypeKey,
+} from "../../../utils/leaveTypeUtils";
 
 const NAV_ITEMS = [
   { label: "Dashboard", href: "/zoiko-hr/leave" },
@@ -13,18 +17,11 @@ const NAV_ITEMS = [
   { label: "Leave Policy", href: "/zoiko-hr/leave/policy", hrOnly: true },
 ];
 
-const typeColors = {
-  annual: "bg-blue-500", sick: "bg-pink-500", casual: "bg-orange-500", earned: "bg-teal-500",
-  maternity: "bg-blue-500", paternity: "bg-blue-500", unpaid: "bg-gray-500", study: "bg-cyan-500", emergency: "bg-red-500", work_from_home: "bg-emerald-500",
-};
-
-const typeLabels = {
-  annual: "Annual", sick: "Sick", casual: "Casual", earned: "Earned",
-  maternity: "Maternity", paternity: "Paternity", unpaid: "Unpaid", study: "Study", emergency: "Emergency", work_from_home: "Work From Home",
-};
-
 const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** The Leave Type settings store a #RRGGBB colour; anything else falls back to the platform colour. */
+const validHexColor = (value) => (typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value.trim()) ? value.trim() : null);
 
 function SubNav() {
   return (
@@ -47,6 +44,7 @@ export default function LeaveCalendar() {
   const today = new Date();
   const [records, setRecords] = useState([]);
   const [holidays, setHolidays] = useState([]);
+  const [typeConfigs, setTypeConfigs] = useState([]);    // Leave Type settings: names + colours
   const [loading, setLoading] = useState(true);
   const [currentYear, setCurrentYear] = useState(today.getFullYear());
   const [currentMonth, setCurrentMonth] = useState(today.getMonth());
@@ -85,6 +83,19 @@ export default function LeaveCalendar() {
     fetch();
     return () => { mounted = false; };
   }, [currentYear, currentMonth]);
+
+  // Configured types provide their own names/colours; a failure must never hide the calendar.
+  useEffect(() => {
+    let mounted = true;
+    getLeaveTypeConfigs()
+      .then((rows) => {
+        if (!mounted) return;
+        const list = Array.isArray(rows) ? rows : (rows?.data || rows?.items || []);
+        setTypeConfigs(Array.isArray(list) ? list : []);
+      })
+      .catch(() => { if (mounted) setTypeConfigs([]); });
+    return () => { mounted = false; };
+  }, []);
 
   const handleAddHoliday = async (e) => {
     e.preventDefault();
@@ -171,9 +182,50 @@ export default function LeaveCalendar() {
   const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
   const firstDayOfWeek = new Date(currentYear, currentMonth, 1).getDay();
 
+  // One resolved list drives the chips, the events and the legend, so a type can never have
+  // one colour in the grid and another in the legend. Configured names/colours win; built-in
+  // colours cover the platform enum; unknown configured types get a distinct fallback colour.
+  const resolvedTypes = useMemo(() => {
+    const keys = [];
+    const seen = new Set();
+    const add = (raw) => {
+      const key = leaveTypeKey(raw);
+      if (!seen.has(key)) { seen.add(key); keys.push(key); }
+    };
+    Object.keys(LEAVE_TYPE_LABELS).forEach(add);
+    typeConfigs.forEach((config) => add(config.code || config.name));
+    records.forEach((record) => add(record.leave_type));
+
+    const configByKey = new Map(typeConfigs.map((config) => [leaveTypeKey(config.code || config.name), config]));
+    const used = new Set();
+    return keys
+      .map((key, index) => {
+        const config = configByKey.get(key);
+        const configured = validHexColor(config?.color);
+        const automatic = LEAVE_TYPE_COLORS[key] || LEAVE_TYPE_FALLBACK_COLORS[index % LEAVE_TYPE_FALLBACK_COLORS.length];
+        let color = configured || automatic;
+        if (!configured && used.has(color.toLowerCase())) {
+          color = LEAVE_TYPE_FALLBACK_COLORS.find((c) => !used.has(c.toLowerCase())) || color;
+        }
+        used.add(color.toLowerCase());
+        const label = (config?.name || "").trim() || LEAVE_TYPE_LABELS[key] || formatLeaveType(key);
+        return { key, label, color };
+      })
+      .filter(({ key }) => {
+        const config = configByKey.get(key);
+        // An inactive configured type still appears while it has leave on this month's calendar.
+        if (config && config.is_active === false) return records.some((r) => leaveTypeKey(r.leave_type) === key);
+        return true;
+      });
+  }, [typeConfigs, records]);
+
+  const typeByKey = useMemo(() => new Map(resolvedTypes.map((type) => [type.key, type])), [resolvedTypes]);
+  const typeMeta = (raw) => typeByKey.get(leaveTypeKey(raw))
+    || { key: leaveTypeKey(raw), label: formatLeaveType(raw), color: leaveTypeColor(raw) };
+
   const filtered = useMemo(() => {
     let result = records;
-    if (typeFilter !== "all") result = result.filter((r) => r.leave_type === typeFilter);
+    if (typeFilter !== "all") result = result.filter((r) => leaveTypeKey(r.leave_type) === typeFilter);
     return result;
   }, [records, typeFilter]);
 
@@ -268,11 +320,12 @@ export default function LeaveCalendar() {
                   onClick={() => setTypeFilter("all")}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${typeFilter === "all" ? "bg-teal-50 text-teal-700" : "text-gray-500 hover:bg-gray-50"}`}
                 >All</button>
-                {Object.entries(typeLabels).map(([k, v]) => (
+                {resolvedTypes.map((type) => (
                   <button
-                    key={k} onClick={() => setTypeFilter(k)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${typeFilter === k ? "bg-teal-50 text-teal-700" : "text-gray-500 hover:bg-gray-50"}`}
-                  >{v}</button>
+                    key={type.key} onClick={() => setTypeFilter(type.key)}
+                    aria-pressed={typeFilter === type.key}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${typeFilter === type.key ? "bg-teal-50 text-teal-700" : "text-gray-500 hover:bg-gray-50"}`}
+                  >{type.label}</button>
                 ))}
               </div>
             </div>
@@ -306,14 +359,19 @@ export default function LeaveCalendar() {
                           <Flag className="w-2.5 h-2.5 flex-shrink-0" /> {h.name}
                         </div>
                       ))}
-                      {day.leaves.slice(0, 4).map((l) => (
+                      {day.leaves.slice(0, 4).map((l) => {
+                        const meta = typeMeta(l.leave_type);
+                        return (
                         <button type="button" key={l.id} onClick={() => openEdit(l)}
-                          title={`${l.employee_name || l.employee} - ${typeLabels[l.leave_type] || l.leave_type} (click to change the dates)`}
+                          title={`${l.employee_name || l.employee} - ${meta.label} (click to change the dates)`}
                           aria-label={`Edit leave of ${l.employee_name || l.employee || "employee"}`}
-                          className={`block w-full text-left text-[10px] font-medium leading-tight px-1.5 py-1 rounded text-white truncate shadow-sm hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-blue-400 ${typeColors[l.leave_type] || "bg-gray-400"}`}>
+                          data-leave-type={meta.key}
+                          style={{ backgroundColor: meta.color }}
+                          className="block w-full text-left text-[10px] font-medium leading-tight px-1.5 py-1 rounded text-white truncate shadow-sm hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-blue-400">
                           {(l.employee_name || l.employee || "").split(" ")[0]}
                         </button>
-                      ))}
+                        );
+                      })}
                       {day.leaves.length > 4 && (
                         <button type="button" onClick={() => setDayList({ dateStr: day.dateStr, leaves: day.leaves })}
                           className="block w-full text-[10px] text-gray-600 font-semibold px-1.5 bg-gray-100 hover:bg-gray-200 rounded py-0.5 text-center">
@@ -328,11 +386,12 @@ export default function LeaveCalendar() {
           </div>
 
           {/* Legend */}
-          <div className="mt-6 border-t border-gray-100 pt-4 flex flex-wrap items-center gap-4">
+          <div className="mt-6 border-t border-gray-100 pt-4 flex flex-wrap items-center gap-4" aria-label="Leave type colour legend">
             <span className="text-xs font-bold text-gray-400 uppercase">Legend</span>
-            {Object.entries(typeLabels).map(([type, label]) => (
-              <div key={type} className="flex items-center gap-1.5 text-xs font-medium text-gray-600">
-                <span className={`w-3 h-3 rounded-full shadow-sm ${typeColors[type]}`} /> {label}
+            {resolvedTypes.map((type) => (
+              <div key={type.key} data-testid={`leave-legend-${type.key}`}
+                className="flex items-center gap-1.5 text-xs font-medium text-gray-600">
+                <span className="w-3 h-3 rounded-full shadow-sm ring-1 ring-black/5" style={{ backgroundColor: type.color }} /> {type.label}
               </div>
             ))}
           </div>
@@ -353,7 +412,7 @@ export default function LeaveCalendar() {
                 <li key={l.id} className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl border border-gray-100">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-gray-900 truncate">{l.employee_name || l.employee}</p>
-                    <p className="text-xs text-gray-500">{typeLabels[l.leave_type] || l.leave_type} · {day10(l.start_date)} – {day10(l.end_date)}</p>
+                    <p className="text-xs text-gray-500">{typeMeta(l.leave_type).label} · {day10(l.start_date)} – {day10(l.end_date)}</p>
                   </div>
                   <button type="button" onClick={() => openEdit(l)} className="shrink-0 inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-900">
                     <Pencil className="w-3.5 h-3.5" /> Edit
@@ -378,7 +437,7 @@ export default function LeaveCalendar() {
               <div className="rounded-xl bg-gray-50 border border-gray-100 px-4 py-3 text-sm">
                 <p className="font-semibold text-gray-900">{editing.employee_name || editing.employee}</p>
                 <p className="text-gray-500 text-xs mt-0.5">
-                  {typeLabels[editing.leave_type] || editing.leave_type} · {String(editing.status || "").toLowerCase()} · now {day10(editing.start_date)} – {day10(editing.end_date)}
+                  {typeMeta(editing.leave_type).label} · {String(editing.status || "").toLowerCase()} · now {day10(editing.start_date)} – {day10(editing.end_date)}
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

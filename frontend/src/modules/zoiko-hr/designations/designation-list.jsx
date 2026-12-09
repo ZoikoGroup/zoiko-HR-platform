@@ -86,6 +86,25 @@ function salaryRange(item) {
   return `${one(item.min_salary)} – ${one(item.max_salary)}`;
 }
 
+/** Everyone linked to the designation, active or not. Deleting is refused while any remain. */
+function holderCount(item) {
+  if (item?.holders_count != null) return Number(item.holders_count) || 0;
+  // Older cached payloads only had the active count; it still blocks the obvious case.
+  return Number(item?.employees_count) || 0;
+}
+
+/** Why Delete is unavailable, in the same terms the server uses: reassign first or mark it inactive. */
+function deleteBlockedReason(item) {
+  const total = holderCount(item);
+  if (!total) return "";
+  const active = Number(item?.employees_count) || 0;
+  const others = Math.max(0, total - active);
+  const breakdown = active && others ? `${active} active and ${others} former or inactive`
+    : active ? `${active} active`
+      : `${others} former or inactive`;
+  return `${total} employee${total === 1 ? "" : "s"} hold this designation (${breakdown}). Reassign them first, or mark it inactive.`;
+}
+
 export default function DesignationList() {
   const narrow = useNarrowScreen();
   const [records, setRecords] = useState([]);
@@ -97,6 +116,7 @@ export default function DesignationList() {
   const [formData, setFormData] = useState(initialForm);
   const [detailItem, setDetailItem] = useState(null);
   const [editingId, setEditingId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);   // row whose delete request is in flight
   const [newPeople, setNewPeople] = useState([]);      // people to give a new designation to, right after it is created
   const [refreshing, setRefreshing] = useState(false);
   const [notice, setNotice] = useState(null); // { type: "success" | "error", text }
@@ -152,10 +172,36 @@ export default function DesignationList() {
     setDetailItem(item);
     setShowDetail(true);
     setHolders(null);
+    // a different role must not inherit the previous panel's authorization form
+    setPositionAuthorization(null);
+    setPositionError("");
+    setPositionComment("");
     getDesignationHolders(item.id)
       .then((rows) => setHolders(Array.isArray(rows) ? rows : rows?.data || []))
       .catch(() => setHolders([]));
   };
+
+  const closeDetail = useCallback(() => {
+    setShowDetail(false);
+    setDetailItem(null);
+    setHolders(null);
+    setPositionAuthorization(null);
+    setPositionError("");
+    setPositionComment("");
+  }, []);
+
+  // The slide-over owns Escape while open, and the page behind it cannot scroll.
+  useEffect(() => {
+    if (!showDetail) return undefined;
+    const onKeyDown = (event) => { if (event.key === "Escape") closeDetail(); };
+    document.addEventListener("keydown", onKeyDown);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [showDetail, closeDetail]);
 
   const fetchRecords = useCallback((opts = {}) => {
     setLoading(true);
@@ -243,18 +289,31 @@ export default function DesignationList() {
       });
   };
 
-  const handleDelete = (id, e) => {
-    e.stopPropagation();
-    if (window.confirm("Are you sure you want to delete this designation?")) {
-      deleteDesignation(id)
-        .then(() => {
-          setNotice({ type: "success", text: "Designation deleted." });
-          notifyDesignationsUpdated();
-          return fetchRecords({ fresh: true });
-        })
-        .catch((err) => {
-          setNotice({ type: "error", text: err?.message || "Could not delete the designation." });
-        });
+  const handleDelete = async (item, e) => {
+    e?.stopPropagation();
+    const blocked = deleteBlockedReason(item);
+    if (blocked) {
+      // Disabled rows cannot click, but keyboard/manual calls still get the reason.
+      setNotice({ type: "error", text: `Cannot delete "${item.title}". ${blocked}` });
+      return;
+    }
+    if (deletingId) return;
+    if (!window.confirm(`Delete "${item.title}"? This cannot be undone.`)) return;
+
+    setDeletingId(item.id);
+    setNotice(null);
+    try {
+      await deleteDesignation(item.id);
+      // Remove it at once, then reload for the live counts; a failed reload keeps the removal visible.
+      setRecords((prev) => prev.filter((r) => r.id !== item.id));
+      if (detailItem?.id === item.id) closeDetail();
+      setNotice({ type: "success", text: `"${item.title}" deleted.` });
+      notifyDesignationsUpdated();
+      await fetchRecords({ fresh: true });
+    } catch (err) {
+      setNotice({ type: "error", text: err?.message || "Could not delete the designation." });
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -475,7 +534,9 @@ export default function DesignationList() {
               {records.length === 0 ? "No designations yet. They appear as soon as employees with a job title are added." : "No designations match your search or filter."}
             </li>
           )}
-          {visible.map((item) => (
+          {visible.map((item) => {
+            const blocked = deleteBlockedReason(item);
+            return (
             <li key={item.id} className="px-4 py-3.5">
               <button type="button" onClick={() => openDetail(item)} className="block w-full text-left">
                 <span className="flex items-start justify-between gap-2">
@@ -495,13 +556,18 @@ export default function DesignationList() {
                   <span className="mt-0.5 block text-xs text-gray-600">{peopleCount(item.employees_count)}</span>
                 )}
               </button>
-              <div className="mt-2 flex gap-1">
+              <div className="mt-2 flex flex-wrap items-center gap-1">
                 <button type="button" onClick={(e) => handleOpenEdit(item, e)} className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-blue-600 hover:bg-blue-50">Edit</button>
-                <button type="button" onClick={(e) => handleDelete(item.id, e)} disabled={item.employees_count > 0}
-                  className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:text-gray-300">Delete</button>
+                <button type="button" onClick={(e) => handleDelete(item, e)} disabled={Boolean(blocked) || deletingId === item.id}
+                  title={blocked || `Delete ${item.title}`}
+                  className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:text-gray-300 disabled:hover:bg-transparent">
+                  {deletingId === item.id ? "Deleting…" : "Delete"}
+                </button>
+                {blocked && <span className="text-[11px] font-medium text-gray-400" title={blocked}>In use</span>}
               </div>
             </li>
-          ))}
+            );
+          })}
         </ul>
         ) : (
         <div className="overflow-x-auto">
@@ -541,7 +607,9 @@ export default function DesignationList() {
                 </tr>
               ) : null}
 
-              {visible.map((item) => (
+              {visible.map((item) => {
+                const blocked = deleteBlockedReason(item);
+                return (
                 <tr
                   key={item.id}
                   onClick={() => openDetail(item)}
@@ -618,17 +686,19 @@ export default function DesignationList() {
                       </button>
                       <button
                         type="button"
-                        onClick={(e) => handleDelete(item.id, e)}
-                        disabled={item.employees_count > 0}
-                        title={item.employees_count > 0 ? `${item.employees_count} employee(s) hold this designation; reassign them first` : "Delete designation"}
+                        onClick={(e) => handleDelete(item, e)}
+                        disabled={Boolean(blocked) || deletingId === item.id}
+                        title={blocked || "Delete designation"}
                         className="px-2.5 py-1 text-xs font-semibold text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded-lg transition-colors disabled:text-gray-300 disabled:hover:bg-transparent disabled:cursor-not-allowed"
                       >
-                        Delete
+                        {deletingId === item.id ? "Deleting…" : "Delete"}
                       </button>
+                      {blocked && <span className="text-[11px] font-medium text-gray-400" title={blocked}>In use</span>}
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -663,8 +733,11 @@ export default function DesignationList() {
 
       {/* Slide-over Detail Panel */}
       {showDetail && detailItem && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex justify-end transition-opacity">
-          <div className="w-full max-w-full sm:max-w-md bg-white h-full p-4 sm:p-6 shadow-2xl overflow-y-auto flex flex-col justify-between animate-in slide-in-from-right duration-200">
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex justify-end transition-opacity"
+          data-testid="role-detail-backdrop" onClick={closeDetail}>
+          <div role="dialog" aria-modal="true" aria-label={`Role details for ${detailItem.title}`}
+            data-testid="role-details" onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-full sm:max-w-md bg-white h-full p-4 sm:p-6 shadow-2xl overflow-y-auto flex flex-col justify-between animate-in slide-in-from-right duration-200">
             <div>
               <div className="flex items-start justify-between gap-3 pb-4 border-b border-gray-100 mb-5">
                 <div>
@@ -673,7 +746,8 @@ export default function DesignationList() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowDetail(false)}
+                  onClick={closeDetail}
+                  aria-label="Close role details"
                   className="rounded-lg p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
                 >
                   <X className="w-5 h-5" />
@@ -788,7 +862,7 @@ export default function DesignationList() {
 
             <button
               type="button"
-              onClick={() => setShowDetail(false)}
+              onClick={closeDetail}
               className="w-full py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-xl text-xs font-semibold transition-colors"
             >
               Close Panel
