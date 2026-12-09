@@ -27,8 +27,8 @@ async function open(t, over = {}) {
     getHrEmployees: async (p) => { calls.emp.push(p); return { data: [] }; },
     getDesignationSettings: async () => ({}),
     createDesignation: async () => ({ data: { id: 9 } }),
-    updateDesignation: async () => ({}),
-    deleteDesignation: async (id) => { calls.deleted.push(id); rows = rows.filter((r) => r.id !== id); return {}; },
+    updateDesignation: async (id, p) => { (calls.updated ||= []).push([id, p]); return {}; },
+    deleteDesignation: async (id, moveTo) => { calls.deleted.push(moveTo ? [id, moveTo] : id); rows = rows.filter((r) => r.id !== id); return {}; },
     getDesignationHolders: async (id) => { calls.holders.push(id); return [{ id: 5, name: "Asha Rao", employee_code: "E5", status: "active" }, { id: 6, name: "Old Hand", status: "resigned" }]; },
     assignDesignation: async (id, body) => { calls.assigned.push([id, body]); return { assigned: body.employee_ids.length, unchanged: 0 }; },
     searchLearningPeople: async () => ({ items: [{ id: 21, first_name: "Ravi", last_name: "Shah", email: "ravi@x.com" }, { id: 22, first_name: "Meena", last_name: "Iyer", email: "m@x.com" }] }),
@@ -55,7 +55,7 @@ test("the Refresh button reloads from the server with a cache-busting request an
   await open(t);
   assert.equal(calls.desig.length, 1);
   assert.equal(calls.desig[0], undefined); // the first load can use the cache
-  fireEvent.click(screen.getByRole("button", { name: "Refresh designations" }));
+  fireEvent.click(screen.getByTestId("desig-sync"));
   await settle();
   assert.equal(calls.desig.length, 2);
   assert.ok(calls.desig[1]?._, "a refresh must not be answered from the server's two-minute cache");
@@ -68,7 +68,7 @@ test("a refresh shows new rows from the database", async (t) => {
   let n = 0;
   await open(t, { getDesignations: async () => ({ data: n++ === 0 ? ROWS().slice(0, 1) : [...ROWS(), ROW({ id: 4, title: "Brand New", source: "import" })] }) });
   assert.equal(screen.queryByText("Brand New"), null);
-  fireEvent.click(screen.getByRole("button", { name: "Refresh designations" }));
+  fireEvent.click(screen.getByTestId("desig-sync"));
   await settle();
   assert.ok(screen.getByText("Brand New"));
 });
@@ -76,7 +76,7 @@ test("a refresh shows new rows from the database", async (t) => {
 test("a failed refresh is reported instead of silently doing nothing", async (t) => {
   let n = 0;
   await open(t, { getDesignations: async () => { if (n++ > 0) throw new Error("Server unavailable"); return { data: ROWS() }; } });
-  fireEvent.click(screen.getByRole("button", { name: "Refresh designations" }));
+  fireEvent.click(screen.getByTestId("desig-sync"));
   await settle();
   assert.ok(screen.getByRole("alert").textContent.includes("Server unavailable"));
   assert.ok(screen.getByText("Staff Engineer")); // the last good data stays on screen
@@ -104,23 +104,40 @@ test("the source filter and search narrow the list", async (t) => {
   assert.ok(screen.getByText("No designations match your search or filter."));
 });
 
-test("a designation held by employees cannot be deleted from the list", async (t) => {
+test("BUG-25: Delete is never a dead button: a designation people hold asks where they move, then deletes it", async (t) => {
   await open(t);
-  const held = within(screen.getByText("Staff Engineer").closest("tr")).getByRole("button", { name: "Delete" });
-  assert.equal(held.disabled, true);
-  assert.match(held.title, /2 employee/);
-  const free = within(screen.getByText("Analyst").closest("tr")).getByRole("button", { name: "Delete" });
-  assert.equal(free.disabled, false);
+  const row = screen.getByText("Staff Engineer").closest("tr");
+  const held = within(row).getByRole("button", { name: "Delete" });
+  assert.equal(held.disabled, false);
+  assert.match(held.title, /2 employee.*Delete asks where they move/);
+  fireEvent.click(held);
+  await settle();
+  const dialog = screen.getByRole("dialog", { name: /Delete “Staff Engineer”\?/ });
+  assert.match(dialog.textContent, /2 people hold this designation/);
+  const move = within(dialog).getByRole("button", { name: "Move and delete" });
+  assert.equal(move.disabled, true, "a target must be chosen first");
+  const select = within(dialog).getByLabelText("Move them to");
+  assert.ok(![...select.options].some((o) => o.textContent.startsWith("Staff Engineer")), "not itself");
+  fireEvent.change(select, { target: { value: "2" } });
+  fireEvent.click(move);
+  await settle();
+  assert.deepEqual(calls.deleted, [[1, 2]]);
+  assert.equal(screen.queryByRole("dialog"), null);
+  assert.match(document.body.textContent, /"Staff Engineer" deleted\. 2 people moved to "Analyst"/);
 });
 
-test("BUG-25: former/inactive holders block deletion too, and the row says why", async (t) => {
+test("BUG-25: former holders count too; Mark inactive instead keeps them", async (t) => {
   await open(t, { getDesignations: async () => ({ data: [
-    ROW({ id: 8, title: "Software Developer", employees_count: 0, holders_count: 2 }),
+    ROW({ id: 8, title: "Software Developer", employees_count: 0, holders_count: 2 }), ROW({ id: 9, title: "Engineer" }),
   ] }) });
   const button = within(screen.getByText("Software Developer").closest("tr")).getByRole("button", { name: "Delete" });
-  assert.equal(button.disabled, true);
   assert.match(button.title, /2 employees hold this designation \(2 former or inactive\)/);
   assert.ok(within(screen.getByText("Software Developer").closest("tr")).getByText("In use"));
+  fireEvent.click(button);
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Mark inactive instead" }));
+  await settle();
+  assert.deepEqual(calls.updated.at(-1), [8, { status: "inactive" }]);
 });
 
 test("deleting an unused designation confirms, removes it and refreshes", async (t) => {
@@ -214,3 +231,21 @@ test("BUG-26: Role Details closes on the backdrop or Escape, and clicks inside i
   assert.equal(screen.queryByRole("dialog", { name: "Role details for Staff Engineer" }), null);
 });
 
+
+test("BUG-42: the page has one refresh — the header's Sync — and no second refresh icon", async (t) => {
+  await open(t);
+  assert.equal(screen.queryByRole("button", { name: "Refresh designations" }), null);
+  const sync = screen.getAllByRole("button").filter((b) => /sync|refresh/i.test(`${b.textContent} ${b.getAttribute("aria-label") || ""}`));
+  assert.equal(sync.length, 1);
+  assert.equal(sync[0].getAttribute("data-testid"), "desig-sync");
+});
+
+test("BUG-43: the message is a pop-up that closes by itself", async (t) => {
+  await open(t);
+  fireEvent.click(screen.getByTestId("desig-sync"));
+  await settle();
+  const toast = screen.getByTestId("designation-toast");
+  assert.match(toast.className, /fixed right-4 top-20/);
+  await act(async () => { await new Promise((r) => setTimeout(r, 4100)); });
+  assert.equal(screen.queryByTestId("designation-toast"), null);
+});

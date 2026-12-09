@@ -138,3 +138,23 @@ def test_renaming_a_designation_renames_its_holders_titles(client):
     assert e.job_title == "Software Developer"
     assert db.get(Designation, e.designation_id).title == "Software Developer"
     assert _titles(db).count("Dev") == 0 or db.query(Employee).filter(Employee.job_title == "Dev").count() == 0
+
+
+def test_bug25_a_held_designation_is_deleted_by_moving_its_people_first(client):
+    db = client.db
+    a = _emp(db, 1, "Software Developer")
+    target = _emp(db, 2, "Engineer").designation_id
+    old = a.designation_id
+    r = client.delete(f"/hr/designations/{old}")
+    assert r.status_code == 400 and "reassign them" in r.text, "without a target it still refuses"
+    assert client.delete(f"/hr/designations/{old}", params={"move_to": old}).status_code == 400
+    r = client.delete(f"/hr/designations/{old}", params={"move_to": target})
+    assert r.status_code == 200, r.text
+    assert "1 person was moved" in r.json()["message"]
+    db.expire_all()
+    a = db.get(Employee, a.id)
+    assert a.designation_id == target and a.job_title == "Engineer", "the job title follows, so the sync keeps it there"
+    assert "Software Developer" not in _titles(db), "and the old one does not come back"
+    a.last_name = "Changed"                                    # a later save of the person
+    db.commit()
+    assert "Software Developer" not in _titles(db)

@@ -6,7 +6,6 @@ import {
   Building2,
   CircleDollarSign,
   Users,
-  RefreshCw,
   ArrowRight,
   TrendingUp,
   Briefcase,
@@ -45,8 +44,19 @@ const DESIGNATION_TONES = {
   "Salary Range": "amber", "Salary Budget": "amber", "Employees in Designations": "teal", "Total Headcount": "teal",
 };
 
+/** BUG-41: where each card leads — the list behind its number (filtered where the card is a subset). */
+export const DESIGNATION_CARD_LINKS = {
+  "Total Designations": "/zoiko-hr/designations/list",
+  "Active Designations": "/zoiko-hr/designations/list?status=active",
+  "Departments Covered": "/zoiko-hr/designations/structure",
+  "Salary Range": "/zoiko-hr/designations/reports",
+  "Employees in Designations": "/zoiko-hr/designations/list?filled=1",
+};
+
 function StatCard({ title, value, icon: Icon, subtitle, tone }) {
-  return <KpiBox tone={tone || DESIGNATION_TONES[title] || "blue"} icon={Icon} label={title} value={value} hint={subtitle} />;
+  const to = DESIGNATION_CARD_LINKS[title];
+  return <KpiBox tone={tone || DESIGNATION_TONES[title] || "blue"} icon={Icon} label={title} value={value} hint={subtitle}
+    to={to} linkAs={to ? NavLink : undefined} />;
 }
 
 export default function DesignationsDashboard() {
@@ -213,15 +223,6 @@ export default function DesignationsDashboard() {
                   <p className="text-3xl font-extrabold">{levelsInUse}/10</p>
                   <p className="text-blue-100 text-xs mt-1 font-medium">levels in use</p>
                 </div>
-                <button
-                  type="button"
-                  onClick={load}
-                  disabled={loading}
-                  aria-label="Refresh dashboard"
-                  className="p-2.5 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-60 transition-colors"
-                >
-                  <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
-                </button>
               </div>
             </div>
           </div>

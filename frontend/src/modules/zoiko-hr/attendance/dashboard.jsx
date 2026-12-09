@@ -23,7 +23,7 @@ function StatCard({ title, value, icon: Icon, change, trend, tone }) {
 
 function SkeletonCard() {
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm animate-pulse">
+    <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm animate-pulse">
       <div className="flex items-start justify-between">
         <div className="space-y-3">
           <div className="h-3 w-20 bg-gray-200 rounded-full" />
@@ -136,7 +136,7 @@ export default function AttendanceDashboard() {
         )}
 
         {/* Filters and Actions */}
-        <div className="bg-white rounded-2xl border border-gray-100 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-sm">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-sm">
           <div className="flex flex-col sm:flex-row items-center gap-3 w-full lg:w-auto">
             <div className="relative w-full sm:w-auto">
               <Filter className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -165,10 +165,10 @@ export default function AttendanceDashboard() {
         </div>
 
         {/* Charts Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:gap-7">
           
           {/* Attendance Trend */}
-          <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm flex flex-col">
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col">
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-lg font-bold text-gray-900">Attendance Trend (7 days)</h2>
               <BarChart3 className="w-5 h-5 text-gray-400" />
@@ -189,8 +189,9 @@ export default function AttendanceDashboard() {
                     const total = d.present + d.absent;
                     const pct = (total / maxTrendValue) * 100;
                     return (
-                      <div key={d.label || i} className="flex-1 flex flex-col items-center gap-2 group">
-                        <div className="flex gap-0.5 w-full h-full items-end relative">
+                      <div key={d.label || i} className="flex-1 h-full min-w-0 flex flex-col items-center justify-end gap-2 group">
+                        {/* the bars take the chart's height (they were a % of no height: an empty chart) */}
+                        <div className="flex gap-0.5 w-full flex-1 min-h-0 items-end relative" data-testid="attendance-trend-bars">
                           {/* Tooltip */}
                           <div className="absolute -top-10 left-1/2 -translate-x-1/2 bg-gray-900 text-white text-xs font-bold px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-10 whitespace-nowrap shadow-lg">
                             P: {d.present} | A: {d.absent}
@@ -212,7 +213,7 @@ export default function AttendanceDashboard() {
           </div>
 
           {/* Department Attendance */}
-          <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm">
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-lg font-bold text-gray-900">Department Overview</h2>
               <Building2 className="w-5 h-5 text-gray-400" />
@@ -242,7 +243,7 @@ export default function AttendanceDashboard() {
           </div>
 
           {/* Shift Distribution */}
-          <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm">
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-lg font-bold text-gray-900">Shift Distribution</h2>
               <Clock className="w-5 h-5 text-gray-400" />

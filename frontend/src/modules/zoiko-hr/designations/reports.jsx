@@ -7,7 +7,6 @@ import {
   Building2,
   CircleDollarSign,
   Calendar,
-  RefreshCw,
   AlertCircle,
   FileSpreadsheet,
 } from "lucide-react";
@@ -29,8 +28,22 @@ const DESIGNATION_TONES = {
   "Salary Range": "amber", "Salary Budget": "amber", "Employees in Designations": "teal", "Total Headcount": "teal",
 };
 
+/** BUG-44: where each report card leads — the list or page behind its number. */
+export const REPORT_CARD_LINKS = {
+  "Total Designations": "/zoiko-hr/designations/list",
+  "Total Headcount": "/zoiko-hr/designations/list?filled=1",
+  "Salary Budget": "#budget-by-department",
+  "Departments": "/zoiko-hr/designations/structure",
+};
+
 function StatCard({ title, value, icon: Icon, subtitle, tone }) {
-  return <KpiBox tone={tone || DESIGNATION_TONES[title] || "blue"} icon={Icon} label={title} value={value} valueClassName="whitespace-nowrap" hint={subtitle} />;
+  const to = REPORT_CARD_LINKS[title];
+  if (to?.startsWith("#")) {                         // a section of this page: scroll to it
+    return <KpiBox tone={tone || DESIGNATION_TONES[title] || "blue"} icon={Icon} label={title} value={value} valueClassName="whitespace-nowrap" hint={subtitle}
+      onClick={() => document.getElementById(to.slice(1))?.scrollIntoView?.({ behavior: "smooth", block: "start" })} />;
+  }
+  return <KpiBox tone={tone || DESIGNATION_TONES[title] || "blue"} icon={Icon} label={title} value={value} valueClassName="whitespace-nowrap" hint={subtitle}
+    to={to} linkAs={to ? NavLink : undefined} />;
 }
 
 export default function DesignationReports() {
@@ -101,15 +114,6 @@ export default function DesignationReports() {
       onRefresh={() => load(true)}
       actions={
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => load(true)}
-            disabled={loading}
-            aria-label="Refresh report"
-            className="p-2.5 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white disabled:opacity-60 transition-colors"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
-          </button>
           <button
             type="button"
             onClick={exportCsv}
@@ -264,7 +268,7 @@ export default function DesignationReports() {
           </div>
 
           {/* Budget by Department Table */}
-          <div className="bg-white rounded-2xl border border-gray-200/90 p-5 shadow-xs">
+          <div id="budget-by-department" className="scroll-mt-24 bg-white rounded-2xl border border-gray-200/90 p-5 shadow-xs">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-base font-bold text-gray-900">Budget by Department</h2>
               <span className="text-xs font-semibold text-gray-400">

@@ -99,9 +99,10 @@ test("BUG-2: the start date cannot be before today; a date already saved may sta
   assert.match(screen.getByText(PAST_START_MESSAGE).textContent, /cannot be in the past/);
 });
 
-test("BUG-3: while the assistant launcher is shown, a table's last column keeps clear of it", () => {
+test("BUG-3: while the assistant launcher is shown, content keeps a clear column for it (tables' last column on phones)", () => {
   const css = readFileSync(new URL("../src/modules/shared-layers/assistant/assistant-tokens.css", import.meta.url), "utf8");
-  assert.match(css, /html\[data-assistant-dock="launcher"\] \.portal-main table tr > :is\(td, th\):last-child \{\s*padding-right: 4\.5rem;/);
+  assert.match(css, /@media \(min-width: 640px\) \{\s*html\[data-assistant-dock="launcher"\] \.portal-main \{\s*padding-right: 6rem;/);
+  assert.match(css, /@media \(max-width: 639\.98px\) \{\s*html\[data-assistant-dock="launcher"\] \.portal-main table tr > :is\(td, th\):last-child \{\s*padding-right: 4\.5rem;/);
 });
 
 test("BUG-4: “Requisition approved…” closes itself after a few seconds", async (t) => {

@@ -38,7 +38,7 @@ export default function ShiftsWorkPolicyPage() {
         ))}
       </div>
       <div role="tabpanel" id={`swp-panel-${tab}`} aria-labelledby={`swp-tab-${tab}`}>
-        {tab === "shifts" && <ShiftsTab onToast={showToast} />}
+        {tab === "shifts" && <ShiftsTab onToast={showToast} onAssign={() => setTab("assignments")} />}
         {tab === "assignments" && <ShiftAssignmentsTab onToast={showToast} />}
         {tab === "roster" && <RosterNoticesTab onToast={showToast} />}
         {tab === "policy" && <WorkPolicyTab onToast={showToast} />}

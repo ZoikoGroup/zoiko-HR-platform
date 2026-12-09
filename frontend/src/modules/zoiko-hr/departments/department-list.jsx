@@ -53,6 +53,18 @@ function SortIcon({ column, current, direction }) {
   );
 }
 
+/** BUG-31: one wording for a department's state and the button that changes it, used by the table, the cards and the
+ *  dialog. The state is a pill ("Active" / "Inactive"); the action is an outlined button that says what it does. */
+export const DEPT_STATE = {
+  active: { label: "Active", hint: "Active: shown in department pickers, the structure and reports." },
+  inactive: { label: "Inactive", hint: "Inactive: hidden from department pickers. Its people, history and budget are kept." },
+};
+export const deptAction = (isActive) => (isActive
+  ? { label: "Deactivate", hint: "Deactivate: hide this department from pickers. Nothing is deleted; you can activate it again.",
+      cls: "border-amber-200 text-amber-700 hover:bg-amber-50 hover:border-amber-300" }
+  : { label: "Activate", hint: "Activate: show this department in pickers, the structure and reports again.",
+      cls: "border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:border-emerald-300" });
+
 export default function DepartmentList() {
   const [records, setRecords] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -467,8 +479,8 @@ export default function DepartmentList() {
               className="px-3 py-2 text-sm bg-white border border-gray-200 rounded-xl text-gray-700 focus:outline-none focus:border-rose-500 shadow-xs"
             >
               <option value="all">All Status</option>
-              <option value="active">Active Only</option>
-              <option value="inactive">Inactive Only</option>
+              <option value="active">Active only</option>
+              <option value="inactive">Inactive only</option>
             </select>
 
             {/* Hierarchy Type Filter */}
@@ -762,6 +774,8 @@ export default function DepartmentList() {
                       {/* Status */}
                       <td className="px-4 py-4 text-center">
                         <span
+                          title={r.is_active ? DEPT_STATE.active.hint : DEPT_STATE.inactive.hint}
+                          data-testid="dept-status"
                           className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
                             r.is_active
                               ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
@@ -773,7 +787,8 @@ export default function DepartmentList() {
                               r.is_active ? "bg-emerald-500" : "bg-gray-400"
                             }`}
                           />
-                          {r.is_active ? "Active" : "Inactive"}
+                          {r.is_active ? DEPT_STATE.active.label : DEPT_STATE.inactive.label}
+                          <span className="sr-only">{` (${r.is_active ? DEPT_STATE.active.hint : DEPT_STATE.inactive.hint})`}</span>
                         </span>
                       </td>
 
@@ -791,25 +806,14 @@ export default function DepartmentList() {
                           <button
                             type="button"
                             disabled={statusBusyId === r.id}
-                            onClick={() =>
-                              setConfirmStatus({ dept: r, next: !r.is_active })
-                            }
-                            aria-label={`${
-                              r.is_active ? "Deactivate" : "Activate"
-                            } ${r.name}`}
-                            title={r.is_active ? "Deactivate" : "Activate"}
-                            className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg transition-colors disabled:opacity-50 ${
-                              r.is_active
-                                ? "text-gray-500 hover:text-amber-700 hover:bg-amber-50"
-                                : "text-emerald-700 hover:bg-emerald-50"
-                            }`}
+                            onClick={() => setConfirmStatus({ dept: r, next: !r.is_active })}
+                            aria-label={`${deptAction(r.is_active).label} ${r.name}`}
+                            title={deptAction(r.is_active).hint}
+                            data-testid="dept-status-action"
+                            className={`inline-flex w-[6.75rem] items-center justify-center gap-1 whitespace-nowrap rounded-lg border bg-white px-2.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${deptAction(r.is_active).cls}`}
                           >
-                            {statusBusyId === r.id ? (
-                              <Loader2 size={13} className="animate-spin" />
-                            ) : (
-                              <Power size={13} />
-                            )}
-                            <span className="hidden 2xl:inline">{r.is_active ? "Deactivate" : "Activate"}</span>
+                            {statusBusyId === r.id ? <Loader2 size={13} className="animate-spin" /> : <Power size={13} />}
+                            <span>{deptAction(r.is_active).label}</span>
                           </button>
                         </div>
                       </td>
@@ -860,7 +864,7 @@ export default function DepartmentList() {
                             r.is_active ? "bg-emerald-500" : "bg-gray-400"
                           }`}
                         />
-                        {r.is_active ? "Active" : "Inactive"}
+                        {r.is_active ? DEPT_STATE.active.label : DEPT_STATE.inactive.label}
                       </span>
                     </div>
 
@@ -955,9 +959,11 @@ export default function DepartmentList() {
                         onClick={() =>
                           setConfirmStatus({ dept: r, next: !r.is_active })
                         }
-                        className="px-2.5 py-1 text-xs font-semibold text-gray-500 hover:text-gray-900 rounded-lg hover:bg-gray-100 transition-colors"
+                        title={deptAction(r.is_active).hint}
+                        aria-label={`${deptAction(r.is_active).label} ${r.name}`}
+                        className={`inline-flex w-[6.75rem] items-center justify-center gap-1 rounded-lg border bg-white px-2.5 py-1 text-xs font-semibold transition-colors ${deptAction(r.is_active).cls}`}
                       >
-                        {r.is_active ? "Deactivate" : "Activate"}
+                        <Power size={12} />{deptAction(r.is_active).label}
                       </button>
                     </div>
                   </div>
@@ -1322,10 +1328,17 @@ export default function DepartmentList() {
               {confirmStatus.next ? "Activate" : "Deactivate"}{" "}
               {confirmStatus.dept.name}?
             </h3>
+            {!confirmStatus.next && Number(confirmStatus.dept.employee_count) > 0 && (
+              <p role="alert" data-testid="dept-has-staff" className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                {confirmStatus.dept.name} still has {Number(confirmStatus.dept.employee_count)} active
+                {Number(confirmStatus.dept.employee_count) === 1 ? " employee" : " employees"}. Move them to another department
+                (Employees › edit their department) before deactivating it.
+              </p>
+            )}
             <p className="text-sm text-gray-600 mt-2 leading-relaxed">
               {confirmStatus.next
-                ? "This unit will be restored to active status across employee records, org trees, and reporting lists."
-                : "This unit will be marked inactive and hidden from department selection pickers. All historical personnel and budget data are preserved."}
+                ? "Its status changes to Active: it shows again in department pickers, the structure and reports."
+                : "Its status changes to Inactive: it is hidden from department pickers. Nothing is deleted. Its people, history and budget are kept, and you can activate it again at any time."}
             </p>
             <div className="mt-5 flex items-center justify-end gap-2.5">
               <button
@@ -1339,8 +1352,8 @@ export default function DepartmentList() {
               <button
                 type="button"
                 onClick={applyStatusChange}
-                disabled={statusBusyId === confirmStatus.dept.id}
-                className={`px-4 py-2 rounded-xl text-xs font-semibold text-white transition-colors flex items-center gap-1.5 ${
+                disabled={statusBusyId === confirmStatus.dept.id || (!confirmStatus.next && Number(confirmStatus.dept.employee_count) > 0)}
+                className={`px-4 py-2 rounded-xl text-xs font-semibold text-white transition-colors flex items-center gap-1.5 disabled:cursor-not-allowed disabled:opacity-50 ${
                   confirmStatus.next
                     ? "bg-emerald-600 hover:bg-emerald-700 shadow-sm shadow-emerald-900/20"
                     : "bg-amber-600 hover:bg-amber-700 shadow-sm shadow-amber-900/20"

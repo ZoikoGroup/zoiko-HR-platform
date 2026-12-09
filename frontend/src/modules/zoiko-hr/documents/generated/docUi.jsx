@@ -355,11 +355,18 @@ export function EmployeePicker({ value = {}, onChange, idPrefix = "emp-picker", 
   }, [search]);
 
   const selectedIds = Object.keys(value).map(Number);
+  // BUG-38: once someone is picked the search box empties (the pick shows as a chip below), ready for the next search
+  const clearSearch = () => {
+    setSearch("");
+    document.getElementById(`${idPrefix}-search`)?.focus({ preventScroll: true });
+  };
   const toggle = (e) => {
     const next = { ...value };
-    if (next[e.id] !== undefined) delete next[e.id];
+    const adding = next[e.id] === undefined;
+    if (!adding) delete next[e.id];
     else if (selectedIds.length < max) next[e.id] = employeeName(e);
     onChange(next);
+    if (adding && search) clearSearch();
   };
   const remove = (id) => {
     const next = { ...value };
@@ -373,6 +380,7 @@ export function EmployeePicker({ value = {}, onChange, idPrefix = "emp-picker", 
       next[e.id] = employeeName(e);
     }
     onChange(next);
+    if (search) clearSearch();
   };
 
   return (

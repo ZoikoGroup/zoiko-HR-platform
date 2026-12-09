@@ -57,11 +57,13 @@ export function useDepartmentData({ autoPoll = true, pollIntervalMs = 45000 } = 
       const list = Array.isArray(raw) ? raw : (Array.isArray(raw?.items) ? raw.items : []);
       setDepartments(list);
       setLastUpdated(new Date());
+      return true;
     } catch (err) {
       console.error("Department sync failed:", err);
       if (!isBackground) {
         setError(err?.message || "Failed to sync department data");
       }
+      return false;
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -105,9 +107,10 @@ export function useDepartmentData({ autoPoll = true, pollIntervalMs = 45000 } = 
     setDepartments,
     loading,
     refreshing,
+    isRefreshing: refreshing,              // BUG-40: the pages read this name
     error,
     lastUpdated,
-    refresh: () => fetchDepts(false),
+    refresh: () => fetchDepts(false),      // resolves true when the data was reloaded, false when it could not be
   };
 }
 
@@ -134,10 +137,33 @@ export default function DepartmentLayout({
   actions,
   badge,
   refreshing,
+  isRefreshing,
   lastUpdated,
   onRefresh,
   children,
 }) {
+  // BUG-40: Sync shows that it is working and how it went ("Synced" / "Sync failed"), whichever name a page passes
+  const [syncing, setSyncing] = useState(false);
+  const [syncResult, setSyncResult] = useState(null);       // "ok" | "failed"
+  const busy = syncing || Boolean(refreshing ?? isRefreshing);
+  useEffect(() => {
+    if (!syncResult) return undefined;
+    const t = setTimeout(() => setSyncResult(null), syncResult === "ok" ? 2500 : 6000);
+    return () => clearTimeout(t);
+  }, [syncResult]);
+  const sync = async () => {
+    if (busy || !onRefresh) return;
+    setSyncing(true);
+    setSyncResult(null);
+    try {
+      const ok = await onRefresh();
+      setSyncResult(ok === false ? "failed" : "ok");
+    } catch {
+      setSyncResult("failed");
+    } finally {
+      setSyncing(false);
+    }
+  };
   const rawPathname = typeof window !== "undefined" ? window.location.pathname : "/zoiko-hr/departments";
   const pathname = rawPathname.replace(/\/+$/, "") || "/zoiko-hr/departments";
 
@@ -179,13 +205,18 @@ export default function DepartmentLayout({
               {onRefresh && (
                 <button
                   type="button"
-                  onClick={onRefresh}
-                  disabled={refreshing}
-                  title="Refresh department data"
-                  className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-white/20 transition-all ring-1 ring-white/10 disabled:opacity-60"
+                  onClick={sync}
+                  disabled={busy}
+                  aria-busy={busy}
+                  title="Reload the department figures from the server"
+                  data-testid="dept-sync"
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition-all ring-1 disabled:cursor-wait ${
+                    syncResult === "failed" ? "bg-rose-500/20 text-rose-100 ring-rose-300/40"
+                      : syncResult === "ok" ? "bg-emerald-500/20 text-emerald-100 ring-emerald-300/40"
+                      : "bg-white/10 text-slate-200 ring-white/10 hover:bg-white/20"}`}
                 >
-                  <RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin text-blue-300" : ""}`} />
-                  <span>{refreshing ? "Syncing…" : "Sync"}</span>
+                  <RefreshCw className={`h-3 w-3 ${busy ? "animate-spin text-blue-300" : ""}`} />
+                  <span aria-live="polite">{busy ? "Syncing…" : syncResult === "ok" ? "Synced" : syncResult === "failed" ? "Sync failed: try again" : "Sync"}</span>
                 </button>
               )}
             </div>

@@ -6460,9 +6460,28 @@ def assign_designation(db: Session, designation_id: int, employee_ids: list, org
             "employees": [{"id": p.id, "name": employee_service._full_name(p)} for p, _ in changed]}
 
 
-def delete_designation(db: Session, designation_id: int, organization_id: int) -> None:
+def delete_designation(db: Session, designation_id: int, organization_id: int, move_to: Optional[int] = None) -> int:
+    """Delete a designation. One that people hold can only go when `move_to` names another designation of the
+    organisation: its holders move there first (their job title follows, so the job-title sync does not bring the old one
+    back), all in one save (BUG-25). Returns how many people moved."""
     obj = get_designation_by_id(db, designation_id, organization_id)
     holders = db.query(Employee).filter(Employee.designation_id == obj.id).count()
+    if holders and move_to is not None:
+        if int(move_to) == obj.id:
+            raise BadRequestException("Choose a different designation to move its people to.")
+        target = get_designation_by_id(db, int(move_to), organization_id)
+        if getattr(target, "is_active", True) is False or str(getattr(target, "status", "") or "").lower() in ("inactive", "archived"):
+            raise BadRequestException(f"'{target.title}' is inactive. Choose an active designation.")
+        from app.modules.hr.designation_sync import clean_title
+        moved = 0
+        for emp in db.query(Employee).filter(Employee.designation_id == obj.id).all():
+            emp.designation_id = target.id
+            emp.job_title = clean_title(target.title)
+            moved += 1
+        db.flush()
+        db.delete(obj)
+        db.commit()
+        return moved
     if holders:
         # the list counts active people only, so say how many former / inactive people still hold it
         active = db.query(Employee).filter(Employee.designation_id == obj.id, Employee.status == EmployeeStatus.ACTIVE).count()
@@ -6474,6 +6493,7 @@ def delete_designation(db: Session, designation_id: int, organization_id: int) -
         )
     db.delete(obj)
     db.commit()
+    return 0
 
 # ════════════════════════════════════════════════════════════════════════════════
 # HR DOCUMENT SERVICE

@@ -20,7 +20,7 @@ function KpiCard({ title, value, icon: Icon, change, trend, suffix, tone }) {
 
 function SkeletonKpi() {
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm animate-pulse">
+    <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm animate-pulse">
       <div className="flex items-start justify-between">
         <div className="space-y-3 w-1/2">
           <div className="h-3 bg-gray-200 rounded-full w-24"></div>
@@ -34,6 +34,25 @@ function SkeletonKpi() {
       </div>
     </div>
   );
+}
+
+/** The periods the analytics can show (BUG-37): the last 30 days (the server's default, value "") and the last 24 months. */
+export function periodOptions(now = new Date()) {
+  const out = [{ value: "", label: "Last 30 days" }];
+  for (let k = 0; k < 24; k += 1) {
+    const d = new Date(now.getFullYear(), now.getMonth() - k, 1);
+    out.push({ value: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`,
+      label: d.toLocaleDateString("en-GB", { month: "long", year: "numeric" }) + (k === 0 ? " (this month)" : "") });
+  }
+  return out;
+}
+/** "9 Nov – 9 Dec 2026": the dates the figures cover. */
+export function periodRangeText(from, to) {
+  const f = new Date(`${String(from).slice(0, 10)}T00:00:00`);
+  const t = new Date(`${String(to).slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(f.getTime()) || Number.isNaN(t.getTime())) return "";
+  const day = (d, year) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}) });
+  return `${day(f, f.getFullYear() !== t.getFullYear())} – ${day(t, true)}`;
 }
 
 export default function AttendanceAnalytics() {
@@ -103,10 +122,13 @@ export default function AttendanceAnalytics() {
     [deptAnalysis],
   );
 
-  const overtimeAnalytics = useMemo(
-    () => (overtimeData?.monthly_breakdown || []).map((d) => ({ month: d.label || d.month, hours: d.hours, employees: d.employees })),
-    [overtimeData],
-  );
+  // BUG-36: a single month is shown day by day (the server sends daily_breakdown for short periods)
+  const overtimeAnalytics = useMemo(() => {
+    const months = overtimeData?.monthly_breakdown || [];
+    const days = overtimeData?.daily_breakdown || [];
+    if (months.length <= 1 && days.length) return days.map((d) => ({ month: d.label || d.date, hours: d.hours, daily: true }));
+    return months.map((d) => ({ month: d.label || d.month, hours: d.hours, employees: d.employees }));
+  }, [overtimeData]);
 
   const shiftEfficiency = useMemo(
     () => (shiftEff?.shift_efficiency || []).map((s) => ({ shift: s.shift, totalEmployees: s.total_assigned, present: s.total_present, efficiency: s.efficiency })),
@@ -135,7 +157,7 @@ export default function AttendanceAnalytics() {
       <SubNav />
       
       <div className="space-y-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-gray-100 shadow-sm">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 bg-gray-50 rounded-xl flex items-center justify-center border border-gray-100">
               <LayoutDashboard className="w-6 h-6 text-gray-700" />
@@ -148,8 +170,15 @@ export default function AttendanceAnalytics() {
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative">
               <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-              <input type="month" value={dateRange} onChange={(e) => setDateRange(e.target.value)}
-                className="pl-9 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-bold focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-colors cursor-pointer" />
+              {/* BUG-37: a named period instead of a blank month box ("--------, ----") */}
+              <label htmlFor="analytics-period" className="sr-only">Period</label>
+              <select id="analytics-period" value={dateRange} onChange={(e) => setDateRange(e.target.value)} data-testid="analytics-period"
+                className="appearance-none pl-9 pr-8 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-bold text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-colors cursor-pointer">
+                {periodOptions().map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+              {kpis?.date_from && kpis?.date_to && (
+                <span className="mt-1 block text-[11px] font-medium text-gray-500" data-testid="analytics-period-range">{periodRangeText(kpis.date_from, kpis.date_to)}</span>
+              )}
             </div>
             <button type="button" onClick={() => handleExport("csv")}
               className="flex justify-center items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 hover:bg-gray-50 text-gray-800 rounded-xl text-sm font-bold shadow-sm transition-colors">
@@ -176,7 +205,7 @@ export default function AttendanceAnalytics() {
 
         {/* Charts Row 1 */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm flex flex-col">
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col">
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-lg font-bold text-gray-900">Attendance Volume Trend</h2>
               <BarChart3 className="w-5 h-5 text-gray-400" />
@@ -195,8 +224,8 @@ export default function AttendanceAnalytics() {
                     const total = d.present + d.absent;
                     const pct = maxTrend > 0 ? (total / maxTrend) * 100 : 0;
                     return (
-                      <div key={d.label} className="flex-1 flex flex-col items-center gap-2 group">
-                        <div className="flex gap-0.5 w-full h-full items-end relative">
+                      <div key={d.label} className="flex-1 h-full min-w-0 flex flex-col items-center justify-end gap-2 group">
+                        <div className="flex gap-0.5 w-full flex-1 min-h-0 items-end relative" data-testid="trend-bars">
                           <div className="absolute -top-10 left-1/2 -translate-x-1/2 bg-gray-900 text-white text-xs font-bold px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-10 whitespace-nowrap">
                             P: {d.present} | A: {d.absent}
                           </div>
@@ -216,7 +245,7 @@ export default function AttendanceAnalytics() {
             )}
           </div>
 
-          <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm">
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
             <div className="flex items-center justify-between mb-8">
               <h2 className="text-lg font-bold text-gray-900">Shift Efficiency Comparison</h2>
               <Clock className="w-5 h-5 text-gray-400" />
@@ -253,7 +282,7 @@ export default function AttendanceAnalytics() {
 
         {/* Charts Row 2 */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm">
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-lg font-bold text-gray-900">Department Overview</h2>
               <Building2 className="w-5 h-5 text-gray-400" />
@@ -291,7 +320,7 @@ export default function AttendanceAnalytics() {
             )}
           </div>
 
-          <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm flex flex-col">
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col">
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-lg font-bold text-gray-900">Overtime Trajectory</h2>
               <Sun className="w-5 h-5 text-gray-400" />
@@ -304,16 +333,19 @@ export default function AttendanceAnalytics() {
                 <span className="text-sm font-bold">No overtime recorded in this period</span>
               </div>
             ) : (
-              <div className="flex items-end gap-2 h-56 mt-auto">
-                {overtimeAnalytics.map((d) => {
+              <div className={`flex items-end h-56 mt-auto ${overtimeAnalytics.length > 12 ? "gap-0.5" : "gap-2"}`}>
+                {overtimeAnalytics.map((d, i) => {
                   const pct = maxOvertime > 0 ? (d.hours / maxOvertime) * 100 : 0;
+                  // daily bars: a label every 5th day (and the last) so 30 labels do not collide
+                  const showLabel = !d.daily || i % 5 === 0 || i === overtimeAnalytics.length - 1;
                   return (
-                    <div key={d.month} className="flex-1 flex flex-col items-center gap-2 group">
+                    <div key={d.month} className="flex-1 h-full min-w-0 flex flex-col items-center justify-end gap-2 group" title={`${d.month}: ${d.hours} h overtime`}>
                       <span className="text-[10px] font-extrabold text-amber-600 opacity-0 group-hover:opacity-100 transition-opacity">{d.hours}h</span>
-                      <div className="w-full bg-amber-100 rounded-t-lg relative overflow-hidden" style={{ height: `${Math.max(pct, 2)}%` }}>
-                        <div className="absolute bottom-0 w-full bg-gradient-to-t from-amber-500 to-amber-400 rounded-t-lg transition-all duration-500" style={{ height: '100%' }} />
+                      <div className="w-full flex-1 min-h-0 flex items-end" data-testid="overtime-bar">
+                        <div className={`w-full rounded-t-md bg-gradient-to-t from-amber-500 to-amber-400 transition-all duration-500 ${d.hours > 0 ? "" : "opacity-30"}`}
+                          style={{ height: d.hours > 0 ? `${Math.max(pct, 4)}%` : "2px" }} />
                       </div>
-                      <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">{d.month}</span>
+                      <span className={`text-[10px] font-bold text-gray-400 uppercase tracking-wide whitespace-nowrap ${showLabel ? "" : "invisible"}`}>{d.month}</span>
                     </div>
                   );
                 })}
@@ -323,7 +355,7 @@ export default function AttendanceAnalytics() {
         </div>
 
         {/* Detailed Table */}
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="p-5 border-b border-gray-100 bg-gray-50/50">
             <h2 className="text-lg font-bold text-gray-900">Detailed Department Summary</h2>
           </div>

@@ -68,7 +68,7 @@ test("headline figures come from the server; unknown ones are a dash; changes on
 
 test("picking a month sends that month's date range to every analytics call", async (t) => {
   const calls = await load(t);
-  fireEvent.change(document.querySelector('input[type="month"]'), { target: { value: "2026-03" } });
+  fireEvent.change(document.getElementById("analytics-period"), { target: { value: "2026-03" } });
   await settle();
   for (const name of ["kpis", "trends", "dept", "overtime", "shift"]) {
     assert.deepEqual(calls[name].at(-1), { date_from: "2026-03-01", date_to: "2026-03-31" }, name);
@@ -78,4 +78,27 @@ test("picking a month sends that month's date range to every analytics call", as
 test("no random or estimated figures remain in the page", () => {
   const src = fs.readFileSync("src/modules/zoiko-hr/attendance/analytics.jsx", "utf8");
   assert.doesNotMatch(src, /Math\.random|change: (8|2|-1|0\.5)\b|value: "7\.8"|late \* 2|vs last month/);
+});
+
+test("BUG-37: the period is a named choice, never a blank month box; the dates shown are spelled out", async (t) => {
+  await load(t, { kpis: { ...base.kpis, date_from: "2026-11-10", date_to: "2026-12-09" } });
+  const select = document.getElementById("analytics-period");
+  assert.equal(select.tagName, "SELECT");
+  assert.equal(select.selectedOptions[0].textContent, "Last 30 days");
+  assert.equal(document.querySelector('input[type="month"]'), null);
+  assert.equal(screen.getByTestId("analytics-period-range").textContent, "10 Nov – 9 Dec 2026");
+  const { periodOptions } = await import("../src/modules/zoiko-hr/attendance/analytics.jsx");
+  const opts = periodOptions(new Date(2026, 11, 9));
+  assert.deepEqual(opts.slice(0, 3).map((o) => o.label), ["Last 30 days", "December 2026 (this month)", "November 2026"]);
+  assert.equal(opts.length, 25);
+});
+
+test("BUG-36: a single month's overtime is drawn day by day, with bars that have a height", async (t) => {
+  const days = Array.from({ length: 31 }, (_, i) => ({ date: `2026-03-${String(i + 1).padStart(2, "0")}`, label: `${i + 1} Mar`, hours: i === 3 ? 0.33 : 0 }));
+  await load(t, { overtime: { monthly_breakdown: [{ month: "2026-03", label: "Mar 2026", hours: 0.33, employees: 1 }], daily_breakdown: days } });
+  const bars = document.querySelectorAll('[data-testid="overtime-bar"]');
+  assert.equal(bars.length, 31);
+  assert.equal(bars[3].firstElementChild.style.height, "100%");
+  assert.match(bars[3].parentElement.className, /h-full/, "the column has a height for the % to work");
+  assert.match(document.querySelector('[data-testid="trend-bars"]').className, /flex-1 min-h-0/);
 });

@@ -365,6 +365,13 @@ function FileMapping({ session, file, options }) {
               </button>
             )}
           </div>
+          {/* BUG-33: say whether the edits kept the uploaded file's design */}
+          {preview?.edited && !editing && (preview?.warnings || []).length > 0 && (
+            <p role="status" data-testid="edit-design-note"
+              className={`rounded-xl px-3 py-2 text-xs ${preview.design_kept === false ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>
+              {preview.warnings[0]}
+            </p>
+          )}
           {editing && (
             <div className="space-y-2 rounded-xl bg-gray-50 p-3">
               <p className="text-xs text-gray-600">

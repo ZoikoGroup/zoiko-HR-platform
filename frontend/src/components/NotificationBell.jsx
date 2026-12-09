@@ -74,7 +74,11 @@ export default function NotificationBell() {
     if (!ready) return;
     const before = lastCount.current;
     lastCount.current = count;
-    if (before !== null && count > before) qc.invalidateQueries({ queryKey: LATEST_KEY, refetchType: "all" });
+    if (before !== null && count > before) {
+      qc.invalidateQueries({ queryKey: LATEST_KEY, refetchType: "all" });
+      // BUG-34: a new notice may be a shift assigned or changed — the person's own attendance (today's shift) reloads too
+      qc.invalidateQueries({ queryKey: ["attendance", "me"] });
+    }
   }, [count, ready, qc]);
   // ...and opening re-checks a cached list whose count no longer matches the badge
   useEffect(() => {

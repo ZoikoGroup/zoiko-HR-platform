@@ -100,3 +100,18 @@ test("BUG-30: the admin drawer shows net worked time, break ranges and readable 
   assert.match(table, />Worked \(net\)</);
   assert.match(table, />Breaks</);
 });
+
+test("BUG-28 (review): the trend's bars take the chart's height, so they are bars, not 4px slivers", () => {
+  const src = fs.readFileSync("src/modules/zoiko-hr/leave/reports.jsx", "utf8");
+  assert.match(src, /className="flex-1 h-full min-w-0 flex flex-col items-center justify-end gap-1"/);
+  assert.match(src, /className="w-full flex flex-1 min-h-0 flex-col items-center justify-end" data-testid="trend-stack"/);
+});
+
+test("BUG-45: the leave report cards open the requests behind them; the list reads ?status=", () => {
+  const src = fs.readFileSync("src/modules/zoiko-hr/leave/reports.jsx", "utf8");
+  assert.match(src, /"Rejected": "\/zoiko-hr\/leave\/requests\?status=rejected"/);
+  assert.match(src, /"Approval Rate": "\/zoiko-hr\/leave\/requests\?status=approved"/);
+  assert.match(src, /const Box = to \? NavLink : "div";/);
+  const list = fs.readFileSync("src/modules/zoiko-hr/leave/leave-requests.jsx", "utf8");
+  assert.match(list, /new URLSearchParams\(window\.location\.search\)\.get\("status"\)/);
+});

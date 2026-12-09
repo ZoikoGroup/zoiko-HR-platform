@@ -3080,9 +3080,11 @@ def assign_designation_endpoint(designation_id: int, data: DesignationAssign = B
     tags=["📋 Designations"],
     dependencies=[Depends(get_current_admin)],
 )
-def delete_designation_endpoint(designation_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
-    service.delete_designation(db, designation_id, organization_id=current_user.organization_id)
-    return {"message": f"Designation {designation_id} deleted successfully."}
+def delete_designation_endpoint(designation_id: int, move_to: Optional[int] = Query(None, description="Move its people to this designation first"),
+                                db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
+    moved = service.delete_designation(db, designation_id, organization_id=current_user.organization_id, move_to=move_to)
+    return {"message": f"Designation {designation_id} deleted successfully."
+                       + (f" {moved} {'person was' if moved == 1 else 'people were'} moved." if moved else "")}
 # ════════════════════════════════════════════════════════════════════════════════
 # HR DOCUMENT ENDPOINTS
 # GET    /hr/documents                    → list all (with filters)

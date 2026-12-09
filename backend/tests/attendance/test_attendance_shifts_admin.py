@@ -133,3 +133,27 @@ def test_a_roster_change_notifies_the_person(api, monkeypatch):
                                                   "dates": ["2027-01-10"], "reason": "Cover the night desk"})
     assert r.status_code in (200, 201), r.text
     assert "Your shift is changing" in _notified(api, "emp")
+
+
+def test_bug34_people_on_a_shift_hear_about_its_change_and_see_it(api):
+    """BUG-34: the list says who is on each shift; changing a shift's timing tells them; the latest assignment wins."""
+    from datetime import timedelta
+    from app.modules.hr.attendance import policy as P
+    s = _shift(api, "Van shift", "09:00", "17:00")
+    idle = _shift(api, "Nobody's")
+    api.as_("hr")
+    assert api.post("/hr/attendance/shift-assignments", json={"shift_id": s.id, "effective_from": date.today().isoformat(),
+                                                             "employee_ids": [api.people["emp"].id]}).status_code == 201
+    listed = {x["name"]: x["people_count"] for x in api.get("/hr/attendance/shifts").json()}
+    assert listed["Van shift"] == 1 and listed["Nobody's"] == 0
+    before = len(_notified(api, "emp"))
+    assert api.put(f"/hr/attendance/shifts/{s.id}", json={"start_time": "17:00", "end_time": "19:00"}).status_code == 200
+    assert "Your shift was updated" in _notified(api, "emp")[before:]
+    api.put(f"/hr/attendance/shifts/{s.id}", json={"description": "Due to heavy work load."})
+    assert _notified(api, "emp").count("Your shift was updated") == 1, "a new description alone is not news"
+    # two assignments from the same day: the later one is the shift
+    api.db.add(EmployeeShift(organization_id=1, employee_id=api.people["emp2"].id, shift_id=idle.id, effective_from=date.today()))
+    api.db.add(EmployeeShift(organization_id=1, employee_id=api.people["emp2"].id, shift_id=s.id, effective_from=date.today()))
+    api.db.commit()
+    pol = P.get_policy(api.db, 1)
+    assert P.shift_for(api.db, 1, api.people["emp2"].id, date.today(), pol).name == "Van shift"
