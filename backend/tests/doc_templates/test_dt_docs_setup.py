@@ -655,6 +655,17 @@ def test_map_documents_fills_every_detail_automatically_previews_and_edits_each_
     v = world.db.query(TemplateVariant).filter_by(canonical_id="PKG-HR-HIR-011", owner_organization_id=1).one()
     text = json.dumps(v.content)
     assert "OUR OWN EDITED LINE for {{worker.full_name}}." in text
+    # BUG-33: the edit was written into the uploaded Word file, which stays the document's design
+    world.db.expire_all()
+    mapping = world.db.get(DocsSetupFile, fid).mapping
+    assert mapping.get("design_kept") is True and mapping.get("edited_docx_key")
+    assert "design (alignment, fonts, tables) is kept" in " ".join(r.json()["preview"]["warnings"])
+    master = (v.options or {}).get("docx_master") or {}
+    assert master.get("key") == mapping["edited_docx_key"] or master.get("key"), "the template keeps the (edited) Word design"
+    import docx as _docx, io as _io
+    from app.modules.doc_templates import storage as _st
+    kept = _docx.Document(_io.BytesIO(_st.get_store().get(master["key"])))
+    assert any("OUR OWN EDITED LINE" in p.text for p in kept.paragraphs), "the edit is in the Word file itself"
 
 
 def test_resetting_edits_uses_the_uploaded_wording_again(world, no_ai):

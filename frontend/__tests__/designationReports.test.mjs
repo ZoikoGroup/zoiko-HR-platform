@@ -43,7 +43,7 @@ async function open(t, impl = async () => REPORT) {
 
 test("the stat cards come from the report", async (t) => {
   await open(t);
-  const card = (title) => screen.getByText(title).closest("[data-kpi]");
+  const card = (title) => screen.getByText(title).closest("[data-kpi], a, button");
   assert.ok(within(card("Total Designations")).getByText("3") && within(card("Total Designations")).getByText("2 active · 1 inactive"));
   assert.ok(within(card("Total Headcount")).getByText("5") && within(card("Total Headcount")).getByText("1 designation with no employees"));
   assert.ok(within(card("Salary Budget")).getByText("$340K - $520K"));
@@ -52,7 +52,7 @@ test("the stat cards come from the report", async (t) => {
 
 test("Budget by Department lists departments with designations AND employees (it used to show 0)", async (t) => {
   await open(t);
-  const table = screen.getByText("Budget by Department").closest("div.bg-white");
+  const table = screen.getByText("Budget by Department").closest("#budget-by-department");
   const eng = within(table).getByText("Engineering").closest("tr");
   assert.deepEqual([...eng.querySelectorAll("td")].map((c) => c.textContent.replace(/\s+/g, " ").trim()), ["Engineering", "2", "5", "$340K - $520K"]);
   const people = within(table).getByText("People").closest("tr");
@@ -87,7 +87,7 @@ test("a failed load shows the error and Retry reloads", async (t) => {
 
 test("Refresh asks the server for a fresh report", async (t) => {
   await open(t);
-  fireEvent.click(screen.getByRole("button", { name: "Refresh report" }));
+  fireEvent.click(screen.getByTestId("desig-sync"));
   await settle();
   assert.equal(calls.length, 2);
   assert.ok(calls[1]?._);
@@ -116,4 +116,10 @@ test("Export CSV writes the real designations (title, not an undefined name) and
 test("no demo numbers are left in the page source", () => {
   const src = fs.readFileSync("src/modules/zoiko-hr/designations/reports.jsx", "utf8");
   assert.doesNotMatch(src, /startEmployees|month: "Jan"|Q1 2025|count: 294|new_designations/);
+});
+
+test("BUG-44: the report cards open what is behind them", async () => {
+  const { REPORT_CARD_LINKS } = await import("../src/modules/zoiko-hr/designations/reports.jsx");
+  assert.deepEqual(REPORT_CARD_LINKS, { "Total Designations": "/zoiko-hr/designations/list", "Total Headcount": "/zoiko-hr/designations/list?filled=1",
+    "Salary Budget": "#budget-by-department", "Departments": "/zoiko-hr/designations/structure" });
 });

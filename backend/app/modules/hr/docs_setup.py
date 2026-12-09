@@ -654,6 +654,7 @@ class _Collector:
         # template text with its blanks still in it ("[Number] days", "[System]", "____") is not a value
         if isinstance(value, str) and _BLANK.search(value):
             return
+        key = profile_key(target, key)            # BUG-32: "UI Developer.title" -> "ui-developer.title"
         self.items.append({"target": target, "target_key": key, "value": value, "label": label, "confidence": confidence,
                            "origin": origin, "source": {"file_id": chunk["file_id"], "chunk_id": chunk["id"], "page": chunk["page"],
                                                         "paragraph": chunk["paragraph"], "quote": quote}})
@@ -834,6 +835,24 @@ _SYSTEM_CATEGORY_WORDS = ("id proof", "education", "experience letter", "bank")
 
 def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", (text or "").lower()).strip("_")[:40]
+
+
+def profile_slug(raw: str, fallback: str = "role") -> str:
+    """A valid engagement / role profile id from whatever the analysis or a document gave (BUG-32): lower-case letters,
+    digits and hyphens, 2-60 characters ("UI Developer", "ui_developer" and "<role-slug>" all become usable ids)."""
+    text = re.sub(r"<[^>]*>", " ", str(raw or "")).lower()
+    slug = re.sub(r"[^a-z0-9]+", "-", text).strip("-")[:60].strip("-")
+    if len(slug) < 2:
+        slug = re.sub(r"[^a-z0-9]+", "-", str(fallback or "role").lower()).strip("-")[:60] or "role"
+    return slug if len(slug) >= 2 else f"{slug}-1"
+
+
+def profile_key(target: str, key: str) -> str:
+    """`slug.field` of a profile setting with its slug made valid; other keys unchanged."""
+    if target not in ("engagement_profile", "role_profile") or "." not in str(key or ""):
+        return key
+    slug, field = str(key).split(".", 1)
+    return f"{profile_slug(slug, 'employee' if target == 'engagement_profile' else 'role')}.{field}"
 
 
 def _known_form_label(label: str) -> bool:
@@ -1107,12 +1126,12 @@ def _current_value(db, organization_id: int, target: str, key: str, cache: dict)
                 if prof.get("employer_notice_value") is not None else None
         return prof.get(key)
     if target == "engagement_profile":
-        slug, field = key.split(".", 1)
+        slug, field = profile_key(target, key).split(".", 1)
         if ("eng", slug) not in cache:
             cache[("eng", slug)] = PR.engagement_for(db, organization_id, slug)
         return (cache[("eng", slug)] or {}).get(field)
     if target == "role_profile":
-        slug, field = key.split(".", 1)
+        slug, field = profile_key(target, key).split(".", 1)
         if "roles" not in cache:
             cache["roles"] = PR.role_profiles(db, organization_id)
         role = next((r for r in cache["roles"] if r.get("slug") == slug), None)
@@ -1773,6 +1792,7 @@ def set_mapping(db, actor, s: DocsSetupSession, file_id: int, data: dict) -> dic
                 m["edited_blocks"] = clean_edited_blocks(data["blocks"])
         elif previous.get("edited_blocks"):
             m["edited_blocks"] = previous["edited_blocks"]
+        _write_edits_into_file(db, f, m)
     f.mapping = m
     db.commit()
     return {"file": ser_file(f), "preview": mapping_preview(db, s, f)}
@@ -2029,6 +2049,53 @@ def clean_edited_blocks(raw) -> list:
     return out
 
 
+def _shown_blocks(db, f: DocsSetupFile, m: dict) -> list:
+    """The document's own wording as Edit document first shows it (before any edit), for mapping `m`."""
+    blocks, _w = _file_blocks(db, f)
+    blocks = strip_template_instructions(blocks)
+    blocks = _apply_placeholders(blocks, m.get("placeholders") or [])
+    blocks = _party_line_blanks(blocks, signed=_signed(m))
+    blocks = _unknown_placeholders_cleared(blocks, _org_tokens(db, f.organization_id))
+    blocks = _blanks_as_lines(blocks)
+    for b in blocks:
+        b.pop("locked", None)
+    return blocks
+
+
+def _is_docx(f: DocsSetupFile) -> bool:
+    return (f.media_type or "").endswith("wordprocessingml.document")
+
+
+def _write_edits_into_file(db, f: DocsSetupFile, m: dict) -> None:
+    """BUG-33: the admin's wording edits are written into the uploaded Word file itself, so the document keeps its design
+    (alignment, fonts, tables) and only the edited text changes. `m["edited_docx_key"]` is that file; when an edit cannot
+    be placed in it (a table row added or removed), `m["design_kept"]` is False and the standard layout is used."""
+    m.pop("edited_docx_key", None)
+    m.pop("design_kept", None)
+    if not m.get("edited_blocks") or not _is_docx(f):
+        return
+    from app.modules.hr import onboarding_docx_master as DM
+    try:
+        data = storage.get_store().get(f.storage_key)
+        edited = DM.apply_block_edits(data, _shown_blocks(db, f, m), m["edited_blocks"], m.get("placeholders") or [])
+    except Exception:
+        logger.exception("docs setup file %s: the edits could not be written into the Word file", f.id)
+        edited = None
+    if edited:
+        m["edited_docx_key"] = storage.get_store().put(f.organization_id, f"docs-setup-{f.id}-edited-{hashlib.sha256(edited).hexdigest()[:12]}.docx",
+                                                       edited, encrypt=True)     # same protection as the upload
+        m["design_kept"] = True
+    else:
+        m["design_kept"] = False
+
+
+def _design_bytes(f: DocsSetupFile, m: dict) -> Optional[bytes]:
+    """The file whose design the document keeps: the uploaded one, or it with the admin's edits written in (BUG-33)."""
+    if m.get("edited_blocks"):
+        return storage.get_store().get(m["edited_docx_key"]) if m.get("edited_docx_key") else None
+    return storage.get_store().get(f.storage_key)
+
+
 def editable_blocks(db, f: DocsSetupFile) -> list:
     """The document's own wording as it will be used (placeholders in, blanks as lines), without the locked Zoiko blocks."""
     m = f.mapping or {}
@@ -2083,7 +2150,11 @@ def build_template_content(db, f: DocsSetupFile) -> tuple[list, list]:
     from app.modules.hr import docx_import
     m = f.mapping or {}
     if m.get("edited_blocks"):
-        blocks, warnings = editable_blocks(db, f), ["You edited this document's wording here; your edited version is used."]
+        blocks = editable_blocks(db, f)
+        warnings = (["Your edits were written into your Word file: its design (alignment, fonts, tables) is kept and only "
+                     "the text you changed is different."] if m.get("design_kept") else
+                    ["You edited this document's wording here; your edited version is used. One of the changes (for example "
+                     "a table row added or removed) could not be placed in your Word file, so the standard layout is used."])
     else:
         blocks, warnings = _file_blocks(db, f)
         blocks = strip_template_instructions(blocks)
@@ -2127,6 +2198,7 @@ def mapping_preview(db, s: DocsSetupSession, f: DocsSetupFile) -> dict:
         out["warnings"] = warnings
         out["blocks"] = editable_blocks(db, f)
         out["edited"] = bool(m.get("edited_blocks"))
+        out["design_kept"] = m.get("design_kept") if m.get("edited_blocks") else None
         out["fields"] = sorted({ph["key"] for ph in m.get("placeholders") or [] if ph.get("key")})
         out["unknown_placeholders"] = unknown_placeholders(db, f)
         out["custom_fields"] = sorted(_org_tokens(db, f.organization_id))
@@ -2152,13 +2224,18 @@ def preview_pdf(db, actor, s: DocsSetupSession, file_id: int) -> bytes:
     if (f.mapping or {}).get("action") not in ("variant_of", "new_document"):
         raise HTTPException(409, "Map the file to a document first.")
     m = f.mapping
-    if not m.get("edited_blocks"):
-        # the uploaded file's own design, filled with an example new hire: exactly what each new hire will receive
+    design = _design_bytes(f, m)
+    if design is not None:
+        # the uploaded file's own design (with the admin's edits written in, BUG-33), filled with the organisation's real
+        # details and an example new hire's: exactly what each new hire will receive
         from app.modules.hr import onboarding_docx_master as DM
+        from app.modules.hr import onboarding_package as OPK
         from app.modules.hr.offer_letter_template import _org_names
         title = m.get("title") or (C.DOCS[m["category"]]["title"] if m.get("action") == "variant_of" else f.filename)
-        drawn = DM.preview_file(storage.get_store().get(f.storage_key), f.media_type, m.get("placeholders") or [], title,
-                                next(iter(_org_names(db, actor.organization_id)), ""))
+        media = "application/vnd.openxmlformats-officedocument.wordprocessingml.document" if m.get("edited_docx_key") else f.media_type
+        drawn = DM.preview_file(design, media, m.get("placeholders") or [], title,
+                                next(iter(_org_names(db, actor.organization_id)), ""),
+                                known=OPK.company_values(db, actor.organization_id))
         if drawn:
             return drawn
     blocks, _w = build_template_content(db, f)
@@ -2369,10 +2446,10 @@ def _apply_settings(db, actor, s, created) -> None:
     roles: dict = {}
     for p in decided:
         if p.target == "engagement_profile":
-            slug, field = p.target_key.split(".", 1)
+            slug, field = profile_key(p.target, p.target_key).split(".", 1)
             engagements.setdefault(slug, {})[field] = p.final_value
         elif p.target == "role_profile":
-            slug, field = p.target_key.split(".", 1)
+            slug, field = profile_key(p.target, p.target_key).split(".", 1)
             roles.setdefault(slug, {})[field] = p.final_value
     for slug, data in engagements.items():
         if slug == PR.STANDARD_SLUG:
@@ -2383,9 +2460,9 @@ def _apply_settings(db, actor, s, created) -> None:
             # the organisation already chose one of its own
             if not any(p.get("default") and not p.get("builtin") for p in PR.engagement_profiles(db, s.organization_id)):
                 data["default"] = True
-        PR.save_engagement(db, actor, slug, data)
+        _save_profile(PR.save_engagement, db, actor, slug, data, "Engagement profile")
     for slug, data in roles.items():
-        PR.save_role(db, actor, slug, data)
+        _save_profile(PR.save_role, db, actor, slug, data, "Role profile")
     offer = {p.target_key: p.final_value for p in decided if p.target == "offer_setting"}
     if offer:
         P.save_config(db, actor, offer)
@@ -2402,16 +2479,29 @@ def _apply_settings(db, actor, s, created) -> None:
         P._write_config(db, s.organization_id, cfg)
 
 
+def _save_profile(save, db, actor, slug, data, kind: str) -> None:
+    """Save one profile; a refusal names the profile and what to change (BUG-32), instead of a bare field message."""
+    try:
+        save(db, actor, slug, data)
+    except HTTPException as e:
+        detail = e.detail if isinstance(e.detail, dict) else {"message": str(e.detail)}
+        name = (data or {}).get("name") or (data or {}).get("title") or slug
+        problems = "; ".join(f"{k}: {v}" for k, v in (detail.get("errors") or {}).items())
+        raise HTTPException(e.status_code, {**detail, "message": f"{kind} “{name}” could not be saved: {detail.get('message') or problems}"
+                                            + (f" ({problems})" if problems and detail.get("message") else "")
+                                            + " Change it in step 3, Review settings, or untick it there."})
+
+
 def _attach_word_master(db, f: DocsSetupFile, v, m: dict) -> None:
     """An uploaded Word or PDF file whose wording was not edited here stays the design of its template, whether it replaces
     a standard document or adds a new one: documents issued from it keep the file's own pages, and only the person's
     details change (see onboarding_docx_master). A scanned PDF with no readable text keeps its wording only."""
-    if m.get("edited_blocks"):
-        return
+    if m.get("edited_blocks") and not m.get("edited_docx_key"):
+        return                                         # an edit the file could not take: the standard layout
     try:
         from app.modules.hr import onboarding_docx_master as DM
-        data = storage.get_store().get(f.storage_key)
-        if f.media_type.endswith("wordprocessingml.document"):
+        data = _design_bytes(f, m)
+        if m.get("edited_docx_key") or f.media_type.endswith("wordprocessingml.document"):
             DM.attach(db, v, data, replacements=m.get("placeholders") or [], filename=f.filename)
         elif f.media_type == "application/pdf" or data[:4] == b"%PDF":
             DM.attach_pdf(db, v, data, replacements=m.get("placeholders") or [], filename=f.filename)

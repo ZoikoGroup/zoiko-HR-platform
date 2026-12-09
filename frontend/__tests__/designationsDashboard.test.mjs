@@ -43,7 +43,7 @@ test("headline numbers come from the data", async (t) => {
   assert.ok(screen.getByText("$40K - $400K")); // lowest minimum to highest maximum, not a fixed string
   assert.equal(screen.queryByText(/60K - \$180K/), null);
   assert.ok(screen.getByText("1 inactive"));
-  const employeesCard = screen.getByText("Employees in Designations").closest("[data-kpi]");
+  const employeesCard = screen.getByText("Employees in Designations").closest("[data-kpi], a");
   assert.ok(within(employeesCard).getByText("7")); // 4 + 1 + 0 + 2 active employees assigned
   assert.equal(screen.queryByText(/vs last month/), null); // no invented trend percentages
 });
@@ -98,4 +98,15 @@ test("a load failure shows the error with a working Retry", async (t) => {
 test("no hard-coded demo data is left in the page source", () => {
   const src = fs.readFileSync("src/modules/zoiko-hr/designations/dashboard.jsx", "utf8");
   assert.doesNotMatch(src, /STATIC_LEVEL_BARS|STATIC_MAX_COUNT|\$60K|410000|vs last month/);
+});
+
+test("BUG-41: every summary card opens the list behind it", async (t) => {
+  await open(t);
+  const href = (label) => screen.getByText(label, { selector: "p" }).closest("a")?.getAttribute("href");
+  assert.equal(href("Total Designations"), "/zoiko-hr/designations/list");
+  assert.equal(href("Departments Covered"), "/zoiko-hr/designations/structure");
+  assert.equal(href("Salary Range"), "/zoiko-hr/designations/reports");
+  assert.equal(href("Employees in Designations"), "/zoiko-hr/designations/list?filled=1");
+  const active = screen.getAllByText("Active Designations", { selector: "p" }).map((p) => p.closest("a")?.getAttribute("href")).filter(Boolean);
+  assert.ok(active.includes("/zoiko-hr/designations/list?status=active"));
 });

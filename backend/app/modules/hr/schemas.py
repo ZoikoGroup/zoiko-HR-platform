@@ -738,6 +738,7 @@ class ShiftResponse(BaseModel):
     half_day_min_minutes: Optional[int] = None
     min_present_minutes: Optional[int] = None
     description: Optional[str]
+    people_count: Optional[int] = None          # people on it now or from a later date (list only)
     is_active: bool
     created_at: Optional[datetime]
     updated_at: Optional[datetime]

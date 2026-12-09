@@ -96,7 +96,7 @@ function ShiftForm({ initial, onSaved, onCancel }) {
  * Shifts & Work Policy → Shifts: create and edit shifts (timing, required hours, working days / weekly off, grace,
  * break allowance, half-day and minimum-present thresholds), activate / deactivate, and delete a shift nobody uses.
  */
-export default function ShiftsTab({ onToast }) {
+export default function ShiftsTab({ onToast, onAssign }) {
   const [shifts, setShifts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -133,7 +133,7 @@ export default function ShiftsTab({ onToast }) {
           <table className="min-w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500 dark:bg-[#0f172a]">
               <tr><th className="px-4 py-3">Shift</th><th className="px-4 py-3">Timing</th><th className="px-4 py-3">Required</th>
-                <th className="px-4 py-3">Working days</th><th className="px-4 py-3">Grace / break</th><th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Working days</th><th className="px-4 py-3">Grace / break</th><th className="px-4 py-3">People</th><th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3"><span className="sr-only">Actions</span></th></tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-[#334155]">
@@ -145,6 +145,16 @@ export default function ShiftsTab({ onToast }) {
                   <td className="px-4 py-3">{s.standard_hours ? formatMinutes(Number(s.standard_hours) * 60) : <span className="text-slate-500">Organization's</span>}</td>
                   <td className="px-4 py-3 text-xs">{s.working_days?.length ? s.working_days.map((d) => d[0].toUpperCase() + d.slice(1)).join(", ") : <span className="text-slate-500">Organization's</span>}</td>
                   <td className="px-4 py-3 text-xs">{s.grace_time_minutes} min / {s.break_duration_minutes} min</td>
+                  {/* BUG-34: who works this shift now or from a later date; a shift nobody is on says so and links to Assignments */}
+                  <td className="px-4 py-3 text-xs" data-testid="shift-people">
+                    {s.people_count ? <span className="font-medium text-slate-700 dark:text-slate-200">{s.people_count} {s.people_count === 1 ? "person" : "people"}</span>
+                      : s.people_count === 0 ? (
+                        <span className="flex flex-col items-start gap-0.5">
+                          <span className="text-amber-700">Not assigned</span>
+                          {onAssign && <button type="button" onClick={onAssign} className="font-semibold text-blue-600 hover:underline">Assign people</button>}
+                        </span>
+                      ) : <span className="text-slate-400">—</span>}
+                  </td>
                   <td className="px-4 py-3">
                     <button type="button" onClick={() => toggle(s)} aria-label={`${s.is_active ? "Deactivate" : "Activate"} ${s.name}`}
                       className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${s.is_active ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>

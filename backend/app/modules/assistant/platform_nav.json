@@ -187,7 +187,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Comprehensive visibility into organizational units, workforce distribution, leadership assignments, and budget utilization. · Organize your company workforce, assign leadership, and allocate financial budgets by creating your first department. · Actual expenditure YTD · All heads assigned · Budget Allocation & Expenditure · Financial allocation vs spent budget for major operating departments · Workforce Headcount Distribution · Personnel density and direct team sizes across organization branches · Department Leadership Roster · Appointed Heads of Departments overseeing operational teams · Hierarchy & Unit Health · Active Status Rate · Explore Structure Tree · Refresh department data"
+   "about": "Comprehensive visibility into organizational units, workforce distribution, leadership assignments, and budget utilization. · Organize your company workforce, assign leadership, and allocate financial budgets by creating your first department. · Actual expenditure YTD · All heads assigned · Budget Allocation & Expenditure · Financial allocation vs spent budget for major operating departments · Workforce Headcount Distribution · Personnel density and direct team sizes across organization branches · Department Leadership Roster · Appointed Heads of Departments overseeing operational teams · Hierarchy & Unit Health · Active Status Rate · Explore Structure Tree"
   },
   {
    "section": "PRODUCTS",
@@ -202,7 +202,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Comprehensive registry of organizational entities, hierarchy paths, leadership, and budget allocation · All Budget Statuses · Near Limit (80%–100%) · Reset All Filters · Add First Department · Head of Dept · Define entity parameters, leadership, and budget allocation · Number(formData.budget) && ( · Parent Department (Optional) · Department Purpose / Notes · Could not modify department active status. · Modify Department Unit · Create Department Unit · Head of department (optional) · This unit will be restored to active status across employee records, org trees, and reporting lists."
+   "about": "Comprehensive registry of organizational entities, hierarchy paths, leadership, and budget allocation · All Budget Statuses · Near Limit (80%–100%) · Reset All Filters · Add First Department · Head of Dept · Define entity parameters, leadership, and budget allocation · Number(formData.budget) && ( · Parent Department (Optional) · Department Purpose / Notes · Active: shown in department pickers, the structure and reports. · Inactive: hidden from department pickers. Its people, history and budget are kept. · Activate: show this department in pickers, the structure and reports again. · Could not modify department active status. · Modify Department Unit · Create Department Unit"
   },
   {
    "section": "PRODUCTS",
@@ -217,7 +217,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Interactive organizational structure, functional parent-child reporting pathways, and unit governance · Manage in Directory · Create a department in the directory to initialize your organizational hierarchy. · Add Primary Unit · Head of Department · Mandate / Description · Open in Directory · Refresh department data · Department sync failed: · Updated just now · Updated 2m ago · Live · Updated just now"
+   "about": "Interactive organizational structure, functional parent-child reporting pathways, and unit governance · Manage in Directory · Create a department in the directory to initialize your organizational hierarchy. · Add Primary Unit · Head of Department · Mandate / Description · Open in Directory · Every branch is open · Open every branch · Every branch is closed · Close every branch · Reload the department figures from the server · Department sync failed: · Updated just now · Updated 2m ago · Live · Updated just now · Sync failed: try again"
   },
   {
    "section": "PRODUCTS",
@@ -232,7 +232,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Department Financial Analytics & Reports · Financial allocation auditing, budget variance tracking, and operational expenditure telemetry · Export CSV Report · All Budget Tiers · Near Limit (80%–100%) · Root Entities Only · Head of Department · Surplus remaining available · Deficit (Expenditure over allocated cap) · Refresh department data · Department sync failed: · Updated just now · Updated 2m ago · Live · Updated just now"
+   "about": "Department Financial Analytics & Reports · Financial allocation auditing, budget variance tracking, and operational expenditure telemetry · Export CSV Report · All Budget Tiers · Near Limit (80%–100%) · Root Entities Only · Head of Department · Surplus remaining available · Deficit (Expenditure over allocated cap) · Reload the department figures from the server · Department sync failed: · Updated just now · Updated 2m ago · Live · Updated just now · Sync failed: try again"
   },
   {
    "section": "PRODUCTS",
@@ -247,7 +247,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Overview of organizational job titles, seniority levels, department allocation, and roles · Lowest minimum to highest maximum · Employees in Designations · Active employees assigned · Create your first designation to see levels, salary bands, and department coverage here. · Go to Designation List · Salary Ranges by Level · Recently Added Designations · Entry to Mid (L1-L3) · Refresh designation data · Live · Updated just now · Designation sync error:"
+   "about": "Overview of organizational job titles, seniority levels, department allocation, and roles · Lowest minimum to highest maximum · Employees in Designations · Active employees assigned · Create your first designation to see levels, salary bands, and department coverage here. · Go to Designation List · Salary Ranges by Level · Recently Added Designations · Entry to Mid (L1-L3) · Reload the designation figures from the server · Live · Updated just now · Designation sync error:"
   },
   {
    "section": "PRODUCTS",
@@ -262,7 +262,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Comprehensive catalogue of organizational roles, hierarchy mapping, and workforce assignments · Refresh from the server · Add User form · People with this designation · Reason for position request · Reports to designation ID · Pay grade ID · Approved job description · Submit position request · Define role parameters, department alignment, and hierarchy level · Designation list refreshed. · Could not save the designation. · Could not load the position authorization record. · Could not submit the position request. · Could not save the position decision. · Filter by source · Filter by department · Filter by status · Close role details · Add New Designation · Give it to employees (optional)"
+   "about": "Comprehensive catalogue of organizational roles, hierarchy mapping, and workforce assignments · Add User form · Held by someone × · People with this designation · Reason for position request · Reports to designation ID · Pay grade ID · Approved job description · Submit position request · Define role parameters, department alignment, and hierarchy level · Move them to · Choose a designation · Mark inactive instead · Designation list refreshed. · Could not save the designation. · Choose the designation its people move to. · Could not delete the designation. · Could not mark the designation inactive. · Could not load the position authorization record. · Could not submit the position request."
   },
   {
    "section": "PRODUCTS",
@@ -277,7 +277,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Level Matrix & Structure · Comprehensive organizational seniority levels, reporting ladders, and role stratification · Open in list · Interns, trainees, and junior staff · Associates and junior specialists · Senior specialists and leads · Team leads and department managers · Senior managers and directors · Directors and senior directors · Senior vice presidents · Give these a level so they sit in the hierarchy · Above the maximum depth in Settings · Assign a seniority tier to place in the matrix. · Refresh designation data · Live · Updated just now · Designation sync error:"
+   "about": "Level Matrix & Structure · Comprehensive organizational seniority levels, reporting ladders, and role stratification · Open in list · Interns, trainees, and junior staff · Associates and junior specialists · Senior specialists and leads · Team leads and department managers · Senior managers and directors · Directors and senior directors · Senior vice presidents · Give these a level so they sit in the hierarchy · Above the maximum depth in Settings · Assign a seniority tier to place in the matrix. · Reload the designation figures from the server · Live · Updated just now · Designation sync error:"
   },
   {
    "section": "PRODUCTS",
@@ -292,7 +292,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Analytics, functional distribution, compensation envelopes, and staffing growth telemetry · Minimum - maximum pay across current headcount · Reports appear once designations exist: add them in the list or upload employees with a Designation column. · Go to Designation List · Active employees holding a designation, by joining date (cumulative) · Quarterly creation cadence and catalog expansion · Budget by Department · Salary budget (min - max) · Employees in Designations · All have a salary range · Refresh designation data · Live · Updated just now · Designation sync error:"
+   "about": "Analytics, functional distribution, compensation envelopes, and staffing growth telemetry · Minimum - maximum pay across current headcount · Reports appear once designations exist: add them in the list or upload employees with a Designation column. · Go to Designation List · Active employees holding a designation, by joining date (cumulative) · Quarterly creation cadence and catalog expansion · Budget by Department · Salary budget (min - max) · Employees in Designations · All have a salary range · Reload the designation figures from the server · Live · Updated just now · Designation sync error:"
   },
   {
    "section": "PRODUCTS",
@@ -381,7 +381,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Live attendance metrics, workforce distribution, and statistics · 0 ? \"up\" : v · Live Workforce Overview · Real-time snapshot of employee availability, remote work status, and department-level attendance trends. · Attendance Trend (7 days) · Shifts & Work Policy · Everyone expected so far has checked in. · Not checked in · Department for today · Today could not be loaded. · Nobody is expected today. · Last closed day · Not checked in yet"
+   "about": "Live attendance metrics, workforce distribution, and statistics · 0 ? \"up\" : v · Live Workforce Overview · Real-time snapshot of employee availability, remote work status, and department-level attendance trends. · Attendance Trend (7 days) · Shifts & Work Policy · ( /* BUG-47: every label gets the same two-line space, so all headings start on one line and all numbers sit on one line too, whether a label wraps (\"Not checked in\") or not */ · Everyone expected so far has checked in. · Not checked in · Department for today · Today could not be loaded. · Nobody is expected today. · Last closed day · Not checked in yet"
   },
   {
    "section": "PRODUCTS",
@@ -456,7 +456,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Avg Work Hours · Data-driven insights, efficiency metrics, and comprehensive attendance reporting · 0 ? \"up\" : ch[key] · Filter and export attendance reports · Attendance Volume Trend · Shift Efficiency Comparison · Detailed Department Summary · Shifts & Work Policy"
+   "about": "Avg Work Hours · Data-driven insights, efficiency metrics, and comprehensive attendance reporting · 0 ? \"up\" : ch[key] · Filter and export attendance reports · Attendance Volume Trend · Shift Efficiency Comparison · Detailed Department Summary · Last 30 days · 9 Nov – 9 Dec 2026 · Shifts & Work Policy"
   },
   {
    "section": "PRODUCTS",

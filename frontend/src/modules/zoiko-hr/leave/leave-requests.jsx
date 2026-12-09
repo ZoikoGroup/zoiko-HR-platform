@@ -110,7 +110,11 @@ export default function LeaveRequests() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  // BUG-45: the report cards open this list filtered (?status=approved|rejected|pending)
+  const [statusFilter, setStatusFilter] = useState(() => {
+    const v = new URLSearchParams(window.location.search).get("status");
+    return ["pending", "approved", "rejected"].includes(v) ? v : "";
+  });
   const [departmentFilter, setDepartmentFilter] = useState("");
   const [approverFilter, setApproverFilter] = useState("");
   const [submitting, setSubmitting] = useState(false);

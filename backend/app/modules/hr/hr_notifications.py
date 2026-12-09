@@ -32,6 +32,7 @@ EVENTS = {
     "correction.rejected": ("attendance", "Attendance correction not approved", "Your attendance correction for {date} was not approved."),
     "shift.assigned": ("attendance", "Your shift", "From {date} your shift is {title}. See My Attendance for the details."),
     "shift.changed": ("attendance", "Your shift is changing", "Your shift changes to {title} from {date}. See My Attendance for the details."),
+    "shift.updated": ("attendance", "Your shift was updated", "Your shift {title} was updated. See My Attendance for the new timing."),
     "expense.approved": ("expense", "Expense claim approved", "Your expense claim has been approved."),
     "expense.rejected": ("expense", "Expense claim not approved", "Your expense claim was not approved."),
     "expense.reimbursed": ("expense", "Expense claim reimbursed", "Your expense claim has been marked as reimbursed."),

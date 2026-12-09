@@ -44,10 +44,21 @@ function SubNav() {
   );
 }
 
+/** BUG-45: each card opens the requests behind its number. */
+export const LEAVE_REPORT_LINKS = {
+  "Total Requests": "/zoiko-hr/leave/requests",
+  "Approval Rate": "/zoiko-hr/leave/requests?status=approved",
+  "Avg Days/Request": "/zoiko-hr/leave/requests",
+  "Rejected": "/zoiko-hr/leave/requests?status=rejected",
+};
+
 function StatCard({ title, value, icon: Icon, change, trend, tone = "teal" }) {
   const t = kpiTheme(tone);
+  const to = LEAVE_REPORT_LINKS[title];
+  const Box = to ? NavLink : "div";
   return (
-    <div className={`${KPI_CARD} ${t.card}`}>
+    <Box {...(to ? { to, title: `Open ${title.toLowerCase()}` } : {})} data-kpi=""
+      className={`${KPI_CARD} ${t.card}${to ? " cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-teal-400" : ""}`}>
       <span aria-hidden="true" className={KPI_GLOW} />
       <div className="relative flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -56,7 +67,7 @@ function StatCard({ title, value, icon: Icon, change, trend, tone = "teal" }) {
         </div>
         {Icon && <div className={`${KPI_ICON} ${t.icon}`}><Icon className="h-5 w-5" /></div>}
       </div>
-    </div>
+    </Box>
   );
 }
 
@@ -182,9 +193,10 @@ export default function LeaveReports() {
             <h2 className="text-lg font-semibold text-gray-900 mb-4">Monthly Trend</h2>
             <div className="flex items-end gap-2 h-40" data-testid="monthly-trend">
               {reportData && reportData.monthlyTrend.map((m) => (
-                <div key={`${m.year}-${m.month}`} className="flex-1 flex flex-col items-center gap-1"
+                <div key={`${m.year}-${m.month}`} className="flex-1 h-full min-w-0 flex flex-col items-center justify-end gap-1"
                   title={`${m.label} ${m.year}: ${m.approved} approved, ${m.pending} pending, ${m.rejected} rejected${m.count !== m.plotted ? ` · ${m.count} requests in total` : ""}`}>
-                  <div className="w-full flex flex-col items-center justify-end h-full">
+                  {/* BUG-28: the bar area takes the column's height (the bars were 4px slivers: a % of no height) */}
+                  <div className="w-full flex flex-1 min-h-0 flex-col items-center justify-end" data-testid="trend-stack">
                     {TREND_SERIES.map((s) => {
                       const visible = !hiddenSeries.has(s.key);
                       const value = m[s.key] || 0;

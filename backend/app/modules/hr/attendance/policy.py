@@ -96,7 +96,7 @@ def shift_for(db: Session, organization_id: int, employee_id: int, day: date, po
                 .filter(EmployeeShift.organization_id == organization_id, EmployeeShift.employee_id == employee_id,
                         EmployeeShift.effective_from <= day,
                         or_(EmployeeShift.effective_to.is_(None), EmployeeShift.effective_to >= day))
-                .order_by(EmployeeShift.effective_from.desc()).first())
+                .order_by(EmployeeShift.effective_from.desc(), EmployeeShift.id.desc()).first())   # the latest assignment wins
     if assigned is not None:
         return shift_info(assigned, policy)
     if policy.default_shift_id:
@@ -162,7 +162,7 @@ def shifts_for_range(db: Session, organization_id: int, employee_id: int, start:
                 .filter(EmployeeShift.organization_id == organization_id, EmployeeShift.employee_id == employee_id,
                         EmployeeShift.effective_from <= end,
                         or_(EmployeeShift.effective_to.is_(None), EmployeeShift.effective_to >= start))
-                .order_by(EmployeeShift.effective_from.desc()).all())
+                .order_by(EmployeeShift.effective_from.desc(), EmployeeShift.id.desc()).all())
     default = None
     if policy.default_shift_id:
         default = db.query(Shift).filter(Shift.id == policy.default_shift_id, Shift.organization_id == organization_id,

@@ -298,7 +298,9 @@ def _clean(fields: dict, data: dict, errors: dict) -> dict:
 
 def _check_slug(slug: str) -> None:
     if not SLUG.match(slug or ""):
-        raise HTTPException(422, {"message": "Use a short id of lower-case letters, digits and hyphens.", "errors": {"slug": "Invalid id."}})
+        raise HTTPException(422, {"message": f"“{slug}” is not a valid id. Use 2–60 lower-case letters, digits and hyphens, "
+                                             "starting with a letter or digit (for example ui-developer).",
+                                  "errors": {"slug": f"“{slug}” is not a valid id."}})
 
 
 def _audit(db, actor, kind: str, slug: str, action: str, keys: list[str]) -> None:

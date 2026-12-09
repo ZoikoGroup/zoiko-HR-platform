@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { NavLink } from "react-router-dom";
 import {
   Building2,
@@ -56,6 +56,7 @@ function TreeNode({
     <div className="relative select-none">
       {/* Branch Node Card */}
       <div
+        data-testid="dept-node" data-name={node.name}
         onClick={() => onSelect(node)}
         className={`group relative flex items-center justify-between gap-3 p-3 my-1.5 rounded-xl border transition-all cursor-pointer ${
           isSelected
@@ -205,16 +206,21 @@ export default function DepartmentStructure() {
     return { deptMap: map, rootDepts: roots, childMap: children };
   }, [records]);
 
-  // Initially auto-expand root departments when data loads
+  // BUG-39: only departments with sub-units can open or close
+  const branchIds = useMemo(() => records.filter((d) => (childMap.get(d.id) || []).length > 0).map((d) => d.id), [records, childMap]);
+  const openBranches = branchIds.filter((id) => expandedIds.has(id)).length;
+
+  // Open the top-level branches once, when the data first arrives. It used to run again on every refresh (the page
+  // polls), which undid "Collapse All" a moment later.
+  const autoExpanded = useRef(false);
   useEffect(() => {
-    if (records.length > 0 && expandedIds.size === 0) {
-      const initial = new Set(rootDepts.map((d) => d.id));
-      setExpandedIds(initial);
-      if (!selectedDeptId && rootDepts.length > 0) {
-        setSelectedDeptId(rootDepts[0].id);
-      }
+    if (autoExpanded.current || records.length === 0) return;
+    autoExpanded.current = true;
+    setExpandedIds(new Set(rootDepts.map((d) => d.id)));
+    if (!selectedDeptId && rootDepts.length > 0) {
+      setSelectedDeptId(rootDepts[0].id);
     }
-  }, [records, rootDepts]);
+  }, [records, rootDepts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Search filtering & ancestor auto-expansion
   const matchedIds = useMemo(() => {
@@ -240,12 +246,18 @@ export default function DepartmentStructure() {
       }
     });
 
-    if (autoExpand.size !== expandedIds.size) {
-      setExpandedIds(autoExpand);
-    }
+    return { matches, autoExpand };
+  }, [search, records, deptMap]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    return matches;
-  }, [search, records, deptMap]);
+  // a search opens the branches leading to its matches (outside render: it used to set state while rendering)
+  useEffect(() => {
+    const extra = matchedIds?.autoExpand;
+    if (!extra) return;
+    setExpandedIds((prev) => {
+      const missing = [...extra].filter((id) => !prev.has(id));
+      return missing.length ? new Set([...prev, ...missing]) : prev;
+    });
+  }, [matchedIds]);
 
   const toggleExpand = (id) => {
     setExpandedIds((prev) => {
@@ -260,8 +272,7 @@ export default function DepartmentStructure() {
   };
 
   const handleExpandAll = () => {
-    const all = new Set(records.map((d) => d.id));
-    setExpandedIds(all);
+    setExpandedIds(new Set(branchIds));
   };
 
   const handleCollapseAll = () => {
@@ -353,10 +364,16 @@ export default function DepartmentStructure() {
             </div>
 
             <div className="flex items-center gap-2">
+              <span className="hidden text-[11px] font-medium text-gray-500 sm:inline" data-testid="branch-count">
+                {branchIds.length ? `${openBranches} of ${branchIds.length} branch${branchIds.length === 1 ? "" : "es"} open` : "No sub-units yet"}
+              </span>
               <button
                 type="button"
                 onClick={handleExpandAll}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-600 hover:bg-gray-50 transition-colors"
+                disabled={!branchIds.length || openBranches === branchIds.length}
+                title={!branchIds.length ? "No sub-units yet: every department is at the top level. Give a department a parent to build branches."
+                  : openBranches === branchIds.length ? "Every branch is open" : "Open every branch"}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-600 hover:bg-gray-50 transition-colors disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
               >
                 <Maximize2 size={13} />
                 <span>Expand All</span>
@@ -364,7 +381,10 @@ export default function DepartmentStructure() {
               <button
                 type="button"
                 onClick={handleCollapseAll}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-600 hover:bg-gray-50 transition-colors"
+                disabled={!branchIds.length || openBranches === 0}
+                title={!branchIds.length ? "No sub-units yet: every department is at the top level. Give a department a parent to build branches."
+                  : openBranches === 0 ? "Every branch is closed" : "Close every branch"}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-600 hover:bg-gray-50 transition-colors disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
               >
                 <Minimize2 size={13} />
                 <span>Collapse All</span>
@@ -408,7 +428,7 @@ export default function DepartmentStructure() {
                   expandedIds={expandedIds}
                   onToggleExpand={toggleExpand}
                   searchQuery={search}
-                  matchedIds={matchedIds}
+                  matchedIds={matchedIds?.matches || null}
                 />
               ))}
             </div>

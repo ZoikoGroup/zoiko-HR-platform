@@ -154,3 +154,13 @@ test("step 7: the tabs follow the arrow keys and only the open tab is a Tab stop
   await settle(2);
   assert.equal(document.activeElement.textContent, "Shifts");
 });
+
+test("BUG-34: each shift says who is on it; one nobody is on offers Assign people, which opens Assignments", async (t) => {
+  mock(t, { getShifts: async () => [{ ...SHIFTS[0], people_count: 3 }, { ...SHIFTS[1], people_count: 0 }] });
+  await renderPage();
+  const cells = [...document.querySelectorAll('[data-testid="shift-people"]')].map((c) => c.textContent);
+  assert.deepEqual(cells, ["3 people", "Not assignedAssign people"]);
+  fireEvent.click(screen.getByRole("button", { name: "Assign people" }));
+  await settle();
+  assert.equal(screen.getByRole("tab", { name: "Assignments" }).getAttribute("aria-selected"), "true");
+});

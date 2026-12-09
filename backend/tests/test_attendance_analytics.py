@@ -147,3 +147,27 @@ def test_summary_compares_with_the_period_before(client):
     rec(client, "ann", hours=10, cin=_at(D, 9), cout=_at(D, 19))
     k = get(client, "summary", date_from="2026-01-01", date_to="2026-03-31")
     assert k["changes"]["avg_work_hours"] == 11.1  # 9h -> 10h
+
+
+def test_bug36_shifts_set_up_in_assignments_count_in_shift_efficiency(client):
+    """Shift Efficiency used to read only roster rows ("No shift data available" with assignments)."""
+    from app.modules.hr.attendance.models import EmployeeShift
+    s = Shift(name="Van shift", shift_type="flexi", start_time="17:00", end_time="19:00", organization_id=1,
+              working_days=[day.lower() for day in ("mon", "tue", "wed", "thu", "fri")])
+    client.db.add(s)
+    client.db.commit()
+    mon = date(2026, 3, 16)                                           # a Monday after ann joined (10 Mar)
+    client.db.add(EmployeeShift(organization_id=1, employee_id=client.people["ann"].id, shift_id=s.id, effective_from=mon))
+    client.db.commit()
+    rec(client, "ann", day=mon)
+    rec(client, "ann", day=mon + timedelta(days=1))
+    eff = get(client, "shift-efficiency", date_from="2026-03-16", date_to="2026-03-22")["shift_efficiency"]
+    assert eff == [{"shift": "Van shift", "total_assigned": 5, "total_present": 2, "efficiency": 40.0}], "5 working days, in on 2"
+
+
+def test_bug36_a_month_of_overtime_is_also_given_day_by_day(client):
+    rec(client, "ann", day=date(2026, 3, 4), cin=_at(date(2026, 3, 4), 9), cout=_at(date(2026, 3, 4), 18, 20))
+    body = get(client, "overtime", date_from="2026-03-01", date_to="2026-03-31")
+    days = {d["date"]: d["hours"] for d in body["daily_breakdown"]}
+    assert len(days) == 31 and days["2026-03-04"] > 0 and days["2026-03-05"] == 0.0
+    assert get(client, "overtime", **RANGE)["daily_breakdown"] == [], "longer ranges stay monthly"

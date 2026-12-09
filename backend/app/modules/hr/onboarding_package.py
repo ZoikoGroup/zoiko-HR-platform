@@ -1051,6 +1051,40 @@ def _list(value) -> Optional[list]:
     return list(value) if value else None
 
 
+def company_values(db, organization_id: int) -> dict:
+    """The organisation's own details as documents print them (Settings › Company Profile), without a new hire: used to fill
+    the company's fields in previews (BUG-33). Only what is set is returned."""
+    from app.core.regions import country_name
+    from app.modules.hr import company_profile as CP
+    from app.modules.hr import doc_formatting as F
+    try:
+        profile = _profile_for(db, organization_id)
+    except Exception:
+        return {}
+    legal = profile.get("legal_name") or None
+    if (profile.get("address_line1") or "").strip():
+        parts = {k: profile.get(k) for k in ("address_line1", "address_line2", "city", "city_display", "district", "state",
+                                              "postal_code")}
+        lines = F.address_lines(parts, profile.get("country"))
+    else:
+        lines = CP.address_parts(profile)
+    law = (profile.get("governing_law_text") or "").strip().rstrip(".").strip() or None
+    if law is None and profile.get("jurisdiction_country") and profile.get("jurisdiction_city"):
+        country = country_name(profile["jurisdiction_country"]) or profile["jurisdiction_country"]
+        law = f"the laws of {country}; the courts at {profile['jurisdiction_city']} have exclusive jurisdiction"
+    values = {
+        "company.legal_name": legal, "employer.legal_name": legal, "company.short_name": profile.get("short_name") or legal,
+        "company.address_block": "\n".join(lines) or None, "company.address_inline": ", ".join(lines) or None,
+        "company.cin": profile.get("cin"), "company.gstin": profile.get("gstin"), "company.phone": profile.get("phone"),
+        "company.website": profile.get("website"),
+        "company.onboarding_return_email": profile.get("onboarding_return_email") or profile.get("hr_contact_email"),
+        "company.reports_email": profile.get("reports_email"), "company.jurisdiction_city": profile.get("jurisdiction_city"),
+        "company.governing_law": law, "company.copyright_line": profile.get("copyright_holder") or legal,
+        "company.sign_off": profile.get("signatory_sign_off"), "company.group_name": profile.get("group_name"),
+    }
+    return {k: str(v) for k, v in values.items() if v not in (None, "")}
+
+
 def _v2_values(db, hire, cfg: dict, offer, v1: dict) -> dict:
     from app.core.regions import country_name
     from app.modules.hr import company_profile as CP
