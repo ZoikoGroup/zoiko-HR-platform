@@ -44,8 +44,12 @@ class ConversationRename(BaseModel):
 
 # ── Turns ─────────────────────────────────────────────────────────────────────
 
-class VoiceConsentUpdate(BaseModel):
-    given: bool
+class VoiceAcknowledgment(BaseModel):
+    """D10: the person's choice about one voice mode, against the notice version they were shown. No audio, no text."""
+    mode: Literal["input", "playback"]
+    notice_version: str = Field(..., max_length=60)
+    locale: str = Field("", max_length=35)
+    choice: Literal["accepted", "declined", "revoked"]
 
 
 class TurnCreate(BaseModel):
@@ -90,6 +94,7 @@ class NextAction(BaseModel):
     type: str
     label: str
     workflow_id: Optional[int] = None
+    route: Optional[str] = None          # an in-app path set by the server (e.g. "Open in AI Drafts"), never from model text
 
 
 class TurnResponse(BaseModel):
@@ -108,6 +113,8 @@ class TurnResponse(BaseModel):
     workflow_id: Optional[int] = None
     subject_employee_id: Optional[int] = None
     subject_name: Optional[str] = None
+    # D10: may this answer be read aloud (general guidance only; never personal or pay data)
+    read_aloud_allowed: bool = False
     created_at: datetime
     completed_at: Optional[datetime] = None
 
@@ -193,10 +200,30 @@ class WorkflowResponse(BaseModel):
     confirmation_token: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime]
+    # what the card shows (adapters/zoiko_hr/actions.py ActionSpec): the action's wording, the plan to approve, the result
+    title: str = ""
+    submit_label: str = ""
+    confirm_label: str = ""
+    success_text: str = ""
+    editable: bool = True
+    summary: str = ""
+    plan: list[str] = []
+    notes: list[str] = []
+    result_lines: list[str] = []
+    # second-person approval: why another person must approve, whether they have, who asked (shown to the approver)
+    needs_second_approval: bool = False
+    second_reason: str = ""
+    second_approved: bool = False
+    requested_by: str = ""
 
 
 class WorkflowConfirmRequest(BaseModel):
     confirmation_token: str
+
+
+class SecondApprovalRequest(BaseModel):
+    approve: bool = True
+    note: Optional[str] = Field(None, max_length=300)
 
 
 # ── Knowledge admin ────────────────────────────────────────────────────────────
@@ -287,7 +314,10 @@ class PublicAskResponse(BaseModel):
 # ── Operational controls ──────────────────────────────────────────────────────
 
 class OperationalControlUpdate(BaseModel):
-    control_type: str = Field(..., pattern="^(generation_kill_switch|action_kill_switch)$")
+    # every switch the controls page lists (AI and action switches, voice switch and the two voice modes, D9 drafting)
+    control_type: Literal["generation_kill_switch", "action_kill_switch", "voice_kill_switch",
+                          "voice_input_enabled", "voice_playback_enabled",
+                          "drafting_enabled", "drafting_kill_switch"]
     is_enabled: bool
 
 

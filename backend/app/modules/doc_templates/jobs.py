@@ -11,6 +11,8 @@ Each job opens its own session, works organization by organization, and logs ids
 """
 from __future__ import annotations
 
+from app.core.privacy import context as privacy_ctx
+
 import logging
 from datetime import date, datetime, timedelta
 
@@ -229,8 +231,8 @@ def register(scheduler) -> None:
          "Expiring certifications and mandatory training (HR-DOC-016, reminders)"),
     ]
     for fn, trigger, job_id, name in jobs:
-        scheduler.add_job(fn, trigger, id=job_id, name=name, replace_existing=True, misfire_grace_time=3600)
-    scheduler.add_job(new_joiners_job, "interval", minutes=30, id="doc_templates_new_joiners", name="Policies for new joiners",
+        scheduler.add_job(privacy_ctx.scheduled(fn, reason="scheduled job: visits every organization"), trigger, id=job_id, name=name, replace_existing=True, misfire_grace_time=3600)
+    scheduler.add_job(privacy_ctx.scheduled(new_joiners_job, reason="scheduled job: visits every organization"), "interval", minutes=30, id="doc_templates_new_joiners", name="Policies for new joiners",
                       replace_existing=True, coalesce=True, max_instances=1, misfire_grace_time=600)
     # Documents module jobs (ZHR-DOCS-ARCH-001 §12): expiry, expiry alerts, task escalation.
     try:

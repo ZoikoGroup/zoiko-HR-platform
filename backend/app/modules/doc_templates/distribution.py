@@ -258,8 +258,8 @@ def run_in_background(job, actor_id: int, on_error=None) -> None:
     if BULK_INLINE:
         work()
         return
-    import threading
-    threading.Thread(target=work, name="doc-templates-bulk", daemon=True).start()
+    from app.core.privacy.jobs import run_in_thread     # the thread keeps the request's organization (M5)
+    run_in_thread(work, name="doc-templates-bulk")
 
 
 def _run_bulk(db, actor, run: DocumentBulkRun, language: str) -> DocumentBulkRun:

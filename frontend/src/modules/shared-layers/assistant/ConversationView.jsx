@@ -14,8 +14,10 @@ import HandoffPanel from "./HandoffPanel";
 import MyTicketsPanel from "./MyTicketsPanel";
 import HistoryRail from "./HistoryRail";
 import VoiceConsentPanel from "./VoiceConsentPanel";
-import { useReadAloud, useVoiceInput } from "./useVoice";
-import { createPrivacyRequest, setVoiceConsent } from "../../../service/assistantService";
+import AttentionCard from "./AttentionCard";
+import SecondApprovalCard from "./SecondApprovalCard";
+import { speechLanguage, useReadAloud, useVoiceInput } from "./useVoice";
+import { createPrivacyRequest, recordVoiceAcknowledgment } from "../../../service/assistantService";
 import { formatTime12h } from "../../../utils/dateTime";
 
 // First-run content follows the Chatbot Detailed Wireframe v1.0 anatomy
@@ -87,58 +89,86 @@ export default function ConversationView({
   const panelsRef = useRef(null);
   const stickToBottomRef = useRef(true);
 
-  // ── M4 voice: speak a question (it lands in the box to check and send), hear answers read aloud ─────────────────
+  // ── D10 voice: on-device only, off unless the organization turned each mode on, a notice before first use ──────
+  // Dictated words land in the box to check and send (never sent on their own); an answer is read aloud only when the
+  // person asks, and only answers the server marks safe to speak (no personal or pay data).
+  const [voiceCapsOverride, setVoiceCaps] = useState(null);
+  const voiceCaps = voiceCapsOverride || capabilities?.voice || null;
   const readAloud = useReadAloud();
-  const spokenRef = useRef(false);               // the text in the box came from the microphone
-  const voice = useVoiceInput({ onText: (t) => { spokenRef.current = true; setInput(t); } });
-  const [voiceConsent, setVoiceConsentState] = useState(null);
-  const [consentOpen, setConsentOpen] = useState(false);
-  const [consentSaving, setConsentSaving] = useState(false);
-  const voiceAllowed = Boolean(capabilities?.voice_enabled) && voice.supported;
-  const consented = voiceConsent ?? Boolean(capabilities?.voice_consent);
+  const spokenRef = useRef(false);               // the text in the box came from dictation
+  const voice = useVoiceInput({
+    sessionLimitSeconds: voiceCaps?.session_limit_seconds || 60,
+    onText: (t, { cancelled } = {}) => { spokenRef.current = !cancelled && Boolean(t.trim()); setInput(t); },
+  });
+  const inputOn = Boolean(voiceCaps?.input?.enabled) && voice.supported;
+  const playbackOn = Boolean(voiceCaps?.playback?.enabled) && readAloud.supported;
+  const [noticeMode, setNoticeMode] = useState(null);      // "input" | "playback" while its notice is open
+  const [noticeSaving, setNoticeSaving] = useState(false);
+  const pendingReadRef = useRef(null);
+  useEffect(() => { setVoiceCaps(null); }, [capabilities]);  // a fresh server answer replaces the local copy
 
-  const startListening = () => {
-    readAloud.stop();                            // speaking interrupts the assistant
-    voice.start(input);
+  // Turned off (by the organization, the platform or a restriction) while in use: stop at once.
+  useEffect(() => { if (!inputOn) voice.abort(); }, [inputOn]);            // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!playbackOn) readAloud.stop(); }, [playbackOn]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Re-check the policy while voice can be used: on focus and every 60 s, so a switch-off reaches open panels.
+  useEffect(() => {
+    if (!refreshCapabilities || !(voiceCaps?.input?.enabled || voiceCaps?.playback?.enabled)) return undefined;
+    const tick = () => { refreshCapabilities(); };
+    const timer = setInterval(tick, 60000);
+    window.addEventListener("focus", tick);
+    return () => { clearInterval(timer); window.removeEventListener("focus", tick); };
+  }, [refreshCapabilities, voiceCaps?.input?.enabled, voiceCaps?.playback?.enabled]);
+
+  const acknowledge = async (mode, choice) => {
+    const caps = await recordVoiceAcknowledgment(mode, voiceCaps?.[mode]?.notice?.version, speechLanguage(), choice);
+    setVoiceCaps(caps);
+    return caps;
   };
   const toggleMic = () => {
-    if (voice.listening) { voice.stop(); return; }
-    if (!consented) { setConsentOpen(true); return; }
-    startListening();
+    if (voice.active) { voice.stop(); return; }
+    if (!voiceCaps?.input?.acknowledged) { setNoticeMode("input"); return; }
+    readAloud.stop();                            // never listen and speak at once
+    voice.start(input);
   };
-  const agreeToVoice = async () => {
-    setConsentSaving(true);
+  const requestReadAloud = (id, text) => {
+    if (voice.active) voice.stop();
+    if (!voiceCaps?.playback?.acknowledged) { pendingReadRef.current = { id, text }; setNoticeMode("playback"); return; }
+    readAloud.speak(id, text);
+  };
+  const acceptNotice = async () => {
+    const mode = noticeMode;
+    setNoticeSaving(true);
     try {
-      await setVoiceConsent(true);
-      setVoiceConsentState(true);
-      setConsentOpen(false);
-      startListening();
+      await acknowledge(mode, "accepted");
+      setNoticeMode(null);
+      if (mode === "input") { readAloud.stop(); voice.start(input); }
+      if (mode === "playback" && pendingReadRef.current) readAloud.speak(pendingReadRef.current.id, pendingReadRef.current.text);
     } catch (e) {
       window.alert(e.message || "Could not turn on voice. Please try again.");
+      refreshCapabilities?.();
     } finally {
-      setConsentSaving(false);
+      pendingReadRef.current = null;
+      setNoticeSaving(false);
     }
   };
+  const declineNotice = () => {
+    const mode = noticeMode;
+    setNoticeMode(null);
+    pendingReadRef.current = null;
+    acknowledge(mode, "declined").catch(() => {});      // the choice is recorded; typing is unaffected either way
+  };
+  const voiceInUse = Boolean(voiceCaps?.input?.acknowledged || voiceCaps?.playback?.acknowledged);
   const turnVoiceOff = async () => {
-    voice.stop();
+    voice.abort();
     readAloud.stop();
     try {
-      await setVoiceConsent(false);
-      setVoiceConsentState(false);
+      for (const mode of ["input", "playback"]) {
+        if (voiceCaps?.[mode]?.acknowledged) await acknowledge(mode, "revoked");
+      }
     } catch (e) {
       window.alert(e.message || "Could not turn off voice. Please try again.");
     }
   };
-
-  // A spoken question gets a spoken answer (two-way voice); typed questions stay silent unless read aloud on request.
-  const spokenRepliesRef = useRef(new Set());
-  useEffect(() => {
-    const last = turns[turns.length - 1];
-    if (!last || last.input_mode !== "voice" || !last.completed_at || !last.answer_text) return;
-    if (streamingTurnId === last.id || spokenRepliesRef.current.has(last.id)) return;
-    spokenRepliesRef.current.add(last.id);
-    if (readAloud.supported) readAloud.speak(last.id, last.answer_text);
-  }, [turns, streamingTurnId, readAloud]);
 
   // Scroll contract (wireframe §3.2): follow new content unless the user has
   // deliberately scrolled up, in which case offer a "Latest message" jump.
@@ -202,7 +232,7 @@ export default function ConversationView({
     if (text === undefined) setInput("");
     const inputMode = text === undefined && spokenRef.current ? "voice" : undefined;
     spokenRef.current = false;
-    if (voice.listening) voice.stop();
+    if (voice.active) voice.abort();             // what is in the box is what is sent; late dictation is ignored
     readAloud.stop();
     setTopicsOpen(false);
     stickToBottomRef.current = true;
@@ -271,7 +301,7 @@ export default function ConversationView({
             onMyTickets={() => setMyTicketsOpen(true)}
             onExportData={exportMyData}
             onDeleteData={deleteMyData}
-            onVoiceOff={voiceAllowed && consented ? turnVoiceOff : undefined}
+            onVoiceOff={voiceInUse ? turnVoiceOff : undefined}
           />
           {onClose && (
             <button type="button" onClick={onClose} aria-label="Close Zoiko HR Assistant" className={HEADER_ICON_BTN}>
@@ -336,6 +366,9 @@ export default function ConversationView({
                 </div>
               </div>
               )}
+
+              {!topicsOpen && <SecondApprovalCard />}
+              {!topicsOpen && <AttentionCard ready={ready} onAsk={submit} pageRoute={window.location.pathname} />}
 
               {/* CH-03 Task cards */}
               <ul className="grid grid-cols-2 gap-3 max-[360px]:grid-cols-1">
@@ -450,7 +483,7 @@ export default function ConversationView({
                   isStreaming={streamingTurnId === turn.id}
                   streamingText={streamingTurnId === turn.id ? streamingText : ""}
                   onWorkflowExecuted={() => {}}
-                  readAloud={capabilities?.voice_enabled ? readAloud : null}
+                  readAloud={playbackOn ? { ...readAloud, speak: requestReadAloud } : null}
                 />
               </div>
             ))}
@@ -500,8 +533,9 @@ export default function ConversationView({
               <LayoutGrid className="h-4 w-4" aria-hidden="true" /> Topics
             </button>
           )}
-          {consentOpen && !consented && (
-            <VoiceConsentPanel onAgree={agreeToVoice} onCancel={() => setConsentOpen(false)} saving={consentSaving} />
+          {noticeMode && (
+            <VoiceConsentPanel mode={noticeMode} notice={voiceCaps?.[noticeMode]?.notice} onAgree={acceptNotice}
+                               onDecline={declineNotice} saving={noticeSaving} />
           )}
           <Composer
             value={input}
@@ -514,8 +548,10 @@ export default function ConversationView({
             attachmentUploading={attachmentUploading}
             onAttachFile={attachFile}
             onClearAttachment={clearPendingAttachment}
-            voice={voiceAllowed ? {
-              listening: voice.listening, onToggle: toggleMic, error: voice.error, onDismissError: voice.clearError,
+            voice={inputOn ? {
+              status: voice.status, listening: voice.listening, active: voice.active, onToggle: toggleMic,
+              onCancel: voice.cancel, error: voice.error, onDismissError: voice.clearError,
+              onInstall: voice.installAndStart, onDeclineDownload: voice.declineDownload,
             } : null}
           />
           <div className="mt-2.5 flex items-start gap-2.5 text-xs leading-relaxed text-[var(--zhr-text-muted)]">

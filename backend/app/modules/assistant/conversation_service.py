@@ -78,7 +78,7 @@ def delete_conversation(db: Session, organization_id: int, employee_id: int, con
 # Intents answered from the database or fixed text, never the model (M1-10: not limited by the daily token budget).
 _NO_MODEL_INTENTS = frozenset({
     "leave_balance", "leave_status", "attendance_status", "my_profile", "holidays", "handoff_request",
-    "org_headcount", "employee_roster", "department_directory", "book_leave",
+    "org_headcount", "employee_roster", "department_directory", "book_leave", "prepare_onboarding", "prepare_documents", "update_employee_record", "send_task_reminders", "list_query",
     "document_refused", "document_actions", "template_explain", "next_actions", "person_status",
 })
 
@@ -155,6 +155,9 @@ def create_and_process_turn(db: Session, conversation: ChatConversation, employe
     intent = orchestration_service.classify_intent(text)
     if intent == "book_leave":
         return action_service.start_book_leave_workflow(db, turn, employee)
+    if intent in ("prepare_onboarding", "prepare_documents", "update_employee_record", "send_task_reminders"):
+        turn.intent = intent
+        return action_service.start_workflow(db, turn, employee, intent)
 
     return orchestration_service.process_turn(db, turn, employee, subject=subject)
 
@@ -246,6 +249,17 @@ def serialize_turn(db: Session, turn: ChatTurn) -> dict:
         "workflow_id": workflow_id,
         "subject_employee_id": subject_employee_id,
         "subject_name": subject_name,
+        "read_aloud_allowed": _read_aloud_allowed(turn, response, sources, subject_employee_id),
         "created_at": turn.created_at,
         "completed_at": turn.completed_at,
     }
+
+
+def _read_aloud_allowed(turn, response, sources, subject_employee_id) -> bool:
+    """D10: only a completed general answer that drew on no personal record may be read aloud."""
+    from app.modules.assistant import voice_policy
+    if not response or not response.answer_text or subject_employee_id is not None:
+        return False
+    if any(s.get("hr_record_ref") for s in sources):
+        return False
+    return voice_policy.read_aloud_allowed(turn.intent)

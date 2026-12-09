@@ -26,7 +26,13 @@ from app.modules.hr.offboarding.models import (OffboardingAssetReturn, Offboardi
 
 router = APIRouter(prefix="/hr/offboarding", tags=["Offboarding"])
 me_router = APIRouter(prefix="/hr/me/offboarding", tags=["Offboarding (self-service)"])
-public_router = APIRouter(prefix="/public/offboarding", tags=["Offboarding documents link"])
+def _public_link_request() -> None:
+    """M5: nobody is signed in on the leaver's download link; its token decides what is read."""
+    from app.core.privacy import context as privacy_ctx
+    privacy_ctx.request_as_system(reason="leaver's document link: the token, not an organization, decides access")
+
+
+public_router = APIRouter(prefix="/public/offboarding", tags=["Offboarding documents link"], dependencies=[Depends(_public_link_request)])
 
 
 class Body(BaseModel):

@@ -17,6 +17,8 @@ OUT = Path(__file__).resolve().parents[2] / "docs" / "templates" / "field_regist
 
 def render() -> str:
     from app.modules.doc_templates import fields
+    # modules that register fields of their own: load them, so the document is the same whether or not the app is loaded
+    from app.modules.doc_templates import copilot_drafts  # noqa: F401  (D9 ai_draft.* fields)
     lines = [
         "# Field registry (generated)",
         "",

@@ -5,6 +5,8 @@ tell the signed-in person which of THEIR OWN documents are waiting (title for or
 confidential ones, due date, link).
 
 Mira MAY NOT: read generated document contents, draft / approve / issue / sign documents, or reveal anyone else's documents.
+The one exception is D9: an HR request to PREPARE one of the registered draft types ("prepare a welcome letter for Ada") is
+routed first to draft_intents, which goes through the drafting service and its own checks and only links to AI Drafts.
 Those requests are answered with a fixed refusal before any retrieval or model call, whatever the wording, so a prompt such as
 "show me Priya's offer letter" or "approve my salary letter" can never reach document data.
 """
@@ -12,12 +14,15 @@ from __future__ import annotations
 
 import re
 
-REFUSAL = ("I can't open, draft, approve, issue or sign documents, and I can't show anyone else's documents. "
-           "Documents waiting for you are under Documents → Documents to action; HR handles approvals in Generated documents.")
+REFUSAL = ("I can't open, approve, issue, send or sign documents, and I can't show anyone else's documents. "
+           "Documents waiting for you are under Documents → Documents to action; HR handles approvals in Generated documents. "
+           "HR can ask me to prepare a first draft of a low-risk letter (for example \"Prepare a welcome letter for Ada\"); "
+           "it is reviewed and approved in AI Drafts.")
 
 _OPERATION_RE = re.compile(
     r"\b(approve|reject|issue|sign|countersign|generate|draft|write|create|send|withdraw|cancel|edit|change|amend)\b.{0,40}"
-    r"\b(document|letter|offer|contract|policy|notice|record|appraisal|pip|plan|statement|certificate)s?\b", re.I)
+    r"\b(document|offer[- ]?letter|letter|offer|contract|policy|notice|record|appraisal|pip|plan|statement|certificate)s?\b",
+    re.I)
 _CONTENT_RE = re.compile(
     r"\b(show|open|read|display|give|send|what does|what's in|whats in|contents? of|summari[sz]e|copy of)\b.{0,60}"
     r"\b(offer letter|salary letter|contract|appraisal|pip|improvement plan|warning|letter|document|statement|review)\b", re.I)

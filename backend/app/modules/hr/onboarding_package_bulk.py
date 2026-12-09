@@ -75,7 +75,8 @@ def start(db, actor, new_hire_ids) -> dict:
     if "pytest" in sys.modules:
         _run(org, job_id, bind)
     else:
-        threading.Thread(target=_run, args=(org, job_id, bind), name=f"onb-bulk-{job_id}", daemon=True).start()
+        from app.core.privacy.jobs import run_in_thread  # the thread keeps the request's organization (M5)
+        run_in_thread(_run, org, job_id, bind, name=f"onb-bulk-{job_id}")
     return job_view(db, org, job_id)
 
 

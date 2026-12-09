@@ -253,3 +253,241 @@ def test_C03_the_database_refuses_a_row_that_points_into_another_tenant(pg, seed
     with pg["mig"].begin() as conn:                                                   # the same tenant is fine
         conn.execute(text("INSERT INTO leave_requests (employee_id, organization_id, leave_type, start_date, end_date, days, status) "
                           "VALUES (:e, 1, 'ANNUAL', '2026-01-01', '2026-01-01', 1, 'PENDING')"), {"e": seeded["a1"]})
+
+
+# ── M5 step 2: the application's own sessions tell PostgreSQL which organization they act for (core/privacy/db_tenant.py) ──
+# These use the real app Session through the zhr_app_tenant role, with the application's own query filter (tenant_scope)
+# switched OFF: whatever they see, the database alone decided.
+def _app_session(engine):
+    from sqlalchemy.orm import sessionmaker
+    return sessionmaker(bind=engine, expire_on_commit=False)()
+
+
+@pytest.fixture
+def db_only(monkeypatch):
+    monkeypatch.setenv("HR_TENANT_SCOPE_MODE", "off")
+    monkeypatch.delenv("HR_DB_TENANT_SETTINGS", raising=False)
+
+
+def test_m5_an_app_session_sees_only_its_organization_and_nothing_without_one(pg, seeded, db_only):
+    from app.core.privacy import context as ctx
+    from app.modules.employee.models import Employee
+    s = _app_session(pg["tenant"])
+    try:
+        with ctx.tenant_context(1, actor_id=seeded["a1"]):
+            assert {e.organization_id for e in s.query(Employee).all()} == {1}
+        s.commit()
+        with ctx.tenant_context(2, actor_id=seeded["b1"]):
+            assert {e.organization_id for e in s.query(Employee).all()} == {2}
+        s.commit()
+        assert s.query(Employee).all() == []                                  # no context: nothing (fail closed)
+    finally:
+        s.close()
+
+
+def test_m5_a_context_change_inside_one_transaction_is_applied_before_the_next_query(pg, seeded, db_only):
+    from app.core.privacy import context as ctx
+    from app.modules.employee.models import Employee
+    s = _app_session(pg["tenant"])
+    try:
+        with ctx.tenant_context(1, actor_id=seeded["a1"]):
+            assert {e.organization_id for e in s.query(Employee).all()} == {1}
+            with ctx.tenant_context(2, actor_id=seeded["b1"]):                # a job moving on without committing
+                assert {e.organization_id for e in s.query(Employee).all()} == {2}
+    finally:
+        s.close()
+
+
+def test_m5_the_organization_never_outlives_its_transaction_on_a_pooled_connection(pg, seeded, db_only):
+    from sqlalchemy import create_engine, text
+    from app.core.privacy import context as ctx
+    from app.modules.employee.models import Employee
+    one = create_engine(pg["tenant"].url, pool_size=1, max_overflow=0)       # every session reuses the same connection
+    try:
+        s = _app_session(one)
+        with ctx.tenant_context(1, actor_id=seeded["a1"]):
+            assert s.query(Employee).count() == 2
+        s.commit()
+        s.close()
+        s = _app_session(one)
+        assert s.query(Employee).count() == 0
+        assert s.execute(text("SELECT current_setting('app.tenant_id', true)")).scalar() in ("", None)
+        s.close()
+    finally:
+        one.dispose()
+
+
+def test_m5_the_platform_plane_reads_across_organizations(pg, seeded, db_only):
+    """Super admin manages every organization (the route boundary keeps it off tenant data routes)."""
+    from app.core.privacy import context as ctx
+    from app.modules.employee.models import Employee
+    from app.modules.hr.models import Organization
+    s = _app_session(pg["tenant"])
+    token = ctx.set_context(ctx.PLATFORM, None, 1)
+    try:
+        assert {o.id for o in s.query(Organization).all()} >= {1, 2}
+        assert {e.organization_id for e in s.query(Employee).all()} == {1, 2}
+    finally:
+        ctx.reset_context(token)
+        s.close()
+
+
+def test_m5_a_write_for_another_organization_is_refused_by_the_database(pg, seeded, db_only):
+    from app.core.privacy import context as ctx
+    from app.modules.hr.models import Department
+    s = _app_session(pg["tenant"])
+    try:
+        with ctx.tenant_context(1, actor_id=seeded["a1"]):
+            s.add(Department(name="Smuggled", code="SMUG-" + uuid.uuid4().hex[:6], organization_id=2))
+            with pytest.raises(Exception, match="row-level security"):
+                s.flush()
+    finally:
+        s.rollback()
+        s.close()
+
+
+def test_m5_without_the_session_settings_the_tenant_role_sees_nothing(pg, seeded, db_only, monkeypatch):
+    """The settings are what grant access: turned off, a tenant request gets no rows (proves the hook is doing it)."""
+    from app.core.privacy import context as ctx
+    from app.modules.employee.models import Employee
+    monkeypatch.setenv("HR_DB_TENANT_SETTINGS", "off")
+    s = _app_session(pg["tenant"])
+    try:
+        with ctx.tenant_context(1, actor_id=seeded["a1"]):
+            assert s.query(Employee).all() == []
+    finally:
+        s.close()
+
+
+def test_m5_an_allow_listed_system_block_reads_across_organizations_and_then_ends(pg, seeded, db_only):
+    from app.core.privacy import context as ctx
+    from app.modules.employee.models import Employee
+    s = _app_session(pg["tenant"])
+    try:
+        with ctx.tenant_context(1, actor_id=seeded["a1"]):
+            with ctx.system_context(reason="sign-in lookup by e-mail"):
+                assert {e.organization_id for e in s.query(Employee).all()} == {1, 2}
+            assert {e.organization_id for e in s.query(Employee).all()} == {1}      # back to its own organization
+    finally:
+        s.close()
+
+
+def test_m5_a_statement_marked_cross_organization_runs_as_system_for_that_statement_only(pg, seeded, db_only):
+    from sqlalchemy import select
+    from app.core.privacy import context as ctx
+    from app.core.privacy.tenant_scope import unscoped_for_system
+    from app.modules.employee.models import Employee
+    s = _app_session(pg["tenant"])
+    try:
+        with ctx.tenant_context(1, actor_id=seeded["a1"]):
+            marked = unscoped_for_system(select(Employee.organization_id), reason="test: platform-wide lookup")
+            assert set(s.execute(marked).scalars()) == {1, 2}
+            assert {e.organization_id for e in s.query(Employee).all()} == {1}
+    finally:
+        s.close()
+
+
+def test_m5_only_allow_listed_modules_may_enter_the_system_plane():
+    from app.core.privacy import context as ctx
+    code = compile("with ctx.system_context(reason='x'):\n    pass\n", "<module>", "exec")
+    with pytest.raises(PermissionError):
+        exec(code, {"__name__": "app.modules.hr.leave_policy", "ctx": ctx})
+
+
+def test_m5_end_to_end_sign_in_and_a_people_list_through_the_tenant_role(pg, seeded, db_only, monkeypatch):
+    """The real application, connected as zhr_app_tenant (row-level security binds it), with its own query filter off:
+    an organization admin signs in with the password lookup across organizations (system_context), the request then
+    acts as that account (identified_as), and the people list holds only its own organization."""
+    from datetime import date
+    from fastapi.testclient import TestClient
+    from sqlalchemy.orm import sessionmaker
+    from app.config import settings
+    from app.core.security import hash_password
+    from app.database import get_db
+    from app.main import app
+    from app.modules.employee.models import Employee, EmployeeStatus, EmploymentType, UserRole
+
+    monkeypatch.setattr(settings, "EMAIL_REAL_ONLY", False)
+    monkeypatch.setattr("app.modules.billing.service.evaluation_access_block_reason", lambda db, org_id: None)  # no plan seeded
+    owner = sessionmaker(bind=pg["mig"], expire_on_commit=False)()
+    email = f"e2e-{uuid.uuid4().hex[:6]}@tenant-a.example.com"
+    owner.add(Employee(email=email, hashed_password=hash_password("E2e-pass-1"), employee_code="E2E" + uuid.uuid4().hex[:5],
+                       role=UserRole.ADMIN, first_name="End", last_name="ToEnd", job_title="t", is_active=True,
+                       employment_type=EmploymentType.FULL_TIME, status=EmployeeStatus.ACTIVE, date_of_joining=date.today(),
+                       organization_id=1, email_verified=True))
+    owner.commit()
+    owner.close()
+
+    tenant_sessions = sessionmaker(bind=pg["tenant"], autocommit=False, autoflush=False)
+
+    def _db():
+        s = tenant_sessions()
+        try:
+            yield s
+        finally:
+            s.close()
+
+    import app.database as app_db
+    original_bind = app_db.SessionLocal.kw.get("bind")
+    app_db.SessionLocal.configure(bind=pg["tenant"])           # sessions the app opens itself (middleware, background)
+    app.dependency_overrides[get_db] = _db
+    try:
+        client = TestClient(app)
+        login = client.post("/auth/login", json={"email": email, "password": "E2e-pass-1"})
+        assert login.status_code == 200, login.text
+        token = login.json()["access_token"]
+        r = client.get("/hr/employee-management/employees", headers={"Authorization": f"Bearer {token}"})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        rows = body.get("items", body) if isinstance(body, dict) else body
+        orgs = {row.get("organization_id") for row in rows if isinstance(row, dict) and "organization_id" in row}
+        assert rows and orgs <= {1}, orgs
+        assert not any("tenant-b" in str(row.get("email", "")) for row in rows if isinstance(row, dict))
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app_db.SessionLocal.configure(bind=original_bind)
+
+
+def test_m5_end_to_end_the_super_admin_lists_every_organization_through_the_tenant_role(pg, seeded, db_only, monkeypatch):
+    """The platform plane reads across organizations (managing them is its job); the route boundary keeps it off tenant
+    data routes. Same application, same zhr_app_tenant connection as above."""
+    from fastapi.testclient import TestClient
+    from sqlalchemy.orm import sessionmaker
+    import app.database as app_db
+    from app.core.security import create_access_token
+    from app.database import get_db
+    from app.main import app
+    from app.modules.employee.models import Employee, EmployeeStatus, EmploymentType, UserRole
+
+    owner = sessionmaker(bind=pg["mig"], expire_on_commit=False)()
+    root = Employee(email=f"root-{uuid.uuid4().hex[:6]}@zoiko.example.com", hashed_password="x", employee_code="SA" + uuid.uuid4().hex[:5],
+                    role=UserRole.SUPER_ADMIN, first_name="Plat", last_name="Form", job_title="t", is_active=True,
+                    employment_type=EmploymentType.FULL_TIME, status=EmployeeStatus.ACTIVE, date_of_joining=date.today(),
+                    organization_id=None, email_verified=True)
+    owner.add(root)
+    owner.commit()
+    owner.close()
+    token = create_access_token({"sub": root.email, "role": "super_admin", "id": root.id, "organization_id": None})
+
+    tenant_sessions = sessionmaker(bind=pg["tenant"], autocommit=False, autoflush=False)
+
+    def _db():
+        s = tenant_sessions()
+        try:
+            yield s
+        finally:
+            s.close()
+
+    original_bind = app_db.SessionLocal.kw.get("bind")
+    app_db.SessionLocal.configure(bind=pg["tenant"])
+    app.dependency_overrides[get_db] = _db
+    try:
+        client = TestClient(app)
+        r = client.get("/super-admin/organizations", headers={"Authorization": f"Bearer {token}"})
+        assert r.status_code == 200, r.text
+        assert "TENANT-A" in r.text and "TENANT-B" in r.text
+        denied = client.get("/hr/employee-management/employees", headers={"Authorization": f"Bearer {token}"})
+        assert denied.status_code == 404                                   # the platform never reaches tenant data routes
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app_db.SessionLocal.configure(bind=original_bind)

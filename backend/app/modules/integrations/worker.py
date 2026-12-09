@@ -3,6 +3,7 @@
 An in-process APScheduler interval job, matching the existing billing scheduler.
 Run a single API process (or one dedicated worker) so jobs are not duplicated."""
 
+from app.core.privacy import context as privacy_ctx
 import logging
 
 logger = logging.getLogger("zoiko.integrations")
@@ -45,7 +46,7 @@ def start_worker():
     if _scheduler is not None and _scheduler.running:
         return _scheduler
     _scheduler = BackgroundScheduler()
-    _scheduler.add_job(run_once, "interval", seconds=INTERVAL_SECONDS, id="integrations_worker",
+    _scheduler.add_job(privacy_ctx.scheduled(run_once, reason="integration deliveries for every organization"), "interval", seconds=INTERVAL_SECONDS, id="integrations_worker",
                        replace_existing=True, max_instances=1, coalesce=True)
     _scheduler.start()
     logger.info("[integrations] worker started (every %ss)", INTERVAL_SECONDS)

@@ -1,5 +1,6 @@
 """Book a Demo: the public form, the stored request, and the e-mails (a confirmation to the person; every active super admin
 and the sales inbox are told about it)."""
+from app.core.privacy import context as privacy_ctx
 import logging
 import re
 from datetime import date, datetime, timedelta
@@ -110,6 +111,7 @@ class DemoRequestOut(BaseModel):
     confirmation_email_sent: bool
 
 
+@privacy_ctx.system_function(reason="demo request: the platform administrators to tell")
 def super_admin_emails(db: Session) -> list[str]:
     from app.modules.employee.models import Employee, UserRole
     rows = db.query(Employee.email).filter(Employee.role == UserRole.SUPER_ADMIN, Employee.is_active.is_(True)).all()

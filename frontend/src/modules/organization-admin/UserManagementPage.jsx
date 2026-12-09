@@ -8,6 +8,7 @@ import { useAuth } from "../../context/AuthContext";
 import { importEmployees, downloadImportTemplate, getImportTemplateCountries, getEmployees, hardDeleteEmployee, bulkHardDeleteEmployees } from "../../service/employee";
 import { resolveEmployeeDisplayStatus } from "../../utils/employeeStatus";
 import PhoneField from "../../components/PhoneField";
+import EmployeeJurisdictionCard from "../../components/employee/EmployeeJurisdictionCard";
 import SearchableSelect from "../../components/SearchableSelect";
 import { COUNTRY_CHOICES, regionsFor, bankAccountInputFilter, countryIso, isIbanCountry, postalExample } from "../../utils/fieldRules";
 import { validateUserForm, userFieldProblem, changedFields, firstInvalid, ADD_REQUIRED, EDIT_REQUIRED } from "../../utils/userFormRules";
@@ -1469,6 +1470,9 @@ export default function OrgAdminUserManagementPage() {
                   </div>
                 ))
               )}
+              {/* Work country and employing entity choose which jurisdiction's documents apply (document engine, AI drafts).
+                  The employee profile that also shows this card is not open to admins and HR admins, so they edit it here. */}
+              {viewModal.record && <EmployeeJurisdictionCard employeeId={viewModal.record.id} />}
             </div>
             <div className="flex justify-end gap-2 border-t border-gray-100 px-5 py-4">
               <button onClick={() => setViewModal(null)}

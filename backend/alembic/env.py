@@ -10,6 +10,7 @@ from alembic import context
 # Make `app` importable when alembic is invoked from backend/ (its cwd).
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app.config import settings  # noqa: E402
 from app.database import Base, resolve_database_url  # noqa: E402
 import app.modules.employee.models  # noqa: F401,E402
 import app.modules.hr.models  # noqa: F401,E402
@@ -36,7 +37,12 @@ if config.config_file_name is not None:
 
 # Always migrate the same database the app itself connects to
 # (HR_DATABASE_URL) — never a stale URL hardcoded in alembic.ini.
-config.set_main_option("sqlalchemy.url", resolve_database_url())
+# M5: once the app connects as the row-level-security-bound zhr_app_tenant role, migrations run as the tables' owner
+# instead: HR_MIGRATION_DATABASE_URL (zhr_migrator). Unset, it is HR_DATABASE_URL, as before.
+config.set_main_option(
+    "sqlalchemy.url",
+    resolve_database_url(settings.MIGRATION_DATABASE_URL or None).replace("%", "%%"),
+)
 
 target_metadata = Base.metadata
 

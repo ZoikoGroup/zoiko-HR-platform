@@ -230,6 +230,7 @@ export default function AdminKnowledgePage() {
   const [controls, setControlsState] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [controlError, setControlError] = useState(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
@@ -309,7 +310,15 @@ export default function AdminKnowledgePage() {
 
   const toggleControl = async (controlType, isEnabled) => {
     setBusy(true);
-    try { await setControl(controlType, isEnabled); await reload(); } finally { setBusy(false); }
+    setControlError(null);
+    try {
+      await setControl(controlType, isEnabled);
+      await reload();
+    } catch (e) {
+      setControlError(e.message || "Could not change the control. Please try again.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -335,11 +344,20 @@ export default function AdminKnowledgePage() {
                 onChange={(e) => toggleControl(c.control_type, e.target.checked)}
               />
               <span className="text-xs font-semibold text-slate-600">
-                {{ generation_kill_switch: "Disable AI answers", action_kill_switch: "Disable actions (bookings)", voice_kill_switch: "Disable voice (microphone and read aloud)" }[c.control_type] || c.control_type}
+                {{
+                  generation_kill_switch: "Disable AI answers",
+                  action_kill_switch: "Disable actions (bookings)",
+                  voice_kill_switch: "Disable voice (overrides the two voice options)",
+                  voice_input_enabled: "Allow speech input (on-device only)",
+                  voice_playback_enabled: "Allow read aloud (on-device only)",
+                  drafting_enabled: "Allow AI-assisted drafts (Category A, HR only)",
+                  drafting_kill_switch: "Disable AI-assisted drafts (overrides the option above)",
+                }[c.control_type] || c.control_type}
               </span>
             </label>
           ))}
         </div>
+        {controlError && <p role="alert" className="mt-3 text-xs font-semibold text-rose-600">{controlError}</p>}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">

@@ -504,6 +504,7 @@ def company_ack_job():
 
 def register(scheduler) -> None:
     from apscheduler.triggers.cron import CronTrigger
+    from app.core.privacy import context as privacy_ctx
     jobs = [
         (expire_job, CronTrigger(hour=1, minute=15), "hr_doc_expire", "Expire approved documents past their expiry date"),
         (expiry_alerts_job, CronTrigger(hour=7, minute=15), "hr_doc_expiry_alerts", "Document expiry alerts (30/15/7 days)"),
@@ -520,5 +521,5 @@ def register(scheduler) -> None:
          "Acknowledgements for new audience members, periodic re-acknowledgement, unpublish expired"),
     ]
     for fn, trigger, job_id, name in jobs:
-        scheduler.add_job(fn, trigger, id=job_id, name=name, replace_existing=True, misfire_grace_time=3600,
+        scheduler.add_job(privacy_ctx.scheduled(fn, reason="scheduled job: visits every organization"), trigger, id=job_id, name=name, replace_existing=True, misfire_grace_time=3600,
                           coalesce=True, max_instances=1)

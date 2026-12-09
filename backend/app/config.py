@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     # HR_ prefixed so it can never collide with the monolith's DATABASE_URL.
     # PostgreSQL (Neon) only — required (see app/database.py).
     DATABASE_URL: str = Field(default="sqlite:///:memory:", validation_alias="HR_DATABASE_URL")
+    # M5 (docs/privacy/rls_switch_runbook.md): the tables' owner (zhr_migrator), for migrations, row-level-security grants
+    # and the pre-deploy backup, once the app itself connects as the row-level-security-bound zhr_app_tenant role.
+    # Unset: those use HR_DATABASE_URL, as before.
+    MIGRATION_DATABASE_URL: str | None = Field(default=None, validation_alias="HR_MIGRATION_DATABASE_URL")
 
     # ── JWT / Auth ────────────────────────────────────────────────────────
     # HR_ prefixed namespace — tokens issued here are unreadable by the
@@ -181,6 +185,9 @@ class Settings(BaseSettings):
     # named menus that don't exist. Off: they are never used as evidence (retrieval_service.SPEC_DOC_TITLES).
     ASSISTANT_USE_SPEC_DOCS: bool = Field(default=False, validation_alias="HR_ASSISTANT_USE_SPEC_DOCS")
     EMBEDDING_MODEL: str = Field(default="BAAI/bge-small-en-v1.5", validation_alias="HR_EMBEDDING_MODEL")
+    # Where the embedding model files are kept. Blank = fastembed's default (the system temp folder, which Windows and
+    # some hosts clean out, leaving a broken model). Set a durable folder to avoid re-downloads and broken caches.
+    EMBEDDING_CACHE_DIR: str = Field(default="", validation_alias="HR_EMBEDDING_CACHE_DIR")
 
     # ── Copilot limits (M1-10) ──────────────────────────────────────────────
     # Questions per signed-in user, and per organization, on the chat endpoint (slowapi syntax, ";" separates limits).
@@ -203,6 +210,12 @@ class Settings(BaseSettings):
     COPILOT_ALERT_FALLBACK_RATE_PCT: float = Field(default=10.0, validation_alias="HR_COPILOT_ALERT_FALLBACK_RATE_PCT")
     COPILOT_ALERT_PROVIDER_ERRORS: int = Field(default=5, validation_alias="HR_COPILOT_ALERT_PROVIDER_ERRORS")
     COPILOT_ALERT_DAILY_SPEND_USD: float = Field(default=5.0, validation_alias="HR_COPILOT_ALERT_DAILY_SPEND_USD")
+    # D9 controlled drafting: released in this environment at all (then each organization still turns it on). Default off.
+    COPILOT_DRAFTING_RELEASED: bool = Field(default=False, validation_alias="HR_COPILOT_DRAFTING_RELEASED")
+    # D9 pilot limits (IMP-12): drafts being generated at once, per person and per organization; days a draft stays open
+    COPILOT_DRAFT_CONCURRENT_PER_USER: int = Field(default=1, validation_alias="HR_COPILOT_DRAFT_CONCURRENT_PER_USER")
+    COPILOT_DRAFT_CONCURRENT_PER_ORG: int = Field(default=5, validation_alias="HR_COPILOT_DRAFT_CONCURRENT_PER_ORG")
+    COPILOT_DRAFT_EXPIRY_DAYS: int = Field(default=30, validation_alias="HR_COPILOT_DRAFT_EXPIRY_DAYS")
 
     # ── Real e-mail addresses only (app/core/email_quality.py, employee/service verification) ─────────
     # EMAIL_REAL_ONLY refuses placeholder and disposable addresses wherever an account or contact address is entered.

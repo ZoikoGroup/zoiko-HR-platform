@@ -157,6 +157,10 @@ export async function apiRequest(path, { method = "GET", body, headers = {}, aut
         detail = detail.message || (Array.isArray(detail.problems) ? detail.problems.join("; ") : JSON.stringify(detail));
       }
       if (typeof data?.error === "string") extra = { ...extra, code: data.error };
+      // RFC 9457 problem details (Copilot drafting): {type, title, status, code, fields}
+      if (!detail && typeof data?.title === "string") detail = data.title;
+      if (typeof data?.code === "string" && !extra.code) extra = { ...extra, code: data.code };
+      if (Array.isArray(data?.fields) && !extra.fields) extra = { ...extra, fields: data.fields };
       // Documents module details: the failed upload checks, who holds a review lock, which field is wrong.
       for (const key of ["checks", "locked_by_name", "locked_until", "field", "problems", "names", "employees", "files"]) {
         if (data?.[key] !== undefined) extra = { ...extra, [key]: data[key] };
