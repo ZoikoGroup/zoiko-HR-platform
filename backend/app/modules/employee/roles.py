@@ -45,8 +45,10 @@ _BY_VALUE = {r["value"]: r for r in ROLE_CATALOG}
 # caller role -> roles they may assign (create or change to)
 ASSIGNABLE_BY = {
     UserRole.SUPER_ADMIN.value: [r["value"] for r in ROLE_CATALOG],
+    # QA BUG-67: Billing Admin is no longer offered when adding or editing people (organization admins already manage
+    # billing); people who hold it keep it, and changing someone's other details never touches it.
     UserRole.ADMIN.value: [
-        UserRole.ADMIN.value, UserRole.HR_ADMIN.value, UserRole.BILLING_ADMIN.value,
+        UserRole.ADMIN.value, UserRole.HR_ADMIN.value,
         UserRole.MANAGER.value, UserRole.EMPLOYEE.value,
     ],
     UserRole.HR_ADMIN.value: [UserRole.EMPLOYEE.value],

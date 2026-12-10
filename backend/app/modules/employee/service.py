@@ -701,6 +701,13 @@ def issue_login(db: Session, employee: Employee, mfa_code: Optional[str] = None,
             db.commit()                                              # the used time step is recorded before any token is handed out
         access_ttl = timedelta(minutes=max(int(_s.PLATFORM_IDLE_TIMEOUT_MINUTES), 1))
         refresh_ttl = timedelta(hours=max(int(_s.PLATFORM_SESSION_MAX_HOURS), 1))
+    elif getattr(employee, "mfa_enabled", False) and not mfa_verified_at:
+        # Employee QA BUG-77: anyone who turned on the authenticator app in Security Settings is asked for its code here
+        from app.core.privacy import mfa
+        mfa_at = mfa.gate_platform_sign_in(employee, mfa_code)
+        if mfa_at:
+            claims["mfa_at"] = mfa_at
+            db.commit()
 
     token = create_access_token(data=claims, expires_delta=access_ttl)
 
@@ -1676,15 +1683,25 @@ def request_own_password_reset(db: Session, employee: Employee) -> dict:
         raise BadRequestException("This account is deactivated.")
     raw_token, expires_at = _issue_action_token(db, employee.email, employee.organization_id, SecurityActionPurpose.RESET)
     db.commit()
-    _notify_email_async(
-        "send_org_admin_password_reset_email",
-        email=employee.email,
-        first_name=employee.first_name or _full_name(employee),
-        expires_at_local=_format_token_datetime(expires_at),
-        timezone=TOKEN_TIMEZONE,
-        action_url=_action_link(SecurityActionPurpose.RESET, raw_token),
-        organization_id=employee.organization_id,
-    )
+    # Employee QA BUG-77: sent now, not queued, so "sent" is only said once the mail server has accepted it.
+    from app.services import email_service
+    problems: list = []
+    try:
+        sent = email_service.send_org_admin_password_reset_email(
+            email=employee.email,
+            first_name=employee.first_name or _full_name(employee),
+            expires_at_local=_format_token_datetime(expires_at),
+            timezone=TOKEN_TIMEZONE,
+            action_url=_action_link(SecurityActionPurpose.RESET, raw_token),
+            organization_id=employee.organization_id,
+            error_out=problems,
+        )
+    except Exception:
+        logger.exception("Password reset email to employee %s failed", employee.id)
+        sent = False
+    if not sent:
+        raise ZoikoException(503, "EMAIL_NOT_SENT", "We couldn't send the reset email just now. Please try again in a few minutes, "
+                                                    "or ask your HR team to reset your password.")
     return {"message": "A password reset link has been sent to the email address on your account.", "email": _mask_email(employee.email)}
 
 

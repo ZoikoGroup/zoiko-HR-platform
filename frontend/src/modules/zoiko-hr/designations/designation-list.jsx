@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
 import {
+  Plus,
   RefreshCw,
   X,
   Search,
@@ -257,6 +258,24 @@ export default function DesignationList() {
     setRefreshing(false);
   };
 
+  // BUG-51: add a designation (from this page, or from a level in the Level Matrix: ?new=1&level=L3)
+  const openCreate = useCallback((level = "") => {
+    setEditingId(null);
+    setFormData({ title: "", department_name: "", level: level || "", description: "", status: "active" });
+    setNewPeople([]);
+    setModalError("");
+    setShowModal(true);
+  }, []);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("new") !== "1") return;
+    const level = (q.get("level") || "").toUpperCase();
+    openCreate(/^L\d{1,2}$/.test(level) ? level : "");
+    q.delete("new"); q.delete("level");                   // a refresh does not open it again
+    const rest = q.toString();
+    window.history.replaceState(window.history.state, "", window.location.pathname + (rest ? `?${rest}` : ""));
+  }, [openCreate]);
+
   const handleOpenEdit = (item, e) => {
     e.stopPropagation();
     setEditingId(item.id);
@@ -434,6 +453,12 @@ export default function DesignationList() {
       lastUpdated={lastUpdated}
       isRefreshing={refreshing}
       onRefresh={handleRefresh}
+      actions={
+        <button type="button" onClick={() => openCreate()} data-testid="add-designation"
+          className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700">
+          <Plus className="h-4 w-4" aria-hidden="true" /> Add designation
+        </button>
+      }
     >
       {/* Feedback Toast / Banner */}
       {notice && (

@@ -21,3 +21,11 @@ test("calendar entries are buttons with a pointer and a hover effect", () => {
   assert.match(src, /cursor-pointer[^"]*hover:-translate-y-px hover:shadow/);
   assert.doesNotMatch(src, /TYPE_COLORS\[h\.type\]/, "no case-sensitive lookup left");
 });
+
+test("BUG-53: the row's Edit and Delete are always shown, fixed in size, and never appear only on hover", () => {
+  const src = readFileSync(new URL("../src/modules/zoiko-hr/attendance/holidays.jsx", import.meta.url), "utf8");
+  const actions = src.slice(src.indexOf('data-testid="holiday-actions"'), src.indexOf('data-testid="holiday-actions"') + 1400);
+  assert.doesNotMatch(actions, /opacity-0|group-hover:opacity/);
+  assert.equal((actions.match(/inline-flex h-8 w-8 items-center justify-center/g) || []).length, 2);
+  assert.match(actions, /aria-label=\{`Edit \$\{h\.name\}`\}/);
+});

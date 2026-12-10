@@ -651,3 +651,40 @@ def test_checklists_saved_before_automatic_items_get_them_by_title():
     assert S.auto_key_of({"title": "Collect laptop, ID card and other company property"}) == "assets"
     assert S.auto_key_of({"title": "Something else"}) is None
     assert {i.get("auto") for i in S.DEFAULT_CHECKLIST if i.get("auto")} == set(S.AUTO_KEYS)
+
+
+def test_bug58_a_task_assigned_to_the_leaver_is_on_their_offboarding_tasks_list(api):
+    """The "new offboarding tasks" notice and the Offboarding Tasks page agree: a task HR gives the leaver themself is
+    listed there (marked as their own exit), not only tasks for colleagues."""
+    cid = _approved_case(api)
+    it = api.db.query(OffboardingTask).filter(OffboardingTask.case_id == cid, OffboardingTask.owner_role == "it").first()
+    api.as_("hr")
+    assert api.put(f"/hr/offboarding/tasks/{it.id}", json={"assignee_id": api.people["emp"].id}).status_code == 200
+    api.as_("emp")
+    assert "Offboarding tasks assigned" in _titles(api, "emp")
+    mine = api.get("/hr/me/offboarding/assigned-tasks").json()
+    row = next(t for t in mine["items"] if t["id"] == it.id)
+    assert row["own_exit"] is True and mine["open"] >= 1
+    assert api.put(f"/hr/me/offboarding/assigned-tasks/{it.id}", json={"done": True}).json()["status"] == "done"
+
+
+def test_bug65_department_falls_back_to_the_designations_department():
+    from types import SimpleNamespace as NS
+    from app.modules.hr.offboarding.service import department_of
+    assert department_of(NS(department=NS(name="Eng"), designation=NS(department_name="Management"))) == "Eng"
+    assert department_of(NS(department=None, designation=NS(department_name="Management"))) == "Management"
+    assert department_of(NS(department=None, designation=None)) is None
+
+
+def test_bug69_the_leaver_sees_the_property_to_return_and_its_status(api):
+    _asset(api, "emp", "LAP-9")
+    cid = _approved_case(api)
+    api.as_("emp")
+    mine = api.get("/hr/me/offboarding/tasks").json()
+    assert [(a["asset_tag"], a["status"]) for a in mine["assets"]] == [("LAP-9", "pending")]
+    assert mine["last_working_day"]
+    ret = api.db.query(OffboardingAssetReturn).filter(OffboardingAssetReturn.case_id == cid).one()
+    api.as_("hr")
+    assert api.put(f"/hr/offboarding/assets/{ret.id}", json={"status": "returned", "condition": "good"}).status_code == 200
+    api.as_("emp")
+    assert api.get("/hr/me/offboarding/tasks").json()["assets"][0]["status"] == "returned"

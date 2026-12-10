@@ -54,8 +54,10 @@ def world():
     foreign = _p(db, 2, "z@o2.example.com", UserRole.EMPLOYEE, "Zed")
     emp = _p(db, 1, "e@o1.example.com", UserRole.EMPLOYEE, "Eli", reporting_manager_id=mgr.id)
     # probation: Ann this week, Ben next month, Eli overdue, Zed (other org) this week
-    this_week = MONDAY + dt.timedelta(days=2)
-    for who, d, org in ((mine, this_week, 1), (other, TODAY + dt.timedelta(days=40), 1), (emp, TODAY - dt.timedelta(days=5), 1),
+    # dates hold on any weekday: "this week" is today (a fixed Wednesday turned overdue from Thursday on), and the overdue one is
+    # before this week began (so it is never inside "this week")
+    this_week = TODAY
+    for who, d, org in ((mine, this_week, 1), (other, TODAY + dt.timedelta(days=40), 1), (emp, MONDAY - dt.timedelta(days=3), 1),
                         (foreign, this_week, 2)):
         db.add(ProbationReview(organization_id=org, employee_id=who.id, review_number=1, scheduled_date=d, status="SCHEDULED"))
     # leave: Ann approved today with a reason that must never appear; Ben pending

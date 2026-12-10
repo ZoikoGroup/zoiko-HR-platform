@@ -30,7 +30,7 @@ from app.modules.employee import service
 from app.modules.employee.models import Employee, EmployeeStatus, EmploymentType, UserRole
 from app.modules.employee.schema import (
     EmployeeCreate, EmployeeUpdate, EmployeeResponse, EmployeeListResponse,
-    LoginRequest, OrganizationSelectionResponse, SelectOrganizationRequest, MfaEnrollRequest, StepUpRequest, RegisterRequest, SendRegistrationOtpRequest, VerifyRegistrationOtpRequest, ForgotPasswordRequest, TokenResponse, RefreshRequest, SuccessResponse,
+    LoginRequest, OrganizationSelectionResponse, SelectOrganizationRequest, MfaEnrollRequest, MyMfaCode, StepUpRequest, RegisterRequest, SendRegistrationOtpRequest, VerifyRegistrationOtpRequest, ForgotPasswordRequest, TokenResponse, RefreshRequest, SuccessResponse,
     UserCreateRequest, UserUpdateRequest, UserResponse, UserListResponse,
     PasswordResetResponse, PasswordResetRequest, ChangePasswordRequest, TokenPasswordRequest,
     ChangeManagerRequest, ConfirmProbationRequest,
@@ -275,6 +275,12 @@ def google_exchange(request: Request, data: GoogleExchangeRequest, db: Session =
         if employee is None:
             return identity.selection_response(db, accounts[0].email, choices)
     privacy_ctx.identified_as(employee)
+    if employee.mfa_enabled:
+        # the one-time Google ticket cannot be retried with a code, so say how to sign in instead of a code box that cannot work
+        from app.core.privacy import mfa
+        raise UnauthorizedException("Your account uses an authenticator app. Sign in with your email and password, then enter the "
+                                    "6-digit code from the app.") if not mfa.is_platform(employee) else UnauthorizedException(
+            "Platform accounts sign in with email, password and the authenticator code.")
     return _record_sign_in(request, db, service.issue_login(db, employee), method="google")
 
 
@@ -539,6 +545,67 @@ def change_password(
         current_password=data.current_password,
         new_password=data.new_password,
     )
+
+
+# ── Two-factor sign-in for one's own account (Employee QA BUG-77) ─────────────────────────────────────────────────────
+
+@auth_router.get("/me/mfa", summary="Is the authenticator app turned on for my account?")
+def my_mfa_status(current_user=Depends(get_current_user)):
+    return {"enabled": bool(current_user.mfa_enabled)}
+
+
+@auth_router.post("/me/mfa/start", summary="Begin setting up the authenticator app for my account")
+@limiter.limit("5/minute")
+def my_mfa_start(request: Request, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    """Returns the secret ONCE (and its otpauth link for a QR code). Nothing changes at sign-in until /confirm proves the app has it."""
+    from app.core.exceptions import BadRequestException
+    from app.core.privacy import mfa
+    me = db.query(Employee).filter(Employee.id == current_user.id).first()
+    if me.mfa_enabled:
+        raise BadRequestException("Two-factor authentication is already on for your account.")
+    info = mfa.begin_enrollment(me)
+    db.commit()
+    return info
+
+
+@auth_router.post("/me/mfa/confirm", summary="Turn on two-factor sign-in with a code from the app")
+@limiter.limit("10/minute")
+def my_mfa_confirm(request: Request, data: MyMfaCode, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    from datetime import datetime as _dt
+    from app.core.exceptions import BadRequestException, ZoikoException
+    from app.core.privacy import mfa
+    me = db.query(Employee).filter(Employee.id == current_user.id).first()
+    if me.mfa_enabled:
+        return {"enabled": True}
+    if not me.mfa_secret:
+        raise BadRequestException("Start the setup first.")
+    if not mfa.verify_code(me, data.code):
+        raise ZoikoException(400, mfa.MFA_INVALID_CODE, "That code is not valid. Enter the 6-digit code your app shows now.")
+    me.mfa_enabled, me.mfa_enrolled_at = True, _dt.utcnow()
+    db.add(AuditLog(action=AuditAction.CONFIG_CHANGE, entity_type="User", entity_id=me.id, performed_by=me.id,
+                    performed_by_email=me.email, details={"event": "mfa.enrolled"}))
+    db.commit()
+    return {"enabled": True}
+
+
+@auth_router.post("/me/mfa/disable", summary="Turn off two-factor sign-in (needs a current code)")
+@limiter.limit("10/minute")
+def my_mfa_disable(request: Request, data: MyMfaCode, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    from app.config import settings
+    from app.core.exceptions import BadRequestException, ZoikoException
+    from app.core.privacy import mfa
+    me = db.query(Employee).filter(Employee.id == current_user.id).first()
+    if not me.mfa_enabled:
+        return {"enabled": False}
+    if mfa.is_platform(me) and settings.PLATFORM_MFA_REQUIRED:
+        raise BadRequestException("Platform accounts must keep two-factor authentication on.")
+    if not mfa.verify_code(me, data.code):
+        raise ZoikoException(400, mfa.MFA_INVALID_CODE, "That code is not valid. Enter the 6-digit code your app shows now.")
+    me.mfa_enabled, me.mfa_secret, me.mfa_last_step = False, None, None
+    db.add(AuditLog(action=AuditAction.CONFIG_CHANGE, entity_type="User", entity_id=me.id, performed_by=me.id,
+                    performed_by_email=me.email, details={"event": "mfa.disabled"}))
+    db.commit()
+    return {"enabled": False}
 
 
 @auth_router.post(

@@ -3,23 +3,24 @@
  * Finance, Admin, Employee). Overdue tasks are highlighted. HR marks tasks done, assigns them or marks them not needed.
  * Data: GET /hr/offboarding/tasks; changes: PUT /hr/offboarding/tasks/{id}.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, CheckCircle2, ClipboardCheck, RefreshCw, UserPlus, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ClipboardCheck, UserPlus, XCircle } from "lucide-react";
 import { errorMessage, getClearanceBoard, updateClearanceTask } from "../../../service/offboardingService";
 import { formatDate } from "../../../utils/dateTime";
 import { Card, EmptyState, FilterSelect, KpiCard, PrimaryButton, SecondaryButton } from "../recruitment/ui";
 import OffboardingLayout from "./OffboardingLayout";
-import { EmployeePicker, ErrorNote, Modal, inputClass, useLoad } from "./part2Helpers";
+import { EmployeePicker, ErrorNote, Modal, inputClass, useLoad, RefreshButton } from "./part2Helpers";
 
 export const OWNER_COLUMNS = [
   { key: "hr", label: "HR" }, { key: "manager", label: "Manager" }, { key: "it", label: "IT" },
   { key: "finance", label: "Finance" }, { key: "admin", label: "Admin" }, { key: "employee", label: "Employee" },
 ];
 
-function TaskCard({ task, onDone, onAssign, onExcuse, busy }) {
+function TaskCard({ task, onDone, onAssign, onExcuse, busy, justAssigned }) {
   return (
-    <li className={`rounded-xl border bg-white p-3 shadow-sm ${task.overdue ? "border-rose-200" : "border-slate-200"}`}
+    <li className={`rounded-xl border bg-white p-3 shadow-sm transition-shadow ${task.overdue ? "border-rose-200" : "border-slate-200"} ${
+      justAssigned ? "ring-2 ring-emerald-400" : ""}`}
       data-testid={`task-${task.id}`}>
       <p className="text-sm font-semibold text-slate-900">{task.title}</p>
       <p className="mt-1 text-xs text-slate-600">
@@ -32,8 +33,13 @@ function TaskCard({ task, onDone, onAssign, onExcuse, busy }) {
         {task.overdue && <AlertTriangle className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />}
         Due {task.due_date ? formatDate(task.due_date) : "—"}{task.overdue ? " (overdue)" : ""}
       </p>
-      <p className="mt-1 text-xs text-slate-500">{task.assignee ? `Assigned to ${task.assignee.name}` : "Unassigned"}
-        {!task.mandatory && " · optional"}</p>
+      {/* BUG-59: who has it, as a clear pill (it was small grey text and looked unchanged after assigning) */}
+      <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+        {task.assignee
+          ? <span data-testid="task-assignee" className="rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-200">Assigned · {task.assignee.name}</span>
+          : <span data-testid="task-assignee" className="rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-800 ring-1 ring-inset ring-amber-200">Unassigned</span>}
+        {!task.mandatory && <span className="text-slate-500">optional</span>}
+      </p>
       {task.auto_key && <p className="mt-1 text-xs text-blue-800">{task.auto_hint}</p>}
       <div className="mt-2 flex flex-wrap gap-1.5">
         <button type="button" disabled={busy} onClick={() => onDone(task)} aria-label={`Mark ${task.title} done`}
@@ -65,6 +71,30 @@ export default function ClearanceBoard() {
   const [excusing, setExcusing] = useState(null);
   const [reason, setReason] = useState("");
   const [dialogError, setDialogError] = useState(null);
+  const [justAssigned, setJustAssigned] = useState(null);   // the card to highlight after an assignment
+  useEffect(() => {
+    if (!notice) return undefined;
+    const t = setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(t);
+  }, [notice]);
+  useEffect(() => {
+    if (!justAssigned) return undefined;
+    const t = setTimeout(() => setJustAssigned(null), 3500);
+    return () => clearTimeout(t);
+  }, [justAssigned]);
+  const saveAssignment = async () => {
+    setBusy(true); setDialogError(null);
+    try {
+      const saved = await updateClearanceTask(assigning.id, { assignee_id: assignee });
+      const name = saved?.assignee?.name;
+      setNotice(assignee
+        ? `“${assigning.title}” assigned to ${name || "the chosen person"}. They were notified and see it under their Offboarding Tasks.`
+        : `“${assigning.title}” is unassigned now.`);
+      setJustAssigned(assigning.id);
+      setAssigning(null);
+      await board.reload();
+    } catch (e) { setDialogError(errorMessage(e)); } finally { setBusy(false); }
+  };
 
   const items = board.data?.items || [];
   const run = async (fn, ok) => {
@@ -79,7 +109,7 @@ export default function ClearanceBoard() {
 
   return (
     <OffboardingLayout title="Clearance Board" subtitle="Open clearance tasks across every exit, by owner."
-      actions={<SecondaryButton icon={RefreshCw} onClick={board.reload}>Refresh</SecondaryButton>}>
+      actions={<RefreshButton onRefresh={board.reload} />}>
       <div className="space-y-5">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <KpiCard label="Open tasks" icon={ClipboardCheck} tone="blue" kpi={{ value: board.data?.total ?? 0 }} loading={board.loading && !board.data} />
@@ -94,7 +124,7 @@ export default function ClearanceBoard() {
             </label>
           </div>
         </Card>
-        {notice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-800">{notice}</p>}
+        {notice && <p role="status" data-testid="clearance-notice" className="fixed right-4 top-20 z-[120] max-w-sm rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 shadow-lg">{notice}</p>}
         <ErrorNote>{error || board.error}</ErrorNote>
         {board.loading && !board.data ? (
           <p role="status" className="text-sm text-slate-500">Loading tasks…</p>
@@ -113,7 +143,7 @@ export default function ClearanceBoard() {
                   {mine.length === 0 ? <p className="py-3 text-center text-xs text-slate-400">Nothing open</p> : (
                     <ul className="space-y-2">
                       {mine.map((t) => (
-                        <TaskCard key={t.id} task={t} busy={busy}
+                        <TaskCard key={t.id} task={t} busy={busy} justAssigned={justAssigned === t.id}
                           onDone={(task) => run(() => updateClearanceTask(task.id, { done: true }), `“${task.title}” marked done.`)}
                           onAssign={(task) => { setAssigning(task); setAssignee(task.assignee?.id ?? null); setDialogError(null); }}
                           onExcuse={(task) => { setExcusing(task); setReason(""); setDialogError(null); }} />
@@ -130,8 +160,7 @@ export default function ClearanceBoard() {
       <Modal open={Boolean(assigning)} title={`Assign “${assigning?.title || ""}”`} onClose={() => setAssigning(null)}
         footer={<>
           <SecondaryButton onClick={() => setAssigning(null)}>Cancel</SecondaryButton>
-          <PrimaryButton disabled={busy} onClick={() => runDialog(() => updateClearanceTask(assigning.id, { assignee_id: assignee }),
-            assignee ? "Task assigned." : "Task unassigned.", () => setAssigning(null))}>Save</PrimaryButton>
+          <PrimaryButton disabled={busy} onClick={saveAssignment}>{busy ? "Saving…" : "Save"}</PrimaryButton>
         </>}>
         <EmployeePicker label="Assign to" value={assignee} onChange={setAssignee} />
         <div className="mt-3"><ErrorNote>{dialogError}</ErrorNote></div>

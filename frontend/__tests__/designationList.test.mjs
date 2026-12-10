@@ -249,3 +249,13 @@ test("BUG-43: the message is a pop-up that closes by itself", async (t) => {
   await act(async () => { await new Promise((r) => setTimeout(r, 4100)); });
   assert.equal(screen.queryByTestId("designation-toast"), null);
 });
+
+test("BUG-51: Add designation opens the form; a level's link opens it with that level chosen", async (t) => {
+  window.history.pushState({}, "", "/zoiko-hr/designations/list?new=1&level=L3");
+  await open(t);
+  assert.ok(screen.getByText("Add New Designation"));
+  const level = [...document.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === "L3"));
+  assert.equal(level.value, "L3");
+  assert.equal(window.location.search, "", "a refresh will not open it again");
+  window.history.pushState({}, "", "/zoiko-hr/designations/list");
+});

@@ -1,6 +1,8 @@
 /* My Exit → Exit Interview: answer the questionnaire HR sent (draft, then submit once). HR sees the answers, not the manager. */
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Lock, Save, Send } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ChevronDown, Lock, Save, Send } from "lucide-react";
+import { Link } from "react-router-dom";
+import { formatDate } from "../../../../../utils/dateTime";
 import { errorMessage, getMyExitInterview, saveMyExitInterview } from "../../../../../service/offboardingService";
 import MyExitLayout, { useMyExit } from "./MyExitLayout";
 
@@ -42,6 +44,7 @@ function InterviewTab() {
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [showAnswers, setShowAnswers] = useState(false);
   const labels = Object.fromEntries((data.reason_categories || []).map((c) => [c.key, c.label]));
 
   const load = useCallback(() => {
@@ -74,16 +77,43 @@ function InterviewTab() {
     }
   };
 
+  // BUG-61: once submitted, a confirmation instead of the form; the answers only on request, read-only
+  if (done) {
+    return (
+      <div className="space-y-3">
+        <div role="status" data-testid="interview-submitted" className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-center">
+          <CheckCircle2 size={36} className="mx-auto text-emerald-600" aria-hidden="true" />
+          <h2 className="mt-2 text-lg font-semibold text-emerald-950">Your exit interview has been submitted</h2>
+          <p className="mt-1 text-sm text-emerald-900">
+            Thank you for your answers{iv.submitted_at ? ` (sent ${formatDate(iv.submitted_at)})` : ""}. HR reads them; your manager does not. Nothing else is needed from you here.
+          </p>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <Link to="/employee/ess/exit/status" className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
+              <ArrowLeft size={16} aria-hidden="true" /> Back to My Exit
+            </Link>
+            <button type="button" onClick={() => setShowAnswers((v) => !v)} aria-expanded={showAnswers}
+              className="inline-flex items-center gap-2 rounded-xl border border-emerald-300 bg-white px-4 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-100">
+              {showAnswers ? "Hide my answers" : "Show my answers"} <ChevronDown size={16} className={showAnswers ? "rotate-180" : ""} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        {showAnswers && (
+          <fieldset disabled className="space-y-3 opacity-90" data-testid="interview-answers">
+            <legend className="sr-only">Your submitted answers (read-only)</legend>
+            {(iv.questions || []).map((q) => (
+              <Question key={q.id} q={q} value={answers[q.id]} labels={labels} readOnly onChange={() => {}} />
+            ))}
+          </fieldset>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-3">
       <p className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-700">
         <Lock size={16} aria-hidden="true" /> Your answers are seen by HR only, not your manager.
       </p>
-      {done && (
-        <p role="status" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
-          <CheckCircle2 size={16} aria-hidden="true" /> Thank you. Your exit interview is submitted.
-        </p>
-      )}
       {(iv.questions || []).map((q) => (
         <Question key={q.id} q={q} value={answers[q.id]} labels={labels} readOnly={done}
           onChange={(v) => setAnswers((a) => ({ ...a, [q.id]: v }))} />

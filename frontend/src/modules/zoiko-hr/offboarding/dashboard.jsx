@@ -1,10 +1,11 @@
 /* Offboarding Dashboard: the numbers that need attention, upcoming last days, open exits by type and recent activity. */
 import { Link } from "react-router-dom";
-import { Activity, AlertTriangle, CalendarClock, ClipboardCheck, FileSignature, Package, Percent, RefreshCw, UserMinus, Users,
+import { Activity, AlertTriangle, CalendarClock, ClipboardCheck, FileSignature, Package, Percent, UserMinus, Users,
   WalletCards } from "lucide-react";
 import { getOffboardingDashboard } from "../../../service/offboardingService";
-import { Card, EmptyState, KpiCard, PersonCell, SecondaryButton, relativeTime, shortDate } from "../recruitment/ui";
+import { Card, EmptyState, KpiCard, PersonCell, relativeTime, shortDate } from "../recruitment/ui";
 import OffboardingLayout from "./OffboardingLayout";
+import { RefreshButton } from "./part2Helpers";
 import { CaseStatusPill, ErrorBanner, ExitTypePill, Loading, daysUntil, inDays, useLoad } from "./shared";
 
 const linkButton = "inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:from-blue-700 hover:to-blue-800";
@@ -37,7 +38,7 @@ export default function OffboardingDashboard() {
 
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
           <Card title="Upcoming last working days" className="xl:col-span-2"
-            action={<SecondaryButton icon={RefreshCw} onClick={reload} aria-label="Refresh dashboard">Refresh</SecondaryButton>} bodyClass="p-0 pt-3">
+            action={<RefreshButton size="sm" onRefresh={async () => (await reload()) !== null} />} bodyClass="p-0 pt-3">
             {loading && !data ? <Loading /> : (data?.upcoming || []).length === 0 ? (
               <EmptyState icon={CalendarClock} title="No one is leaving soon">Approved exits appear here until their last day.</EmptyState>
             ) : (

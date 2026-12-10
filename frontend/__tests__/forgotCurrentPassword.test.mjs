@@ -9,7 +9,7 @@ afterEach(() => cleanup());
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 60)); });
 
 async function load(t, forgot) {
-  t.mock.module("../src/service/authService.js", { exports: { changePassword: async () => ({}), forgotMyPassword: forgot } });
+  t.mock.module("../src/service/authService.js", { exports: { getMyMfa: async () => ({ enabled: false }), startMyMfa: async () => ({}), confirmMyMfa: async () => ({}), disableMyMfa: async () => ({}), changePassword: async () => ({}), forgotMyPassword: forgot } });
   t.mock.module("../src/components/employee/EmployeePageShell.jsx", { exports: { default: ({ children }) => React.createElement("div", null, children) } });
   const { default: Page } = await import(`../src/pages/Peoples/Employees/Profile/Employee_settings.jsx?t=${Math.random()}`);
   render(React.createElement(Page));

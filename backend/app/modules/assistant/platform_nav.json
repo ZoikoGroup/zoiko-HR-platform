@@ -842,7 +842,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Why people leave, from their own answers. · Why people leave · Answers are visible to HR only. Managers never see them. · Reasons for leaving · Answers by department · Answers by month · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded.",
+   "about": "Why people leave, from their own answers. · Why people leave · Answers are visible to HR only. Managers never see them. · Sent from / Sent to · “Sent from” cannot be after today. · “Sent to” cannot be after today. · “Sent to” must be on or after “Sent from”. · Reasons for leaving · Answers by department · Answers by month · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded.",
    "plan_feature": "hr.lifecycle.offboarding"
   },
   {
@@ -1403,7 +1403,7 @@
     "employee",
     "manager"
    ],
-   "about": "Visa & Work Permits · Banking & Documents · Date of Birth · Date of Joining · Work Permit Expiry · Employee Self Service"
+   "about": "Visa & Work Permits · Banking & Documents · Date of Birth · Date of Joining · Not confirmed yet · set by HR · Work Permit Expiry · For example AWS Solutions Architect · For example Employee of the Month 2025 · Employee Self Service"
   },
   {
    "section": "MY WORKSPACE",
@@ -1442,7 +1442,7 @@
     "employee",
     "manager"
    ],
-   "about": "Set as primary · Full home address · Employee Self Service"
+   "about": "Set as primary · Employee Self Service"
   },
   {
    "section": "MY WORKSPACE",
@@ -1455,7 +1455,7 @@
     "employee",
     "manager"
    ],
-   "about": "Manage your password and authentication preferences. · Use your new password the next time you sign in. · Add an extra layer of security to your account with 2FA. · You'll be asked for a verification code each time you sign in from a new device. · At least 8 characters · One uppercase letter · One special character · Enter your current password · Password is too weak · Passwords do not match · Confirm your password · Forgot your current password? Email me a reset link · Create a strong password · Confirm New Password · Re-enter your new password · 2FA is enabled on your account · Use Google Authenticator or Authy · Confirm new password · Employee Self Service"
+   "about": "Manage your password and authentication preferences. · Use your new password the next time you sign in. · Add an extra layer of security to your account with 2FA. · 1. Add this account to your authenticator app · In Google Authenticator or Authy choose \"Enter a setup key\" and type this key, or open the link on your phone. · Open in my authenticator app · 2. Enter the 6-digit code it shows · To turn off two-factor authentication, enter the 6-digit code your app shows now. · You'll be asked for the 6-digit code from your app each time you sign in with your password. · At least 8 characters · One uppercase letter · One special character · Enter your current password · Password is too weak"
   },
   {
    "section": "MY WORKSPACE",
@@ -1481,7 +1481,7 @@
     "employee",
     "manager"
    ],
-   "about": "Overtime and attendance corrections, and the decisions on them. · This was an emergency · Before you send: · Ask before you work overtime unless it is an emergency. A request for a past date is recorded as retrospective. · Waiting for a decision · Finish the date: day, month and year. · Choose the date of the overtime. · Finish the start time: hours, minutes and AM/PM. · Enter when the overtime starts. · Finish the end time: hours, minutes and AM/PM. · Enter when the overtime ends. · The end time must differ from the start time. · Give a reason for the overtime. · The request could not be sent. · Overtime request sent to your manager. · My overtime requests"
+   "about": "Overtime and attendance corrections, and the decisions on them. · This was an emergency · Before you send: · Ask before you work overtime unless it is an emergency. A request for a past date is recorded as retrospective. · Waiting for a decision · Finish the date: day, month and year. · Choose the date of the overtime. · Choose a date within a year of today (check the year). · Finish the start time: hours, minutes and AM/PM. · Enter when the overtime starts. · Finish the end time: hours, minutes and AM/PM. · Enter when the overtime ends. · The end time must differ from the start time. · Give a reason for the overtime. · Why the overtime is needed (at least 3 characters)"
   },
   {
    "section": "MY WORKSPACE",
@@ -1507,7 +1507,7 @@
     "employee",
     "manager"
    ],
-   "about": "Clearance work for colleagues who are leaving, and resignations to decide. · Resignations to decide · My clearance tasks · Why it is not accepted (the employee sees this) · Your offboarding tasks could not be loaded. · You have no open offboarding tasks. · Nothing done yet. · Employee Self Service · “Forms” still has 2 files. Move or remove them first. · That didn't work. Please try again.",
+   "about": "Your hand-over tasks, clearance work for colleagues who are leaving, and resignations to decide. · Resignations to decide · My clearance tasks · Why it is not accepted (the employee sees this) · Your offboarding tasks could not be loaded. · You have no open offboarding tasks. · Nothing done yet. · Employee Self Service · “Forms” still has 2 files. Move or remove them first. · That didn't work. Please try again.",
    "plan_feature": "hr.lifecycle.offboarding"
   },
   {
