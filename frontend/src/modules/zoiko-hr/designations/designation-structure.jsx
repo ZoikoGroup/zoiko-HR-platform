@@ -106,6 +106,13 @@ function LevelNode({ level, items, beyond, selected, onSelect, expanded, onToggl
       {expanded && items.length === 0 && (
         <p className="ml-12 my-2 text-xs text-gray-400 italic">No designations at this level yet.</p>
       )}
+      {/* BUG-51: every level can take a new designation (it opens the form with this level chosen) */}
+      {expanded && !isNone && (
+        <NavLink to={`/zoiko-hr/designations/list?new=1&level=${level}`} data-testid={`add-at-${level}`}
+          className="ml-12 mt-1 mb-2 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-blue-600 hover:bg-blue-50">
+          + Add designation at {level}
+        </NavLink>
+      )}
 
       {expanded && items.length > 0 && (
         <div className="ml-6 mt-1.5 space-y-1.5 pl-3 border-l-2 border-blue-100/80">

@@ -6,7 +6,7 @@
 // - Feedback: what colleagues and managers wrote, and earlier reviews.
 // Acknowledging a review or appraisal (in Documents) confirms you have read it; it never means you agree with it.
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Loader2, Plus, Send, Target, X } from "lucide-react";
+import { CheckCircle2, Loader2, Plus, Save, Send, Target, X } from "lucide-react";
 import EmployeePageShell from "../../../../components/employee/EmployeePageShell";
 import {
   addMyGoal, commentOnMyAppraisal, commentOnMyPip, commentOnMyProbationReview, getMyPerformance,
@@ -143,7 +143,7 @@ function AppraisalCard({ a, goals, busy, onSelf, onComment }) {
           <label className="block text-sm">Comments for your reviewer (optional)
             <textarea rows={2} className={input} value={comment} onChange={(e) => setComment(e.target.value)} />
           </label>
-          <button type="button" disabled={busy || !comment.trim()} onClick={() => onComment(a, comment)} className="mt-2 rounded-xl border border-slate-300 px-3 py-1.5 text-sm font-medium">Save comments</button>
+          <button type="button" disabled={busy || !comment.trim()} onClick={() => onComment(a, comment)} className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 disabled:cursor-not-allowed disabled:opacity-50" title={!comment.trim() ? "Write a comment first" : undefined}>{busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />}{busy ? "Saving…" : "Save comments"}</button>
         </div>
       )}
     </li>

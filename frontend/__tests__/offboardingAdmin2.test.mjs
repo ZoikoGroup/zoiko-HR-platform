@@ -72,7 +72,8 @@ test("the clearance board groups tasks by owner, and Mark done / Assign send the
   const it = screen.getByRole("region", { name: "IT tasks" });
   assert.ok(within(it).getByText("Revoke system and e-mail access"));
   assert.match(within(it).getByText(/Due/).textContent, /overdue/);
-  assert.ok(within(screen.getByRole("region", { name: "Finance tasks" })).getByText("Assigned to Fin User"));
+  assert.ok(within(screen.getByRole("region", { name: "Finance tasks" })).getByText("Assigned · Fin User"));
+  assert.ok(within(it).getByText("Unassigned"), "BUG-59: who has it is a clear pill");
   assert.equal(within(screen.getByRole("region", { name: "HR tasks" })).queryByRole("listitem"), null);
   fireEvent.click(screen.getByRole("button", { name: "Mark Prepare final settlement done" }));
   await settle();
@@ -85,6 +86,9 @@ test("the clearance board groups tasks by owner, and Mark done / Assign send the
   fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   await settle();
   assert.deepEqual(calls.task[1], [1, { assignee_id: 11 }]);
+  // BUG-59: a clear confirmation naming the task, and the card is highlighted
+  assert.match(screen.getByTestId("clearance-notice").textContent, /“Revoke system and e-mail access” assigned to .+ They were notified/);
+  assert.match(screen.getByTestId("task-1").className, /ring-emerald-400/);
 });
 
 test("marking a task not needed needs a reason and sends it", async (t) => {

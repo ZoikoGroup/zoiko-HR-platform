@@ -1,6 +1,6 @@
 """A phone number typed in user management must be a 10-digit number (optional country code)."""
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -65,7 +65,7 @@ def client(monkeypatch):
 
 
 def _new(**over):
-    base = {"first_name": "Rahul", "last_name": "Mehta", "email": "rahul@example.com", "role": "employee", "job_title": "Engineer", "date_of_joining": "2026-10-01"}
+    base = {"first_name": "Rahul", "last_name": "Mehta", "email": "rahul@example.com", "role": "employee", "job_title": "Engineer", "date_of_joining": (date.today() + timedelta(days=30)).isoformat()}
     base.update(over)
     return base
 

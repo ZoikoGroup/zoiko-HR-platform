@@ -25,6 +25,7 @@ import {
   Trash2,
   Ban,
   Archive,
+  ArchiveRestore,
   Lock,
   CircleCheck,
   Upload,
@@ -176,7 +177,7 @@ const ADD_USER_SECTIONS = [
 const emptyAddForm = () => ({
   ...Object.fromEntries(ADD_USER_SECTIONS.flatMap((sec) => sec.fields.map((f) => [f.name, ""]))),
   role: "employee",
-  date_of_joining: new Date().toISOString().slice(0, 10),
+  date_of_joining: (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; })(),
 });
 
 const EDIT_STATUSES = [["active", "Active"], ["pending", "Pending"], ["inactive", "Inactive"], ["on_leave", "On Leave"], ["suspended", "Suspended"], ["terminated", "Terminated"], ["resigned", "Resigned"], ["deactivated", "Deactivated"]];
@@ -238,6 +239,19 @@ const STATUTORY_FIELDS = new Set(["pan_number", "uan_number", "bank_account", "b
 // countries), State is a list where the country has one, Phone has a calling-code selector, and number fields only take the
 // characters that can be valid.
 const NUMERIC_FIELDS = new Set(["pincode", "uan_number", "bank_account", "bank_ifsc", "pan_number"]);
+
+/** Employee QA BUG-81: the calendar starts at today for a new user's joining date, and confirmation starts at the joining date. */
+function dateMin(name, prefix, form) {
+  const d = new Date();
+  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const isNew = !String(prefix || "").startsWith("edit");
+  if (name === "date_of_joining") return isNew ? today : undefined;
+  if (name === "confirmation_date") {
+    const joining = String(form.date_of_joining || "");
+    return isNew ? (joining > today ? joining : today) : (joining || undefined);
+  }
+  return undefined;
+}
 
 function UserFormField({ f, prefix, form, setForm, errors, setErrors, roleOptions, disabled, onBlurCheck }) {
   const id = `${prefix}-${f.name}`;
@@ -310,7 +324,7 @@ function UserFormField({ f, prefix, form, setForm, errors, setErrors, roleOption
         inputMode={f.name === "bank_account" && !isIbanCountry(form.country) ? "numeric" : f.name === "uan_number" && countryIso(form.country) === "IN" ? "numeric" : undefined}
         autoComplete="off"
         placeholder={f.name === "pincode" ? `e.g. ${postalExample(form.country)}` : statutoryPlaceholder(f, form.country)}
-        min={f.type === "number" ? "0" : undefined} step={f.type === "number" ? "0.01" : undefined} />
+        min={f.type === "number" ? "0" : dateMin(f.name, prefix, form)} step={f.type === "number" ? "0.01" : undefined} />
     );
   }
 
@@ -342,6 +356,13 @@ function importSummary(result) {
   // people already being onboarded (hired through Recruitment) are linked, not duplicated
   if (result.linked_onboarding) parts.push(`${result.linked_onboarding} linked to onboarding`);
   return parts.length ? `${parts.join(", ")}` : "No changes";
+}
+
+/** The role choices for editing someone: the roles that can be given, plus the role they already hold when it is no longer
+ *  offered (e.g. Billing Admin, QA BUG-67), so opening and saving their profile never changes it silently. */
+export function withCurrentRole(options, current) {
+  if (!current || options.some((o) => o.value === current)) return options;
+  return [...options, { value: current, label: `${ROLE_DISPLAY_LABELS[current] || current} (current)` }];
 }
 
 export default function OrgAdminUserManagementPage() {
@@ -597,7 +618,7 @@ export default function OrgAdminUserManagementPage() {
   };
   const addBlurCheck = (name) => {
     if (!String(formData[name] ?? "").trim()) return;
-    setFormErrors((prev) => ({ ...prev, [name]: userFieldProblem(name, formData) || undefined }));
+    setFormErrors((prev) => ({ ...prev, [name]: userFieldProblem(name, formData, {}, { isNew: true }) || undefined }));
   };
   const editBlurCheck = (name) => {
     if (!changedFields(editForm, editInitial || {}).has(name)) return;
@@ -768,6 +789,15 @@ export default function OrgAdminUserManagementPage() {
     fn: archiveUser,
   });
 
+  // BUG-64: an archived account is brought back with Unarchive (restores it to Active; the seat check still applies)
+  const handleUnarchive = (u) => setConfirmAction({
+    user: u,
+    title: "Unarchive User",
+    message: `Unarchive ${u.name}? Their account becomes Active again and they can sign in.`,
+    confirmLabel: "Unarchive",
+    fn: activateUser,
+  });
+
   const handleDelete = (u) => setConfirmAction({
     user: u,
     title: "Delete User",
@@ -928,18 +958,24 @@ export default function OrgAdminUserManagementPage() {
           { val:status, set:setStatus, options:['All statuses','Active','Inactive'] },
         ].map((sel) => (
           <div key={sel.options[0]} style={{
-            display:'flex', alignItems:'center', justifyContent:'space-between', gap:10, flex:'1 1 160px', minWidth:0,
-            background:'#fff', border:'1px solid rgba(10,17,40,0.08)', borderRadius:12, padding:'12px 16px',
+            position:'relative', display:'flex', alignItems:'center', flex:'1 1 160px', minWidth:0,
+            background:'#fff', border:'1px solid rgba(10,17,40,0.08)', borderRadius:12, padding:0,
             fontSize:13, fontWeight:600, color:'#0A1128', boxShadow:'0 1px 2px rgba(10,17,40,0.04), 0 8px 24px -12px rgba(10,17,40,0.10)', cursor:'pointer'
           }}>
+            {/* BUG-63: one arrow — the browser's own is hidden (appearance: none), ours sits inside the right edge */}
             <select
               value={sel.val}
+              aria-label={sel.options[0] === "All roles" ? "Filter by role" : "Filter by status"}
+              data-testid={sel.options[0] === "All roles" ? "role-filter" : "status-filter"}
               onChange={(e) => sel.set(e.target.value)}
-              style={{ border:'none', outline:'none', width:'100%', background:'transparent', fontSize:13, fontWeight:600, color:'#0A1128', fontFamily:'Inter', cursor:'pointer' }}
+              style={{ appearance:'none', WebkitAppearance:'none', MozAppearance:'none', border:'none', outline:'none', width:'100%',
+                background:'transparent', fontSize:13, fontWeight:600, color:'#0A1128', fontFamily:'Inter', cursor:'pointer',
+                padding:'12px 40px 12px 16px', borderRadius:12 }}
             >
               {sel.options.map((o) => <option key={o}>{o}</option>)}
             </select>
-            <ChevronDown size={13} color="#475569" />
+            <ChevronDown size={14} color="#475569" aria-hidden="true"
+              style={{ position:'absolute', right:14, top:'50%', transform:'translateY(-50%)', pointerEvents:'none' }} />
           </div>
         ))}
       </div>
@@ -1062,17 +1098,21 @@ export default function OrgAdminUserManagementPage() {
                       {[
                         { icon:Eye, label:'View', cls:'edit', onClick:() => openView(u) },
                         { icon:Pencil, label:'Edit', cls:'edit', onClick:() => openEdit(u) },
-                        isLiveAccount(u)
+                        u.status === "Archived" ? null
+                          : isLiveAccount(u)
                           ? { icon:Ban, label:'Deactivate', cls:'', onClick:() => handleDeactivate(u) }
                           : { icon:CircleCheck, label:'Activate', cls:'edit', onClick:() => handleActivate(u) },
-                        { icon:Archive, label:'Archive', cls:'', onClick:() => handleArchive(u) },
+                        u.status === "Archived"
+                          ? { icon:ArchiveRestore, label:'Unarchive', cls:'edit', onClick:() => handleUnarchive(u) }
+                          : { icon:Archive, label:'Archive', cls:'', onClick:() => handleArchive(u) },
                         { icon:Lock, label:'Reset password', cls:'', onClick:() => setResetConfirm(u) },
                         { icon:Trash2, label:'Delete', cls:'del', onClick:() => handleDelete(u) },
-                      ].map((a) => (
+                      ].filter(Boolean).map((a) => (
                         <button
                           key={a.label}
                           onClick={a.onClick}
                           title={a.label}
+                          aria-label={`${a.label} ${u.name}`}
                           style={{
                             width:32, height:32, borderRadius:9, display:'flex', alignItems:'center',
                             justifyContent:'center', cursor:'pointer', color:'#475569',
@@ -1510,7 +1550,7 @@ export default function OrgAdminUserManagementPage() {
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {section.fields.map((f) => (
                       <UserFormField key={f.name} f={f} prefix="edit-user" form={editForm} setForm={setEditForm} errors={editErrors}
-                        setErrors={setEditErrors} roleOptions={roleOptions} disabled={EDIT_DISABLED_FIELDS.has(f.name)} onBlurCheck={editBlurCheck} />
+                        setErrors={setEditErrors} roleOptions={withCurrentRole(roleOptions, editForm.role)} disabled={EDIT_DISABLED_FIELDS.has(f.name)} onBlurCheck={editBlurCheck} />
                     ))}
                   </div>
                 </fieldset>

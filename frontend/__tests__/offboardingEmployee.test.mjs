@@ -142,7 +142,15 @@ test("the exit interview refuses a submit with required answers missing, then su
   fireEvent.click(screen.getByRole("button", { name: "Submit" }));
   await settle();
   assert.deepEqual(calls.interview, [[{ q_reason: "compensation", q_role: 4 }, true]]);
-  assert.ok(screen.getByText(/Your exit interview is submitted/));
+  // BUG-61: the form is replaced by a confirmation; the answers show only on request, read-only
+  assert.ok(screen.getByText("Your exit interview has been submitted"));
+  assert.equal(screen.queryByRole("button", { name: "Submit" }), null);
+  assert.equal(screen.queryByRole("radio", { name: "Compensation" }), null, "the form is gone");
+  assert.ok(screen.getByRole("link", { name: /Back to My Exit/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Show my answers/ }));
+  const answers = screen.getByTestId("interview-answers");
+  assert.equal(answers.disabled, true);
+  assert.equal(screen.getByRole("radio", { name: "Compensation" }).disabled, true);
 });
 
 test("a manager approves and rejects a direct report's resignation in Offboarding Tasks", async (t) => {
@@ -189,4 +197,20 @@ test("the public exit-documents link offers the download", async (t) => {
   await renderAt("../src/pages/ExitDocumentsPage.jsx", "/exit-documents/tok123", "/exit-documents/:token");
   assert.ok(screen.getByRole("heading", { name: "Relieving letter" }));
   assert.equal(screen.getByRole("link", { name: /Download PDF/ }).getAttribute("href"), "/public/offboarding/documents/tok123/pdf");
+});
+
+test("BUG-69: Exit Tasks lists the company property to hand back and where each item stands", async (t) => {
+  mockService(t, {
+    getMyExit: async () => ME({ case: CASE({ status: "approved", display_status: "serving_notice" }), can_resign: false,
+      summary: { my_tasks_total: 0, my_tasks_open: 0, documents: 0, can_withdraw: false } }),
+    getMyExitTasks: async () => ({ items: [], last_working_day: "2026-12-23", assets: [
+      { id: 1, asset_name: "MacBook Pro", asset_tag: "LAP-9", status: "pending" },
+      { id: 2, asset_name: "ID card", asset_tag: "ID-3", status: "returned" }] }),
+  });
+  await renderAt(PAGE("ExitTasks"), "/employee/ess/exit/tasks");
+  const box = screen.getByTestId("assets-to-return");
+  assert.match(box.textContent, /MacBook Pro/);
+  assert.match(box.textContent, /LAP-9/);
+  assert.match(box.textContent, /ID card/);
+  assert.match(box.textContent, /Returned/);
 });

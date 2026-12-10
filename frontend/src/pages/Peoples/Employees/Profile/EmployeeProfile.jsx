@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { getMyProfile, getEmployeeProfile, updateMyProfile, updateEmployeeProfile } from "../../../../service/employee";
 import EmployeePageShell from "../../../../components/employee/EmployeePageShell";
-import { validateProfile, changedFields, serverProfileErrors, FIELD_TAB, UPPERCASE_FIELDS } from "../../../../utils/profileForm";
+import { validateProfile, fieldError, changedFields, serverProfileErrors, FIELD_TAB, UPPERCASE_FIELDS } from "../../../../utils/profileForm";
 
 const TABS = ["Personal Details", "Work Details", "Banking & Documents"];
 
@@ -47,7 +47,7 @@ const InfoRow = ({ icon: Icon, label, value }) => (
     </div>
     <div>
       <p className="text-xs text-slate-400 dark:text-[#94a3b8] font-medium uppercase tracking-wide">{label}</p>
-      <p className="text-sm text-slate-800 dark:text-[#f1f5f9] font-medium mt-0.5">{value ?? "N/A"}</p>
+      <p className="text-sm text-slate-800 dark:text-[#f1f5f9] font-medium mt-0.5">{value === null || value === undefined || value === "" ? "N/A" : value}</p>
     </div>
   </div>
 );
@@ -55,7 +55,7 @@ const InfoRow = ({ icon: Icon, label, value }) => (
 const ROW_ERROR_CLASS = "border-red-400 focus:ring-red-200 focus:border-red-400";
 const ROW_OK_CLASS = "border-slate-200 dark:border-[#334155] focus:ring-blue-300 focus:border-blue-400";
 
-const InputRow = ({ icon: Icon, label, name, value, onChange, type = "text", placeholder = "N/A", error, maxLength, inputMode, autoCapitalize }) => (
+const InputRow = ({ icon: Icon, label, name, value, onChange, onBlur, type = "text", placeholder = "N/A", error, maxLength, inputMode, autoCapitalize }) => (
   <div className="flex items-start gap-3 py-3 border-b border-slate-100 dark:border-[#334155] last:border-0">
     <div className="mt-0.5 p-1.5 rounded-lg bg-blue-50 dark:bg-blue-500/20">
       <Icon size={15} className="text-blue-500" />
@@ -68,6 +68,7 @@ const InputRow = ({ icon: Icon, label, name, value, onChange, type = "text", pla
         name={name}
         value={value ?? ""}
         onChange={onChange}
+        onBlur={onBlur}
         placeholder={placeholder}
         maxLength={maxLength}
         inputMode={inputMode}
@@ -75,12 +76,12 @@ const InputRow = ({ icon: Icon, label, name, value, onChange, type = "text", pla
         aria-invalid={!!error}
         className={`w-full text-sm text-slate-800 dark:text-[#e2e8f0] font-medium bg-white dark:bg-[#0f172a] border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 ${error ? ROW_ERROR_CLASS : ROW_OK_CLASS}`}
       />
-      {error ? <p role="alert" className="text-red-500 text-xs mt-1">{error}</p> : null}
+      {error ? <p role="alert" id={name ? `pf-${name}-error` : undefined} className="text-red-500 text-xs mt-1">{error}</p> : null}
     </div>
   </div>
 );
 
-const SelectRow = ({ icon: Icon, label, name, value, onChange, options, error }) => (
+const SelectRow = ({ icon: Icon, label, name, value, onChange, onBlur, options, error }) => (
   <div className="flex items-start gap-3 py-3 border-b border-slate-100 dark:border-[#334155] last:border-0">
     <div className="mt-0.5 p-1.5 rounded-lg bg-blue-50 dark:bg-blue-500/20">
       <Icon size={15} className="text-blue-500" />
@@ -92,13 +93,14 @@ const SelectRow = ({ icon: Icon, label, name, value, onChange, options, error })
         name={name}
         value={value ?? ""}
         onChange={onChange}
+        onBlur={onBlur}
         aria-invalid={!!error}
         className={`w-full text-sm text-slate-800 dark:text-[#e2e8f0] font-medium bg-white dark:bg-[#0f172a] border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 ${error ? ROW_ERROR_CLASS : ROW_OK_CLASS}`}
       >
         <option value="">N/A</option>
         {options.map((o) => <option key={o} value={o}>{o}</option>)}
       </select>
-      {error ? <p role="alert" className="text-red-500 text-xs mt-1">{error}</p> : null}
+      {error ? <p role="alert" id={name ? `pf-${name}-error` : undefined} className="text-red-500 text-xs mt-1">{error}</p> : null}
     </div>
   </div>
 );
@@ -202,7 +204,16 @@ export default function EmployeeProfile() {
     const { name } = e.target;
     const value = UPPERCASE_FIELDS.has(name) ? e.target.value.toUpperCase() : e.target.value;
     setFormData((prev) => ({ ...prev, [name]: value }));
-    setFieldErrors((prev) => (prev[name] ? { ...prev, [name]: undefined } : prev));
+    // a box already marked wrong is re-checked as the person types, so the message goes as soon as the value is right
+    setFieldErrors((prev) => (prev[name] ? { ...prev, [name]: fieldError(name, { ...formData, [name]: value }, original) || undefined } : prev));
+  }
+
+  /** Employee QA BUG-72/74: a mistake shows as soon as the person leaves the box, not only on Save. */
+  function handleBlur(e) {
+    const { name } = e.target;
+    if (!name) return;
+    const msg = fieldError(name, formData, original);
+    setFieldErrors((prev) => ((prev[name] || "") === msg ? prev : { ...prev, [name]: msg || undefined }));
   }
 
   const BASIC_KEYS = ["first_name", "last_name", "phone", "personal_email", "date_of_birth", "gender", "current_address", "permanent_address", "city", "state", "country", "pincode", "company", "business_unit", "team"];
@@ -370,18 +381,18 @@ export default function EmployeeProfile() {
                   {editing ? (
                     <>
                       <div>
-                        <InputRow icon={User} label="First Name" name="first_name" value={formData.first_name} onChange={handleChange} error={fieldErrors.first_name} maxLength={100} />
-                        <InputRow icon={User} label="Last Name" name="last_name" value={formData.last_name} onChange={handleChange} error={fieldErrors.last_name} maxLength={100} />
+                        <InputRow icon={User} label="First Name" name="first_name" value={formData.first_name} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.first_name} maxLength={100} />
+                        <InputRow icon={User} label="Last Name" name="last_name" value={formData.last_name} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.last_name} maxLength={100} />
                         <InputRow icon={Mail} label="Email" name="email" value={v(p, "email")} onChange={() => {}} />
-                        <InputRow icon={Mail} label="Personal Email" name="personal_email" value={formData.personal_email} onChange={handleChange} error={fieldErrors.personal_email} maxLength={255} inputMode="email" />
-                        <InputRow icon={Phone} label="Phone" name="phone" value={formData.phone} onChange={handleChange} error={fieldErrors.phone} maxLength={20} inputMode="tel" placeholder="+91 9876543210" />
+                        <InputRow icon={Mail} label="Personal Email" name="personal_email" value={formData.personal_email} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.personal_email} maxLength={255} inputMode="email" />
+                        <InputRow icon={Phone} label="Phone" name="phone" value={formData.phone} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.phone} maxLength={20} inputMode="tel" placeholder="+91 9876543210" />
                       </div>
                       <div>
-                        <InputRow icon={Calendar} label="Date of Birth" name="date_of_birth" value={formData.date_of_birth} onChange={handleChange} error={fieldErrors.date_of_birth} type="date" />
-                        <SelectRow icon={User} label="Gender" name="gender" value={formData.gender} onChange={handleChange} error={fieldErrors.gender} options={["male", "female", "other"]} />
-                        <InputRow icon={Globe} label="Nationality" name="nationality" value={formData.nationality} onChange={handleChange} error={fieldErrors.nationality} maxLength={50} />
-                        <SelectRow icon={User} label="Blood Group" name="blood_group" value={formData.blood_group} onChange={handleChange} error={fieldErrors.blood_group} options={["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]} />
-                        <SelectRow icon={User} label="Marital Status" name="marital_status" value={formData.marital_status} onChange={handleChange} error={fieldErrors.marital_status} options={["single", "married", "divorced", "widowed"]} />
+                        <InputRow icon={Calendar} label="Date of Birth" name="date_of_birth" value={formData.date_of_birth} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.date_of_birth} type="date" />
+                        <SelectRow icon={User} label="Gender" name="gender" value={formData.gender} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.gender} options={["male", "female", "other"]} />
+                        <InputRow icon={Globe} label="Nationality" name="nationality" value={formData.nationality} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.nationality} maxLength={50} />
+                        <SelectRow icon={User} label="Blood Group" name="blood_group" value={formData.blood_group} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.blood_group} options={["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]} />
+                        <SelectRow icon={User} label="Marital Status" name="marital_status" value={formData.marital_status} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.marital_status} options={["single", "married", "divorced", "widowed"]} />
                       </div>
                     </>
                   ) : (
@@ -410,11 +421,11 @@ export default function EmployeeProfile() {
                     {editing ? (
                       <>
                         <div>
-                          <InputRow icon={User} label="Contact Name" name="emergency_contact_name" value={formData.emergency_contact_name} onChange={handleChange} error={fieldErrors.emergency_contact_name} maxLength={100} />
-                          <InputRow icon={User} label="Relation" name="emergency_contact_relation" value={formData.emergency_contact_relation} onChange={handleChange} error={fieldErrors.emergency_contact_relation} maxLength={50} />
+                          <InputRow icon={User} label="Contact Name" name="emergency_contact_name" value={formData.emergency_contact_name} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.emergency_contact_name} maxLength={100} />
+                          <InputRow icon={User} label="Relation" name="emergency_contact_relation" value={formData.emergency_contact_relation} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.emergency_contact_relation} maxLength={50} />
                         </div>
                         <div>
-                          <InputRow icon={Phone} label="Phone" name="emergency_contact_phone" value={formData.emergency_contact_phone} onChange={handleChange} error={fieldErrors.emergency_contact_phone} maxLength={20} inputMode="tel" placeholder="+91 9876543210" />
+                          <InputRow icon={Phone} label="Phone" name="emergency_contact_phone" value={formData.emergency_contact_phone} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.emergency_contact_phone} maxLength={20} inputMode="tel" placeholder="+91 9876543210" />
                         </div>
                       </>
                     ) : (
@@ -437,14 +448,14 @@ export default function EmployeeProfile() {
                     {editing ? (
                       <>
                         <div>
-                          <InputRow icon={MapPin} label="Current Address" name="current_address" value={formData.current_address} onChange={handleChange} error={fieldErrors.current_address} maxLength={500} />
-                          <InputRow icon={MapPin} label="Permanent Address" name="permanent_address" value={formData.permanent_address} onChange={handleChange} error={fieldErrors.permanent_address} maxLength={500} />
+                          <InputRow icon={MapPin} label="Current Address" name="current_address" value={formData.current_address} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.current_address} maxLength={500} />
+                          <InputRow icon={MapPin} label="Permanent Address" name="permanent_address" value={formData.permanent_address} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.permanent_address} maxLength={500} />
                         </div>
                         <div>
-                          <InputRow icon={MapPin} label="City" name="city" value={formData.city} onChange={handleChange} error={fieldErrors.city} maxLength={100} />
-                          <InputRow icon={MapPin} label="State" name="state" value={formData.state} onChange={handleChange} error={fieldErrors.state} maxLength={100} />
-                          <InputRow icon={MapPin} label="Country" name="country" value={formData.country} onChange={handleChange} error={fieldErrors.country} maxLength={100} />
-                          <InputRow icon={MapPin} label="Pincode" name="pincode" value={formData.pincode} onChange={handleChange} error={fieldErrors.pincode} maxLength={10} />
+                          <InputRow icon={MapPin} label="City" name="city" value={formData.city} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.city} maxLength={100} />
+                          <InputRow icon={MapPin} label="State" name="state" value={formData.state} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.state} maxLength={100} />
+                          <InputRow icon={MapPin} label="Country" name="country" value={formData.country} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.country} maxLength={100} />
+                          <InputRow icon={MapPin} label="Pincode" name="pincode" value={formData.pincode} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.pincode} maxLength={10} />
                         </div>
                       </>
                     ) : (
@@ -474,9 +485,9 @@ export default function EmployeeProfile() {
                   {editing ? (
                     <>
                       <div>
-                        <InputRow icon={User} label="Employee ID" name="" value={v(p, "employeeId", "employee_id")} onChange={() => {}} />
-                        <InputRow icon={User} label="Employee Code" name="" value={v(p, "employeeCode", "employee_code")} onChange={() => {}} />
-                        <InputRow icon={Briefcase} label="Job Title" name="" value={v(p, "jobTitle", "job_title")} onChange={() => {}} />
+                        <InfoRow icon={User} label="Employee ID" value={v(p, "employeeId", "employee_id")} />
+                        <InfoRow icon={User} label="Employee Code" value={v(p, "employeeCode", "employee_code")} />
+                        <InfoRow icon={Briefcase} label="Job Title" value={v(p, "jobTitle", "job_title")} />
                         <InfoRow icon={Building2} label="Department" value={v(p, "departmentName") || v(p, "department", "name")} />
                         <InfoRow icon={Users} label="Designation" value={v(p, "designationName", "title")} />
                         <InfoRow icon={Users} label="Reporting Manager" value={v(p, "managerName")} />
@@ -484,10 +495,10 @@ export default function EmployeeProfile() {
                       <div>
                         <InfoRow icon={Briefcase} label="Employment Type" value={fmtEmpType(v(p, "employmentType", "employment_type"))} />
                         <InfoRow icon={Calendar} label="Date of Joining" value={formatDate(v(p, "dateOfJoining", "date_of_joining"))} />
-                        <InfoRow icon={Calendar} label="Confirmation Date" value={formatDate(v(p, "confirmationDate", "confirmation_date"))} />
-                        <InputRow icon={Building2} label="Company" name="company" value={formData.company} onChange={handleChange} error={fieldErrors.company} maxLength={100} />
-                        <InputRow icon={Building2} label="Business Unit" name="business_unit" value={formData.business_unit} onChange={handleChange} error={fieldErrors.business_unit} maxLength={100} />
-                        <InputRow icon={Users} label="Team" name="team" value={formData.team} onChange={handleChange} error={fieldErrors.team} maxLength={100} />
+                        <InfoRow icon={Calendar} label="Confirmation Date" value={v(p, "confirmationDate", "confirmation_date") ? formatDate(v(p, "confirmationDate", "confirmation_date")) : "Not confirmed yet · set by HR"} />
+                        <InputRow icon={Building2} label="Company" name="company" value={formData.company} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.company} maxLength={100} />
+                        <InputRow icon={Building2} label="Business Unit" name="business_unit" value={formData.business_unit} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.business_unit} maxLength={100} />
+                        <InputRow icon={Users} label="Team" name="team" value={formData.team} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.team} maxLength={100} />
                       </div>
                     </>
                   ) : (
@@ -516,7 +527,11 @@ export default function EmployeeProfile() {
                   <SectionTitle icon={Mail}>Contact</SectionTitle>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8">
                     <InfoRow icon={Mail} label="Work Email" value={v(p, "workEmail", "work_email", "email")} />
-                    <InfoRow icon={Phone} label="Phone" value={v(p, "phoneNumber", "phone")} />
+                    {editing ? (
+                      <InputRow icon={Phone} label="Phone" name="phone" value={formData.phone} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.phone} maxLength={20} inputMode="tel" placeholder="+91 9876543210" />
+                    ) : (
+                      <InfoRow icon={Phone} label="Phone" value={v(p, "phoneNumber", "phone")} />
+                    )}
                   </div>
                 </div>
               </div>
@@ -530,14 +545,14 @@ export default function EmployeeProfile() {
                   {editing ? (
                     <>
                       <div>
-                        <InputRow icon={CreditCard} label="Bank Name" name="bank_name" value={formData.bank_name} onChange={handleChange} error={fieldErrors.bank_name} maxLength={100} placeholder="e.g. State Bank of India" />
-                        <InputRow icon={CreditCard} label="Account Number" name="bank_account" value={formData.bank_account} onChange={handleChange} error={fieldErrors.bank_account} maxLength={22} inputMode="numeric" placeholder="9 to 18 digits" />
-                        <InputRow icon={CreditCard} label="IFSC Code" name="bank_ifsc" value={formData.bank_ifsc} onChange={handleChange} error={fieldErrors.bank_ifsc} maxLength={11} autoCapitalize="characters" placeholder="e.g. HDFC0001234" />
+                        <InputRow icon={CreditCard} label="Bank Name" name="bank_name" value={formData.bank_name} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.bank_name} maxLength={100} placeholder="e.g. State Bank of India" />
+                        <InputRow icon={CreditCard} label="Account Number" name="bank_account" value={formData.bank_account} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.bank_account} maxLength={22} inputMode="numeric" placeholder="9 to 18 digits" />
+                        <InputRow icon={CreditCard} label="IFSC Code" name="bank_ifsc" value={formData.bank_ifsc} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.bank_ifsc} maxLength={11} autoCapitalize="characters" placeholder="e.g. HDFC0001234" />
                       </div>
                       <div>
-                        <InputRow icon={CreditCard} label="UAN Number" name="uan_number" value={formData.uan_number} onChange={handleChange} error={fieldErrors.uan_number} maxLength={14} inputMode="numeric" placeholder="12 digits" />
-                        <InputRow icon={CreditCard} label="PF Number" name="pf_number" value={formData.pf_number} onChange={handleChange} error={fieldErrors.pf_number} maxLength={30} />
-                        <InputRow icon={CreditCard} label="ESIC Number" name="esic_number" value={formData.esic_number} onChange={handleChange} error={fieldErrors.esic_number} maxLength={19} inputMode="numeric" placeholder="10 or 17 digits" />
+                        <InputRow icon={CreditCard} label="UAN Number" name="uan_number" value={formData.uan_number} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.uan_number} maxLength={14} inputMode="numeric" placeholder="12 digits" />
+                        <InputRow icon={CreditCard} label="PF Number" name="pf_number" value={formData.pf_number} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.pf_number} maxLength={30} />
+                        <InputRow icon={CreditCard} label="ESIC Number" name="esic_number" value={formData.esic_number} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.esic_number} maxLength={19} inputMode="numeric" placeholder="10 or 17 digits" />
                       </div>
                     </>
                   ) : (
@@ -562,12 +577,12 @@ export default function EmployeeProfile() {
                     {editing ? (
                       <>
                         <div>
-                          <InputRow icon={FileText} label="PAN Number" name="pan_number" value={formData.pan_number} onChange={handleChange} error={fieldErrors.pan_number} maxLength={10} autoCapitalize="characters" placeholder="e.g. ABCDE1234F" />
-                          <InputRow icon={FileText} label="Aadhar Number" name="aadhar_number" value={formData.aadhar_number} onChange={handleChange} error={fieldErrors.aadhar_number} maxLength={14} inputMode="numeric" placeholder="12 digits" />
+                          <InputRow icon={FileText} label="PAN Number" name="pan_number" value={formData.pan_number} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.pan_number} maxLength={10} autoCapitalize="characters" placeholder="e.g. ABCDE1234F" />
+                          <InputRow icon={FileText} label="Aadhar Number" name="aadhar_number" value={formData.aadhar_number} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.aadhar_number} maxLength={14} inputMode="numeric" placeholder="12 digits" />
                         </div>
                         <div>
-                          <InputRow icon={FileText} label="Passport Number" name="passport_number" value={formData.passport_number} onChange={handleChange} error={fieldErrors.passport_number} maxLength={9} autoCapitalize="characters" placeholder="e.g. K1234567" />
-                          <InputRow icon={Calendar} label="Passport Expiry" name="passport_expiry" value={formData.passport_expiry} onChange={handleChange} error={fieldErrors.passport_expiry} type="date" />
+                          <InputRow icon={FileText} label="Passport Number" name="passport_number" value={formData.passport_number} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.passport_number} maxLength={9} autoCapitalize="characters" placeholder="e.g. K1234567" />
+                          <InputRow icon={Calendar} label="Passport Expiry" name="passport_expiry" value={formData.passport_expiry} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.passport_expiry} type="date" />
                         </div>
                       </>
                     ) : (
@@ -591,11 +606,11 @@ export default function EmployeeProfile() {
                     {editing ? (
                       <>
                         <div>
-                          <InputRow icon={Globe} label="Visa Number" name="visa_number" value={formData.visa_number} onChange={handleChange} error={fieldErrors.visa_number} maxLength={20} autoCapitalize="characters" />
-                          <InputRow icon={Calendar} label="Visa Expiry" name="visa_expiry" value={formData.visa_expiry} onChange={handleChange} error={fieldErrors.visa_expiry} type="date" />
+                          <InputRow icon={Globe} label="Visa Number" name="visa_number" value={formData.visa_number} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.visa_number} maxLength={20} autoCapitalize="characters" />
+                          <InputRow icon={Calendar} label="Visa Expiry" name="visa_expiry" value={formData.visa_expiry} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.visa_expiry} type="date" />
                         </div>
                         <div>
-                          <InputRow icon={Calendar} label="Work Permit Expiry" name="work_permit_expiry" value={formData.work_permit_expiry} onChange={handleChange} error={fieldErrors.work_permit_expiry} type="date" />
+                          <InputRow icon={Calendar} label="Work Permit Expiry" name="work_permit_expiry" value={formData.work_permit_expiry} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.work_permit_expiry} type="date" />
                         </div>
                       </>
                     ) : (
@@ -618,12 +633,12 @@ export default function EmployeeProfile() {
                     {editing ? (
                       <>
                         <div>
-                          <InputRow icon={User} label="Skills" name="skills" value={formData.skills} onChange={handleChange} />
-                          <InputRow icon={User} label="Certifications" name="certifications" value={formData.certifications} onChange={handleChange} />
+                          <InputRow icon={User} label="Skills" name="skills" value={formData.skills} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.skills} maxLength={2000} placeholder="For example React, SQL, Python3" />
+                          <InputRow icon={User} label="Certifications" name="certifications" value={formData.certifications} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.certifications} maxLength={2000} placeholder="For example AWS Solutions Architect" />
                         </div>
                         <div>
-                          <InputRow icon={User} label="Projects" name="projects" value={formData.projects} onChange={handleChange} />
-                          <InputRow icon={User} label="Achievements" name="achievements" value={formData.achievements} onChange={handleChange} />
+                          <InputRow icon={User} label="Projects" name="projects" value={formData.projects} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.projects} maxLength={2000} placeholder="For example Payroll revamp" />
+                          <InputRow icon={User} label="Achievements" name="achievements" value={formData.achievements} onChange={handleChange} onBlur={handleBlur} error={fieldErrors.achievements} maxLength={2000} placeholder="For example Employee of the Month 2025" />
                         </div>
                       </>
                     ) : (

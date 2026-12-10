@@ -257,6 +257,17 @@ class EmployeeSelfUpdate(BaseModel):
     def _v_travel_preferences(cls, v):
         return _clean_travel_preferences(v)
 
+    @field_validator("company", "business_unit", "team", mode="before")
+    @classmethod
+    def _v_work_text(cls, v, info):
+        # Employee QA BUG-73: these read as names, not random letters and digits ("8383932bb d")
+        from app.core import identity_formats as f
+        label = {"company": "Company", "business_unit": "Business unit", "team": "Team"}[info.field_name]
+        problem = f.real_text_problem(v, label) if isinstance(v, str) else None
+        if problem:
+            raise ValueError(problem)
+        return v
+
     @field_validator("notification_preferences", mode="before")
     @classmethod
     def _v_notification_preferences(cls, v):
@@ -494,6 +505,10 @@ class MfaEnrollRequest(BaseModel):
     code: Optional[str] = Field(None, max_length=12)
 
 
+class MyMfaCode(BaseModel):
+    code: str = Field(..., min_length=6, max_length=12)
+
+
 class StepUpRequest(BaseModel):
     code: str = Field(..., max_length=12)
 
@@ -603,6 +618,20 @@ class UserCreateRequest(BaseModel):
 
     # e-mails (syntax, placeholder / disposable domains, a domain with no mail servers) are checked with every other
     # field in the service by app/core/field_rules.py, so all problems come back together, one per field (B18, B26, B27)
+
+    @model_validator(mode="after")
+    def _v_new_user_dates(self):
+        # Employee QA BUG-81: a new user joins today or later (one day of grace for a browser behind UTC), and is confirmed on or
+        # after joining.
+        from datetime import date as _date, timedelta as _td
+        from app.core.field_rules import raise_if_errors
+        problems = {}
+        if self.date_of_joining and self.date_of_joining < _date.today() - _td(days=1):
+            problems["date_of_joining"] = "Date of joining cannot be in the past."
+        if self.confirmation_date and self.date_of_joining and self.confirmation_date < self.date_of_joining:
+            problems["confirmation_date"] = "Confirmation date cannot be earlier than the date of joining."
+        raise_if_errors(problems)
+        return self
 
 
 class UserUpdateRequest(BaseModel):
@@ -913,8 +942,8 @@ def _profile_rules():
         "emergency_contact_relation": lambda v: f.person_text(v, "Relation", 50),
         "nationality": lambda v: f.person_text(v, "Nationality", 50),
         "religion": lambda v: f.person_text(v, "Religion", 50),
-        "skills": lambda v: f.free_text(v, "Skills"), "certifications": lambda v: f.free_text(v, "Certifications"),
-        "projects": lambda v: f.free_text(v, "Projects"), "achievements": lambda v: f.free_text(v, "Achievements"),
+        "skills": lambda v: f.real_text(v, "Skills"), "certifications": lambda v: f.real_text(v, "Certifications"),
+        "projects": lambda v: f.real_text(v, "Projects"), "achievements": lambda v: f.real_text(v, "Achievements"),
         "notes": lambda v: f.free_text(v, "Notes", 5000),
     }
 

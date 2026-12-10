@@ -58,6 +58,15 @@ def require_hr(user) -> None:
         raise ForbiddenException("Only HR and organisation admins can do this.")
 
 
+def department_of(emp) -> Optional[str]:
+    """The person's department: their own, else the one their designation belongs to (BUG-65: people whose department was
+    never set showed "No department" although their designation names one)."""
+    own = getattr(getattr(emp, "department", None), "name", None)
+    if own:
+        return own
+    return (getattr(getattr(emp, "designation", None), "department_name", None) or "").strip() or None
+
+
 def name_of(emp) -> str:
     if emp is None:
         return ""
@@ -185,7 +194,7 @@ def case_out(db: Session, case: OffboardingCase, view: str = "hr", people: Optio
         return {"id": p.id, "name": name_of(p), "employee_code": p.employee_code} if p else None
     emp = people.get(case.employee_id) or db.get(Employee, case.employee_id)
     people[case.employee_id] = emp
-    dept = getattr(getattr(emp, "department", None), "name", None)
+    dept = department_of(emp)
     desg = getattr(getattr(emp, "designation", None), "name", None) or getattr(getattr(emp, "designation", None), "title", None)
     days_left = (case.last_working_day - today()).days if case.last_working_day else None
     out = {
@@ -1274,7 +1283,7 @@ def interview_analytics(db: Session, org_id: int, *, date_from=None, date_to=Non
     reasons, depts, scores, months = {}, {}, [], {}
     items = []
     for iv, c, emp in rows:
-        dept = getattr(getattr(emp, "department", None), "name", None) or "No department"
+        dept = department_of(emp) or "No department"
         if iv.status == "submitted":
             key = iv.primary_reason or c.reason_category or "other"
             reasons[key] = reasons.get(key, 0) + 1

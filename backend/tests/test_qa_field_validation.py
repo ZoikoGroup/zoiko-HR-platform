@@ -1,7 +1,7 @@
 """QA reports of 6 / 10 Nov 2026: B7-B13 (registration) and B16-B38 (Add / Edit User) are enforced by the API even when the
 form is bypassed, with one message per field; the international examples are accepted; a legacy record whose stored values
 predate the rules can still be edited."""
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -56,7 +56,7 @@ def client(monkeypatch):
 
 def _user(**over):
     base = {"first_name": "Rahul", "last_name": "Mehta", "email": "rahul@acme-corp.com", "role": "employee", "job_title": "Engineer",
-            "date_of_joining": "2026-10-01", "country": "India"}
+            "date_of_joining": (date.today() + timedelta(days=30)).isoformat(), "country": "India"}
     base.update(over)
     return base
 
@@ -203,3 +203,13 @@ def test_B7_real_organization_names_with_digits_and_symbols_pass_validation(clie
     # the field rules accept the name; whatever happens next (OTP, plan) is not a field error on "organization"
     if r.status_code == 422:
         assert "organization" not in {e["loc"][-1] for e in r.json()["detail"]}, r.text
+
+
+def test_bug81_a_new_user_cannot_join_in_the_past_or_be_confirmed_before_joining(client):
+    past = (date.today() - timedelta(days=10)).isoformat()
+    r = client.post("/hr/admin/users", json=_user(email="late@acme-corp.com", date_of_joining=past))
+    assert r.status_code == 422 and "cannot be in the past" in r.text
+    soon = (date.today() + timedelta(days=10)).isoformat()
+    r = client.post("/hr/admin/users", json=_user(email="conf@acme-corp.com", date_of_joining=soon,
+                                                   confirmation_date=(date.today() + timedelta(days=5)).isoformat()))
+    assert r.status_code == 422 and "earlier than the date of joining" in r.text

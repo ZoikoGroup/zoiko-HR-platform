@@ -85,9 +85,12 @@ def _as(client, user):
     client.box["user"] = user
 
 
+JOIN = (date.today() + timedelta(days=30)).isoformat()      # a new user joins today or later (BUG-81)
+
+
 def _new_emp(email="rahul.mehta@example.com", first="Rahul", last="Mehta"):
     return {"email": email, "password": "TempPass#123", "first_name": first, "last_name": last,
-            "job_title": "Engineer", "date_of_joining": "2026-09-01"}
+            "job_title": "Engineer", "date_of_joining": JOIN}
 
 
 def _feed(client, **params):
@@ -399,7 +402,7 @@ def test_add_user_takes_all_import_fields(client, world):
     with patch("app.modules.employee.service._generate_employee_id", lambda db, organization_id=None: "ID-0001"):
         r = client.post("/hr/admin/users", json={
             "first_name": "Rahul", "last_name": "Mehta", "email": "rahul.full@example.com", "role": "employee",
-            "job_title": "Engineer", "phone": "+91 99999 00000", "date_of_joining": "2026-09-01",
+            "job_title": "Engineer", "phone": "+91 99999 00000", "date_of_joining": JOIN,
             "date_of_birth": "1995-06-15", "gender": "male", "employment_type": "contract",
             "department_name": "Platform", "designation_name": "Senior Engineer",
             "work_email": "rahul@acme.example.com", "personal_email": "rahul@home.example.com",
@@ -412,7 +415,7 @@ def test_add_user_takes_all_import_fields(client, world):
     emp = client.db.query(Employee).filter(Employee.email == "rahul.full@example.com").one()
     assert emp.organization_id == world["acme"].id
     assert (emp.city, emp.company, emp.team, emp.work_email) == ("Pune", "Acme", "Core", "rahul@acme.example.com")
-    assert str(emp.date_of_joining) == "2026-09-01" and str(emp.date_of_birth) == "1995-06-15"
+    assert str(emp.date_of_joining) == JOIN and str(emp.date_of_birth) == "1995-06-15"
     assert emp.employment_type.value == "contract" and emp.gender.value == "male"
     assert float(emp.basic_salary) == 50000 and float(emp.ctc) == 900000
     dept = client.db.query(Department).filter(Department.id == emp.department_id).one()

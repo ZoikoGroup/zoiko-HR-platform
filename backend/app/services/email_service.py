@@ -1799,6 +1799,7 @@ def send_org_admin_password_reset_email(
     organization_id=None,
     db=None,
     workspace_name: str = None,
+    error_out: list = None,
 ) -> bool:
     # workspace_name: set when the address has an account in several organizations, so each e-mail says which account its
     # link resets (every link resets ONE account).
@@ -1810,7 +1811,7 @@ def send_org_admin_password_reset_email(
         "timezone": timezone,
         "action_url": action_url or _login_url(),
         "support_email": "",
-    }, db=db, organization_id=organization_id, from_display_name_override=SECURITY_SENDER)
+    }, db=db, organization_id=organization_id, from_display_name_override=SECURITY_SENDER, error_out=error_out)
 
 
 def send_org_admin_password_changed_email(

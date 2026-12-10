@@ -6,12 +6,12 @@
  */
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Package, RefreshCw } from "lucide-react";
+import { Package } from "lucide-react";
 import { errorMessage, listAssetReturns, resolveAssetReturn } from "../../../service/offboardingService";
 import { formatDate } from "../../../utils/dateTime";
 import { Card, EmptyState, FilterSelect, PersonCell, PrimaryButton, SecondaryButton, StatusPill, Table, td } from "../recruitment/ui";
 import OffboardingLayout from "./OffboardingLayout";
-import { ErrorNote, Modal, humanize, inputClass, useLoad } from "./part2Helpers";
+import { ErrorNote, Modal, humanize, inputClass, useLoad, RefreshButton } from "./part2Helpers";
 
 const STATUS_TONE = { pending: "amber", returned: "green", damaged: "red", lost: "red", written_off: "gray" };
 const STATUSES = [
@@ -55,7 +55,7 @@ export default function AssetRecovery() {
 
   return (
     <OffboardingLayout title="Asset Recovery" subtitle="Company property held by people who are leaving."
-      actions={<SecondaryButton icon={RefreshCw} onClick={list.reload}>Refresh</SecondaryButton>}>
+      actions={<RefreshButton onRefresh={list.reload} />}>
       <div className="space-y-5">
         <Card bodyClass="p-4">
           <FilterSelect label="Status" value={status === "all" ? "" : status}onChange={(v) => setStatus(v || "all")} allLabel="All" options={STATUSES.filter((s) => s.value !== "all")} />

@@ -110,3 +110,9 @@ test("BUG-41: every summary card opens the list behind it", async (t) => {
   const active = screen.getAllByText("Active Designations", { selector: "p" }).map((p) => p.closest("a")?.getAttribute("href")).filter(Boolean);
   assert.ok(active.includes("/zoiko-hr/designations/list?status=active"));
 });
+
+test("BUG-51: every level of the Level Matrix offers Add designation at that level", () => {
+  const src = fs.readFileSync("src/modules/zoiko-hr/designations/designation-structure.jsx", "utf8");
+  assert.match(src, /to=\{`\/zoiko-hr\/designations\/list\?new=1&level=\$\{level\}`\}/);
+  assert.match(src, /\{expanded && !isNone && \(/);
+});

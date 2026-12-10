@@ -131,6 +131,10 @@ def request_overtime(db, user, data: dict) -> OvertimeRequest:
     if not (data.get("reason") or "").strip():
         raise HTTPException(422, "Give the reason for the overtime.")
     on = data["date"]
+    # BUG-54: a date a year either side of today (a typed "0006" became 08 Dec 1906 and was accepted)
+    if not (date.today() - timedelta(days=366) <= on <= date.today() + timedelta(days=366)):
+        from app.core.field_rules import raise_if_errors
+        raise_if_errors({"date": "Choose a date within a year of today."})
     o = OvertimeRequest(organization_id=user.organization_id, employee_id=employee_id, date=on, start_time=data["start_time"],
                         end_time=data["end_time"], hours=_hours(data["start_time"], data["end_time"]), reason=data["reason"].strip(),
                         pre_approved=on >= date.today(), emergency=bool(data.get("emergency")), status="PENDING",

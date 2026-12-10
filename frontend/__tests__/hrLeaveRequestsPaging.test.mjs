@@ -16,7 +16,7 @@ async function open(t, { total = 20, fetcher } = {}) {
   t.mock.module("../src/service/hrService", { exports: {
     getLeaveRequests: async (id, params) => { calls.push(params); return impl(id, params); },
     reviewLeaveRequest: async () => ({}), deleteLeaveRequest: async () => ({}),
-    getLeaveDashboard: async () => ({ total_requests: total, pending_requests: total }), getHrEmployees: async () => [],
+    getLeaveDashboard: async () => ({ total_requests: total, pending_requests: total }), getHrEmployees: async () => [], getDepartments: async () => ({ data: [] }),
   } });
   const { default: Page } = await import(`../src/modules/zoiko-hr/leave/leave-requests.jsx?t=${Math.random()}`);
   render(React.createElement(MemoryRouter, null, React.createElement(Page)));

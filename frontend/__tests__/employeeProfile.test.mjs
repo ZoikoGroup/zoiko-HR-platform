@@ -11,11 +11,11 @@ afterEach(() => cleanup());
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 150)); });   // generous: the full suite runs files in parallel
 
 test("each format accepts the right shape and says what is expected otherwise", () => {
-  const ok = { pan_number: "abcde1234f", aadhar_number: "2345 6789 0123", bank_ifsc: "hdfc0001234", bank_account: "1234 5678 9012", uan_number: "100123456789", esic_number: "1234567890", passport_number: "k1234567", visa_number: "AB12345", pf_number: "MH/BAN/1234567/000/0001234", phone: "+91 98765 43210", pincode: "560 001" };
+  const ok = { pan_number: "abcpe1234f", aadhar_number: "2345 6789 0123", bank_ifsc: "hdfc0001234", bank_account: "1234 5678 9012", uan_number: "100123456789", esic_number: "1234567890", passport_number: "k1234567", visa_number: "AB12345", pf_number: "MH/BAN/1234567/000/0001234", phone: "+91 98765 43210", pincode: "560 001" };
   for (const [k, val] of Object.entries(ok)) assert.equal(FORMATS[k](val), "", k);
   const bad = { pan_number: "ABCDE12345", aadhar_number: "12345", bank_ifsc: "HDFC1001234", bank_account: "12AB", uan_number: "123", esic_number: "12", passport_number: "123", visa_number: "A", pf_number: "#", phone: "123", pincode: "!!" };
   for (const [k, val] of Object.entries(bad)) assert.ok(FORMATS[k](val).length > 15, k);
-  assert.match(FORMATS.pan_number("x"), /ABCDE1234F/);
+  assert.match(FORMATS.pan_number("x"), /ABCPE1234F/);
   assert.match(FORMATS.aadhar_number("023456789012"), /cannot start with 0 or 1/);
 });
 

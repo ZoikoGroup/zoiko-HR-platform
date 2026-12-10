@@ -25,7 +25,9 @@ def pan_number(value) -> Optional[str]:
         return None
     text = _compact(value).upper()
     if not re.fullmatch(r"[A-Z]{5}[0-9]{4}[A-Z]", text):
-        raise ValueError("Enter a valid PAN: 5 letters, 4 digits and 1 letter, for example ABCDE1234F.")
+        raise ValueError("Enter a valid PAN: 5 letters, 4 digits and 1 letter, for example ABCPE1234F.")
+    if text[3] != "P":
+        raise ValueError("That is not a personal PAN: the 4th letter of a person's PAN is P, for example ABCPE1234F.")
     return text
 
 
@@ -77,6 +79,8 @@ def uan_number(value) -> Optional[str]:
     text = _compact(value)
     if not re.fullmatch(r"[0-9]{12}", text):
         raise ValueError("Enter a valid UAN: 12 digits.")
+    if text[0] != "1":
+        raise ValueError("Enter a valid UAN: 12 digits starting with 1, for example 100123456789.")
     return text
 
 
@@ -93,8 +97,8 @@ def pf_number(value) -> Optional[str]:
     if _blank(value):
         return None
     text = re.sub(r"\s", "", str(value).strip()).upper()
-    if not re.fullmatch(r"[A-Z0-9][A-Z0-9/\-]{4,29}", text):
-        raise ValueError("Enter a valid PF number: 5 to 30 letters, digits, / or -, for example MH/BAN/1234567/000/0001234.")
+    if not re.fullmatch(r"[A-Z0-9][A-Z0-9/\-]{4,29}", text) or not re.fullmatch(r"[A-Z]{5}[0-9]{3,17}", re.sub(r"[/\-]", "", text)):
+        raise ValueError("Enter a valid PF number: the 2-letter state and 3-letter office code, then the numbers, for example MH/BAN/1234567/000/0001234.")
     return text
 
 
@@ -111,8 +115,8 @@ def visa_number(value) -> Optional[str]:
     if _blank(value):
         return None
     text = _compact(value).upper()
-    if not re.fullmatch(r"[A-Z0-9]{5,20}", text):
-        raise ValueError("Enter a valid visa number: 5 to 20 letters and digits.")
+    if not re.fullmatch(r"[A-Z]{0,3}[0-9]{5,12}", text):
+        raise ValueError("Enter a valid visa number: up to 3 letters followed by 5 to 12 digits, for example R1234567.")
     return text
 
 
@@ -142,6 +146,38 @@ def free_text(value, label: str, max_len: int = 2000) -> Optional[str]:
     text = str(value).strip()
     if len(text) > max_len:
         raise ValueError(f"{label} can be at most {max_len} characters.")
+    return text
+
+
+_MIXED_OK = (
+    re.compile(r"[A-Za-z]+[0-9]"),                 # Python3, HTML5, S3
+    re.compile(r"[A-Za-z]+(19|20)[0-9]{2}"),       # ES2015
+    re.compile(r"[A-Za-z]+[0-9][A-Za-z]+"),        # Log4j, B2B
+    re.compile(r"[0-9][A-Za-z]{1,3}"),             # 3M, 5G, 2FA
+    re.compile(r"[A-Za-z]{1,3}[0-9]{1,4}"),        # AZ900, PL300
+)
+
+
+def real_text_problem(value, label: str) -> Optional[str]:
+    """Free text must read as words: at least two letters, and no words that jumble letters and digits
+    ("8383932bb", "nh372u2"). Product names such as Python3, Log4j, 3M or AZ900 are fine."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if len(re.findall(r"[A-Za-z]", text)) < 2:
+        return f"{label}: please enter valid information, in words rather than only numbers or symbols."
+    for token in re.split(r"[\s,;/()&+\-]+", text):
+        token = token.strip(".:'\"!?")
+        if re.search(r"[A-Za-z]", token) and re.search(r"[0-9]", token) and not any(p.fullmatch(token) for p in _MIXED_OK):
+            return f"{label}: please enter valid information. \"{token}\" mixes letters and numbers like random text."
+    return None
+
+
+def real_text(value, label: str, max_len: int = 2000) -> Optional[str]:
+    text = free_text(value, label, max_len)
+    problem = real_text_problem(text, label)
+    if problem:
+        raise ValueError(problem)
     return text
 
 
