@@ -143,3 +143,45 @@ test("the Seats card is gone from Billing & Plan (QA bug 34)", async (t) => {
   assert.equal(screen.queryByText("active people on your plan"), null);
   assert.equal(screen.queryByText("Seats"), null);
 });
+
+test("BUG-47: a scheduled cancellation reads as Active until the end date, never the raw value", async () => {
+  const { statusSummary, renewalCard } = await import("../src/modules/organization-admin/BillingPlanPage.jsx");
+  const sub = { status: "cancel_at_period_end", renewal_anchor_date: "2027-01-15T00:00:00Z" };
+  const s = statusSummary(sub);
+  assert.match(s.value, /^Active · cancels on /);
+  assert.match(s.badge, /^Cancels on /);
+  assert.match(s.hint, /keep full access until .* Resume your subscription/);
+  assert.doesNotMatch(`${s.value}${s.badge}`, /period end|_/i);
+  const r = renewalCard(sub);
+  assert.equal(r.label, "Access until");
+  assert.notEqual(r.value, "Not scheduled");
+  assert.equal(statusSummary({ status: "cancel_at_period_end" }).value, "Cancellation scheduled");
+  assert.equal(statusSummary({ status: "past_due" }).value, "Payment overdue");
+  assert.equal(statusSummary({ status: "active" }).value, "Active");
+});
+
+test("BUG-45/47: the summary cards are buttons that open the section they summarise; Resume replaces Reactivate", async (t) => {
+  const saved = { ...SUB };
+  Object.assign(SUB, { status: "cancel_at_period_end", renewal_anchor_date: "2027-01-15T00:00:00Z" });
+  t.after(() => { for (const k of Object.keys(SUB)) delete SUB[k]; Object.assign(SUB, saved); });
+  await open(t);
+  const status = screen.getByRole("button", { name: /Status/ });
+  const plan = screen.getByRole("button", { name: /Current Plan/ });
+  const renew = screen.getByRole("button", { name: /Access until/ });
+  const scrolled = [];
+  for (const id of ["manage-subscription", "choose-plan"]) document.getElementById(id).scrollIntoView = () => scrolled.push(id);
+  fireEvent.click(status); fireEvent.click(plan); fireEvent.click(renew);
+  assert.deepEqual(scrolled, ["manage-subscription", "choose-plan", "manage-subscription"]);
+  assert.ok(screen.getByRole("button", { name: /Resume subscription/ }));
+  assert.equal(screen.queryByText(/cancel at period end/i), null);
+  assert.ok(screen.getByTestId("subscription-details"));
+});
+
+test("BUG-45: with no renewal date the Renews On card takes you to the plans to subscribe", async (t) => {
+  await open(t);
+  const scrolled = [];
+  document.getElementById("choose-plan").scrollIntoView = () => scrolled.push("choose-plan");
+  fireEvent.click(screen.getByRole("button", { name: /Renews on/ }));
+  assert.deepEqual(scrolled, ["choose-plan"]);
+  assert.ok(screen.getByText(/Subscribe to a plan/));
+});

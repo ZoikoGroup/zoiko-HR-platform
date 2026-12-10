@@ -1,5 +1,6 @@
 /** ZHR-51: Department List - the Active / Inactive status can be changed, not only filtered. */
 import "./support/setup-jsdom.mjs";
+import fs from "node:fs";
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import React from "react";
@@ -12,8 +13,9 @@ const calls = { list: [], update: [] };
 const mocked = new WeakSet();
 
 const DEPTS = () => ([
-  { id: 1, name: "Engineering", code: "ENG", department_code: "D1", is_active: true, employee_count: 3, budget: 1000 },
+  { id: 1, name: "Engineering", code: "ENG", department_code: "D1", is_active: true, employee_count: 0, budget: 1000 },
   { id: 2, name: "Design", code: "DSN", department_code: "D2", is_active: false, employee_count: 0, budget: 500 },
+  { id: 3, name: "Management", code: "MGM", department_code: "D3", is_active: true, employee_count: 1, budget: 0 },
 ]);
 
 async function open(t, over = {}) {
@@ -101,4 +103,47 @@ test("the edit form has a Status field and sends it", async (t) => {
   assert.equal(calls.update.length, 1);
   assert.equal(calls.update[0][0], 2);
   assert.equal(calls.update[0][1].is_active, true);
+});
+
+test("BUG-49: the result is a top-right toast that closes itself; the X closes it sooner", async (t) => {
+  await open(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  fireEvent.click(screen.getByRole("button", { name: "Deactivate Engineering" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Deactivate department" })).getByRole("button", { name: "Deactivate" }));
+  await act(async () => { t.mock.timers.tick(10); await Promise.resolve(); await Promise.resolve(); });
+  await act(async () => { await Promise.resolve(); });
+  const toast = screen.getByTestId("department-toast");
+  assert.match(toast.className, /fixed/);
+  assert.match(toast.className, /top-4/);
+  assert.match(toast.className, /right-4/);
+  act(() => { t.mock.timers.tick(4100); });
+  assert.equal(screen.queryByTestId("department-toast"), null, "gone after about 4 seconds");
+  t.mock.timers.reset();
+});
+
+test("BUG-31: the state reads Active / Inactive and the action is a labelled button that says what it does", async () => {
+  const { DEPT_STATE, deptAction } = await import(`../src/modules/zoiko-hr/departments/department-list.jsx?t=${Math.random()}`);
+  assert.equal(DEPT_STATE.active.label, "Active");
+  assert.equal(DEPT_STATE.inactive.label, "Inactive");
+  assert.equal(deptAction(true).label, "Deactivate");
+  assert.match(deptAction(true).hint, /Nothing is deleted/);
+  assert.equal(deptAction(false).label, "Activate");
+  assert.match(deptAction(true).cls, /border-amber/);
+  assert.match(deptAction(false).cls, /border-emerald/);
+});
+
+test("BUG-50: a department with active staff cannot be deactivated, and the dialog says why before anything is sent", async (t) => {
+  await open(t);
+  fireEvent.click(screen.getByRole("button", { name: "Deactivate Management" }));
+  await settle();
+  const dialog = screen.getByRole("dialog");
+  assert.match(within(dialog).getByTestId("dept-has-staff").textContent, /still has 1 active employee/);
+  const confirm = within(dialog).getAllByRole("button").find((b) => b.textContent.trim() === "Deactivate");
+  assert.equal(confirm.disabled, true);
+  assert.deepEqual(calls.update, []);
+});
+
+test("BUG-50: the action button keeps one width, so Activate / Deactivate never shifts the row", () => {
+  const src = fs.readFileSync("src/modules/zoiko-hr/departments/department-list.jsx", "utf8");
+  assert.equal((src.match(/inline-flex w-\[6\.75rem\] items-center justify-center/g) || []).length, 2);
 });

@@ -1,17 +1,16 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Leave request approved" %}
-{% set preheader = "Review the approved period and required actions for request " ~ request_reference ~ "." %}
+{% set title = "Your leave is approved" %}
+{% set preheader = "You're all set for " ~ leave_period_display ~ ". Enjoy the time off." %}
 {% set badge = "Approved" %}
 {% set badge_tone = "success" %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Leave request approved</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ first_name }}</strong>, your leave request has been reviewed and approved.</p>
-{% call ui.details() %}
-{{ ui.detail_row("Reference ID", request_reference, first=True, mono=True) }}
-{{ ui.detail_row("Approved leave period", leave_period_display) }}
-{{ ui.detail_row("Status", "Approved") }}
-{% endcall %}
-{{ ui.button(leave_request_url, "Review approved leave") }}
-{{ ui.signoff(workspace_name) }}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your leave is approved</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">Good news: your leave for <strong class="dm-text-strong" style="{{ S.strong }}">{{ leave_period_display }}</strong> has been approved, so you're all set.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">If your plans change, open the request in Zoiko HR or let your manager know as early as you can.</p>
+{{ ui.button(leave_request_url, "View your leave") }}
+<p class="dm-text-muted" style="{{ S.muted }}">Reference: {{ request_reference }}</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">Enjoy your time off!</p>
+{{ ui.signoff() }}
 {% endblock %}

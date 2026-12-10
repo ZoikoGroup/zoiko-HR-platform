@@ -75,7 +75,8 @@ test("BUG-39: the badge polls every 15 s and the bell reloads its list when the 
   const { POLL_MS } = await import("../src/hooks/useUnreadNotifications.js");
   assert.equal(POLL_MS, 15_000);
   const bell = read("src/components/NotificationBell.jsx");
-  assert.match(bell, /if \(before !== null && count > before\) qc\.invalidateQueries\(\{ queryKey: LATEST_KEY, refetchType: "all" \}\)/);
+  assert.match(bell, /if \(before !== null && count > before\) \{\s*qc\.invalidateQueries\(\{ queryKey: LATEST_KEY, refetchType: "all" \}\)/);
+  assert.match(bell, /qc\.invalidateQueries\(\{ queryKey: \["attendance", "me"\] \}\)/, "BUG-34: a new notice reloads the person's attendance too");
   assert.match(bell, /cached\.unread_count !== count\) latest\.refetch\(\)/);
   const page = read("src/pages/NotificationsPage.jsx");
   assert.match(page, /if \(seen !== null && next > seen\) loadRef\.current\(\{ quiet: true \}\)/);

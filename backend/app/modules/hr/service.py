@@ -1809,6 +1809,7 @@ def update_leave_request(db: Session, leave_id: int, data: LeaveRequestUpdate, o
         from app.modules.hr import leave_policy
         update_data["days"] = leave_policy.leave_days(db, org_id, start, end)
     from app.modules.hr import leave_documents
+    previous_status = getattr(record.status, "value", record.status)
     decision = update_data.get("status") if update_data.get("status") in (RequestStatus.APPROVED, RequestStatus.REJECTED) else None
     if decision is not None:
         leave_documents.record_decision(db, record, getattr(actor, "id", None), decision,
@@ -1835,7 +1836,10 @@ def update_leave_request(db: Session, leave_id: int, data: LeaveRequestUpdate, o
     )
     from app.modules.hr import leave_notifications
     if decision is not None:
-        leave_notifications.leave_decided(db, record)      # A5
+        # BUG-29: only a real transition notifies again. Editing an already approved/rejected leave (its dates, say)
+        # used to send a second "Leave approved" notification for the same decision.
+        if previous_status != getattr(decision, "value", decision):
+            leave_notifications.leave_decided(db, record)      # A5
     elif update_data.get("status") == RequestStatus.CANCELLED and before.get("status") != RequestStatus.CANCELLED:
         leave_notifications.leave_cancelled(db, record)
     if moved and record.status != RequestStatus.CANCELLED:       # HR moved the leave: the person is told the new dates
@@ -2272,6 +2276,14 @@ def get_leave_statistics(db: Session, org_id: int) -> LeaveStatisticsResponse:
         LeaveRequest.organization_id == org_id,
         LeaveRequest.status == RequestStatus.APPROVED,
     ).scalar()
+    pending_count = db.query(func.count(LeaveRequest.id)).filter(
+        LeaveRequest.organization_id == org_id,
+        LeaveRequest.status == RequestStatus.PENDING,
+    ).scalar()
+    rejected_count = db.query(func.count(LeaveRequest.id)).filter(
+        LeaveRequest.organization_id == org_id,
+        LeaveRequest.status == RequestStatus.REJECTED,
+    ).scalar()
     approval_rate = (approved_count / total_requests * 100) if total_requests else 0.0
     total_days = db.query(func.coalesce(func.sum(LeaveRequest.days), 0)).filter(
         LeaveRequest.organization_id == org_id,
@@ -2290,18 +2302,35 @@ def get_leave_statistics(db: Session, org_id: int) -> LeaveStatisticsResponse:
     monthly = db.query(
         func.extract("year", LeaveRequest.created_at).label("yr"),
         func.extract("month", LeaveRequest.created_at).label("mo"),
+        LeaveRequest.status.label("status"),
         func.count(LeaveRequest.id).label("count"),
     ).filter(
         LeaveRequest.organization_id == org_id,
-    ).group_by("yr", "mo").order_by("yr", "mo").all()
+    ).group_by("yr", "mo", LeaveRequest.status).order_by("yr", "mo").all()
+
+    # BUG-28: the report's bars and its Rejected card need the per-status split, not just a monthly total.
+    # Months with no requests are filled in by the report itself, so only months that exist are returned.
+    by_month: dict[tuple[int, int], dict] = {}
+    for row in monthly:
+        key = (int(row.yr), int(row.mo))
+        entry = by_month.setdefault(key, {"year": key[0], "month": key[1], "count": 0,
+                                          "approved": 0, "pending": 0, "rejected": 0})
+        entry["count"] += row.count
+        status = getattr(row.status, "value", row.status)
+        if status in ("approved", "pending", "rejected"):
+            entry[status] += row.count
+    monthly_trend = [by_month[key] for key in sorted(by_month)]
 
     return LeaveStatisticsResponse(
         total_employees=total_employees,
         total_requests=total_requests,
+        approved_requests=approved_count,
+        pending_requests=pending_count,
+        rejected_requests=rejected_count,
         approval_rate=round(approval_rate, 2),
         average_days_per_request=round(avg_days, 2),
         leave_type_breakdown=[{"type": t.leave_type.value, "count": t.count, "days": t.days} for t in type_breakdown],
-        monthly_trend=[{"year": int(m.yr), "month": int(m.mo), "count": m.count} for m in monthly],
+        monthly_trend=monthly_trend,
     )
 
 
@@ -4804,7 +4833,7 @@ def check_travel_dates(start: Optional[date], end: Optional[date], *, allow_past
     """Dates of a travel request. Everyone: the trip cannot end before it starts. Employees raising their own request
     (allow_past=False): it cannot start in the past either."""
     if start and end and end < start:
-        raise BadRequestException("The end date cannot be before the start date.")
+        raise BadRequestException("The return date cannot be before the departure date.")
     if not allow_past:
         if start and start < date.today():
             raise BadRequestException(PAST_TRAVEL_MESSAGE)
@@ -4870,7 +4899,7 @@ def create_travel_request(db: Session, data: TravelRequestCreate, organization_i
         from app.modules.employee.ownership import get_org_employee_or_404
         get_org_employee_or_404(db, organization_id, data.employee_id)        # this organization, still working here
     if data.start_date and data.end_date and data.end_date < data.start_date:
-        raise BadRequestException("The end date cannot be before the start date.")
+        raise BadRequestException("The return date cannot be before the departure date.")
     check_trip_length(db, organization_id, data.start_date, data.end_date)
     request = TravelRequest(**data.model_dump(), organization_id=organization_id)
     db.add(request)
@@ -6048,12 +6077,21 @@ def get_designations(db: Session, organization_id: int = None) -> list:
     if not rows:
         return []
 
+    designation_ids = [d.id for d in rows]
     counts = dict(
         db.query(Employee.designation_id, func.count(Employee.id))
         .filter(
-            Employee.designation_id.in_([d.id for d in rows]),
+            Employee.designation_id.in_(designation_ids),
             Employee.status == EmployeeStatus.ACTIVE,
         )
+        .group_by(Employee.designation_id)
+        .all()
+    )
+    # Deletion is refused while ANY employee still points at the designation (see delete_designation),
+    # so the list needs that number too: an unused-looking role can still be held by former staff.
+    holder_counts = dict(
+        db.query(Employee.designation_id, func.count(Employee.id))
+        .filter(Employee.designation_id.in_(designation_ids))
         .group_by(Employee.designation_id)
         .all()
     )
@@ -6068,6 +6106,7 @@ def get_designations(db: Session, organization_id: int = None) -> list:
     for d in rows:
         item = {c.name: getattr(d, c.name) for c in Designation.__table__.columns}
         item["employees_count"] = int(counts.get(d.id, 0))
+        item["holders_count"] = int(holder_counts.get(d.id, 0))
         item["created_by_name"] = creators.get(d.created_by)
         out.append(item)
     return out
@@ -6421,9 +6460,28 @@ def assign_designation(db: Session, designation_id: int, employee_ids: list, org
             "employees": [{"id": p.id, "name": employee_service._full_name(p)} for p, _ in changed]}
 
 
-def delete_designation(db: Session, designation_id: int, organization_id: int) -> None:
+def delete_designation(db: Session, designation_id: int, organization_id: int, move_to: Optional[int] = None) -> int:
+    """Delete a designation. One that people hold can only go when `move_to` names another designation of the
+    organisation: its holders move there first (their job title follows, so the job-title sync does not bring the old one
+    back), all in one save (BUG-25). Returns how many people moved."""
     obj = get_designation_by_id(db, designation_id, organization_id)
     holders = db.query(Employee).filter(Employee.designation_id == obj.id).count()
+    if holders and move_to is not None:
+        if int(move_to) == obj.id:
+            raise BadRequestException("Choose a different designation to move its people to.")
+        target = get_designation_by_id(db, int(move_to), organization_id)
+        if getattr(target, "is_active", True) is False or str(getattr(target, "status", "") or "").lower() in ("inactive", "archived"):
+            raise BadRequestException(f"'{target.title}' is inactive. Choose an active designation.")
+        from app.modules.hr.designation_sync import clean_title
+        moved = 0
+        for emp in db.query(Employee).filter(Employee.designation_id == obj.id).all():
+            emp.designation_id = target.id
+            emp.job_title = clean_title(target.title)
+            moved += 1
+        db.flush()
+        db.delete(obj)
+        db.commit()
+        return moved
     if holders:
         # the list counts active people only, so say how many former / inactive people still hold it
         active = db.query(Employee).filter(Employee.designation_id == obj.id, Employee.status == EmployeeStatus.ACTIVE).count()
@@ -6435,6 +6493,7 @@ def delete_designation(db: Session, designation_id: int, organization_id: int) -
         )
     db.delete(obj)
     db.commit()
+    return 0
 
 # ════════════════════════════════════════════════════════════════════════════════
 # HR DOCUMENT SERVICE

@@ -135,7 +135,7 @@ test("a no-time status clears the times and locks the status", async (t) => {
   assert.deepEqual(calls.update[0], { id: 7, reason: "Leave approved on paper", notes: null, status: "on_leave" });
 });
 
-test("the history shows who changed what and why", async (t) => {
+test("the history shows the day summary (net hours, break ranges) then who changed what and why", async (t) => {
   mockAll(t);
   await renderPage();
   fireEvent.click(screen.getByRole("button", { name: "History of Asha Rao on 2026-11-18" }));
@@ -146,6 +146,17 @@ test("the history shows who changed what and why", async (t) => {
   assert.ok(within(drawer).getByText(/Hr Person/));
   assert.ok(within(drawer).getByText("“Reader lag”"));
   assert.match(drawer.textContent, /Check-in: 2026-11-18 09:40 AM → 2026-11-18 09:00 AM/);
+  // BUG-30: the admin drawer carries the same facts as My Attendance, in the same words/format
+  const summary = within(drawer).getByTestId("attendance-day-summary");
+  assert.match(summary.textContent, /Punched in09:40 AM/);
+  assert.match(summary.textContent, /Worked \(net\)8h 05m/);
+  assert.match(summary.textContent, /Breaks0h 45m/);
+  assert.match(summary.textContent, /01:00 PM – 01:45 PM/);
+  assert.match(summary.textContent, /Late by0h 30m/);
+  assert.match(summary.textContent, /Web/);
+  assert.ok(within(summary).getByText("Late"));
+  // readable history values: human status words, not raw enum text
+  assert.match(drawer.textContent, /Status: Late → Present/);
   assert.ok(items.length >= 2);
 });
 

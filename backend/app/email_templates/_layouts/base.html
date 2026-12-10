@@ -5,8 +5,8 @@
   set, at top level (outside blocks):
     title          <title> / accessible label (required)
     preheader      inbox preview text (required)
-    badge          short status label shown in the header (optional; the same
-                   status MUST also appear as plain text in the body)
+    badge          short status line shown above the heading (optional), e.g.
+                   "Interview cleared" — a coloured dot and the words, never a pill
     badge_tone     success | warning | danger | info | neutral (default info)
     footer_reason  why the recipient received this email (optional)
 
@@ -58,12 +58,11 @@ u + #body a { color: inherit; text-decoration: none; font-size: inherit; font-fa
   .org-logo { max-width: 110px !important; height: auto !important; }
   .zhr-foot-logo .zhr-logo { width: 96px !important; max-width: 96px !important; }
   .stack { display: block !important; width: 100% !important; max-width: 100% !important; }
-  .stack-badge { text-align: left !important; padding: 12px 0 0 0 !important; }
   .detail-label { padding: 12px 0 2px 0 !important; }
   .detail-value { padding: 0 0 12px 0 !important; border-top: 0 !important; }
   .btn-table { width: 100% !important; }
   .btn-link { display: block !important; }
-  .h1 { font-size: 22px !important; line-height: 28px !important; }
+  .h1 { font-size: 21px !important; line-height: 28px !important; }
   .t-body { font-size: 16px !important; line-height: 24px !important; }
 }
 
@@ -80,7 +79,8 @@ u + #body a { color: inherit; text-decoration: none; font-size: inherit; font-fa
   .zhr-logo-light { display: none !important; max-height: 0 !important; overflow: hidden !important; }
   .zhr-logo-dark-wrap { display: block !important; max-height: none !important; overflow: visible !important; }
 {% for tone, c in BADGE_TONES.items() %}
-  .badge-{{ tone }} { color: {{ c.dark_fg }} !important; background-color: {{ c.dark_bg }} !important; border-color: {{ c.dark_fg }} !important; }
+  .eyebrow-{{ tone }} { color: {{ c.dark_fg }} !important; }
+  .eyebrow-{{ tone }} span { background-color: {{ c.dark_fg }} !important; }
 {% endfor %}
 }
 
@@ -97,29 +97,22 @@ u + #body a { color: inherit; text-decoration: none; font-size: inherit; font-fa
 [data-ogsc] .zhr-logo-dark-wrap { display: block !important; max-height: none !important; overflow: visible !important; }
 </style>
 </head>
-<body id="body" class="dm-bg-body" style="margin:0;padding:0;width:100%;word-spacing:normal;background-color:#eef2f6;">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;color:#eef2f6;">{{ _preheader }}</div>
+<body id="body" class="dm-bg-body" style="margin:0;padding:0;width:100%;word-spacing:normal;background-color:#f4f5f7;">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;color:#f4f5f7;">{{ _preheader }}</div>
 <div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">{% for _ in range(60) %}&zwnj;&nbsp;{% endfor %}</div>
-<div role="article" aria-roledescription="email" aria-label="{{ _title }}" lang="{{ lang }}" dir="{{ dir }}" class="dm-bg-body" style="background-color:#eef2f6;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="dm-bg-body" style="width:100%;background-color:#eef2f6;">
+<div role="article" aria-roledescription="email" aria-label="{{ _title }}" lang="{{ lang }}" dir="{{ dir }}" class="dm-bg-body" style="background-color:#f4f5f7;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="dm-bg-body" style="width:100%;background-color:#f4f5f7;">
 <tr>
-<td align="center" class="outer-pad" style="padding:32px 12px;">
+<td align="center" class="outer-pad" style="padding:40px 12px;">
 <!--[if mso]><table role="presentation" align="center" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="card dm-bg-card" style="width:100%;max-width:600px;margin:0 auto;background-color:#ffffff;border-radius:12px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="card dm-bg-card dm-border" style="width:100%;max-width:600px;margin:0 auto;background-color:#ffffff;border:1px solid #e4e7ec;border-radius:12px;">
 <tr>
-<td style="padding:0;font-size:0;line-height:0;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-<tr>
-<td width="60%" height="4" bgcolor="{{ PALETTE.primary }}" style="height:4px;font-size:0;line-height:0;background-color:{{ PALETTE.primary }};">&nbsp;</td>
-<td width="25%" height="4" bgcolor="{{ PALETTE.accent_cyan }}" style="height:4px;font-size:0;line-height:0;background-color:{{ PALETTE.accent_cyan }};">&nbsp;</td>
-<td width="15%" height="4" bgcolor="{{ PALETTE.accent_gold }}" style="height:4px;font-size:0;line-height:0;background-color:{{ PALETTE.accent_gold }};">&nbsp;</td>
-</tr>
-</table>
-</td>
+<td height="3" bgcolor="{{ PALETTE.primary }}" style="height:3px;font-size:0;line-height:0;background-color:{{ PALETTE.primary }};border-radius:12px 12px 0 0;">&nbsp;</td>
 </tr>
 {% include "_layouts/_header.html" %}
 <tr>
-<td class="px" style="padding:8px 40px 16px 40px;">
+<td class="px" style="padding:4px 40px 24px 40px;">
+{% if _badge %}{% set _tone = BADGE_TONES[_badge_tone] %}<p class="eyebrow eyebrow-{{ _badge_tone }}" style="margin:0 0 10px 0;font-family:{{ FONT_STACK }};font-size:13px;line-height:18px;font-weight:600;color:{{ _tone.fg }};"><span style="display:inline-block;width:8px;height:8px;margin:0 8px 1px 0;border-radius:4px;background-color:{{ _tone.fg }};vertical-align:middle;">&nbsp;</span>{{ _badge }}</p>{% endif %}
 {% block content %}{% endblock %}
 </td>
 </tr>

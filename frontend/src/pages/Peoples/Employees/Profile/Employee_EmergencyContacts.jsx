@@ -81,6 +81,12 @@ export default function EmergencyContacts() {
       });
   };
 
+  /** A mistake shows as soon as the person leaves the box (same rules as Save). */
+  const blurCheck = (values, others, field) => {
+    const msg = validateContact(values, others)[field];
+    setErrors((x) => ((x[field] || undefined) === (msg || undefined) ? x : { ...x, [field]: msg || undefined }));
+  };
+
   const handleEdit = (c) => { setEditingId(c.id); setDraft({ ...c }); setErrors({}); };
   const handleCancelEdit = () => { setEditingId(null); setDraft(null); setErrors({}); };
 
@@ -119,12 +125,13 @@ export default function EmergencyContacts() {
     }
   };
 
-  const ContactCard = ({ contact }) => {
+  // Employee QA BUG-75: a plain render function, not a component declared inside this one. A nested component is a new
+  // type on every render, so React threw the card away on each keystroke and the cursor left the box.
+  const renderContactCard = (contact) => {
     const isEditing = editingId === contact.id;
-    const c = isEditing ? draft : contact;
 
     return (
-      <div className={`bg-white dark:bg-[#1e293b] rounded-2xl border shadow-sm transition ${contact.isPrimary ? "border-blue-200 dark:border-blue-800 shadow-blue-100" : "border-slate-100 dark:border-[#334155]"}`}>
+      <div key={contact.id} data-testid="contact-card" className={`bg-white dark:bg-[#1e293b] rounded-2xl border shadow-sm transition ${contact.isPrimary ? "border-blue-200 dark:border-blue-800 shadow-blue-100" : "border-slate-100 dark:border-[#334155]"}`}>
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-[#334155]">
           <div className="flex items-center gap-3">
             <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm ${
@@ -174,7 +181,7 @@ export default function EmergencyContacts() {
           {isEditing ? (
             <>
               <Field label="Full Name" icon={Users}>
-                <input className={inputCls(errors.name)} value={draft.name} maxLength={100} onChange={(e) => { setDraft((p) => ({ ...p, name: e.target.value })); setErrors((x) => ({ ...x, name: undefined })); }} />
+                <input className={inputCls(errors.name)} value={draft.name} onBlur={() => blurCheck(draft, contacts.filter((c) => c.id !== editingId), "name")} maxLength={100} onChange={(e) => { setDraft((p) => ({ ...p, name: e.target.value })); setErrors((x) => ({ ...x, name: undefined })); }} />
                 {errors.name && <p className="text-xs text-red-500 mt-1">{errors.name}</p>}
               </Field>
               <Field label="Relationship" icon={Users}>
@@ -183,16 +190,16 @@ export default function EmergencyContacts() {
                 </select>
               </Field>
               <Field label="Primary Phone" icon={Phone}>
-                <input className={inputCls(errors.primaryPhone)} value={draft.primaryPhone} maxLength={PHONE_MAX_LENGTH} onChange={(e) => { setDraft((p) => ({ ...p, primaryPhone: e.target.value })); setErrors((x) => ({ ...x, primaryPhone: undefined })); }} />
+                <input className={inputCls(errors.primaryPhone)} value={draft.primaryPhone} onBlur={() => blurCheck(draft, contacts.filter((c) => c.id !== editingId), "primaryPhone")} maxLength={PHONE_MAX_LENGTH} onChange={(e) => { setDraft((p) => ({ ...p, primaryPhone: e.target.value })); setErrors((x) => ({ ...x, primaryPhone: undefined })); }} />
                 {errors.primaryPhone && <p className="text-xs text-red-500 mt-1">{errors.primaryPhone}</p>}
               </Field>
               <Field label="Alternate Phone" icon={Phone}>
-                <input className={inputCls(errors.alternatePhone)} value={draft.alternatePhone} maxLength={PHONE_MAX_LENGTH} onChange={(e) => { setDraft((p) => ({ ...p, alternatePhone: e.target.value })); setErrors((x) => ({ ...x, alternatePhone: undefined })); }} placeholder="Optional" />
+                <input className={inputCls(errors.alternatePhone)} value={draft.alternatePhone} onBlur={() => blurCheck(draft, contacts.filter((c) => c.id !== editingId), "alternatePhone")} maxLength={PHONE_MAX_LENGTH} onChange={(e) => { setDraft((p) => ({ ...p, alternatePhone: e.target.value })); setErrors((x) => ({ ...x, alternatePhone: undefined })); }} placeholder="Optional" />
                 {errors.alternatePhone && <p className="text-xs text-red-500 mt-1">{errors.alternatePhone}</p>}
               </Field>
               <div className="md:col-span-2">
                 <Field label="Home Address" icon={MapPin}>
-                  <input className={inputCls(errors.address)} value={draft.address} maxLength={500} onChange={(e) => { setDraft((p) => ({ ...p, address: e.target.value })); setErrors((x) => ({ ...x, address: undefined })); }} />
+                  <input className={inputCls(errors.address)} value={draft.address} onBlur={() => blurCheck(draft, contacts.filter((c) => c.id !== editingId), "address")} maxLength={500} onChange={(e) => { setDraft((p) => ({ ...p, address: e.target.value })); setErrors((x) => ({ ...x, address: undefined })); }} />
                   {errors.address && <p className="text-xs text-red-500 mt-1">{errors.address}</p>}
                 </Field>
               </div>
@@ -269,7 +276,7 @@ export default function EmergencyContacts() {
 
         <div className="space-y-4">
           {[...contacts].sort((a, b) => b.isPrimary - a.isPrimary).map((c) => (
-            <ContactCard key={c.id} contact={c} />
+            renderContactCard(c)
           ))}
           {contacts.length === 0 && !showAdd && (
             <div className="text-center py-12 text-slate-400 dark:text-[#94a3b8] text-sm font-medium">
@@ -289,7 +296,7 @@ export default function EmergencyContacts() {
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Field label="Full Name" icon={Users}>
-                <input className={inputCls(errors.name)} value={newContact.name} maxLength={100} onChange={(e) => { setNewContact((p) => ({ ...p, name: e.target.value })); setErrors((x) => ({ ...x, name: undefined })); }} placeholder="Jane Doe" />
+                <input className={inputCls(errors.name)} value={newContact.name} onBlur={() => blurCheck(newContact, contacts, "name")} maxLength={100} onChange={(e) => { setNewContact((p) => ({ ...p, name: e.target.value })); setErrors((x) => ({ ...x, name: undefined })); }} placeholder="Jane Doe" />
                 {errors.name && <p className="text-xs text-red-500 mt-1">{errors.name}</p>}
               </Field>
               <Field label="Relationship" icon={Users}>
@@ -298,16 +305,16 @@ export default function EmergencyContacts() {
                 </select>
               </Field>
               <Field label="Primary Phone" icon={Phone}>
-                <input className={inputCls(errors.primaryPhone)} value={newContact.primaryPhone} maxLength={PHONE_MAX_LENGTH} onChange={(e) => { setNewContact((p) => ({ ...p, primaryPhone: e.target.value })); setErrors((x) => ({ ...x, primaryPhone: undefined })); }} placeholder="+91 98765 43210" />
+                <input className={inputCls(errors.primaryPhone)} value={newContact.primaryPhone} onBlur={() => blurCheck(newContact, contacts, "primaryPhone")} maxLength={PHONE_MAX_LENGTH} onChange={(e) => { setNewContact((p) => ({ ...p, primaryPhone: e.target.value })); setErrors((x) => ({ ...x, primaryPhone: undefined })); }} placeholder="+91 98765 43210" />
                 {errors.primaryPhone && <p className="text-xs text-red-500 mt-1">{errors.primaryPhone}</p>}
               </Field>
               <Field label="Alternate Phone" icon={Phone}>
-                <input className={inputCls(errors.alternatePhone)} value={newContact.alternatePhone} maxLength={PHONE_MAX_LENGTH} onChange={(e) => { setNewContact((p) => ({ ...p, alternatePhone: e.target.value })); setErrors((x) => ({ ...x, alternatePhone: undefined })); }} placeholder="Optional" />
+                <input className={inputCls(errors.alternatePhone)} value={newContact.alternatePhone} onBlur={() => blurCheck(newContact, contacts, "alternatePhone")} maxLength={PHONE_MAX_LENGTH} onChange={(e) => { setNewContact((p) => ({ ...p, alternatePhone: e.target.value })); setErrors((x) => ({ ...x, alternatePhone: undefined })); }} placeholder="Optional" />
                 {errors.alternatePhone && <p className="text-xs text-red-500 mt-1">{errors.alternatePhone}</p>}
               </Field>
               <div className="md:col-span-2">
                 <Field label="Home Address" icon={MapPin}>
-                  <input className={inputCls(errors.address)} value={newContact.address} maxLength={500} onChange={(e) => { setNewContact((p) => ({ ...p, address: e.target.value })); setErrors((x) => ({ ...x, address: undefined })); }} placeholder="Full home address" />
+                  <input className={inputCls(errors.address)} value={newContact.address} onBlur={() => blurCheck(newContact, contacts, "address")} maxLength={500} onChange={(e) => { setNewContact((p) => ({ ...p, address: e.target.value })); setErrors((x) => ({ ...x, address: undefined })); }} placeholder="Full home address" />
                   {errors.address && <p className="text-xs text-red-500 mt-1">{errors.address}</p>}
                 </Field>
               </div>

@@ -4,6 +4,7 @@ import { TrendingUp, Calendar, CheckCircle, XCircle, Download } from "lucide-rea
 import HRPage from "../../../components/HRPage";
 import { visibleLeaveTabs } from "../../../utils/leaveTabs";
 import { getLeaveStatistics } from "../../../service/hrService";
+import { buildMonthlySeries, trendScale, trendTotals } from "./reportTrend";
 import { KPI_CARD, KPI_GLOW, KPI_ICON, KPI_LABEL, KPI_VALUE, kpiTheme } from "../../../components/ui/kpiTheme";
 
 const NAV_ITEMS = [
@@ -18,6 +19,13 @@ const typeColors = {
   annual: "bg-blue-500", sick: "bg-pink-500", casual: "bg-orange-500", earned: "bg-teal-500",
   maternity: "bg-blue-500", paternity: "bg-blue-500", unpaid: "bg-gray-500", study: "bg-cyan-500", emergency: "bg-red-500",
 };
+
+// BUG-28: one colour per outcome. Approved keeps green, pending amber, rejected red (the same words the cards use).
+const TREND_SERIES = [
+  { key: "approved", label: "Approved", dot: "bg-emerald-500", bar: "bg-emerald-500" },
+  { key: "pending", label: "Pending", dot: "bg-amber-400", bar: "bg-amber-400" },
+  { key: "rejected", label: "Rejected", dot: "bg-rose-500", bar: "bg-rose-500" },
+];
 
 function SubNav() {
   return (
@@ -36,10 +44,21 @@ function SubNav() {
   );
 }
 
+/** BUG-45: each card opens the requests behind its number. */
+export const LEAVE_REPORT_LINKS = {
+  "Total Requests": "/zoiko-hr/leave/requests",
+  "Approval Rate": "/zoiko-hr/leave/requests?status=approved",
+  "Avg Days/Request": "/zoiko-hr/leave/requests",
+  "Rejected": "/zoiko-hr/leave/requests?status=rejected",
+};
+
 function StatCard({ title, value, icon: Icon, change, trend, tone = "teal" }) {
   const t = kpiTheme(tone);
+  const to = LEAVE_REPORT_LINKS[title];
+  const Box = to ? NavLink : "div";
   return (
-    <div className={`${KPI_CARD} ${t.card}`}>
+    <Box {...(to ? { to, title: `Open ${title.toLowerCase()}` } : {})} data-kpi=""
+      className={`${KPI_CARD} ${t.card}${to ? " cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-teal-400" : ""}`}>
       <span aria-hidden="true" className={KPI_GLOW} />
       <div className="relative flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -48,13 +67,14 @@ function StatCard({ title, value, icon: Icon, change, trend, tone = "teal" }) {
         </div>
         {Icon && <div className={`${KPI_ICON} ${t.icon}`}><Icon className="h-5 w-5" /></div>}
       </div>
-    </div>
+    </Box>
   );
 }
 
 export default function LeaveReports() {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [hiddenSeries, setHiddenSeries] = useState(() => new Set());
 
   useEffect(() => {
     let mounted = true;
@@ -67,17 +87,18 @@ export default function LeaveReports() {
 
   const reportData = useMemo(() => {
     if (!stats) return null;
+    const monthlyTrend = buildMonthlySeries(stats.monthly_trend);
+    const totals = trendTotals(monthlyTrend);
     return {
       totalRequests: stats.total_requests || 0,
       approvalRate: stats.approval_rate || 0,
       avgDays: stats.average_days_per_request || "0",
-      rejected: (stats.total_requests || 0) - (stats.approval_rate ? Math.round((stats.approval_rate / 100) * stats.total_requests) : 0),
+      // BUG-28: rejected is what was really refused. It used to be total − approved, so every pending request was
+      // silently counted as rejected as well.
+      rejected: Number.isFinite(Number(stats.rejected_requests)) ? Number(stats.rejected_requests) : totals.rejected,
+      pending: Number.isFinite(Number(stats.pending_requests)) ? Number(stats.pending_requests) : totals.pending,
+      monthlyTrend,
       typeDistribution: Array.isArray(stats.leave_type_breakdown) ? stats.leave_type_breakdown.map((t) => ({ type: t.type, count: t.count })) : [],
-      monthlyTrend: Array.isArray(stats.monthly_trend) ? stats.monthly_trend.map((m) => ({
-        month: new Date(m.year, m.month - 1).toLocaleString("en-US", { month: "short" }),
-        requests: m.count,
-        approved: m.count,
-      })) : [],
     };
   }, [stats]);
 
@@ -88,15 +109,23 @@ export default function LeaveReports() {
     { title: "Rejected", value: reportData.rejected, icon: XCircle, tone: "red" },
   ] : [];
 
-  const maxMonthly = reportData ? Math.max(...reportData.monthlyTrend.map((m) => m.requests), 1) : 1;
+  const maxMonthly = reportData ? trendScale(reportData.monthlyTrend) : 1;
   const maxTypeCount = reportData ? Math.max(...reportData.typeDistribution.map((t) => t.count), 1) : 1;
+
+  const toggleSeries = (key) => setHiddenSeries((previous) => {
+    const next = new Set(previous);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
 
   const handleExport = () => {
     if (!reportData) return;
     let csv = "Leave Type,Requests\n";
     reportData.typeDistribution.forEach((d) => { csv += `${d.type},${d.count}\n`; });
-    csv += "\nMonth,Requests\n";
-    reportData.monthlyTrend.forEach((m) => { csv += `${m.month},${m.requests}\n`; });
+    csv += "\nMonth,Approved,Pending,Rejected,Requests\n";
+    reportData.monthlyTrend.forEach((m) => {
+      csv += `${m.label} ${m.year},${m.approved},${m.pending},${m.rejected},${m.count}\n`;
+    });
     const blob = new Blob([csv], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -162,20 +191,38 @@ export default function LeaveReports() {
 
           <div className="bg-white rounded-xl border border-gray-200 p-5">
             <h2 className="text-lg font-semibold text-gray-900 mb-4">Monthly Trend</h2>
-            <div className="flex items-end gap-2 h-40">
+            <div className="flex items-end gap-2 h-40" data-testid="monthly-trend">
               {reportData && reportData.monthlyTrend.map((m) => (
-                <div key={m.month} className="flex-1 flex flex-col items-center gap-1">
-                  <div className="w-full flex flex-col items-center justify-end h-full">
-                    <div className="w-full bg-green-400 rounded-t" style={{ height: `${(m.approved / maxMonthly) * 100}%`, minHeight: m.approved > 0 ? "4px" : "0" }} />
-                    <div className="w-full bg-amber-400 rounded-t" style={{ height: `${((m.requests - m.approved) / maxMonthly) * 100}%`, minHeight: m.requests - m.approved > 0 ? "4px" : "0" }} />
+                <div key={`${m.year}-${m.month}`} className="flex-1 h-full min-w-0 flex flex-col items-center justify-end gap-1"
+                  title={`${m.label} ${m.year}: ${m.approved} approved, ${m.pending} pending, ${m.rejected} rejected${m.count !== m.plotted ? ` · ${m.count} requests in total` : ""}`}>
+                  {/* BUG-28: the bar area takes the column's height (the bars were 4px slivers: a % of no height) */}
+                  <div className="w-full flex flex-1 min-h-0 flex-col items-center justify-end" data-testid="trend-stack">
+                    {TREND_SERIES.map((s) => {
+                      const visible = !hiddenSeries.has(s.key);
+                      const value = m[s.key] || 0;
+                      return (
+                        <div key={s.key} aria-hidden="true" data-series={s.key}
+                          className={`w-full ${s.bar} rounded-t-sm`}
+                          style={{ height: `${visible ? (value / maxMonthly) * 100 : 0}%`, minHeight: visible && value > 0 ? "4px" : "0" }} />
+                      );
+                    })}
                   </div>
-                  <span className="text-xs text-gray-500">{m.month}</span>
+                  <span className="text-xs text-gray-500">{m.label}</span>
                 </div>
               ))}
             </div>
-            <div className="flex items-center gap-4 mt-3 text-xs text-gray-500">
-              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-green-400" /> Approved</span>
-              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-400" /> Pending/Rejected</span>
+            <div className="flex flex-wrap items-center gap-1 mt-3 text-xs text-gray-500">
+              {TREND_SERIES.map((s) => {
+                const visible = !hiddenSeries.has(s.key);
+                return (
+                  <button key={s.key} type="button" onClick={() => toggleSeries(s.key)} aria-pressed={visible}
+                    data-series-toggle={s.key}
+                    title={`${visible ? "Hide" : "Show"} ${s.label.toLowerCase()} bars`}
+                    className={`flex items-center gap-1 rounded-full px-1.5 py-0.5 transition-colors hover:bg-gray-100 ${visible ? "" : "opacity-50 line-through"}`}>
+                    <span className={`w-2 h-2 rounded-full ${s.dot}`} /> {s.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

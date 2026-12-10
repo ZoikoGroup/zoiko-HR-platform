@@ -87,13 +87,14 @@ export default function MyExitLayout({ tab, children }) {
             <p className="text-sm text-slate-600">Your resignation, notice, exit tasks, interview and documents.</p>
           </div>
         </header>
-        <nav aria-label="My Exit sections" className="mb-5 flex flex-wrap gap-1 border-b border-slate-200">
+        <nav aria-label="My Exit sections" className="mb-5 flex flex-wrap gap-1 border-b-2 border-slate-200">
           {tabs.map((t) => {
             const Icon = t.icon;
             return (
               <NavLink key={t.key} to={t.href}
-                className={({ isActive }) => `inline-flex items-center gap-2 rounded-t-xl px-4 py-2.5 text-sm font-medium ${
-                  isActive ? "bg-white text-blue-700 ring-1 ring-inset ring-slate-200" : "text-slate-600 hover:bg-white hover:text-slate-900"}`}>
+                className={({ isActive }) => `-mb-0.5 inline-flex items-center gap-2 rounded-t-xl border-b-[3px] px-4 py-2.5 text-[15px] transition-colors ${
+                  isActive ? "border-blue-600 bg-blue-50 font-semibold text-blue-700"
+                    : "border-transparent font-medium text-slate-500 hover:border-slate-300 hover:bg-white hover:text-slate-900"}`}>
                 <Icon size={16} aria-hidden="true" />{t.label}
               </NavLink>
             );

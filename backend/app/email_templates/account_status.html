@@ -1,18 +1,23 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Account status updated" %}
-{% set preheader = "Your Zoiko HR account status is now " ~ status_label ~ "." %}
+{% set _org = company_name or "your organization" %}
+{% set title = "Your account is active" if status == "activated" else "Your account has been " ~ status_label|lower %}
+{% set preheader = ("You can sign in to Zoiko HR now." if status == "activated" else "You won't be able to sign in for now. Here's who to talk to.") %}
 {% set badge = status_label %}
 {% set badge_tone = "success" if status == "activated" else "warning" %}
 {% set footer_reason %}You are receiving this security notification because it concerns your Zoiko HR account.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Account status updated</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">Your Zoiko HR account status has been updated to <strong class="dm-text-strong" style="{{ S.strong }}">{{ status_label }}</strong>. {{ message }}</p>
-{% call ui.details() %}
-{{ ui.detail_row("Account status", status_label, first=True) }}
-{% endcall %}
-<p class="dm-text-muted" style="{{ S.muted }}">Access is limited by the role and organizational scope assigned by your administrator.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">{{ title }}</h1>
+{{ ui.greeting(first_name) }}
+{% if status == "activated" %}
+<p class="t-body dm-text-body" style="{{ S.p }}">Your Zoiko HR account with {{ _org }} has been activated, so you can sign in whenever you're ready.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">What you can see and do depends on the role your administrator has given you.</p>
+{% elif status in ("deactivated", "suspended", "archived") %}
+<p class="t-body dm-text-body" style="{{ S.p }}">Your Zoiko HR account with {{ _org }} has been {{ status_label|lower }}, so you won't be able to sign in{% if status != "archived" %} for now{% endif %}.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">If you think this is a mistake, or you'd like to know more, please contact your organization administrator.</p>
+{% else %}
+<p class="t-body dm-text-body" style="{{ S.p }}">Your Zoiko HR account status is now {{ status_label|lower }}. {{ message }}</p>
+{% endif %}
 {% if action_url %}
 {{ ui.button(action_url, "Sign in to Zoiko HR") }}
 {% endif %}

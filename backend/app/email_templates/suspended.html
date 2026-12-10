@@ -1,17 +1,15 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Service restricted" %}
-{% set preheader = "Zoiko HR service access has been restricted." %}
-{% set badge = "Restricted" %}
+{% set title = "Access to " ~ organization_name ~ " is suspended" %}
+{% set preheader = "Zoiko HR access for " ~ organization_name ~ " has been suspended. Here's how to restore it." %}
+{% set badge = "Suspended" %}
 {% set badge_tone = "danger" %}
+{% set footer_reason %}You are receiving this email because you are an administrator for {{ organization_name }} on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Service restricted</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">Access for <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong> has been restricted in accordance with applicable service policy and agreements.</p>
-{% call ui.details() %}
-{{ ui.detail_row("Organization", organization_name, first=True) }}
-{{ ui.detail_row("Status", "Restricted") }}
-{% endcall %}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your workspace access is suspended</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">Access to Zoiko HR for <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong> has been suspended under our service policy and your agreement with us. While the account is suspended, your team won't be able to use the workspace as normal.</p>
+{% call ui.next_steps("How to restore access") %}Use the button below to see what's needed to lift the suspension. If you'd like to talk it through, or think this is a mistake, just reply to this email and our team will get back to you.{% endcall %}
 {{ ui.button(action_url, "Review restoration steps") }}
-{{ ui.signoff() }}
+{{ ui.signoff("The Zoiko HR Team", closing="Kind regards") }}
 {% endblock %}

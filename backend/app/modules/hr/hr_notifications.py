@@ -32,6 +32,7 @@ EVENTS = {
     "correction.rejected": ("attendance", "Attendance correction not approved", "Your attendance correction for {date} was not approved."),
     "shift.assigned": ("attendance", "Your shift", "From {date} your shift is {title}. See My Attendance for the details."),
     "shift.changed": ("attendance", "Your shift is changing", "Your shift changes to {title} from {date}. See My Attendance for the details."),
+    "shift.updated": ("attendance", "Your shift was updated", "Your shift {title} was updated. See My Attendance for the new timing."),
     "expense.approved": ("expense", "Expense claim approved", "Your expense claim has been approved."),
     "expense.rejected": ("expense", "Expense claim not approved", "Your expense claim was not approved."),
     "expense.reimbursed": ("expense", "Expense claim reimbursed", "Your expense claim has been marked as reimbursed."),
@@ -55,6 +56,8 @@ EVENTS = {
     "document.signed_filed": ("document", "Signed copy saved", "The signed copy of “{title}” is saved in your documents."),
     "document.retention_due": ("document", "Retention period ended", "The retention period ended for {title}. Review them before anything is removed."),
     "document.weekly_digest": ("document", "Weekly documents summary", "This week: {title}. Open Approval Workflow for details."),
+    "onboarding.task_overdue": ("onboarding", "Onboarding task overdue", "“{title}” is overdue. Open Onboarding › Checklists."),
+    "assistant.daily_digest": ("assistant", "Your morning summary from Mira", "{title}. Ask Mira \"What needs to be done next?\" for the list."),
     "onboarding.tasks_assigned": ("onboarding", "Onboarding tasks assigned", "You have new onboarding tasks to complete."),
     # onboarding package automation (to the organisation's admins and HR admins); {title} = "<n> document(s) for <hire>"
     "onboarding.documents_ready": ("onboarding", "Documents ready to send", "{title} are prepared. Review and send them in Onboarding › Documents."),
@@ -84,6 +87,13 @@ EVENTS = {
     "interview.scheduled": ("recruitment", "Interview scheduled", "{title} on {date}."),
     "interview.rescheduled": ("recruitment", "Interview rescheduled", "{title} moved to {date}."),
     "interview.cancelled": ("recruitment", "Interview cancelled", "{title} on {date} was cancelled."),
+    # assets (BUG-51/53): {title} = "<asset name> (<tag>)" for the holder, "<requester>" for admins
+    "asset.assigned": ("asset", "New asset assigned", "New asset assigned: {title}. See it in Asset Details."),
+    "asset.returned": ("asset", "Asset returned", "{title} has been returned to the organization."),
+    "asset.updated": ("asset", "Asset details updated", "The details of {title} were updated. See Asset Details."),
+    "asset.request_submitted": ("asset", "New asset request", "New asset request from {title} awaiting approval."),
+    "asset.request_approved": ("asset", "Asset request approved", "Your request for {title} has been approved. You'll be told when it is handed over."),
+    "asset.request_rejected": ("asset", "Asset request not approved", "Your request for {title} was not approved. See Asset Details."),
     "learning.course_assigned": ("learning", "New course assigned", "You have been assigned the course {title}. Open Learning to start it."),
     "learning.program_assigned": ("learning", "Added to a training program", "You have been added to the training program {title}."),
 }

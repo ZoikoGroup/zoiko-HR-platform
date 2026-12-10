@@ -5,12 +5,12 @@
  */
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Download, RefreshCw, WalletCards } from "lucide-react";
+import { Download, WalletCards } from "lucide-react";
 import { errorMessage, exportSettlements, listSettlements, setSettlementStatus } from "../../../service/offboardingService";
 import { formatDate } from "../../../utils/dateTime";
 import { Card, EmptyState, FilterSelect, PersonCell, PrimaryButton, SecondaryButton, StatusPill, Table, money, td } from "../recruitment/ui";
 import OffboardingLayout from "./OffboardingLayout";
-import { ErrorNote, Modal, humanize, inputClass, useLoad } from "./part2Helpers";
+import { ErrorNote, Modal, humanize, inputClass, useLoad, RefreshButton } from "./part2Helpers";
 
 const STATUS_TONE = { draft: "amber", approved: "blue", paid: "green", not_applicable: "gray" };
 const FILTERS = [
@@ -54,7 +54,7 @@ export default function Settlements() {
   return (
     <OffboardingLayout title="Settlements" subtitle="Final settlements: leave pay-out, notice, deductions and payment."
       actions={<>
-        <SecondaryButton icon={RefreshCw} onClick={list.reload}>Refresh</SecondaryButton>
+        <RefreshButton onRefresh={list.reload} />
         <SecondaryButton icon={Download} onClick={doExport}>Export CSV</SecondaryButton>
       </>}>
       <div className="space-y-5">

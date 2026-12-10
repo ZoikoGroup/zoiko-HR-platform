@@ -102,3 +102,13 @@ def test_paging(api, requests):
     api.as_("hr")
     page = api.get("/hr/attendance/approvals", params={"per_page": 3, "page": 2}).json()
     assert (page["total"], len(page["items"])) == (4, 1)
+
+
+def test_bug54_an_overtime_date_years_away_is_refused(api):
+    api.as_("emp")
+    body = {"start_time": "17:52", "end_time": "18:52", "reason": "Release work", "emergency": True}
+    r = api.post("/hr/time/overtime", json={**body, "date": "1906-12-08"})
+    assert r.status_code == 422 and "within a year of today" in r.text
+    assert api.post("/hr/time/overtime", json={**body, "date": date.today().isoformat()}).status_code in (200, 201)
+    r = api.post("/hr/time/overtime", json={**body, "date": date.today().isoformat(), "reason": ""})
+    assert r.status_code == 422

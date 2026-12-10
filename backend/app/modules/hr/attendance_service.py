@@ -2,7 +2,7 @@ import logging
 from datetime import date, timedelta
 from typing import Optional
 
-from sqlalchemy import func, asc, desc
+from sqlalchemy import func, asc, desc, or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.pagination import legacy_list, page_of, wants_page
@@ -415,10 +415,20 @@ def delete_attendance_record(db: Session, record_id: int, organization_id: Optio
 # ── SHIFTS ───────────────────────────────────────────────────────────────────
 
 def get_shifts(db: Session, organization_id: Optional[int] = None) -> list[Shift]:
+    """Every shift, each with a live `.people_count`: how many people are on it now or from a later date (BUG-34)."""
+    from app.modules.hr.attendance.models import EmployeeShift
     query = db.query(Shift)
     if organization_id:
         query = query.filter(Shift.organization_id == organization_id)
-    return query.order_by(Shift.name).all()
+    shifts = query.order_by(Shift.name).all()
+    ids = [s.id for s in shifts]
+    counts = dict(db.query(EmployeeShift.shift_id, func.count(func.distinct(EmployeeShift.employee_id)))
+                  .filter(EmployeeShift.shift_id.in_(ids or [0]),
+                          or_(EmployeeShift.effective_to.is_(None), EmployeeShift.effective_to >= date.today()))
+                  .group_by(EmployeeShift.shift_id).all())
+    for s in shifts:
+        s.people_count = counts.get(s.id, 0)
+    return shifts
 
 
 def create_shift(db: Session, data: ShiftCreate, created_by: int = None, organization_id: int = None) -> Shift:
@@ -444,11 +454,32 @@ def get_shift_by_id(db: Session, shift_id: int, organization_id: Optional[int] =
 def update_shift(db: Session, shift_id: int, data: ShiftUpdate, organization_id: Optional[int] = None) -> Shift:
     shift = get_shift_by_id(db, shift_id, organization_id)
     update_data = sanitize_dict(data.model_dump(exclude_unset=True))
+    changed = [f for f, v in update_data.items() if getattr(shift, f, None) != v]
     for field, value in update_data.items():
         setattr(shift, field, value)
     db.commit()
     db.refresh(shift)
+    if set(changed) - {"description", "name"}:
+        _notify_shift_people(db, shift)
     return shift
+
+
+def _notify_shift_people(db: Session, shift) -> None:
+    """BUG-34: when a shift's timing, days or rules change, the people on it (now or from a later date) are told, and their
+    My Attendance reloads with the new timing. Nothing is sent for a renamed or re-described shift."""
+    try:
+        from app.modules.hr.attendance.models import EmployeeShift
+        from app.modules.hr.hr_notifications import notify_employee
+        today = date.today()
+        ids = sorted({eid for (eid,) in db.query(EmployeeShift.employee_id).filter(
+            EmployeeShift.shift_id == shift.id, EmployeeShift.organization_id == shift.organization_id,
+            or_(EmployeeShift.effective_to.is_(None), EmployeeShift.effective_to >= today)).all()})
+        if ids:
+            start, end = getattr(shift, "start_time", None), getattr(shift, "end_time", None)
+            label = shift.name + (f" ({str(start)[:5]}–{str(end)[:5]})" if start and end else "")
+            notify_employee(db, shift.organization_id, ids, "shift.updated", title=label, link="/employee/attendance")
+    except Exception:
+        logger.exception("shift %s: telling its people about the change failed", getattr(shift, "id", None))
 
 
 def delete_shift(db: Session, shift_id: int, organization_id: Optional[int] = None) -> None:
@@ -774,21 +805,76 @@ def get_overtime_analytics(db: Session, date_from: Optional[date] = None, date_t
         rows.append({"month": b["month"], "label": b["label"], "hours": hours, "total_hours": hours,
                      "authorized_hours": auth, "unauthorized_hours": round(hours - auth, 2),
                      "employees": len(b["employees"]), "record_count": b["record_count"]})
-    return {"monthly_breakdown": rows, "total_months": len(rows), "total_hours": round(sum(r["hours"] for r in rows), 2),
+    # BUG-36: a month (or any range up to 62 days) is also given day by day, so the chart has a shape to show
+    daily = []
+    if (date_to - date_from).days <= 62:
+        per_day: dict = {}
+        for r in _range_records(db, date_from, date_to, organization_id):
+            extra = _overtime_hours(r, std)
+            if extra > 0:
+                per_day[r.date] = per_day.get(r.date, 0.0) + extra
+        d = date_from
+        while d <= date_to:
+            daily.append({"date": str(d), "label": d.strftime("%d %b"), "hours": round(per_day.get(d, 0.0), 2)})
+            d += timedelta(days=1)
+    return {"monthly_breakdown": rows, "daily_breakdown": daily, "total_months": len(rows), "total_hours": round(sum(r["hours"] for r in rows), 2),
             "authorized_hours": round(sum(r["authorized_hours"] for r in rows), 2),
             "unauthorized_hours": round(sum(r["unauthorized_hours"] for r in rows), 2),
             "standard_workday_hours": std, "date_from": str(date_from), "date_to": str(date_to)}
 
 
 def _roster_outcomes(db: Session, date_from: date, date_to: date, organization_id: Optional[int]):
-    """(shift name, was the rostered person in that day) for each roster row in range."""
-    query = db.query(ShiftRoster, Shift).join(Shift, ShiftRoster.shift_id == Shift.id).filter(
-        ShiftRoster.date >= date_from, ShiftRoster.date <= date_to, ShiftRoster.is_active.is_(True),
-    )
-    if organization_id is not None:
-        query = query.filter(Shift.organization_id == organization_id)
-    attended = {(r.employee_id, r.date) for r in _range_records(db, date_from, date_to, organization_id) if r.status in ATTENDED_STATUSES}
-    return [(shift.name or "Unknown", (roster.employee_id, roster.date) in attended) for roster, shift in query.all()]
+    """(shift name, was the person in that day) for every working day someone was expected on a shift, up to today.
+
+    BUG-36: the shift a person was on comes from the same rules as everywhere else (that day's roster entry, else their
+    shift assignment, else the organization's default shift: attendance.policy), not only from roster rows: shifts set up
+    in Assignments used to give "No shift data". Days off on the shift, holidays, approved leave and days before someone
+    joined are not counted."""
+    from app.modules.employee.models import Employee
+    from app.modules.hr.attendance import policy as P
+    from app.modules.hr.attendance.models import EmployeeShift
+    from app.modules.hr.models import Holiday, LeaveRequest, RequestStatus
+    end = min(date_to, date.today())
+    if organization_id is None or end < date_from:
+        return []
+    pol = P.get_policy(db, organization_id)
+    people = {eid for (eid,) in db.query(ShiftRoster.employee_id).join(Shift, Shift.id == ShiftRoster.shift_id).filter(
+        ShiftRoster.date >= date_from, ShiftRoster.date <= end, ShiftRoster.is_active.isnot(False),
+        Shift.organization_id == organization_id).all()}
+    people |= {eid for (eid,) in db.query(EmployeeShift.employee_id).filter(
+        EmployeeShift.organization_id == organization_id, EmployeeShift.effective_from <= end,
+        or_(EmployeeShift.effective_to.is_(None), EmployeeShift.effective_to >= date_from)).all()}
+    if pol.default_shift_id:                     # everyone without a shift of their own works the default one
+        people |= {eid for (eid,) in db.query(Employee.id).filter(Employee.organization_id == organization_id,
+                                                                   Employee.is_active.isnot(False)).all()}
+    if not people:
+        return []
+    joined = dict(db.query(Employee.id, Employee.date_of_joining).filter(Employee.id.in_(people)).all())
+    holidays = [(d, rec) for d, rec in db.query(Holiday.date, Holiday.is_recurring).filter(
+        Holiday.organization_id == organization_id, Holiday.is_active.isnot(False)).all() if d]
+
+    def holiday(day):
+        return any(d == day or (rec and (d.month, d.day) == (day.month, day.day) and d.year <= day.year) for d, rec in holidays)
+
+    on_leave = set()
+    for eid, a, b in db.query(LeaveRequest.employee_id, LeaveRequest.start_date, LeaveRequest.end_date).filter(
+            LeaveRequest.organization_id == organization_id, LeaveRequest.employee_id.in_(people),
+            LeaveRequest.status.in_([RequestStatus.APPROVED, RequestStatus.COMPLETED]),
+            LeaveRequest.start_date <= end, LeaveRequest.end_date >= date_from).all():
+        d = max(a, date_from)
+        while d <= min(b, end):
+            on_leave.add((eid, d))
+            d += timedelta(days=1)
+    attended = {(r.employee_id, r.date) for r in _range_records(db, date_from, end, organization_id) if r.status in ATTENDED_STATUSES}
+    out = []
+    for eid in sorted(people):
+        for day, info in P.shifts_for_range(db, organization_id, eid, date_from, end, pol).items():
+            if info is None or not P.is_working_day(pol, info, day) or holiday(day) or (eid, day) in on_leave:
+                continue
+            if joined.get(eid) and day < joined[eid]:
+                continue
+            out.append((info.name or "Unknown", (eid, day) in attended))
+    return out
 
 
 def get_shift_efficiency(db: Session, date_from: Optional[date] = None, date_to: Optional[date] = None, organization_id: Optional[int] = None) -> dict:

@@ -1,20 +1,19 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "New organization created" %}
-{% set preheader = "Review the new organization and administrator access." %}
+{% set title = "New organization: " ~ organization_name %}
+{% set preheader = creator_name ~ " created " ~ organization_name ~ " on " ~ created_at_local ~ " " ~ timezone ~ "." %}
 {% set badge = "New organization" %}
 {% set badge_tone = "info" %}
 {% set footer_reason %}You are receiving this because you are a Zoiko HR platform administrator.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">New organization created</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ recipient_first_name }}</strong>,</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">A new organization has been successfully created in Zoiko HR. The organization setup is now available for review.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">{{ organization_name }} was just created</h1>
+{{ ui.greeting(recipient_first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">A new organization, <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong>, has been created on Zoiko HR.</p>
 {% call ui.details() %}
-{{ ui.detail_row("Organization", organization_name, first=True) }}
-{{ ui.detail_row("Created", created_at_local ~ " " ~ timezone) }}
+{{ ui.detail_row("Created", created_at_local ~ " " ~ timezone, first=True) }}
 {{ ui.detail_row("Created by", creator_name) }}
 {% endcall %}
-<p class="t-body dm-text-body" style="{{ S.p }}">Please sign in to Zoiko HR to review the organization details, administrator access, configuration, and any required next steps.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">Please take a look at its details, administrator access and configuration, and pick up any setup steps it still needs.</p>
 {{ ui.button(authenticated_organization_management_page_url, "Review organization") }}
-{{ ui.signoff() }}
+{{ ui.signoff("The Zoiko HR Team") }}
 {% endblock %}

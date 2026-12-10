@@ -111,14 +111,14 @@ export default function OffboardingTasks() {
     for (const t of data?.items || []) {
       if (filter === "open" ? t.status !== "open" : t.status === "open") continue;
       const key = t.case.id;
-      if (!out.has(key)) out.set(key, { case: t.case, tasks: [] });
+      if (!out.has(key)) out.set(key, { case: t.case, own: Boolean(t.own_exit), tasks: [] });
       out.get(key).tasks.push(t);
     }
     return [...out.values()];
   }, [data, filter]);
 
   return (
-    <EmployeePageShell title="Offboarding Tasks" subtitle="Clearance work for colleagues who are leaving, and resignations to decide.">
+    <EmployeePageShell title="Offboarding Tasks" subtitle="Your hand-over tasks, clearance work for colleagues who are leaving, and resignations to decide.">
       {notice && <p role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
       {error && <p role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       {!data && !error && <p role="status" className="text-sm text-slate-600">Loading…</p>}
@@ -150,7 +150,9 @@ export default function OffboardingTasks() {
           ) : groups.map((g) => (
             <div key={g.case.id} className="mb-3 rounded-2xl border border-slate-200 bg-white px-4">
               <p className="border-b border-slate-100 py-3 text-sm">
-                <span className="font-semibold text-slate-900">{g.case.employee?.name}</span>
+                {/* BUG-58: tasks on the person's own exit are listed too (the "new tasks" notice pointed at an empty list) */}
+                {g.own ? <span className="mr-1 rounded-full bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700 ring-1 ring-inset ring-blue-200">Your exit</span>
+                  : <span className="font-semibold text-slate-900">{g.case.employee?.name}</span>}
                 <span className="text-slate-500"> · {g.case.case_number} · last working day {formatDate(g.case.last_working_day)}</span>
               </p>
               <ul className="divide-y divide-slate-100">{g.tasks.map((t) => <TaskRow key={t.id} task={t} onChange={load} />)}</ul>

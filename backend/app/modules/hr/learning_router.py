@@ -98,11 +98,14 @@ def list_courses(
     category: Optional[str] = Query(None, description="Filter by category"),
     status: Optional[str] = Query(None, description="Filter by status"),
     course_type: Optional[str] = Query(None, description="Filter by course type"),
+    details: Optional[str] = Query(None, pattern="^(complete|incomplete)$",
+                                   description="complete / incomplete: courses with all, or missing some, required details"),
 ):
     # learners only ever see courses that are switched on; an inactive or half-prepared course is for admins only
     if _is_learner(current_user):
         status = "active"
-    return learning_service.get_courses(db, page, per_page, search, category, status, course_type, organization_id=current_user.organization_id)
+    return learning_service.get_courses(db, page, per_page, search, category, status, course_type,
+                                        organization_id=current_user.organization_id, details=details)
 
 
 @learning_router.post(

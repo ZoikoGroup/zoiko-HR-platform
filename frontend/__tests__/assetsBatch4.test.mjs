@@ -172,3 +172,24 @@ test("A18: if re-reading the list fails, the saved row (not a made-up one) still
   assert.match(document.body.textContent, /\(as stored\)/);
   assert.equal(document.querySelectorAll("tbody tr").length, 1);
 });
+
+test("BUG-52: the New asset form uses dark labels, dark values and readable placeholders and helper text", async (t) => {
+  await loadAdmin(t, "../src/modules/organization-admin/AssetsPage.jsx", {});
+  fireEvent.click(screen.getByText("Add Asset"));
+  await settle();
+  const tag = document.getElementById("add-asset-tag");
+  assert.match(tag.className, /text-slate-900/);
+  assert.match(tag.className, /placeholder:text-slate-500/);
+  assert.match(tag.className, /border-slate-300/);
+  assert.doesNotMatch(tag.className, /bg-slate-50/);
+  const label = screen.getByText("Asset Tag *");
+  assert.match(label.className, /text-slate-700/);
+  assert.match(label.className, /font-bold/);
+  for (const helper of [/A serial number is generated automatically/, /A new category is added/, /Pick a type from the list/]) {
+    const el = screen.getByText(helper);
+    assert.ok(!el.className.split(/\s+/).includes("text-slate-400"), `${helper} is not faint`);
+    assert.match(el.className, /text-slate-600/);
+  }
+  assert.match(screen.getByText("— Keep available —").className, /text-slate-600/);
+  assert.ok(screen.getAllByRole("option", { name: "Available" }).length >= 1);
+});

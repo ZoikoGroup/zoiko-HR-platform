@@ -515,11 +515,16 @@ def withdraw(body: Body, db: Session = Depends(get_db), user=Depends(get_current
 def my_exit_tasks(db: Session = Depends(get_db), user=Depends(get_current_user)):
     case = _latest_own(db, user)
     if case is None:
-        return {"items": []}
+        return {"items": [], "assets": []}
     rows = (db.query(OffboardingTask).filter(OffboardingTask.case_id == case.id, OffboardingTask.owner_role == "employee",
                                              OffboardingTask.status != "cancelled")
             .order_by(OffboardingTask.due_date, OffboardingTask.sort_order).all())
-    return {"items": [svc.task_out(db, t) for t in rows]}
+    # BUG-69: the company property to hand back, as HR records it in Asset Recovery (returned / waived / lost show too)
+    from app.modules.hr.offboarding.models import OffboardingAssetReturn
+    assets = (db.query(OffboardingAssetReturn).filter(OffboardingAssetReturn.case_id == case.id)
+              .order_by(OffboardingAssetReturn.status != "pending", OffboardingAssetReturn.asset_name).all())
+    return {"items": [svc.task_out(db, t) for t in rows], "assets": [svc.asset_out(r) for r in assets],
+            "last_working_day": case.last_working_day}
 
 
 @me_router.put("/tasks/{task_id}")
@@ -571,8 +576,10 @@ def my_document_pdf(doc_id: int, db: Session = Depends(get_db), user=Depends(get
 @me_router.get("/assigned-tasks")
 def assigned(db: Session = Depends(get_db), user=Depends(get_current_user)):
     rows = (db.query(OffboardingTask, OffboardingCase).join(OffboardingCase, OffboardingCase.id == OffboardingTask.case_id)
+            # BUG-58: every task assigned to this person, also on their own exit (the leaver's hand-over tasks): the
+            # "new offboarding tasks" notice always matches this list
             .filter(OffboardingTask.organization_id == user.organization_id, OffboardingTask.assignee_id == user.id,
-                    OffboardingCase.employee_id != user.id, OffboardingCase.status.in_(("approved", "exited", "closed")),
+                    OffboardingCase.status.in_(("approved", "exited", "closed")),
                     OffboardingTask.status != "cancelled")
             .order_by(OffboardingTask.status, OffboardingTask.due_date).all())
     people: dict = {}
@@ -583,6 +590,7 @@ def assigned(db: Session = Depends(get_db), user=Depends(get_current_user)):
         people[c.employee_id] = emp
         row["case"] = {"id": c.id, "case_number": c.case_number, "last_working_day": c.last_working_day, "status": c.status,
                        "employee": {"id": emp.id, "name": svc.name_of(emp), "job_title": emp.job_title}}
+        row["own_exit"] = c.employee_id == user.id
         items.append(row)
     decisions = []
     cfg = S.get_settings(db, user.organization_id)

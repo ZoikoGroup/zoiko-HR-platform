@@ -1,17 +1,25 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Documents needed for your onboarding" %}
-{% set preheader = organization_name ~ " needs " ~ documents|length ~ " document(s) from you before you join." %}
-{% set badge = "Action required" %}
+{% set _n = documents|length %}
+{% set _what = ("a document" if _n == 1 else _n ~ " documents") %}
+{% set title = ("A reminder about your onboarding documents" if is_reminder else "We need " ~ _what ~ " from you") %}
+{% set preheader = organization_name ~ (" is still waiting for " if is_reminder else " needs ") ~ _what ~ " from you" ~ (" before " ~ joining_date_display if joining_date_display else "") ~ ". Upload them in your secure portal." %}
+{% set badge = "Reminder: documents needed" if is_reminder else "Documents needed" %}
 {% set badge_tone = "warning" %}
 {% set footer_reason %}You are receiving this because you are joining {{ organization_name }}.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Documents needed for your onboarding</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ first_name }}</strong>, action required: {% if is_reminder %}a friendly reminder that {% endif %}{{ organization_name }} still needs the following from you{% if joining_date_display %} before your start date ({{ joining_date_display }}){% endif %}.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">{% if is_reminder %}A reminder about your onboarding documents{% else %}We need {{ _what }} from you{% endif %}</h1>
+{{ ui.greeting(first_name) }}
+{% if is_reminder %}
+<p class="t-body dm-text-body" style="{{ S.p }}">Just a friendly reminder: we're still waiting for the {{ "document" if _n == 1 else "documents" }} below to finish your onboarding{% if joining_date_display %} before your start date on {{ joining_date_display }}{% endif %}.</p>
+{% else %}
+<p class="t-body dm-text-body" style="{{ S.p }}">To get everything ready for you{% if joining_date_display %} before your start date on {{ joining_date_display }}{% endif %}, we need the {{ "document" if _n == 1 else "documents" }} below. The note next to each one tells you what's needed.</p>
+{% endif %}
 {% call ui.details() %}
 {% for d in documents %}{{ ui.detail_row(d.title, d.note, first=loop.first) }}{% endfor %}
 {% endcall %}
+{% call ui.next_steps("How to send them") %}Upload them in your secure pre-onboarding portal using the button below. Please don't send documents by email. If anything's unclear, just reply to this email and we'll help.{% endcall %}
 {{ ui.button(portal_url, "Upload documents") }}
 {{ ui.link_fallback(portal_url) }}
-{{ ui.signoff(organization_name) }}
+{{ ui.signoff() }}
 {% endblock %}

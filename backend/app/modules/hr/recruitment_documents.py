@@ -85,27 +85,50 @@ def privacy_setting(db, organization_id: int, key: str):
     return value
 
 
+def _privacy_rows(db, organization_id: int) -> dict:
+    """Every privacy setting row of the organization in one query: {config key: row}."""
+    keys = [cfg_key for cfg_key, _ in PRIVACY_SETTINGS.values()]
+    rows = db.query(OrganizationConfig).filter(OrganizationConfig.organization_id == organization_id,
+                                               OrganizationConfig.key.in_(keys)).all()
+    return {r.key: r for r in rows}
+
+
+def _privacy_values(rows: dict) -> dict:
+    out = {}
+    for key, (cfg_key, typ) in PRIVACY_SETTINGS.items():
+        row = rows.get(cfg_key)
+        value = _cast(row.value if row else None, typ)
+        if key == "uses_cv_parsing" and value is None:
+            value = True            # the platform's CV reader is on for every organization unless switched off explicitly
+        out[key] = value
+    return out
+
+
 def privacy_settings(db, organization_id: int) -> dict:
-    return {k: privacy_setting(db, organization_id, k) for k in PRIVACY_SETTINGS}
+    return _privacy_values(_privacy_rows(db, organization_id))
 
 
 def save_privacy_settings(db, actor, data: dict) -> dict:
+    """BUG-13: one read of the organization's rows, one commit, and the saved values come back from memory (it used to
+    run two queries per setting, which a remote database made slow)."""
     access.require_org_admin(actor)
+    value = data.get("candidate_data_retention_months")
+    if value is not None and not (1 <= int(value) <= 120):
+        raise HTTPException(422, "Retention must be between 1 and 120 months.")
+    rows = _privacy_rows(db, actor.organization_id)
     for key, value in data.items():
         if key not in PRIVACY_SETTINGS:
             continue
         cfg_key, typ = PRIVACY_SETTINGS[key]
-        if key == "candidate_data_retention_months" and value is not None and not (1 <= int(value) <= 120):
-            raise HTTPException(422, "Retention must be between 1 and 120 months.")
-        row = db.query(OrganizationConfig).filter(OrganizationConfig.organization_id == actor.organization_id,
-                                                  OrganizationConfig.key == cfg_key).first()
+        row = rows.get(cfg_key)
         if row is None:
             row = OrganizationConfig(organization_id=actor.organization_id, key=cfg_key, category="recruitment",
                                      description=f"Recruitment privacy: {key}")
             db.add(row)
+            rows[cfg_key] = row
         row.value = "" if value is None else str(value).lower() if typ is bool else str(value)
     db.commit()
-    return privacy_settings(db, actor.organization_id)
+    return _privacy_values(rows)
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────────────────────────────────────────────

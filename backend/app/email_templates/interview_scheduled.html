@@ -1,24 +1,30 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Interview scheduled" %}
-{% set preheader = "Interview for " ~ position ~ " on " ~ date_display ~ (" at " ~ time_display if time_display else "") ~ "." %}
-{% set badge = "Scheduled" %}
+{% set title = "Your interview for " ~ position if is_candidate else "Interview with " ~ candidate_name %}
+{% set preheader = (interview_type_label ~ " on " ~ date_display ~ (" at " ~ time_display if time_display else "") ~ ". A calendar invitation is attached.") %}
+{% set badge = "Interview scheduled" %}
 {% set badge_tone = "info" %}
 {% set footer_reason %}You are receiving this because an interview with {{ organization_name }} was scheduled on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Interview scheduled</h1>
 {% if is_candidate %}
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ recipient_name }}</strong>, your interview for the <strong class="dm-text-strong" style="{{ S.strong }}">{{ position }}</strong> role at {{ organization_name }} has been scheduled. A calendar invitation is attached.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your interview is confirmed</h1>
+{{ ui.greeting(recipient_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">Thank you for your interest in the <strong class="dm-text-strong" style="{{ S.strong }}">{{ position }}</strong> role at {{ organization_name }}. We're looking forward to speaking with you{% if interviewer_name %} — you'll be meeting {{ interviewer_name }}{% endif %}. Here are the details; a calendar invitation is attached.</p>
 {% else %}
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ recipient_name }}</strong>, you have been scheduled to interview <strong class="dm-text-strong" style="{{ S.strong }}">{{ candidate_name }}</strong> for the {{ position }} role. A calendar invitation is attached.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">You're interviewing {{ candidate_name }}</h1>
+{{ ui.greeting(recipient_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">You've been added as an interviewer for <strong class="dm-text-strong" style="{{ S.strong }}">{{ candidate_name }}</strong>, who is applying for the {{ position }} role. The details are below and a calendar invitation is attached.</p>
 {% endif %}
 {% call ui.details() %}
-{{ ui.detail_row("Date", date_display, first=True) }}
-{{ ui.detail_row("Time", time_display or "To be confirmed") }}
+{{ ui.detail_row("When", date_display ~ (", " ~ time_display if time_display else " (time to be confirmed)"), first=True) }}
 {{ ui.detail_row("Format", interview_type_label) }}
-{% if location %}{{ ui.detail_row("Location", location) }}{% endif %}
-{% if interviewer_name and is_candidate %}{{ ui.detail_row("Interviewer", interviewer_name) }}{% endif %}
+{% if location %}{{ ui.detail_row("Where", location) }}{% endif %}
 {% endcall %}
 {% if meeting_link %}{{ ui.button(meeting_link, "Join the meeting") }}{% endif %}
-{{ ui.signoff(organization_name) }}
+{% if is_candidate %}
+<p class="t-body dm-text-body" style="{{ S.p }}">{% if meeting_link %}Please join a couple of minutes early to check your audio and video.{% elif location %}Please plan to arrive about ten minutes early and bring a photo ID.{% else %}We'll share any remaining details before the interview.{% endif %} If the time doesn't work for you, just reply to this email and we'll find another slot.</p>
+{% else %}
+<p class="t-body dm-text-body" style="{{ S.p }}">You can review the candidate's profile and add your scorecard in Zoiko HR after the interview.</p>
+{% endif %}
+{{ ui.signoff() }}
 {% endblock %}

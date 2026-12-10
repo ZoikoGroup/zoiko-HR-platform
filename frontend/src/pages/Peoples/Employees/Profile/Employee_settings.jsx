@@ -1,8 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import PasswordInput from "../../../../components/PasswordInput";
 import { Lock, ShieldCheck, Shield, CheckCircle, XCircle, Loader2, AlertCircle } from "lucide-react";
-import { getMyProfile, updateMyProfile } from "../../../../service/employee";
-import { changePassword, forgotMyPassword } from "../../../../service/authService";
+import { changePassword, forgotMyPassword, getMyMfa, startMyMfa, confirmMyMfa, disableMyMfa } from "../../../../service/authService";
 import EmployeePageShell from "../../../../components/employee/EmployeePageShell";
 
 const calcStrength = (pw) => {
@@ -62,12 +61,8 @@ export default function ChangePassword() {
   useEffect(() => {
     mounted.current = true;
     setLoading(true);
-    getMyProfile()
-      .then((res) => {
-        if (!mounted.current) return;
-        const p = res.data || res;
-        setTwoFA(p.isTwoFAEnabled || p.twoFactorEnabled || false);
-      })
+    getMyMfa()
+      .then((res) => { if (mounted.current) setTwoFA(!!(res?.enabled)); })
       .catch(() => {})
       .finally(() => {
         if (mounted.current) setLoading(false);
@@ -125,25 +120,50 @@ export default function ChangePassword() {
       });
   };
 
+  // Employee QA BUG-77: a real authenticator set-up. Turning it on shows a key, then needs a code from the app; turning it off needs a
+  // current code. Errors are said in plain words, never the server's field names.
+  const [mfaStep, setMfaStep] = useState(null);        // null | "setup" | "disable"
+  const [enrollment, setEnrollment] = useState(null);  // { secret, otpauth_uri }
+  const [mfaCode, setMfaCode] = useState("");
+  const plain2fa = (err, fallback) => {
+    const msg = err?.message || "";
+    return !msg || /[a-z][A-Z]|Extra inputs|field required|value error|_/.test(msg) ? fallback : msg;
+  };
+
   const handleToggle2FA = () => {
-    const newVal = !twoFA;
-    setSaving(true);
     setErrors({});
     setSuccess(null);
-    updateMyProfile({ isTwoFAEnabled: newVal })
+    setMfaCode("");
+    if (twoFA) { setMfaStep("disable"); return; }
+    setSaving(true);
+    startMyMfa()
+      .then((res) => { if (mounted.current) { setEnrollment(res); setMfaStep("setup"); } })
+      .catch((err) => { if (mounted.current) setErrors({ _2fa: plain2fa(err, "Unable to update two-factor authentication. Please try again.") }); })
+      .finally(() => { if (mounted.current) setSaving(false); });
+  };
+
+  const submitMfaCode = (e) => {
+    e?.preventDefault?.();
+    const code = mfaCode.replace(/\D/g, "");
+    if (code.length !== 6) { setErrors({ _2fa: "Enter the 6-digit code your authenticator app shows." }); return; }
+    setSaving(true);
+    setErrors({});
+    const turningOn = mfaStep === "setup";
+    (turningOn ? confirmMyMfa(code) : disableMyMfa(code))
       .then(() => {
         if (!mounted.current) return;
-        setTwoFA(newVal);
+        setTwoFA(turningOn);
+        setMfaStep(null);
+        setEnrollment(null);
+        setMfaCode("");
         setSuccess("2fa");
         setTimeout(() => { if (mounted.current) setSuccess(null); }, 4000);
       })
-      .catch((err) => {
-        if (mounted.current) setErrors({ _2fa: err?.message || "Failed to update 2FA setting" });
-      })
-      .finally(() => {
-        if (mounted.current) setSaving(false);
-      });
+      .catch((err) => { if (mounted.current) setErrors({ _2fa: plain2fa(err, "Unable to update two-factor authentication. Please try again.") }); })
+      .finally(() => { if (mounted.current) setSaving(false); });
   };
+
+  const cancelMfa = () => { setMfaStep(null); setEnrollment(null); setMfaCode(""); setErrors({}); };
 
 
   if (loading) {
@@ -302,7 +322,7 @@ export default function ChangePassword() {
           <p className="text-xs text-slate-400 dark:text-[#94a3b8] mb-5 ml-10">Add an extra layer of security to your account with 2FA.</p>
 
           {errors._2fa && (
-            <div className="mb-4 flex items-center gap-2 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-xl px-4 py-3 text-red-700 dark:text-red-300 text-sm font-semibold">
+            <div role="alert" data-testid="twofa-error" className="mt-2 mb-5 flex items-start gap-2 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-xl px-4 py-3 text-red-700 dark:text-red-300 text-sm font-semibold">
               <AlertCircle size={14} /> {errors._2fa}
             </div>
           )}
@@ -324,7 +344,9 @@ export default function ChangePassword() {
               <button
                 onClick={handleToggle2FA}
                 className={`relative w-12 h-6 rounded-full transition-colors duration-300 ${twoFA ? "bg-blue-500" : "bg-slate-200 dark:bg-[#334155]"}`}
-                aria-label="Toggle 2FA"
+                aria-label={twoFA ? "Turn off two-factor authentication" : "Turn on two-factor authentication"}
+                aria-pressed={twoFA}
+                disabled={!!mfaStep}
               >
                 <span
                   className={`absolute top-1 w-4 h-4 rounded-full bg-white shadow transition-all duration-300 ${
@@ -335,11 +357,37 @@ export default function ChangePassword() {
             )}
           </div>
 
-          {twoFA && (
+          {mfaStep && (
+            <form onSubmit={submitMfaCode} data-testid="twofa-step" className="mt-4 p-4 rounded-xl border border-slate-200 dark:border-[#334155] space-y-3">
+              {mfaStep === "setup" ? (
+                <>
+                  <p className="text-sm font-semibold text-slate-800 dark:text-[#f1f5f9]">1. Add this account to your authenticator app</p>
+                  <p className="text-xs text-slate-500 dark:text-[#94a3b8]">In Google Authenticator or Authy choose "Enter a setup key" and type this key, or open the link on your phone.</p>
+                  <p aria-label="Authenticator key" className="font-mono text-sm tracking-wider break-all bg-slate-50 dark:bg-[#0f172a] rounded-lg px-3 py-2 text-slate-800 dark:text-[#e2e8f0]">{enrollment?.secret}</p>
+                  {enrollment?.otpauth_uri && <a href={enrollment.otpauth_uri} className="text-xs font-semibold text-blue-600 underline">Open in my authenticator app</a>}
+                  <p className="text-sm font-semibold text-slate-800 dark:text-[#f1f5f9] pt-1">2. Enter the 6-digit code it shows</p>
+                </>
+              ) : (
+                <p className="text-sm font-semibold text-slate-800 dark:text-[#f1f5f9]">To turn off two-factor authentication, enter the 6-digit code your app shows now.</p>
+              )}
+              <label htmlFor="twofa-code" className="sr-only">Authenticator code</label>
+              <input id="twofa-code" value={mfaCode} onChange={(e) => setMfaCode(e.target.value.replace(/[^\d ]/g, "").slice(0, 7))} inputMode="numeric"
+                autoComplete="one-time-code" placeholder="123456" maxLength={7}
+                className="w-40 border border-slate-200 dark:border-[#334155] rounded-xl px-3 py-2 text-sm tracking-widest bg-white dark:bg-[#0f172a] text-slate-800 dark:text-[#e2e8f0] outline-none focus:ring-2 focus:ring-blue-300" />
+              <div className="flex gap-2">
+                <button type="submit" disabled={saving} className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold">
+                  {mfaStep === "setup" ? "Turn on" : "Turn off"}
+                </button>
+                <button type="button" onClick={cancelMfa} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-[#334155] text-sm font-semibold text-slate-600 dark:text-[#94a3b8]">Cancel</button>
+              </div>
+            </form>
+          )}
+
+          {twoFA && !mfaStep && (
             <div className="mt-4 p-4 bg-blue-50 dark:bg-blue-900/30 border border-blue-100 dark:border-blue-800 rounded-xl">
               <p className="text-xs font-semibold text-blue-700 dark:text-blue-300 mb-1">✓ Two-factor authentication is active</p>
               <p className="text-xs text-blue-500 dark:text-blue-400">
-                You'll be asked for a verification code each time you sign in from a new device.
+                You'll be asked for the 6-digit code from your app each time you sign in with your password.
               </p>
             </div>
           )}

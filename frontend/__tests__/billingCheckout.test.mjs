@@ -163,9 +163,9 @@ test("on Advanced, the Core card says Downgrade, not Pay & Upgrade, and nothing 
   assert.equal(screen.queryByRole("button", { name: /Pay & Upgrade/ }), null);
   fireEvent.click(screen.getByRole("button", { name: "Downgrade to Core" }));
   await settle();
-  const dialog = screen.getByRole("dialog", { name: "Confirm downgrade" });
+  const dialog = screen.getByRole("dialog", { name: "Downgrade to Core?" });
   assert.match(dialog.textContent, /Performance review cycles is not included/);
-  assert.match(dialog.textContent, /end of your current billing period/);
+  assert.match(dialog.textContent, /changes to Core/);
   assert.equal(scheduled.length, 0, "choosing a lower plan only shows the impact");
   fireEvent.click(screen.getByRole("button", { name: /Confirm downgrade to Core/ }));
   await settle();
@@ -176,8 +176,36 @@ test("a blocked downgrade explains why and cannot be confirmed", async (t) => {
   await open(t, { sub: async () => ON_ADVANCED, impact: async () => ({ eligible: false, blockers: [{ message: "SSO is configured." , severity: "blocking" }] }) });
   fireEvent.click(screen.getByRole("button", { name: "Downgrade to Core" }));
   await settle();
-  assert.match(screen.getByRole("dialog", { name: "Confirm downgrade" }).textContent, /SSO is configured/);
+  assert.match(screen.getByRole("dialog", { name: "Downgrade to Core?" }).textContent, /SSO is configured/);
   assert.equal(screen.getByRole("button", { name: /Confirm downgrade to Core/ }).disabled, true);
+});
+
+test("BUG-48: Downgrade opens a popup at once (with a loading state), lists the features lost and the date, and shows a failure inside it", async (t) => {
+  let release;
+  const fails = [];
+  await open(t, {
+    sub: async () => ON_ADVANCED,
+    impact: () => new Promise((res) => { release = () => res({ eligible: true, blockers: [], effective_at: "2027-01-15T00:00:00Z",
+      features_lost: ["Performance reviews", "Payroll"] }); }),
+    schedule: async () => { fails.push(1); throw new Error("Stripe is unavailable right now."); },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Downgrade to Core" }));
+  await settle();
+  const dialog = screen.getByRole("dialog", { name: "Downgrade to Core?" });
+  assert.equal(dialog.getAttribute("aria-modal"), "true");
+  assert.match(dialog.textContent, /Checking what would change/);
+  release();
+  await settle();
+  assert.match(dialog.textContent, /Features you will lose on/);
+  assert.match(dialog.textContent, /Performance reviews/);
+  assert.match(dialog.textContent, /Payroll/);
+  fireEvent.click(screen.getByRole("button", { name: /Confirm downgrade to Core/ }));
+  await settle();
+  assert.equal(fails.length, 1);
+  assert.match(screen.getByRole("dialog").textContent, /Stripe is unavailable right now/);
+  fireEvent.keyDown(document, { key: "Escape" });
+  await settle();
+  assert.equal(screen.queryByRole("dialog"), null);
 });
 
 test("a scheduled downgrade is shown with its date and can be cancelled", async (t) => {

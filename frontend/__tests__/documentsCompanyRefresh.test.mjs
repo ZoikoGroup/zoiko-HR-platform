@@ -114,7 +114,7 @@ test("folder cards show counts; the ⋯ menu renames, and delete explains why a 
   assert.ok(within(screen.getByText("Empty one").closest("li")).getByText("Empty"));
 
   fireEvent.click(within(forms).getByRole("button", { name: "More actions for folder Forms" }));
-  fireEvent.click(within(forms).getByRole("menuitem", { name: "Rename" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
   const dialog = screen.getByRole("dialog", { name: "Rename folder Forms" });
   fireEvent.change(within(dialog).getByLabelText("Folder name"), { target: { value: "Joining forms" } });
   fireEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
@@ -123,7 +123,7 @@ test("folder cards show counts; the ⋯ menu renames, and delete explains why a 
 
   impl.deleteCompanyFolder = async () => { throw new Error("“Forms” still has 2 files and 1 folder. Move or remove them first."); };
   fireEvent.click(within(forms).getByRole("button", { name: "More actions for folder Forms" }));
-  fireEvent.click(within(forms).getByRole("menuitem", { name: "Delete" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
   const confirm = screen.getByRole("alertdialog", { name: "Delete folder Forms?" });
   assert.match(confirm.textContent, /still has 2 files and 1 folder/);
   fireEvent.click(within(confirm).getByRole("button", { name: "Delete folder" }));
@@ -153,7 +153,7 @@ test("row keeps Preview and Download as icons; the rest is in ⋯; Publish asks 
   assert.ok(within(row).getByRole("button", { name: "Download Draft letter" }));
   assert.equal(within(row).queryByRole("button", { name: "Remove Draft letter" }), null);
   fireEvent.click(within(row).getByRole("button", { name: "More actions for Draft letter" }));
-  const menu = within(row).getByRole("menu");
+  const menu = screen.getByRole("menu");
   assert.deepEqual(within(menu).getAllByRole("menuitem").map((b) => b.textContent), ["Who can see", "Email", "New version", "Versions", "Remove"]);
   fireEvent.keyDown(document, { key: "Escape" });
   assert.equal(within(row).queryByRole("menu"), null);
@@ -269,14 +269,14 @@ test("BUG-41: every category, built-in too, offers Delete; one that still has fi
     CAT(4, "Compliance & Legal", { file_count: 3 })]);
   assert.equal(calls.list[0].include_hidden, true);
   fireEvent.click(within(cardOf("Payslip Templates")).getByRole("button", { name: "More actions for Payslip Templates" }));
-  assert.deepEqual(within(cardOf("Payslip Templates")).getAllByRole("menuitem").map((b) => b.textContent), ["Open", "Settings", "Who can see", "Email", "Hide", "Delete"]);
-  fireEvent.click(within(cardOf("Payslip Templates")).getByRole("menuitem", { name: "Delete" }));
+  assert.deepEqual(screen.getAllByRole("menuitem").map((b) => b.textContent), ["Open", "Settings", "Who can see", "Email", "Hide", "Delete"]);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
   const builtIn = screen.getByRole("alertdialog", { name: "Delete Payslip Templates?" });
   assert.match(builtIn.textContent, /built-in categories/);
   fireEvent.click(within(builtIn).getByRole("button", { name: "Cancel" }));
   await settle();
   fireEvent.click(within(cardOf("Compliance & Legal")).getByRole("button", { name: "More actions for Compliance & Legal" }));
-  fireEvent.click(within(cardOf("Compliance & Legal")).getByRole("menuitem", { name: "Delete" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
   const full = screen.getByRole("alertdialog", { name: "Delete Compliance & Legal?" });
   assert.match(full.textContent, /still has 3 files\. Move or remove them first/);
   assert.ok(within(full).getByRole("button", { name: "Open category" }));
@@ -285,7 +285,7 @@ test("BUG-41: every category, built-in too, offers Delete; one that still has fi
   await settle();
   assert.deepEqual(calls.deleteCat, []);
   fireEvent.click(within(cardOf("IT policies")).getByRole("button", { name: "More actions for IT policies" }));
-  fireEvent.click(within(cardOf("IT policies")).getByRole("menuitem", { name: "Delete" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
   fireEvent.click(within(screen.getByRole("alertdialog", { name: "Delete IT policies?" })).getByRole("button", { name: "Delete category" }));
   await settle();
   assert.deepEqual(calls.deleteCat, [9]);
@@ -301,7 +301,7 @@ test("Settings sends only what changed and shows a duplicate-name refusal under 
     },
   });
   fireEvent.click(within(cardOf("Payslip Templates")).getByRole("button", { name: "More actions for Payslip Templates" }));
-  fireEvent.click(within(cardOf("Payslip Templates")).getByRole("menuitem", { name: "Settings" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
   const dialog = screen.getByRole("dialog", { name: "Settings for Payslip Templates" });
   assert.match(dialog.textContent, /can be renamed, hidden, or deleted once it is empty/);
   fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Company Policies" } });
@@ -331,7 +331,7 @@ test("hiding asks first; hidden categories sit in their own section and can be s
   assert.deepEqual(calls.update.at(-1), [2, { is_hidden: false }]);
 
   fireEvent.click(within(cardOf("Training Materials")).getByRole("button", { name: "More actions for Training Materials" }));
-  fireEvent.click(within(cardOf("Training Materials")).getByRole("menuitem", { name: "Hide" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Hide" }));
   const confirm = screen.getByRole("alertdialog", { name: "Hide Training Materials?" });
   assert.match(confirm.textContent, /stop seeing its 3 files.*Nothing is deleted/);
   fireEvent.click(within(confirm).getByRole("button", { name: "Hide category" }));
@@ -349,7 +349,7 @@ async function openEmail(t, over = {}) {
   await renderPage();
   const row = rowOf("Draft letter");
   fireEvent.click(within(row).getByRole("button", { name: "More actions for Draft letter" }));
-  fireEvent.click(within(row).getByRole("menuitem", { name: "Email" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Email" }));
   await settle();
   return { calls, dialog: screen.getByRole("dialog", { name: "Email “Draft letter”" }) };
 }

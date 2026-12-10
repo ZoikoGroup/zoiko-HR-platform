@@ -92,11 +92,11 @@ export default function TravelRequests() {
   const handleCreate = async (e) => {
     e.preventDefault();
     if (!form.employee_id || !form.destination.trim() || !form.start_date || !form.end_date) {
-      setFormError("Choose the staff member, and enter the destination, start date and end date.");
+      setFormError("Choose the staff member, and enter the destination, departure date and return date.");
       return;
     }
     if (form.end_date < form.start_date) {
-      setFormError("The end date cannot be before the start date.");
+      setFormError("The return date cannot be before the departure date.");
       return;
     }
     setFormError("");
@@ -187,8 +187,8 @@ export default function TravelRequests() {
                   <th className="p-4">Staff Member</th>
                   <th className="p-4">Destination Target</th>
                   <th className="p-4">Purpose</th>
-                  <th className="p-4">Start Date</th>
-                  <th className="p-4">End Date</th>
+                  <th className="p-4">Departure Date</th>
+                  <th className="p-4">Return Date</th>
                   <th className="p-4">Status Code</th>
                   <th className="p-4 text-right">Actions</th>
                 </tr>
@@ -274,14 +274,14 @@ export default function TravelRequests() {
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider mb-2">Start Date</label>
+                    <label className="block text-xs font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider mb-2">Departure Date</label>
                     <div className="relative">
                       <Calendar className="absolute left-3 top-3 w-4 h-4 text-gray-400 dark:text-slate-400" />
                       <input type="date" className="w-full border border-gray-200 dark:border-[#334155] pl-9 pr-4 py-2.5 rounded-lg text-sm bg-white dark:bg-[#0f172a] dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" value={form.start_date} onChange={e => setForm({...form, start_date: e.target.value})} required />
                     </div>
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider mb-2">End Date</label>
+                    <label className="block text-xs font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider mb-2">Return Date</label>
                     <div className="relative">
                       <Calendar className="absolute left-3 top-3 w-4 h-4 text-gray-400 dark:text-slate-400" />
                       <input type="date" className="w-full border border-gray-200 dark:border-[#334155] pl-9 pr-4 py-2.5 rounded-lg text-sm bg-white dark:bg-[#0f172a] dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" value={form.end_date} onChange={e => setForm({...form, end_date: e.target.value})} required />

@@ -738,6 +738,7 @@ class ShiftResponse(BaseModel):
     half_day_min_minutes: Optional[int] = None
     min_present_minutes: Optional[int] = None
     description: Optional[str]
+    people_count: Optional[int] = None          # people on it now or from a later date (list only)
     is_active: bool
     created_at: Optional[datetime]
     updated_at: Optional[datetime]
@@ -1111,9 +1112,14 @@ class LeaveCalendarEvent(BaseModel):
 class LeaveStatisticsResponse(BaseModel):
     total_employees: int = 0
     total_requests: int = 0
+    approved_requests: int = 0
+    pending_requests: int = 0
+    rejected_requests: int = 0
     approval_rate: float = 0.0
     average_days_per_request: float = 0.0
     leave_type_breakdown: Optional[list[dict]] = None
+    # One entry per year/month: count (every request created that month, cancelled included) plus the
+    # approved / pending / rejected split the report's stacked bars and its cards both use.
     monthly_trend: Optional[list[dict]] = None
 
 
@@ -4520,6 +4526,7 @@ class CandidateResponse(BaseModel):
     onboarding_new_hire_id: Optional[int] = None
     email_status: Optional[str] = None            # "bounced" once a send to this address was refused
     requisition_id: Optional[int] = None
+    interview_stage: Optional[str] = None         # scheduled | completed | cleared | rejected (from the interviews)
     requisition_title: Optional[str] = None
     hired_at: Optional[datetime] = None
     created_at: Optional[datetime]
@@ -5118,6 +5125,7 @@ class DesignationResponse(BaseModel):
     min_salary:      Optional[float]
     max_salary:      Optional[float]
     employees_count: int = 0
+    holders_count:   int = 0   # everyone linked, active or not: deletion is blocked while any remain
     source:          Optional[str] = None
     created_by:      Optional[int] = None
     created_by_name: Optional[str] = None

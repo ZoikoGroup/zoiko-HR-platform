@@ -39,7 +39,8 @@ test("the ESS leave screen offers Work From Home too", () => {
 test("admin screens know the type: colours and a readable label, not work_from_home", () => {
   assert.match(fs.readFileSync("src/modules/zoiko-hr/leave/leave-requests.jsx", "utf8"), /work_from_home: "bg-emerald-500"/);
   assert.match(fs.readFileSync("src/modules/zoiko-hr/leave/leave-requests.jsx", "utf8"), /replace\(\/_\/g, " "\)/);
-  assert.match(fs.readFileSync("src/modules/zoiko-hr/leave/leave-calendar.jsx", "utf8"), /work_from_home: "Work From Home"/);
+  assert.match(fs.readFileSync("src/utils/leaveTypeUtils.js", "utf8"), /work_from_home:\s*"Work From Home"/);
+  assert.match(fs.readFileSync("src/modules/zoiko-hr/leave/leave-calendar.jsx", "utf8"), /LEAVE_TYPE_LABELS/);
   assert.match(fs.readFileSync("src/components/Badge.jsx", "utf8"), /work_from_home:/);
 });
 

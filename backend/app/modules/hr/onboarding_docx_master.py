@@ -193,6 +193,141 @@ def fill(data: bytes, value_of: Callable[[str], Optional[str]], replacements: Op
     return buf.getvalue(), list(dict.fromkeys(left))
 
 
+# ── edits written into the file (BUG-33) ────────────────────────────────────────────────────────────────────────────
+def _units(blocks: list) -> list:
+    """The text units of editable blocks, in order: ("text", t) for a heading, paragraph or list item, ("cell", t) per table
+    cell (header cells first)."""
+    out = []
+    for b in blocks or []:
+        t = (b or {}).get("type")
+        if t in ("heading", "paragraph"):
+            out.append(("text", str(b.get("text") or "")))
+        elif t == "list":
+            out.extend(("text", str(x or "")) for x in b.get("items") or [])
+        elif t == "table":
+            out.extend(("cell", str(c or "")) for c in b.get("columns") or [])
+            for row in b.get("rows") or []:
+                out.extend(("cell", str(c or "")) for c in row or [])
+    return out
+
+
+def _norm(text: str) -> str:
+    text = _TOKEN.sub(" ", str(text or ""))
+    text = re.sub(r"\[[^\]]*\]|_{2,}|\.{4,}", " ", text)
+    return " ".join(re.sub(r"[^0-9a-z]+", " ", text.lower()).split())
+
+
+def _body_paragraphs(doc):
+    """(paragraph, kind, row prefix) in reading order: body paragraphs and every table cell's paragraphs ("cell")."""
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
+
+    def walk(parent, element, kind="text"):
+        for child in element.iterchildren():
+            tag = child.tag.rsplit("}", 1)[-1]
+            if tag == "p":
+                yield Paragraph(child, parent), kind
+            elif tag == "tbl":
+                table = Table(child, parent)
+                for row in table.rows:
+                    seen = set()
+                    for cell in row.cells:
+                        if id(cell._tc) in seen:
+                            continue                   # a merged cell repeats in python-docx
+                        seen.add(id(cell._tc))
+                        yield from walk(cell, cell._tc, "cell")
+            elif tag == "sdt":
+                content = child.find("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}sdtContent")
+                if content is not None:
+                    yield from walk(parent, content, kind)
+    yield from walk(doc, doc.element.body)
+
+
+def apply_block_edits(data: bytes, before: list, after: list, replacements: Optional[list] = None) -> Optional[bytes]:
+    """The uploaded Word file with the admin's wording edits written into it, so its design (fonts, alignment, tables,
+    letterhead) is kept and only the edited text changes (BUG-33). `before` is the document's wording as it was shown for
+    editing, `after` the edited wording. Changed paragraphs and cells get their new text in their own formatting, removed
+    paragraphs are removed, added ones copy the paragraph before them. None when an edit cannot be placed in the file (a
+    table row or column added or removed, or text that cannot be found): the standard layout is used then."""
+    import copy
+    import difflib
+    import docx
+    from docx.text.paragraph import Paragraph
+    try:
+        doc = docx.Document(io.BytesIO(data))
+    except Exception:
+        return None
+    old, new = _units(before), _units(after)
+    if [u[1] for u in old] == [u[1] for u in new]:
+        return data
+    paras = [(p, kind, _norm(_apply_replacements("".join(r.text for r in p.runs) or p.text, replacements or [])))
+             for p, kind in _body_paragraphs(doc)]
+    paras = [x for x in paras if x[2]]
+    # each shown unit -> its paragraph in the file, in order
+    where, j = [], 0
+    for kind, text in old:
+        key = _norm(text)
+        found = None
+        if key:
+            best, best_k = 0.0, None
+            for k in range(j, min(len(paras), j + 60)):
+                if paras[k][1] != kind:
+                    continue
+                r = 1.0 if paras[k][2] == key else difflib.SequenceMatcher(None, paras[k][2], key).ratio()
+                if r > best:
+                    best, best_k = r, k
+                if r == 1.0:
+                    break
+            if best_k is not None and best >= 0.6:
+                found, j = paras[best_k][0], best_k + 1
+        where.append(found)
+    ops = difflib.SequenceMatcher(None, [u for u in old], [u for u in new], autojunk=False).get_opcodes()
+
+    def para_at(i):
+        return where[i] if 0 <= i < len(where) else None
+
+    def insert_after(anchor, text):
+        el = copy.deepcopy(anchor._p)
+        anchor._p.addnext(el)
+        p = Paragraph(el, anchor._parent)
+        _set_text(p, text)
+        return p
+
+    for tag, i1, i2, j1, j2 in ops:
+        if tag == "equal":
+            continue
+        olds, news = list(range(i1, i2)), [new[k] for k in range(j1, j2)]
+        if any(old[i][0] == "cell" for i in olds) or any(u[0] == "cell" for u in news):
+            if tag != "replace" or len(olds) != len(news):
+                return None                            # table structure changed: cannot keep the file's table
+        last = para_at(i1 - 1)
+        for n, i in enumerate(olds):
+            p = para_at(i)
+            if p is None:
+                if not _norm(old[i][1]):
+                    continue                           # an empty line in the wording: nothing to change in the file
+                return None
+            if n < len(news):
+                _set_text(p, news[n][1])
+                last = p
+            else:
+                p._p.getparent().remove(p._p)
+        for u in news[len(olds):]:
+            if last is None:                           # added at the very start: before the next paragraph, in its style
+                nxt = para_at(i2) or next((x for x in where if x is not None), None)
+                if nxt is None:
+                    return None
+                el = copy.deepcopy(nxt._p)
+                nxt._p.addprevious(el)
+                last = Paragraph(el, nxt._parent)
+                _set_text(last, u[1])
+                continue
+            last = insert_after(last, u[1])
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
 def leftover_blanks(data: bytes) -> list[str]:
     """Bracketed or underlined blanks still in a filled file ("[Name]", "______")."""
     import docx
@@ -353,9 +488,11 @@ def example_value(key: str, organization_name: str = "") -> str:
     return T.example_value(reverse.get(key, key), organization_name) or T.example_value(key, organization_name)
 
 
-def preview_file(data: bytes, media_type: str, replacements: list, title: str, organization_name: str = "") -> Optional[bytes]:
-    """The PDF of an uploaded template (Word or PDF) drawn on its own design with an example new hire's details, or None
-    (a scanned PDF, or a file that cannot be read)."""
+def preview_file(data: bytes, media_type: str, replacements: list, title: str, organization_name: str = "",
+                 known: Optional[dict] = None) -> Optional[bytes]:
+    """The PDF of an uploaded template (Word or PDF) drawn on its own design, or None (a scanned PDF, or a file that cannot
+    be read). `known` are real values (the organisation's own details, BUG-33); everything else is an example new hire's."""
+    known = known or {}
     try:
         kind = "docx" if media_type.endswith("wordprocessingml.document") else "pdf" if (media_type == "application/pdf"
                                                                                             or data[:4] == b"%PDF") else None
@@ -366,13 +503,14 @@ def preview_file(data: bytes, media_type: str, replacements: list, title: str, o
         def token_value(tok: str) -> Optional[str]:
             if tok.startswith("clause:"):
                 return ""                              # clause wording is set per organisation; the preview leaves it out
-            return example_value(tok, organization_name)
+            return known.get(tok) or example_value(tok, organization_name)
 
         def field_value(key: str) -> str:
             if not key or key == BLANK:
                 return ""
             label, field = keep_field(key)
-            v = example_value(OFFER_TO_ONBOARDING.get(field, field), organization_name)
+            onb = OFFER_TO_ONBOARDING.get(field, field)
+            v = known.get(onb) or example_value(onb, organization_name)
             return f"{label} {v}".strip() if label else v
         made = _draw(kind, data, {"replacements": replacements}, token_value, field_value, title)
         return made["pdf"] if made else None

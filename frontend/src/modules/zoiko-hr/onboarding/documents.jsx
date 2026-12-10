@@ -5,7 +5,8 @@
  * "Needs review" trend, which comes from the onboarding insights.
  */
 import { useEffect, useMemo, useState } from "react";
-import { AlertCircle, CheckCircle2, Download, Eye, FileCheck2, FileText, FileUp, FileX2, Files, Hourglass, Inbox, Send, ThumbsUp,
+import { Link } from "react-router-dom";
+import { AlertCircle, AlertTriangle, CheckCircle2, Download, Eye, FileCheck2, FileText, FileUp, FileX2, Files, Hourglass, Inbox, Loader2, Send, Settings, ThumbsUp,
   Trash2, Upload, X } from "lucide-react";
 import OnboardingLayout from "./OnboardingLayout";
 import {
@@ -26,6 +27,7 @@ import OnboardingSubmissions, { ReissueBadge } from "./OnboardingSubmissions";
 import { openFile } from "../../../utils/fileViewer";
 import { useRequestCategories } from "../../../utils/useRequestCategories";
 import { getPackageDocuments } from "../../../service/docsSetupService";
+import { getSetupStatus } from "../../../service/onboardingSetupService";
 import { MAX_FILE_MB, validateUploadForm, serverUploadErrors, extensionOf } from "../../../utils/onboardingDocForm";
 import FileInput from "../../../components/FileInput";
 
@@ -204,11 +206,15 @@ export default function OnboardingDocuments() {
   const { all: orgCategories } = useRequestCategories();
   // the organisation's package: how many documents a new hire is sent (its own set when it uploaded its templates)
   const [packageCount, setPackageCount] = useState(null);
+  const [setupCheck, setSetupCheck] = useState({ loading: true, status: null, error: false });
   useEffect(() => {
     let live = true;
     getPackageDocuments().then((r) => {
       if (live) setPackageCount((r?.documents || []).filter((d) => d.enabled && !(d.source === "org_template" && d.warning)).length);
     }).catch(() => {});
+    getSetupStatus()
+      .then((status) => { if (live) setSetupCheck({ loading: false, status, error: false }); })
+      .catch(() => { if (live) setSetupCheck({ loading: false, status: null, error: true }); });
     return () => { live = false; };
   }, []);
   const sendLabel = packageCount === null ? "Send Onboarding Docs" : `Send ${packageCount} Onboarding Doc${packageCount === 1 ? "" : "s"}`;
@@ -228,6 +234,7 @@ export default function OnboardingDocuments() {
   const [pageSize, setPageSize] = useState(25);
   const [selectedId, setSelectedId] = useState(null);
   const [openHire, setOpenHire] = useState(null);          // new hire id, or "none" for documents not linked to anyone
+  const [panelNotice, setPanelNotice] = useState(null);    // { tone: "success" | "error", text } — shown inside the open panel
   const [previewId, setPreviewId] = useState(null);
   const [view, setView] = useState("employees");          // "employees" (one row per new hire) or "submissions" (every submission)
 
@@ -251,6 +258,7 @@ export default function OnboardingDocuments() {
   const [requestCategories, setRequestCategories] = useState([]);
   const [requestError, setRequestError] = useState("");
   const [requesting, setRequesting] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState(null); // { type: "package" | "request", hireId: string }
 
   const fetchDocuments = async (recordId) => {
     setLoading(true);
@@ -298,6 +306,28 @@ export default function OnboardingDocuments() {
     setSuccess("");
     setError(text);
   };
+
+  const showPanelNotice = (tone, text) => {
+    setSuccess("");
+    setError(null);
+    setPanelNotice({ tone, text });
+  };
+  // Actions taken inside a hire's panel confirm there, never in the page behind the slide-over.
+  const notify = (tone, text) => {
+    if (openHire) showPanelNotice(tone, text);
+    else if (tone === "success") showSuccess(text);
+    else showError(text);
+  };
+
+  // A success note inside the panel clears itself; errors stay until dismissed or replaced.
+  useEffect(() => {
+    if (!panelNotice || panelNotice.tone !== "success") return undefined;
+    const timer = setTimeout(() => setPanelNotice((current) => (current === panelNotice ? null : current)), 5000);
+    return () => clearTimeout(timer);
+  }, [panelNotice]);
+
+  // No message from a previous hire (or a previous visit to this panel) follows the user into another panel.
+  useEffect(() => { setPanelNotice(null); }, [openHire]);
 
   const activeHires = records.filter((r) => !INACTIVE_HIRE_STATUSES.includes(r.status));
 
@@ -355,12 +385,16 @@ export default function OnboardingDocuments() {
     return Object.keys(errors).length === 0;
   };
 
+  const patchDocument = (id, patch) => {
+    setDocuments((prev) => prev.map((d) => (d.id === id ? { ...d, ...patch } : d)));
+  };
+
   const fetchFile = async (doc) => {
     setBusyId(doc.id);
     try {
       return await getOnboardingDocumentFile(doc.id);
     } catch (err) {
-      showError(err.message || "The file could not be loaded.");
+      notify("error", err.message || "The file could not be loaded.");
       return null;
     } finally {
       setBusyId(null);
@@ -415,13 +449,23 @@ export default function OnboardingDocuments() {
   };
 
   const handleApprove = async (doc) => {
+    const previous = { status: doc.status, rejection_reason: doc.rejection_reason };
     setBusyId(doc.id);
+    // Show "Approved" and confirm in the panel straight away; the response below reconciles the server's copy.
+    patchDocument(doc.id, { status: "approved", rejection_reason: null });
+    notify("success", `"${doc.title}" approved.`);
     try {
-      await updateOnboardingDocument(doc.id, { status: "approved" });
-      showSuccess(`"${doc.title}" approved.`);
-      await refresh();
+      const updated = await updateOnboardingDocument(doc.id, { status: "approved" });
+      patchDocument(doc.id, {
+        ...(updated && typeof updated === "object" && updated.id ? updated : {}),
+        status: "approved",
+        rejection_reason: null,
+      });
+      // Counts on this page are derived from the document list, so they update at once; refresh the trend separately.
+      insights.reload();
     } catch (err) {
-      showError(err.message || "Failed to approve document");
+      patchDocument(doc.id, previous);
+      notify("error", err.message || "Failed to approve document");
     } finally {
       setBusyId(null);
     }
@@ -450,7 +494,7 @@ export default function OnboardingDocuments() {
         rejection_reason: rejectionReason.trim(),
       });
       const who = rejectTarget.onboarding_new_hire_id ? recordName(rejectTarget.onboarding_new_hire_id) : "";
-      showSuccess(`"${rejectTarget.title}" rejected.${who ? ` ${who} was emailed to upload it again.` : ""}`);
+      notify("success", `"${rejectTarget.title}" rejected.${who ? ` ${who} was emailed to upload it again.` : ""}`);
       closeRejectModal();
       await refresh();
     } catch (err) {
@@ -466,32 +510,57 @@ export default function OnboardingDocuments() {
     try {
       await deleteOnboardingDocument(doc.id);
       if (selectedId === doc.id) setSelectedId(null);
-      showSuccess("Document deleted.");
+      notify("success", "Document deleted.");
       await refresh();
     } catch (err) {
-      showError(err.message || "Failed to delete document");
+      notify("error", err.message || "Failed to delete document");
     } finally {
       setBusyId(null);
     }
   };
 
-  // every "Offer package" entry point opens the package panel, which shows readiness before anything is sent
-  const handleSendPackage = (hireId) => openSendPackageModal(hireId);
-
-  const openSendPackageModal = (prefillHire = "") => {
+  // every "Offer package" and "Request documents" entry point prompts to verify Onboarding Settings first
+  const launchSendPackageModal = (prefillHire = "") => {
     const hire = prefillHire || recordFilter;
     setPackageHireId(hire && activeHires.some((r) => String(r.id) === String(hire)) ? String(hire) : (activeHires[0]?.id ? String(activeHires[0].id) : ""));
     setShowPackageModal(true);
   };
 
-
-  const openRequestModal = (prefillHire) => {
+  const launchRequestModal = (prefillHire = "") => {
     const hire = prefillHire || recordFilter;
     setRequestHire(hire && activeHires.some((r) => String(r.id) === String(hire)) ? String(hire) : "");
     setRequestCategories([]);
     setRequestError("");
     setShowRequestModal(true);
   };
+
+  const confirmBeforeOpen = (type, prefillHire = "") => {
+    setPendingConfirm({ type, hireId: prefillHire ? String(prefillHire) : "" });
+    if (setupCheck.error || (!setupCheck.status && !setupCheck.loading)) {
+      setSetupCheck((prev) => ({ ...prev, loading: true, error: false }));
+      getSetupStatus({ fresh: true })
+        .then((status) => setSetupCheck({ loading: false, status, error: false }))
+        .catch(() => setSetupCheck({ loading: false, status: null, error: true }));
+    }
+  };
+
+  const openSendPackageModal = (prefillHire = "") => confirmBeforeOpen("package", prefillHire);
+  const openRequestModal = (prefillHire = "") => confirmBeforeOpen("request", prefillHire);
+
+  const handleConfirmContinue = () => {
+    if (!pendingConfirm) return;
+    const { type, hireId } = pendingConfirm;
+    setPendingConfirm(null);
+    if (type === "package") launchSendPackageModal(hireId);
+    else launchRequestModal(hireId);
+  };
+
+  useEffect(() => {
+    if (!pendingConfirm) return undefined;
+    const onKey = (e) => { if (e.key === "Escape") setPendingConfirm(null); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [pendingConfirm]);
 
   const toggleRequestCategory = (value) => {
     setRequestError("");
@@ -507,7 +576,7 @@ export default function OnboardingDocuments() {
       const created = await requestOnboardingDocuments(Number(requestHire), requestCategories);
       const n = Array.isArray(created) ? created.length : requestCategories.length;
       setShowRequestModal(false);
-      showSuccess(`Requested ${n} document(s); ${recordName(Number(requestHire))} was emailed.`);
+      notify("success", `Requested ${n} document(s); ${recordName(Number(requestHire))} was emailed.`);
       await refresh();
     } catch (err) {
       setRequestError(err.message || "The documents could not be requested.");
@@ -536,7 +605,7 @@ export default function OnboardingDocuments() {
   );
 
   // only the very first load replaces the page; a refresh while a panel is open must not unmount it
-  if (loading && documents.length === 0 && !error && !showPackageModal && !showUploadModal && !showRequestModal) {
+  if (loading && documents.length === 0 && !error && !showPackageModal && !showUploadModal && !showRequestModal && !pendingConfirm) {
     return layout(
       <div className="flex items-center justify-center py-20">
         <div className="h-8 w-8 animate-spin rounded-full border-b-2 border-blue-600"></div>
@@ -621,15 +690,12 @@ export default function OnboardingDocuments() {
     </div>
   );
 
-  const docRow = (doc, category, key, onWhy) => {
+  const docRow = (doc, category, key) => {
     if (!doc) {
       return (
         <li key={key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl border border-dashed border-gray-200 bg-gray-50/60 px-3 py-2.5">
           <span className="flex min-w-0 items-center gap-2 text-sm text-gray-500"><FileText className="h-4 w-4 shrink-0 text-gray-300" />{categoryLabel(category)}</span>
-          {onWhy ? (
-            <button type="button" onClick={onWhy} data-testid={`why-not-sent-${category}`}
-              className="text-xs font-semibold text-amber-700 underline hover:text-amber-900">Not sent yet – see why</button>
-          ) : <span className="text-xs text-gray-400">Not sent yet</span>}
+          <StatusPill tone="gray">Not sent yet</StatusPill>
         </li>
       );
     }
@@ -682,6 +748,21 @@ export default function OnboardingDocuments() {
       <SlideOver title={isNone ? "Documents not linked to a new hire" : (rec?.candidate_name || "New hire")}
         subtitle={isNone ? "Uploaded without choosing a new hire." : [rec?.position, rec?.email].filter(Boolean).join(" · ")}
         icon={Files} width="sm:max-w-[820px]" onClose={() => { setOpenHire(null); setPreviewId(null); }}>
+        {panelNotice && (() => {
+          const ok = panelNotice.tone === "success";
+          return (
+            <div role={ok ? "status" : "alert"} aria-live={ok ? "polite" : "assertive"} data-testid="panel-notice"
+              className={`flex shrink-0 items-start justify-between gap-3 border-b px-4 py-2.5 text-sm sm:px-6 ${ok ? "border-green-200 bg-green-50 text-green-700" : "border-red-200 bg-red-50 text-red-700"}`}>
+              <span className="flex min-w-0 items-start gap-2 break-words">
+                {ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  : <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
+                {panelNotice.text}
+              </span>
+              <button type="button" onClick={() => setPanelNotice(null)} aria-label="Dismiss message"
+                className="-m-1.5 shrink-0 p-1.5 font-bold opacity-70 hover:opacity-100">&times;</button>
+            </div>
+          );
+        })()}
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-5 sm:px-6">
           {!isNone && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white p-4">
@@ -698,8 +779,7 @@ export default function OnboardingDocuments() {
             <section>
               <h3 className="mb-2 text-sm font-semibold text-gray-900">Onboarding package <span className="font-normal text-gray-500">({sum.packageSent} of 10 sent)</span></h3>
               <ol className="space-y-2">
-                {PACKAGE_CATEGORIES.map((c) => docRow(pkgDocs[c.value], c.value, c.value,
-                  active ? () => openSendPackageModal(String(rec.id)) : undefined))}
+                {PACKAGE_CATEGORIES.map((c) => docRow(pkgDocs[c.value], c.value, c.value))}
               </ol>
             </section>
           )}
@@ -964,6 +1044,89 @@ export default function OnboardingDocuments() {
           )}
         </SlideOver>
       )}
+
+      {/* Confirmation & onboarding settings check before sending/requesting */}
+      {pendingConfirm && (() => {
+        const incompleteSteps = (setupCheck.status?.steps || []).filter((s) => s.required && !s.done);
+        const hasMissing = setupCheck.status && (!setupCheck.status.ready || incompleteSteps.length > 0);
+        const isPackage = pendingConfirm.type === "package";
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]"
+            onMouseDown={(e) => { if (e.target === e.currentTarget) setPendingConfirm(null); }}>
+            <div role="alertdialog" aria-modal="true" aria-labelledby="settings-confirm-title" aria-describedby="settings-confirm-desc"
+              className="w-full max-w-lg rounded-2xl border border-gray-200 bg-white p-6 shadow-2xl">
+              <div className="flex items-start gap-3">
+                <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${hasMissing ? "bg-amber-50 text-amber-600" : "bg-blue-50 text-blue-600"}`} aria-hidden="true">
+                  {hasMissing ? <AlertTriangle className="h-5 w-5" /> : <Settings className="h-5 w-5" />}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h2 id="settings-confirm-title" className="text-lg font-semibold text-gray-900">
+                    Check Onboarding Settings
+                  </h2>
+                  <p id="settings-confirm-desc" className="mt-1 text-sm text-gray-600">
+                    {isPackage
+                      ? "Please check Onboarding Settings before sending documents."
+                      : "Please check Onboarding Settings before requesting documents from a new hire."}
+                  </p>
+                </div>
+                <button type="button" onClick={() => setPendingConfirm(null)} aria-label="Close"
+                  className="-mr-1 shrink-0 rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              {setupCheck.loading && (
+                <div role="status" className="mt-4 flex items-center gap-2 rounded-xl border border-blue-100 bg-blue-50/60 px-3.5 py-2.5 text-sm text-blue-800">
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+                  <span>Checking onboarding settings…</span>
+                </div>
+              )}
+
+              {!setupCheck.loading && hasMissing && (
+                <div role="alert" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                  <p className="font-semibold">Some required onboarding settings are incomplete</p>
+                  {incompleteSteps.length > 0 ? (
+                    <ul className="mt-1.5 list-disc space-y-1 pl-5 text-xs text-amber-800">
+                      {incompleteSteps.map((s) => (
+                        <li key={s.key}>
+                          <span className="font-semibold">{s.title}:</span> {s.detail}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-1 text-xs text-amber-800">
+                      Complete your required company profile, package documents, or clause wording in Onboarding Settings.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {!setupCheck.loading && setupCheck.status && !hasMissing && (
+                <div className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-sm text-emerald-800">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                  <span>Required onboarding settings are configured.</span>
+                </div>
+              )}
+
+              {!setupCheck.loading && setupCheck.error && (
+                <p className="mt-4 rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-600">
+                  Could not verify settings completeness right now. Review Onboarding Settings if you have not configured your company profile and templates yet.
+                </p>
+              )}
+
+              <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+                <SecondaryButton onClick={() => setPendingConfirm(null)}>Cancel</SecondaryButton>
+                <Link to="/zoiko-hr/onboarding/settings" onClick={() => setPendingConfirm(null)}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 shadow-2xs transition hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-200">
+                  <Settings className="h-4 w-4" aria-hidden="true" />
+                  Go to Settings
+                </Link>
+                <PrimaryButton onClick={handleConfirmContinue}>Continue</PrimaryButton>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </>
   );
 }

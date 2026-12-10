@@ -1,18 +1,16 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Account access locked" %}
-{% set preheader = "Your Zoiko HR account has been locked following security rules." %}
+{% set title = "Your Zoiko HR account is locked" %}
+{% set preheader = "You can't sign in to " ~ email ~ " right now. Here's how to get back in." %}
 {% set badge = "Locked" %}
 {% set badge_tone = "danger" %}
 {% set footer_reason %}You are receiving this security notification because it concerns your Zoiko HR account.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Account access locked</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">Your account was locked after repeated unsuccessful access attempts or an authorized security action. Please follow the secure recovery process to restore access.</p>
-{% call ui.details() %}
-{{ ui.detail_row("Account email", email, first=True) }}
-{{ ui.detail_row("Action required", "Password / account recovery") }}
-{% endcall %}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your account is locked</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">Your Zoiko HR account (<strong class="dm-text-strong" style="{{ S.strong }}">{{ email }}</strong>) has been locked, so you can't sign in at the moment. An account is locked after repeated unsuccessful sign-in attempts or when an administrator takes a security action on it.</p>
+{% call ui.next_steps("How to get back in") %}Use the button below to recover your account. If an administrator in your organization locked it, they'll need to restore your access — please contact them directly.{% endcall %}
 {{ ui.button(action_url, "Restore account access") }}
-{{ ui.signoff() }}
+{% call ui.notice("Don't recognise this?", "warning") %}If you haven't tried to sign in recently, someone else may have tried to use your account. Reply to this email and our team will help you secure it.{% endcall %}
+{{ ui.signoff("The Zoiko HR Team") }}
 {% endblock %}

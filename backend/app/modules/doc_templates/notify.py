@@ -125,7 +125,7 @@ def candidate_link(db, doc: GeneratedDocument, candidate, raw_token: str, expire
     sent = _safe(lambda: email_service.send_candidate_document_sign_email(
         candidate.email, (getattr(candidate, "name", None) or getattr(candidate, "candidate_name", None) or "there").split()[0],
         organization_name, doc.document_number, fmt_day(expires_at), url, fmt_day(doc.due_by), db=db,
-        organization_id=doc.organization_id, wait=wait, error_out=errors), doc.id, "candidate link",
+        organization_id=doc.organization_id, wait=wait, error_out=errors, sender=_issuer(db, doc)), doc.id, "candidate link",
         attempts=1 if wait else EMAIL_ATTEMPTS)
     doc._delivery_errors = list(errors or [])           # why it failed, for the message HR sees (not stored)
     return sent
@@ -152,6 +152,16 @@ def sign_code(db, doc: GeneratedDocument, email: str, first_name: str, code: str
     return _safe(lambda: email_service.send_document_sign_code_email(
         email, first_name or "there", doc.document_number, code, settings.DOC_SIGN_OTP_TTL_MINUTES, db=db,
         organization_id=doc.organization_id), doc.id, "sign code")
+
+
+def _issuer(db, doc: GeneratedDocument):
+    """The colleague a candidate's document e-mail comes from (who issued or requested it): signs it and gets the replies.
+    None when unknown; the e-mail then signs as the organization's HR contact or team."""
+    try:
+        people = {p.id: p for p in _hr_people(db, doc)}
+        return people.get(doc.issued_by) or people.get(doc.requested_by)
+    except Exception:
+        return None
 
 
 def _hr_people(db, doc: GeneratedDocument) -> list:
@@ -239,11 +249,12 @@ def candidate_view_link(db, doc: GeneratedDocument, candidate, raw_token: str, e
     first = (getattr(candidate, "name", None) or getattr(candidate, "candidate_name", None) or "there").split()[0]
     email, doc_id, number, doc_label, org_id = candidate.email, doc.id, doc.document_number, label(doc), doc.organization_id
     expires = fmt_day(expires_at)
+    sender = _issuer(db, doc)
 
     def send():
         return _safe(lambda: email_service.send_candidate_document_available_email(
             email, first, organization_name, doc_label, number, expires, url,
-            attachment=attachment, db=db, organization_id=org_id), doc_id, "candidate view link")
+            attachment=attachment, db=db, organization_id=org_id, sender=sender), doc_id, "candidate view link")
 
     held = _HELD_CANDIDATE_MAIL.get()
     if held is not None:

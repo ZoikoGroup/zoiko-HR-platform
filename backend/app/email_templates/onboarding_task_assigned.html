@@ -1,16 +1,19 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Onboarding tasks assigned to you" %}
-{% set preheader = tasks|length ~ " onboarding task(s) for " ~ candidate_name ~ " are assigned to you." %}
-{% set badge = "Task assigned" %}
+{% set _n = tasks|length %}
+{% set title = "You have " ~ ("an onboarding task" if _n == 1 else _n ~ " onboarding tasks") ~ " for " ~ candidate_name %}
+{% set preheader = candidate_name ~ " is joining" ~ (" as " ~ position if position else "") ~ (" on " ~ joining_date_display if joining_date_display else "") ~ ". Here's what's on your list." %}
+{% set badge = "Task assigned" if _n == 1 else "Tasks assigned" %}
 {% set badge_tone = "info" %}
 {% set footer_reason %}You are receiving this because you work at {{ organization_name }} on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Onboarding tasks assigned to you</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ assignee_name }}</strong>, a task assigned to you is part of getting <strong class="dm-text-strong" style="{{ S.strong }}">{{ candidate_name }}</strong> ({{ position }}) ready{% if joining_date_display %} for their start on {{ joining_date_display }}{% endif %}.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">{{ title }}</h1>
+{{ ui.greeting(assignee_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}"><strong class="dm-text-strong" style="{{ S.strong }}">{{ candidate_name }}</strong> is joining{% if position %} as {{ position }}{% endif %}{% if joining_date_display %} on {{ joining_date_display }}{% endif %}, and you've been assigned {{ "a task" if _n == 1 else "some tasks" }} to help get things ready for them:</p>
 {% call ui.details() %}
-{% for t in tasks %}{{ ui.detail_row(t.title, "Due " ~ (t.due or "no date set"), first=loop.first) }}{% endfor %}
+{% for t in tasks %}{{ ui.detail_row(t.title, "Due " ~ t.due if t.due else "No due date", first=loop.first) }}{% endfor %}
 {% endcall %}
+{% call ui.next_steps() %}Mark each task as done in the onboarding checklist once it's finished, so everyone can see that {{ candidate_name }}'s first day is on track.{% endcall %}
 {{ ui.button(checklists_url, "Open checklists") }}
 {{ ui.signoff() }}
 {% endblock %}

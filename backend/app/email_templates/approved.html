@@ -1,17 +1,16 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Organization registration approved" %}
-{% set preheader = "Your Zoiko HR organization registration has been approved." %}
+{% set title = organization_name ~ " is approved" %}
+{% set preheader = "Your registration is approved. You can sign in to your workspace now." %}
 {% set badge = "Approved" %}
 {% set badge_tone = "success" %}
+{% set footer_reason %}You are receiving this email because this address was used to register {{ organization_name }} on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Organization registration approved</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">We are pleased to inform you that the registration for <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong> has been approved. You can now access your organization workspace.</p>
-{% call ui.details() %}
-{{ ui.detail_row("Organization", organization_name, first=True) }}
-{{ ui.detail_row("Status", "Approved") }}
-{% endcall %}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">You're approved — welcome aboard</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">Good news: we've approved the registration for <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong>, and your workspace is ready for you.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">Sign in to set up your company details and invite your team.</p>
 {{ ui.button(login_url, "Sign in to Zoiko HR") }}
-{{ ui.signoff() }}
+<p class="t-body dm-text-body" style="{{ S.p }}">If you have any questions as you get started, just reply to this email.</p>
+{{ ui.signoff("The Zoiko HR Team") }}
 {% endblock %}

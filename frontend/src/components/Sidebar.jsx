@@ -23,6 +23,7 @@ import logo from "../assets/zoikohr-icon-svg.svg";
 
 const COLLAPSED_KEY = "zhr.sidebar.collapsed";
 const FOLDED_KEY = "zhr.sidebar.folded";
+const GROUPS_KEY = "zhr.sidebar.groups";      // BUG-59: open / closed product groups (Zoiko HR), remembered per browser
 const WIDE = "18rem";
 const RAIL = "5rem";
 
@@ -260,11 +261,24 @@ function MenuItem({ item, pathname, search, depth = 0 }) {
   const current = useContext(CurrentHref);
   const fly = useContext(Flyout);
   const hasActiveChild = item.children ? item.children.some((child) => containsCurrent(child, current)) : false;
-  // a product container (its children are sections) starts open, so its sections are always in sight
-  const [expanded, setExpanded] = useState(hasActiveChild || Boolean(fly && item.children && !isSection(item)));
+  // BUG-59: a product container (Zoiko HR: its children are sections) starts open everywhere (desktop, drawer), so its
+  // modules are in sight on first login; after that the person's own open / closed choice is remembered.
+  const productGroup = depth === 0 && Boolean(item.children) && !isSection(item);
+  const [expanded, setExpandedState] = useState(() => {
+    if (hasActiveChild) return true;
+    if (productGroup) {
+      const saved = (readStore(GROUPS_KEY, {}) || {})[item.label];
+      return typeof saved === "boolean" ? saved : true;
+    }
+    return false;
+  });
+  const setExpanded = (next) => {
+    setExpandedState(next);
+    if (productGroup) writeStore(GROUPS_KEY, { ...(readStore(GROUPS_KEY, {}) || {}), [item.label]: next });
+  };
 
   useEffect(() => {
-    if (hasActiveChild) setExpanded(true);
+    if (hasActiveChild) setExpandedState(true);
   }, [hasActiveChild, pathname]);
 
   if (item.sidebar === false) return null;
@@ -631,7 +645,11 @@ export default function Sidebar({ open, onClose }) {
                       <button type="button" onClick={() => toggleSection(title)} aria-expanded={!isFolded}
                         className="group mb-1.5 flex w-full items-center justify-between rounded-lg px-2.5 py-1 text-[10.5px] font-bold uppercase tracking-[0.2em] text-slate-500 transition hover:text-slate-300">
                         <span>{section.title}</span>
-                        <ChevronRight aria-hidden="true" className={`h-3.5 w-3.5 transition-transform duration-200 ${isFolded ? "" : "rotate-90"} opacity-0 group-hover:opacity-100`} />
+                        {/* BUG-59: a folded section says so (always-visible arrow + how many entries it hides) */}
+                        <span className="flex items-center gap-1.5">
+                          {isFolded ? <span className="rounded-full bg-white/10 px-1.5 py-px text-[10px] font-semibold normal-case tracking-normal text-slate-300">{section.items.length} hidden</span> : null}
+                          <ChevronRight aria-hidden="true" className={`h-3.5 w-3.5 transition-transform duration-200 ${isFolded ? "opacity-100 text-slate-300" : "rotate-90 opacity-0 group-hover:opacity-100"}`} />
+                        </span>
                       </button>
                     ) : null}
                     <div className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${isFolded ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"}`}>

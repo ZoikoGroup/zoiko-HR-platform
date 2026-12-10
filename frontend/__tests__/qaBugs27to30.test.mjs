@@ -67,3 +67,16 @@ test("BUG-30: overtime with every field filled can be sent; an empty form says w
   assert.equal(overtimeMissing({ date: "2026-12-02", start_time: "", end_time: "16:22", reason: "Powercut" }, { start_time: true })[0].text,
     "Finish the start time: hours, minutes and AM/PM.");
 });
+
+test("BUG-54: Reason (and the other fields) are marked required; a date years away is refused", async () => {
+  const { overtimeMissing, withinAYear } = await import("../src/pages/Peoples/Employees/ESS/Employee_TimeRequests.jsx");
+  const now = new Date(2026, 11, 8);
+  assert.equal(withinAYear("2026-12-08", now), true);
+  assert.equal(withinAYear("0006-12-08", now), false);
+  assert.equal(withinAYear("1906-12-08", now), false);
+  const ot = { date: "0006-12-08", start_time: "17:52", end_time: "18:52", reason: "", emergency: true };
+  const fields = overtimeMissing(ot).map((m) => m.field);
+  assert.ok(fields.includes("date") && fields.includes("reason"));
+  const src = fs.readFileSync("src/pages/Peoples/Employees/ESS/Employee_TimeRequests.jsx", "utf8");
+  assert.match(src, />Reason <span className="text-rose-600" aria-hidden="true">\*<\/span>/);
+});

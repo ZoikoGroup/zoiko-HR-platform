@@ -13,13 +13,14 @@ const now = new Date();
 const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 const LEAVE = { id: 41, employee_id: 3, employee_name: "Siddartha Arora", leave_type: "casual", start_date: `${ym}-10`, end_date: `${ym}-11`, days: 2, status: "approved" };
 
-async function show(t, { update } = {}) {
+async function show(t, { update, calendar = [LEAVE], configs = [] } = {}) {
   const sent = [];
   let loads = 0;
   t.mock.module("react-router-dom", { exports: { NavLink: ({ children }) => React.createElement("span", null, children) } });
   t.mock.module("../src/components/HRPage.jsx", { exports: { default: ({ children }) => React.createElement("div", null, children) } });
   t.mock.module("../src/service/hrService.js", { exports: {
-    getLeaveCalendar: async () => { loads += 1; return [LEAVE]; },
+    getLeaveCalendar: async () => { loads += 1; return calendar; },
+    getLeaveTypeConfigs: async () => configs,
     getLeaveRequests: async () => [],
     getHolidays: async () => [],
     createHoliday: async () => ({}),
@@ -47,6 +48,40 @@ test("a leave on the calendar opens Change leave dates and the new dates are sav
   assert.equal(screen.queryByRole("dialog", { name: "Change leave dates" }), null);
   assert.match(document.body.textContent, /moved to .*They have been notified/);
   assert.ok(loads() > before, "the month is read again");
+});
+
+test("every leave type gets its own colour, configured colours win, and the legend matches the grid", async (t) => {
+  const leaves = [
+    { ...LEAVE, id: 51, employee_name: "Annual Person", leave_type: "annual" },
+    { ...LEAVE, id: 52, employee_name: "Bereaved Person", leave_type: "bereavement" },
+    { ...LEAVE, id: 53, employee_name: "Other Person", leave_type: "other" },
+    { ...LEAVE, id: 54, employee_name: "Remote Person", leave_type: "work_from_home" },
+  ];
+  await show(t, {
+    calendar: leaves,
+    configs: [
+      { code: "annual", name: "Annual Leave", color: "#112233", is_active: true },
+      { code: "pet_leave", name: "Pet Leave", color: "#ABCDEF", is_active: true },
+    ],
+  });
+
+  // a leave spanning several days renders one button per day; any of them carries the colour
+  const event = (name) => screen.getAllByRole("button", { name: new RegExp(`Edit leave of ${name}`) })[0];
+  const legend = (key) => document.querySelector(`[data-testid="leave-legend-${key}"]`);
+
+  assert.equal(event("Annual Person").style.backgroundColor, "rgb(17, 34, 51)", "the configured colour is used");
+  assert.equal(legend("annual").querySelector("span").style.backgroundColor, event("Annual Person").style.backgroundColor,
+    "the legend uses the same colour as the grid");
+
+  const seen = new Set(leaves.map((l) => event(l.employee_name).style.backgroundColor || event(l.employee_name).getAttribute("style")));
+  assert.equal(seen.size, leaves.length, "each leave type renders a distinct colour");
+
+  for (const [key, label] of [["bereavement", "Bereavement Leave"], ["other", "Other"], ["work_from_home", "Work From Home"], ["sabbatical", "Sabbatical Leave"]]) {
+    assert.ok(legend(key), `${key} appears in the legend`);
+    assert.match(legend(key).textContent, new RegExp(label));
+  }
+  assert.match(legend("pet_leave").textContent, /Pet Leave/, "configured types appear in the legend too");
+  assert.equal(legend("pet_leave").querySelector("span").style.backgroundColor, "rgb(171, 205, 239)");
 });
 
 test("an end before the start is caught before anything is sent; a server refusal is shown", async (t) => {

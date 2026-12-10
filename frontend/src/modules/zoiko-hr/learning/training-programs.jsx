@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { urlParam } from "../../../utils/learningAccess";
 import HRPage from "../../../components/HRPage";
 import { AlertTriangle, CalendarClock, CheckCircle2, GraduationCap, PlayCircle } from "lucide-react";
 import { Notice, StatTile } from "../../../components/ui/moduleKit";
@@ -185,7 +186,7 @@ export default function TrainingPrograms({ isTab }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState(() => urlParam("status", PROGRAM_STATUSES.map((o) => o.value)));   // BUG-58
   const [currentPage, setCurrentPage] = useState(1);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editItem, setEditItem] = useState(null);

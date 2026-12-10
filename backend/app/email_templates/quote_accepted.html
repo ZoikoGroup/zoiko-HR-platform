@@ -1,21 +1,29 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Quotation accepted" %}
-{% set preheader = "Quotation " ~ quote_number ~ " has been accepted." %}
+{% if audience == "super_admin" %}
+{% set title = organization_name ~ " accepted quotation " ~ quote_number %}
+{% set preheader = "The invoice has been sent to the registrant." %}
+{% else %}
+{% set title = "Thanks for accepting your quotation" %}
+{% set preheader = "Quotation " ~ quote_number ~ " is accepted. Your invoice is on its way." %}
+{% endif %}
 {% set badge = "Accepted" %}
 {% set badge_tone = "success" %}
+{% set footer_reason %}You are receiving this email because of a Zoiko HR quotation for {{ organization_name }}.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Quotation accepted</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
 {% if audience == "super_admin" %}
-<p class="t-body dm-text-body" style="{{ S.p }}"><strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong> has accepted quotation {{ quote_number }}. An invoice has been sent to the registrant.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">{{ organization_name }} accepted their quotation</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}"><strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong> has accepted quotation {{ quote_number }} ({{ amount }}). The invoice has been sent to the registrant automatically, so there's nothing you need to do right now.</p>
 {% else %}
-<p class="t-body dm-text-body" style="{{ S.p }}">You've accepted quotation {{ quote_number }} for <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong>. An invoice is on its way to this email address.</p>
-{% endif %}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Thanks — your quotation is accepted</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">You've accepted quotation <strong class="dm-text-strong" style="{{ S.strong }}">{{ quote_number }}</strong> for {{ organization_name }}. We're glad to have you with us.</p>
 {% call ui.details() %}
-{{ ui.detail_row("Organization", organization_name, first=True) }}
-{{ ui.detail_row("Quotation number", quote_number, mono=True) }}
+{{ ui.detail_row("Quotation", quote_number, first=True, mono=True) }}
 {{ ui.detail_row("Amount", amount) }}
 {% endcall %}
-{{ ui.signoff() }}
+{% call ui.next_steps() %}Your invoice is on its way to this email address. If you have any questions in the meantime, just reply to this email.{% endcall %}
+{% endif %}
+{{ ui.signoff("The Zoiko HR Team") }}
 {% endblock %}

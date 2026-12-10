@@ -61,7 +61,9 @@ def test_counts_are_live_not_the_stored_column(client):
     _emp(client.db, 10, eng, status=EmployeeStatus.INACTIVE)  # inactive people are not counted
     rows = {r["title"]: r for r in client.get("/hr/designations").json()}
     assert rows["Engineer"]["employees_count"] == 3
+    assert rows["Engineer"]["holders_count"] == 4  # deletion is blocked while the inactive person remains
     assert rows["Designer"]["employees_count"] == 0
+    assert rows["Designer"]["holders_count"] == 0
 
 
 def test_only_this_organizations_designations_are_listed(client):

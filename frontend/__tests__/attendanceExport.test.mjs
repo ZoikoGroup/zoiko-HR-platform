@@ -96,7 +96,7 @@ test("the Analytics page offers both formats and sends the chosen month as a dat
   try { ({ default: Page } = await import("../src/modules/zoiko-hr/attendance/analytics.jsx")); } catch (e) { assert.fail(`analytics page could not load: ${e.message}`); }
   render(React.createElement(Page));
   await settle();
-  fireEvent.change(document.querySelector('input[type="month"]'), { target: { value: "2026-02" } });
+  fireEvent.change(document.getElementById("analytics-period"), { target: { value: "2026-02" } });
   fireEvent.click(screen.getByRole("button", { name: /Export CSV/ }));
   fireEvent.click(screen.getByRole("button", { name: /Export Excel/ }));
   await settle();

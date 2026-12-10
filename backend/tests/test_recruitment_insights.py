@@ -174,3 +174,37 @@ def test_onboarding_section_counts_new_hires_tasks_documents_and_checklists(env)
     j = d["upcoming_joiners"][0]
     assert (j["name"], j["manager"], j["pct"], j["overdue"], j["open_tasks"], j["pending_documents"]) == ("Nia New", "Lee T", 50, 1, 1, 1)
     assert d["overdue"]["checklist_items"] == 1
+
+
+def test_requisition_health_lists_every_department_with_every_state(env):
+    """BUG-6: every active department appears (even with nothing yet); pending approval and on hold are counted too."""
+    from app.modules.hr.models import Department
+    env.db.add_all([Department(name="Marketing", code="MKT", organization_id=1, is_active=True),
+                    Department(name="Old team", code="OLD", organization_id=1, is_active=False),
+                    Department(name="Elsewhere", code="ELS", organization_id=2, is_active=True)])
+    env.db.commit()
+    _seed(env)
+    d = _get(env, "dashboard")
+    health = {h["department"]: h for h in d["requisition_health"]}
+    assert health["Marketing"] == {"department": "Marketing", "open": 0, "in_progress": 0, "filled": 0, "pending": 0, "on_hold": 0, "total": 0}
+    assert "Old team" not in health and "Elsewhere" not in health
+    assert health["Product"]["pending"] == 1 and health["Product"]["total"] == 1
+    assert health["Engineering"]["in_progress"] == 1 and health["Design"]["filled"] == 1
+    totals = [h["total"] for h in d["requisition_health"]]
+    assert totals == sorted(totals, reverse=True)
+
+
+def test_requisition_department_filter_offers_every_active_department(env):
+    """BUG-7: not only the departments that already have requisitions."""
+    from app.modules.hr.models import Department
+    env.db.add_all([Department(name="marketing", code="MKT", organization_id=1, is_active=True),
+                    Department(name="engineering", code="ENX", organization_id=1, is_active=True),
+                    Department(name="Old team", code="OLX", organization_id=1, is_active=False),
+                    Department(name="Elsewhere", code="ELX", organization_id=2, is_active=True)])
+    env.db.commit()
+    _seed(env)
+    names = _get(env, "requisitions")["departments"]
+    assert {"Design", "marketing", "Product"} <= set(names)                   # departments without requisitions too
+    assert [n.lower() for n in names].count("engineering") == 1                # one entry per name, whatever its case
+    assert "Old team" not in names and "Elsewhere" not in names
+    assert names == sorted(names, key=str.lower)

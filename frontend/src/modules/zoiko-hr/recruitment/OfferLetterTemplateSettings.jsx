@@ -10,6 +10,7 @@ import {
   AlertTriangle, ArrowRight, CheckCircle2, Eye, FileSignature, FileUp, Loader2, Pencil, Plus, RotateCcw, Sparkles, Trash2, Upload, X,
 } from "lucide-react";
 import SandboxedHtmlPreview from "../../../components/documents/SandboxedHtmlPreview";
+import useFlash from "../../../hooks/useFlash";
 import {
   activateOfferLetterTemplate, discardOfferLetterDraft, editOfferLetterTemplate, getOfferLetterTemplate, previewOfferLetterTemplate,
   saveOfferLetterMappings, stopOfferLetterTemplate, uploadOfferLetterSample,
@@ -73,7 +74,7 @@ export default function OfferLetterTemplateSettings() {
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice, clearNotice] = useFlash(5000);   // BUG-14: closes itself after 5 s, or with ×
   const [preview, setPreview] = useState(null);           // { which, html }
   const [extra, setExtra] = useState({ text: "", field: "" });
   const fileRef = useRef(null);
@@ -157,7 +158,12 @@ export default function OfferLetterTemplateSettings() {
 
       <div className="space-y-5 p-5">
         {error && <p role="alert" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700"><AlertTriangle className="h-4 w-4 shrink-0" />{error}</p>}
-        {notice && <p role="status" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800"><CheckCircle2 className="h-4 w-4 shrink-0" />{notice}</p>}
+        {notice && (
+          <div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800">
+            <CheckCircle2 className="h-4 w-4 shrink-0" /><span className="flex-1">{notice}</span>
+            <button type="button" onClick={clearNotice} aria-label="Dismiss message" className="-m-1 rounded p-1 text-emerald-600 hover:bg-emerald-100"><X className="h-4 w-4" /></button>
+          </div>
+        )}
         {!canEdit && <p className="text-sm text-gray-500">Only an organization admin or HR admin can change the offer letter.</p>}
 
         {active && (

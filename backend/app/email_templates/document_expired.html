@@ -1,17 +1,14 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Document expired" %}
-{% set preheader = "A document expired before it was completed." %}
+{% set title = "A document expired before it was completed" %}
+{% set preheader = document_number ~ " can no longer be signed or acknowledged. Generate a new one if it's still needed." %}
 {% set badge = "Expired" %}
 {% set badge_tone = "warning" %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Document expired</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">{{ document_label }} expired before every required action was completed. It can no longer be signed or acknowledged. Generate a new document if it is still needed.</p>
-{% call ui.details() %}
-{{ ui.detail_row("Document number", document_number, first=True, mono=True) }}
-{{ ui.detail_row("Expired", expired_at_local) }}
-{% endcall %}
-{{ ui.button(action_url, "Review in Zoiko HR") }}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">A document expired before it was completed</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}"><strong class="dm-text-strong" style="{{ S.strong }}">{{ document_label }}</strong> expired{% if expired_at_local %} on {{ expired_at_local }}{% endif %} before everyone had finished with it, so it can no longer be signed or acknowledged.</p>
+{% call ui.next_steps("What to do next") %}If it's still needed, generate a new document in Zoiko HR and send it again. If not, there's nothing more to do.{% endcall %}
+{{ ui.button(action_url, "Review the document") }}
 {{ ui.signoff() }}
 {% endblock %}

@@ -42,7 +42,7 @@ test("A2 PasswordInput: the eye toggles only its own field and never submits the
 
 test("A2 the temporary-password 'Set a new password' screen has an eye on every field", async (t) => {
   t.mock.module("../src/context/AuthContext.jsx", { exports: { useAuth: () => ({ isAuthenticated: true, user: { email: "a@acme.com" }, role: "employee" }) } });
-  t.mock.module("../src/service/authService.js", { exports: { changePassword: async () => ({}), fetchCurrentUser: async () => ({}) } });
+  t.mock.module("../src/service/authService.js", { exports: { getMyMfa: async () => ({ enabled: false }), startMyMfa: async () => ({}), confirmMyMfa: async () => ({}), disableMyMfa: async () => ({}), changePassword: async () => ({}), fetchCurrentUser: async () => ({}) } });
   t.mock.module("../src/service/api.js", { exports: { getAccessToken: () => "x", getRefreshToken: () => "y", setSession: () => {} } });
   const { default: Page } = await import(`../src/pages/auth/ChangePasswordPage.jsx?t=${Math.random()}`);
   render(React.createElement(MemoryRouter, null, React.createElement(Page)));
@@ -73,7 +73,7 @@ test("A2 Login keeps its eye toggle (shared component)", async (t) => {
 });
 
 test("A2 Security settings: current, new and confirm each have an independent eye", async (t) => {
-  t.mock.module("../src/service/authService.js", { exports: { changePassword: async () => ({}), forgotMyPassword: async () => ({}) } });
+  t.mock.module("../src/service/authService.js", { exports: { getMyMfa: async () => ({ enabled: false }), startMyMfa: async () => ({}), confirmMyMfa: async () => ({}), disableMyMfa: async () => ({}), changePassword: async () => ({}), forgotMyPassword: async () => ({}) } });
   t.mock.module("../src/components/employee/EmployeePageShell.jsx", { exports: { default: ({ children }) => React.createElement("div", null, children) } });
   const { default: Page } = await import(`../src/pages/Peoples/Employees/Profile/Employee_settings.jsx?t=${Math.random()}`);
   render(React.createElement(Page));

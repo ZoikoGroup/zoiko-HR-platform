@@ -10,11 +10,22 @@ import SubNav from "./components/AttendanceSubNav";
 
 const TYPE_OPTIONS = ["Public", "Company", "Optional"];
 
-const TYPE_COLORS = {
-  Public: "bg-red-100 text-red-800 border-red-200",
-  Company: "bg-blue-100 text-blue-800 border-blue-200",
-  Optional: "bg-blue-100 text-blue-800 border-blue-200",
+/** BUG-35: one look per holiday type, whatever case the type was saved in ("public", "PUBLIC" and "Public" are the same).
+ *  chip = the calendar entry (soft fill, accent edge, lifts on hover), pill = the list's badge, dot = the legend, day = the
+ *  day cell's tint. */
+export const HOLIDAY_STYLE = {
+  Public: { chip: "bg-rose-50 text-rose-800 border-rose-500 hover:bg-rose-100", pill: "bg-rose-50 text-rose-700 border-rose-200",
+    dot: "bg-rose-500", day: "bg-rose-50/40" },
+  Company: { chip: "bg-sky-50 text-sky-800 border-sky-500 hover:bg-sky-100", pill: "bg-sky-50 text-sky-700 border-sky-200",
+    dot: "bg-sky-500", day: "bg-sky-50/40" },
+  Optional: { chip: "bg-violet-50 text-violet-800 border-violet-500 hover:bg-violet-100", pill: "bg-violet-50 text-violet-700 border-violet-200",
+    dot: "bg-violet-500", day: "bg-violet-50/30" },
 };
+export function holidayType(t) {
+  const v = String(t || "").trim().toLowerCase();
+  return TYPE_OPTIONS.find((o) => o.toLowerCase() === v) || "Public";
+}
+const holidayStyle = (t) => HOLIDAY_STYLE[holidayType(t)];
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -72,7 +83,7 @@ export default function Holidays() {
     setForm({
       name: h.name || "",
       date: h.date ? h.date.substring(0, 10) : "",
-      type: h.type || "Public",
+      type: holidayType(h.type),
       is_recurring: h.is_recurring || false,
       description: h.description || "",
     });
@@ -250,7 +261,7 @@ export default function Holidays() {
           </div>
         )}
 
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-gray-100 shadow-sm">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 bg-blue-50 rounded-xl flex items-center justify-center">
               <CalendarIcon className="w-6 h-6 text-blue-600" />
@@ -283,12 +294,12 @@ export default function Holidays() {
         </div>
 
         {loading ? (
-          <div className="bg-white rounded-2xl border border-gray-100 p-12 flex flex-col items-center justify-center min-h-[400px]">
+          <div className="bg-white rounded-2xl border border-slate-200 p-12 flex flex-col items-center justify-center min-h-[400px]">
             <Loader2 className="w-10 h-10 animate-spin text-blue-500 mb-4" />
             <span className="text-sm font-bold text-gray-500">Loading calendar data...</span>
           </div>
         ) : view === "calendar" ? (
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="flex items-center justify-between p-5 border-b border-gray-100 bg-gray-50/50">
               <button onClick={prevMonth} className="p-2 text-gray-500 hover:text-blue-600 rounded-xl hover:bg-white border border-transparent hover:border-gray-200 transition-all shadow-sm">
                 <ChevronLeft className="w-5 h-5" />
@@ -313,15 +324,17 @@ export default function Holidays() {
                 const dayHolidays = calendarData.holidayMap[day] || [];
                 const isToday = day === new Date().getDate() && currentMonth === new Date().getMonth() && currentYear === new Date().getFullYear();
                 return (
-                  <div key={day} className={`bg-white min-h-[120px] p-2 hover:bg-gray-50 transition-colors ${isToday ? "ring-2 ring-inset ring-blue-400 bg-blue-50/10" : ""}`}>
+                  <div key={day} className={`min-h-[120px] p-2 transition-colors ${dayHolidays.length ? holidayStyle(dayHolidays[0].type).day : "bg-white hover:bg-gray-50"} ${isToday ? "ring-2 ring-inset ring-blue-400" : ""}`}>
                     <div className="flex justify-between items-start mb-2">
                       <span className={`text-sm font-bold w-7 h-7 flex items-center justify-center rounded-full ${isToday ? "bg-blue-500 text-white" : "text-gray-700"}`}>{day}</span>
                     </div>
                     <div className="space-y-1.5">
                       {dayHolidays.slice(0, 3).map((h, idx) => (
-                        <div key={idx} onClick={() => openEdit(h)} className={`cursor-pointer px-2 py-1 text-xs font-bold rounded-md border ${TYPE_COLORS[h.type] || "bg-gray-100 text-gray-800 border-gray-200"} truncate hover:opacity-80 transition-opacity`} title={h.name}>
+                        <button type="button" key={idx} onClick={() => openEdit(h)} data-testid="holiday-chip" data-type={holidayType(h.type)}
+                          className={`block w-full cursor-pointer truncate rounded-md border-l-[3px] px-2 py-1 text-left text-xs font-semibold shadow-sm transition-all hover:-translate-y-px hover:shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${holidayStyle(h.type).chip}`}
+                          title={`${h.name} · ${holidayType(h.type)} holiday — click to edit`}>
                           {h.name}
-                        </div>
+                        </button>
                       ))}
                       {dayHolidays.length > 3 && (
                         <div className="text-xs font-bold text-gray-400 px-1">+{dayHolidays.length - 3} more</div>
@@ -340,14 +353,14 @@ export default function Holidays() {
             <div className="p-4 flex items-center gap-6 bg-white justify-center">
               {TYPE_OPTIONS.map((type) => (
                   <div key={type} className="flex items-center gap-2">
-                  <div className={`w-3 h-3 rounded-full ${type === 'Public' ? 'bg-red-400' : type === 'Company' ? 'bg-blue-400' : 'bg-blue-400'}`} />
+                  <div className={`w-3 h-3 rounded-full ${HOLIDAY_STYLE[type].dot}`} />
                   <span className="text-xs font-bold text-gray-600 uppercase tracking-wider">{type}</span>
                 </div>
               ))}
             </div>
           </div>
         ) : (
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-gray-200">
                 <thead className="bg-gray-50">
@@ -366,19 +379,22 @@ export default function Holidays() {
                       <td className="px-5 py-3.5 text-sm font-bold text-gray-900">{h.name}</td>
                       <td className="px-5 py-3.5 text-sm font-semibold text-gray-700">{formatDate(h.date)}</td>
                       <td className="px-5 py-3.5">
-                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border ${TYPE_COLORS[h.type] || "bg-gray-100 text-gray-800 border-gray-200"}`}>
-                          {h.type || "Public"}
+                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border ${holidayStyle(h.type).pill}`}>
+                          {holidayType(h.type)}
                         </span>
                       </td>
                       <td className="px-5 py-3.5 text-sm font-medium text-gray-600">{h.is_recurring ? "Yes" : "No"}</td>
                       <td className="px-5 py-3.5 text-sm font-medium text-gray-500 max-w-[200px] truncate">{h.description || "-"}</td>
                       <td className="px-5 py-3.5 text-right">
-                        <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <button onClick={() => openEdit(h)} className="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Edit">
-                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
+                        {/* BUG-53: always shown, fixed size and place (they used to appear only on hover, which read as moving) */}
+                        <div className="inline-flex items-center justify-end gap-1" data-testid="holiday-actions">
+                          <button type="button" onClick={() => openEdit(h)} aria-label={`Edit ${h.name}`} title={`Edit ${h.name}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300">
+                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
                           </button>
-                          <button onClick={() => handleDelete(h.id)} className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete">
-                            <Trash2 className="w-4 h-4" />
+                          <button type="button" onClick={() => handleDelete(h.id)} aria-label={`Delete ${h.name}`} title={`Delete ${h.name}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300">
+                            <Trash2 className="w-4 h-4" aria-hidden="true" />
                           </button>
                         </div>
                       </td>

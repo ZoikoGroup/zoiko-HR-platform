@@ -51,9 +51,11 @@ export default function TodayPanel() {
         <div className="space-y-5">
           <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
             {TILES.map(([k, label, tone]) => (
-              <div key={k} className="rounded-xl bg-slate-50 p-3">
-                <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{label}</dt>
-                <dd className={`mt-1 text-2xl font-black ${tone}`}>{t[k] ?? 0}</dd>
+              /* BUG-47: every label gets the same two-line space, so all headings start on one line and all numbers sit on
+                 one line too, whether a label wraps ("Not checked in") or not */
+              <div key={k} className="flex min-w-0 flex-col rounded-xl bg-slate-50 p-3" data-testid={`today-tile-${k}`}>
+                <dt className="min-h-[2rem] text-[11px] font-bold uppercase leading-4 tracking-wider text-slate-500" title={label}>{label}</dt>
+                <dd className={`mt-auto pt-1 text-2xl font-black leading-8 ${tone}`}>{t[k] ?? 0}</dd>
               </div>
             ))}
           </dl>

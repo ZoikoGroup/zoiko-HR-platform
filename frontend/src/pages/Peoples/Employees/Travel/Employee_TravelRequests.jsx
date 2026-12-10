@@ -23,12 +23,13 @@ const boxClass = (bad) =>
     bad ? "border-red-400 focus:ring-red-300" : "border-gray-200 dark:border-[#334155] focus:ring-blue-500"
   }`;
 
-function Field({ id, label, error, children }) {
+function Field({ id, label, hint, error, children }) {
   return (
     <div>
       <label htmlFor={id} className="text-sm font-semibold text-gray-700 dark:text-[#cbd5e1] block mb-1.5">{label}</label>
       {children}
-      {error ? <p role="alert" className="text-xs text-red-500 mt-1">{error}</p> : null}
+      {error ? <p role="alert" className="text-xs text-red-500 mt-1">{error}</p>
+        : hint ? <p id={`${id}-hint`} className="text-xs text-gray-500 dark:text-[#94a3b8] mt-1">{hint}</p> : null}
     </div>
   );
 }
@@ -179,11 +180,11 @@ export default function TravelRequests() {
                 <Field id="tr-purpose" label="Purpose" error={fieldErrors.purpose}>
                   <input id="tr-purpose" type="text" placeholder="e.g. Client Meeting" maxLength={500} value={form.purpose} onChange={setField("purpose")} aria-invalid={!!fieldErrors.purpose} className={boxClass(fieldErrors.purpose)} />
                 </Field>
-                <Field id="tr-from" label="Travel Date From" error={fieldErrors.from}>
-                  <input id="tr-from" type="date" min={today} value={form.from} onChange={setField("from")} aria-invalid={!!fieldErrors.from} className={boxClass(fieldErrors.from)} />
+                <Field id="tr-from" label="Departure Date" hint="Select departure date: the day you leave." error={fieldErrors.from}>
+                  <input id="tr-from" type="date" title="Select departure date" aria-describedby="tr-from-hint" min={today} value={form.from} onChange={setField("from")} aria-invalid={!!fieldErrors.from} className={boxClass(fieldErrors.from)} />
                 </Field>
-                <Field id="tr-to" label="Travel Date To" error={fieldErrors.to}>
-                  <input id="tr-to" type="date" min={form.from && form.from > today ? form.from : today} value={form.to} onChange={setField("to")} aria-invalid={!!fieldErrors.to} className={boxClass(fieldErrors.to)} />
+                <Field id="tr-to" label="Return Date" hint="Select return date: the day you come back." error={fieldErrors.to}>
+                  <input id="tr-to" type="date" title="Select return date" aria-describedby="tr-to-hint" min={form.from && form.from > today ? form.from : today} value={form.to} onChange={setField("to")} aria-invalid={!!fieldErrors.to} className={boxClass(fieldErrors.to)} />
                 </Field>
               </div>
               <div className="mt-4 flex gap-3 justify-end">
@@ -219,7 +220,7 @@ export default function TravelRequests() {
                       <span className="text-base font-bold text-gray-900 dark:text-[#f1f5f9]">{r.destination}</span>
                     </div>
                     <p className="text-sm text-gray-500 dark:text-[#94a3b8] mb-0.5">{r.purpose}</p>
-                    <p className="text-xs text-gray-400 dark:text-[#64748b]">{r.from ? formatDate(r.from) : ""}{r.from && r.to ? " → " : ""}{r.to ? formatDate(r.to) : ""}</p>
+                    <p className="text-xs text-gray-400 dark:text-[#64748b]">{r.from ? `Departs ${formatDate(r.from)}` : ""}{r.from && r.to ? " · " : ""}{r.to ? `Returns ${formatDate(r.to)}` : ""}</p>
                   </div>
                   <EmployeeStatusBadge status={r.status || "-"} />
                 </div>

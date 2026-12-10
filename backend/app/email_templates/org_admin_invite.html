@@ -1,15 +1,17 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Invitation to Zoiko HR" %}
-{% set preheader = inviter_name ~ " has invited you to " ~ workspace_name ~ " on Zoiko HR." %}
+{% set title = inviter_name ~ " invited you to " ~ workspace_name %}
+{% set preheader = "Set up your Zoiko HR account for " ~ workspace_name ~ ". The invitation expires on " ~ expires_at_local ~ " (" ~ timezone ~ ")." %}
 {% set badge = "Invitation" %}
 {% set badge_tone = "info" %}
 {% set footer_reason %}You are receiving this email because {{ inviter_name }} invited this address to {{ workspace_name }} on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">You're invited, {{ first_name }}</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}"><strong class="dm-text-strong" style="{{ S.strong }}">{{ inviter_name }}</strong> has invited you to join <strong class="dm-text-strong" style="{{ S.strong }}">{{ workspace_name }}</strong> on Zoiko HR. Use the button below to set up your account and choose a password. This invitation expires on <strong class="dm-text-strong" style="{{ S.strong }}">{{ expires_at_local }} ({{ timezone }})</strong>.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">You're invited to join {{ workspace_name }}</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">{{ inviter_name }} has invited you to join <strong class="dm-text-strong" style="{{ S.strong }}">{{ workspace_name }}</strong> on Zoiko HR. Setting up your account only takes a minute — you'll choose a password and can sign in straight away.</p>
 {{ ui.button(action_url, "Set up your account") }}
 {{ ui.link_fallback(action_url) }}
-<p class="dm-text-muted" style="{{ S.muted }}">If you were not expecting this invitation, you can safely ignore this email.</p>
-{{ ui.signoff() }}
+<p class="t-body dm-text-body" style="{{ S.p }}">This invitation expires on <strong class="dm-text-strong" style="{{ S.strong }}">{{ expires_at_local }} ({{ timezone }})</strong>. If it runs out, ask {{ inviter_name }} to send a new one.</p>
+<p class="dm-text-muted" style="{{ S.muted }}">Not expecting this invitation? You can safely ignore this email — no account is created unless you accept.</p>
+{{ ui.signoff("The Zoiko HR Team") }}
 {% endblock %}

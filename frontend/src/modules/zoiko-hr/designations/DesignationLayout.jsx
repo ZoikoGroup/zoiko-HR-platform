@@ -179,13 +179,15 @@ export default function DesignationLayout({
                   type="button"
                   onClick={onRefresh}
                   disabled={isRefreshing}
-                  title="Refresh designation data"
+                  title="Reload the designation figures from the server"
+                  aria-busy={Boolean(isRefreshing)}
+                  data-testid="desig-sync"
                   className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-white/20 transition-all ring-1 ring-white/10 disabled:opacity-60"
                 >
                   <RefreshCw
                     className={`h-3 w-3 ${isRefreshing ? "animate-spin text-blue-300" : ""}`}
                   />
-                  <span>Sync</span>
+                  <span aria-live="polite">{isRefreshing ? "Syncing…" : "Sync"}</span>   {/* BUG-42: the page's only refresh */}
                 </button>
               )}
             </div>

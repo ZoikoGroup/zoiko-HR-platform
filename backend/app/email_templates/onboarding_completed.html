@@ -1,19 +1,19 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Onboarding completed" %}
-{% set preheader = candidate_name ~ " has completed onboarding and now has an employee account." %}
-{% set badge = "Completed" %}
+{% set title = candidate_name ~ " has finished onboarding" %}
+{% set preheader = candidate_name ~ " is now an employee, and their sign-in details are on the way to them." %}
+{% set badge = "Onboarding completed" %}
 {% set badge_tone = "success" %}
 {% set footer_reason %}You are receiving this because you are an admin or the manager at {{ organization_name }} on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Onboarding completed</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ recipient_name }}</strong>, <strong class="dm-text-strong" style="{{ S.strong }}">{{ candidate_name }}</strong> has completed onboarding and is now an employee. Their sign-in details were emailed to them.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">{{ candidate_name }} has finished onboarding</h1>
+{{ ui.greeting(recipient_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}"><strong class="dm-text-strong" style="{{ S.strong }}">{{ candidate_name }}</strong> has completed onboarding{% if position %} for the {{ position }} role{% endif %} and is now an employee. We've emailed them their sign-in details.</p>
 {% call ui.details() %}
-{{ ui.detail_row("Employee", candidate_name, first=True) }}
-{{ ui.detail_row("Employee code", employee_code, mono=True) }}
-{{ ui.detail_row("Position", position) }}
+{{ ui.detail_row("Employee code", employee_code, first=True, mono=True) }}
 {{ ui.detail_row("Start date", joining_date_display or "Not set") }}
 {% endcall %}
+<p class="t-body dm-text-body" style="{{ S.p }}">You'll find their profile in the employee directory from now on.</p>
 {{ ui.button(employees_url, "View employee") }}
 {{ ui.signoff() }}
 {% endblock %}

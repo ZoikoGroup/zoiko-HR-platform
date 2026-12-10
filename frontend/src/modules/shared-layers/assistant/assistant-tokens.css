@@ -177,3 +177,18 @@ html[data-assistant-dock="launcher"] .portal-main {
 html[data-assistant-dock="launcher"] .portal-main :is(.sticky.bottom-0, .fixed.bottom-0.inset-x-0, .fixed.bottom-0.left-0.right-0) {
   padding-right: 6rem;
 }
+
+/* Recruitment QA BUG-3: content (a table's "⋯" / action icons, cards) sat under the round launcher at the right edge.
+   While the launcher is shown the content keeps a clear column for it on the right (tablet and up), so nothing can run
+   under it; on a phone, where that column would cost too much width, a table's last column keeps the launcher's width
+   clear instead. */
+@media (min-width: 640px) {
+  html[data-assistant-dock="launcher"] .portal-main {
+    padding-right: 6rem;
+  }
+}
+@media (max-width: 639.98px) {
+  html[data-assistant-dock="launcher"] .portal-main table tr > :is(td, th):last-child {
+    padding-right: 4.5rem;
+  }
+}

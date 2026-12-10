@@ -10,6 +10,8 @@ import { getEmployees } from "../../../service/employee";
 import { formatDate as formatDateUtil } from "../../../utils/dateTime";
 import { STATUS_LABELS, cardActions, nowIn, pastScheduleErrors, statusOptions, validateInterviewForm } from "../../../utils/interviewFlow";
 import { searchQuery } from "./recruitmentRules";
+import SearchableSelect from "../../../components/SearchableSelect";
+import { matchTimeZone, timeZoneOptions, timeZoneShort } from "../../../utils/timeZones";
 import { Avatar, AvatarStack, Card, DetailPanel, DetailSection, EmptyState, FilterSelect, KpiCard, KpiGrid, Pagination, PersonCell,
   PrimaryButton, QuickAction, RecruitmentLayout, SearchInput, SecondaryButton,SegmentTabs, StatusPill, Table, td, useInsights } from "./ui";
 
@@ -22,9 +24,7 @@ function formatDate(dateStr) {
 const PAGE_SIZE = 8;
 
 const BROWSER_TZ = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; } })();
-const TIME_ZONES = (() => {
-  try { return Intl.supportedValuesOf("timeZone"); } catch { return [BROWSER_TZ, "UTC"].filter(Boolean); }
-})();
+
 // the values the schedule form can store (the backend's interview types); filters list only the types actually in use
 const TYPE_OPTIONS = [
   ["phone", "Phone screen"], ["video", "Video call"], ["in_person", "In person"], ["technical", "Technical"], ["panel", "Panel"], ["hr", "HR round"],
@@ -103,6 +103,30 @@ function TypeCell({ type }) {
       <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-violet-50 text-violet-600"><Icon className="h-3.5 w-3.5" /></span>
       {typeLabel(type)}
     </span>
+  );
+}
+
+/** BUG-11: one clean status per row. A recorded result replaces "Completed" + a small second line ("Cleared" /
+ *  "Rejected", the interview being completed is implied); a missing result or feedback is a readable note under the
+ *  pill, spaced and on one line. */
+export function StatusCell({ iv, onRecord, pendingFeedback }) {
+  if (iv.result) {
+    const cleared = iv.result === "cleared";
+    return (
+      <span title={`Completed: ${cleared ? "interview cleared" : "not selected"}`}>
+        <StatusPill tone={cleared ? "green" : "red"} icon={cleared ? CheckCircle2 : CircleX}>{cleared ? "Cleared" : "Rejected"}</StatusPill>
+      </span>
+    );
+  }
+  const s = iv.status || "scheduled";
+  const resultMissing = s === "completed";
+  return (
+    <div className="flex flex-col items-start gap-1.5">
+      <IvStatus status={s} />
+      {resultMissing ? (
+        <button type="button" onClick={onRecord} className="whitespace-nowrap text-xs font-semibold text-amber-700 hover:underline">Record result</button>
+      ) : pendingFeedback ? <span className="whitespace-nowrap text-xs font-medium text-amber-700">Feedback pending</span> : null}
+    </div>
   );
 }
 
@@ -568,10 +592,8 @@ function ScheduleInterviewPanel({ editItem, form, setForm, setField, errors, set
     const at = instantOf(form.interview_date, form.start_time, form.timezone);
     return at == null ? "" : new Date(at).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
   })();
-  const zones = useMemo(() => {
-    const all = TIME_ZONES.includes(form.timezone) || !form.timezone ? TIME_ZONES : [form.timezone, ...TIME_ZONES];
-    return all.filter((z) => z !== BROWSER_TZ);
-  }, [form.timezone]);
+  // BUG-9: readable zones ("(UTC+05:30) India Standard Time – Kolkata"), searchable, the person's own first
+  const zones = useMemo(() => timeZoneOptions({ extra: [form.timezone], at: new Date() }), [form.timezone]);
 
   // ── schedule check (the interviews already loaded on this page) ──
   const check = useMemo(() => {
@@ -712,7 +734,7 @@ function ScheduleInterviewPanel({ editItem, form, setForm, setField, errors, set
                 </div>
                 {(pastNow.interview_date || pastNow.start_time) && !err("interview_date") && !err("start_time") && (
                   <p className="mt-2 flex items-center gap-1.5 text-xs text-amber-700"><AlertTriangle className="h-3.5 w-3.5" />
-                    {pastNow.interview_date ? "This date has passed" : "This time has already passed today"}{form.timezone ? ` in ${form.timezone}` : ""}; an interview cannot be scheduled in the past.</p>
+                    {pastNow.interview_date ? "This date has passed" : "This time has already passed today"}{form.timezone ? ` in ${timeZoneShort(form.timezone)}` : ""}; an interview cannot be scheduled in the past.</p>
                 )}
                 <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Duration">
                   <span className="mr-1 flex items-center gap-1 text-xs font-medium text-gray-600"><Clock className="h-3.5 w-3.5" aria-hidden="true" />Duration</span>
@@ -732,14 +754,13 @@ function ScheduleInterviewPanel({ editItem, form, setForm, setField, errors, set
                 <div className="mt-3">
                   <label htmlFor="iv-tz" className={labelCls}>Time zone</label>
                   <div className="relative">
-                    <Globe className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-gray-400" aria-hidden="true" />
-                    <select id="iv-tz" value={form.timezone} onChange={(e) => setField("timezone", e.target.value)} className={`${fieldLook(err("timezone"))} pl-9`} aria-describedby={localTime ? "iv-tz-local" : undefined}>
-                      <option value="">Not specified</option>
-                      {BROWSER_TZ && <optgroup label="Your time zone"><option value={BROWSER_TZ}>{BROWSER_TZ}</option></optgroup>}
-                      <optgroup label="All time zones">{zones.map((z) => <option key={z} value={z}>{z}</option>)}</optgroup>
-                    </select>
+                    <Globe className="pointer-events-none absolute left-3 top-3 z-10 h-4 w-4 text-gray-400" aria-hidden="true" />
+                    <SearchableSelect id="iv-tz" value={form.timezone} onChange={(v) => setField("timezone", v)} options={zones} match={matchTimeZone}
+                      allowEmpty emptyLabel="Not specified" placeholder="Choose a time zone" listLabel="Time zones" listWidth={380}
+                      searchLabel="Search time zones" searchPlaceholder="City, country, zone or offset (e.g. +5:30)"
+                      invalid={!!err("timezone")} describedBy={localTime ? "iv-tz-local" : undefined} className={`${fieldLook(err("timezone"))} pl-9`} />
                   </div>
-                  {localTime && <p id="iv-tz-local" className="mt-1 text-xs text-gray-500">That is {localTime} in your time zone ({BROWSER_TZ}).</p>}
+                  {localTime && <p id="iv-tz-local" className="mt-1 text-xs text-gray-500">That is {localTime} in your time zone ({timeZoneShort(BROWSER_TZ)}).</p>}
                 </div>
               </FormSection>
 
@@ -848,7 +869,7 @@ function ScheduleInterviewPanel({ editItem, form, setForm, setField, errors, set
                       <ul className="mt-2 space-y-1.5">
                         {check.conflicts.map(({ iv, who }) => (
                           <li key={iv.id} className="text-sm text-amber-900">
-                            <span className="font-medium">{who.join(" and ")}</span> already {who.length > 1 ? "have" : "has"} {typeLabel(iv.interview_type).toLowerCase()} with {iv.candidate_name || "a candidate"}, {timeRange(iv)}{iv.timezone ? ` (${iv.timezone})` : ""}
+                            <span className="font-medium">{who.join(" and ")}</span> already {who.length > 1 ? "have" : "has"} {typeLabel(iv.interview_type).toLowerCase()} with {iv.candidate_name || "a candidate"}, {timeRange(iv)}{iv.timezone ? ` (${timeZoneShort(iv.timezone)})` : ""}
                           </li>
                         ))}
                       </ul>
@@ -1339,7 +1360,7 @@ export default function Interviews() {
       <DetailSection title="Schedule">
         <dl className="space-y-2 text-sm">
           <div className="flex justify-between gap-3"><dt className="text-gray-500">Date</dt><dd className="text-right text-gray-900">{formatDate(dayOf(selected))}</dd></div>
-          <div className="flex justify-between gap-3"><dt className="text-gray-500">Time</dt><dd className="text-right text-gray-900">{timeRange(selected) || "—"}{selected.timezone ? ` (${selected.timezone})` : ""}</dd></div>
+          <div className="flex justify-between gap-3"><dt className="text-gray-500">Time</dt><dd className="text-right text-gray-900">{timeRange(selected) || "—"}{selected.timezone ? ` (${timeZoneShort(selected.timezone)})` : ""}</dd></div>
           <div className="flex justify-between gap-3"><dt className="text-gray-500">Type</dt><dd className="text-right text-gray-900">{typeLabel(selected.interview_type)}</dd></div>
           <div className="flex justify-between gap-3"><dt className="text-gray-500">Meeting link</dt><dd className="min-w-0 truncate text-right">{selected.meeting_link ? <a href={selected.meeting_link} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">Open link</a> : "—"}</dd></div>
           <div className="flex justify-between gap-3"><dt className="text-gray-500">Location</dt><dd className="flex items-center gap-1 text-right text-gray-900">{selected.location ? <><MapPin className="h-3.5 w-3.5 text-gray-400" />{selected.location}</> : "—"}</dd></div>
@@ -1427,7 +1448,7 @@ export default function Interviews() {
         <FilterSelect label="Interview type" allLabel="All interview types" value={typeFilter} onChange={(v) => { setTypeFilter(v); setPage(1); }} options={typeChoices} />
         <FilterSelect label="Status" allLabel="All statuses" value={statusFilter} onChange={(v) => { setStatusFilter(v); setPage(1); }} options={statusChoices} />
       </div>
-      <Table columns={[{ label: "Candidate" }, { label: "Role" }, { label: "Interview Type" }, { label: "Panel" }, { label: "Date & Time" }, { label: "Status" }, { label: "Actions", className: "text-right" }]}
+      <Table columns={[{ label: "Candidate" }, { label: "Role" }, { label: "Interview Type" }, { label: "Panel" }, { label: "Date & Time" }, { label: "Status", className: "min-w-[8rem]" }, { label: "Actions", className: "text-right" }]}
         empty={paged.length === 0 ? <EmptyState icon={CalendarDays} title={interviews.length ? "No interviews match" : "No interviews yet"}>
           {interviews.length ? (showAll ? "Try another search or filter." : "Nothing upcoming; use View All for past interviews.") : "Scheduled interviews appear here."}</EmptyState> : null}>
         {paged.map((e) => (
@@ -1441,15 +1462,10 @@ export default function Interviews() {
             <td className={td}>{panelOf(e).length ? <AvatarStack names={panelOf(e)} max={3} /> : <span className="text-gray-400">—</span>}</td>
             <td className={`${td} min-w-[9rem]`}>
               <p className="font-medium text-gray-800">{dayLabel(dayOf(e), today)}</p>
-              <p className="text-xs text-gray-500">{timeRange(e) || "—"}{e.timezone ? <span className="text-gray-400"> ({e.timezone})</span> : null}</p>
+              <p className="text-xs text-gray-500">{timeRange(e) || "—"}{e.timezone ? <span className="text-gray-400"> ({timeZoneShort(e.timezone)})</span> : null}</p>
             </td>
             <td className={td}>
-              <div className="flex flex-col items-start gap-1">
-                <IvStatus status={e.status} />
-                {e.result ? <span className={`text-[11px] font-semibold ${e.result === "cleared" ? "text-emerald-600" : "text-rose-600"}`}>{e.result === "cleared" ? "Interview cleared" : "Rejected"}</span>
-                  : needsResult(e) ? <button type="button" onClick={() => openFeedback(e)} className="text-[11px] font-semibold text-amber-600 hover:underline">Result pending · record</button>
-                  : needsFeedback(e) && <span className="text-[11px] font-medium text-amber-600">Feedback pending</span>}
-              </div>
+              <StatusCell iv={e} onRecord={() => openFeedback(e)} pendingFeedback={needsFeedback(e)} />
             </td>
             <td className={`${td} text-right`}><RowActions iv={e} /></td>
           </tr>

@@ -323,6 +323,60 @@ def daily_job() -> None:
 
 
 # ── HR's view and the one-click send ─────────────────────────────────────────────────────────────────────────────────
+def prepare_for_review(db, hire, categories: list, *, source: str = "assistant") -> dict:
+    """Put the named documents in the hire's prepared queue, for HR to review and send. The Copilot's way in (AI-005, AI-006).
+
+    The same readiness check automation's review mode makes (onboarding_package.readiness: a value with no source, clause
+    wording nobody approved, nobody to countersign): a ready document is queued, one that is not is held with exactly what is
+    missing. Whatever the organisation's automation mode, this never sends, issues or signs anything: a person sends from the
+    new hire's documents panel (send_queued). Documents already sent are left alone. Returns {queued, held, skipped}."""
+    from app.modules.hr import onboarding_flow
+    from app.modules.hr import onboarding_package as P
+    from app.modules.hr import onboarding_package_org as ORG
+    result = {"trigger": source, "mode": "review", "issued": [], "queued": [], "held": [], "skipped": []}
+    if hire is None or hire.is_deleted or hire.status not in onboarding_flow.ACTIVE_STATUSES:
+        return result
+    with P.values_cache(db):
+        in_package = {d["category"]: d for d in ORG.documents_for_hire(db, hire)}
+        issued = P._rows(db, hire)
+        p_cfg = P._config_for(db, hire.organization_id)
+        held = {}
+        for cat in dict.fromkeys(categories):
+            d = in_package.get(cat)
+            if d is None or P._row_state(db, issued.get(cat)) not in ("not_sent", "declined"):
+                result["skipped"].append(cat)
+                continue
+            ctx = P.render_context(db, hire, cat, cfg=p_cfg, final=True, fresh=True)
+            gaps = P.with_countersign_gap(db, hire, d, P.readiness(ctx, cat))
+            if gaps["ready"]:
+                result["queued"].append(cat)
+            else:
+                held[cat] = {"category": cat, "title": d["title"], **gaps}
+        pkg = _pkg(hire)
+        now = datetime.utcnow().isoformat()
+        queue = dict(pkg.get("queued") or {})
+        for cat in result["queued"]:
+            queue.setdefault(cat, {"trigger": source, "at": now})
+        auto_held = dict(pkg.get("auto_held") or {})
+        for cat in categories:
+            auto_held.pop(cat, None)
+        for cat, h in held.items():
+            auto_held[cat] = {"trigger": source, "at": now, "missing_fields": list(h.get("missing_fields") or []),
+                              "missing_clauses": list(h.get("missing_clauses") or [])}
+        result["held"] = sorted(held)
+        pkg["queued"], pkg["auto_held"] = queue, auto_held
+        history = list(pkg.get("automation") or [])
+        history.append({"trigger": source, "mode": "review", "at": now, "issued": [], "queued": result["queued"], "held": result["held"]})
+        pkg["automation"] = history[-HISTORY:]
+        _save_pkg(hire, pkg)
+        db.commit()
+        from app.core.cache_middleware import invalidate_org_reads
+        invalidate_org_reads(hire.organization_id, "/hr/onboarding")
+        titles = {c: (in_package.get(c) or {}).get("title", c) for c in categories}
+        _log(db, hire, result, titles)
+    return result
+
+
 def hire_view(db, hire, documents: list) -> dict:
     """What the documents panel shows: documents prepared and waiting for HR, and documents held with what is missing."""
     pkg = _pkg(hire)

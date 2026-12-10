@@ -25,10 +25,28 @@ export const ADD_REQUIRED = {
 };
 export const EDIT_REQUIRED = { first_name: "First name is required.", last_name: "Last name is required." };
 
+const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
+/** Employee QA BUG-81: a new user's joining date is today or later, and confirmation comes on or after joining. Edits keep a joining
+ *  date already on record (it cannot be changed there). */
+export function userDateProblem(name, form, { isNew = false, today = localToday() } = {}) {
+  const v = String(form[name] ?? "").trim();
+  if (!v) return "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return "Enter a valid date.";
+  if (name === "date_of_joining" && isNew && v < today) return "Date of joining cannot be in the past.";
+  if (name === "confirmation_date") {
+    const joining = String(form.date_of_joining ?? "").trim();
+    if (joining && v < joining) return "Confirmation date cannot be earlier than the date of joining.";
+    if (isNew && v < today) return "Confirmation date cannot be in the past.";
+  }
+  return "";
+}
+
 /** The message for one field ("" when fine). Country-driven fields use the form's country. */
-export function userFieldProblem(name, form, required = {}) {
+export function userFieldProblem(name, form, required = {}, { isNew = required === ADD_REQUIRED } = {}) {
   const value = form[name];
   if (String(value ?? "").trim() === "") return required[name] || "";
+  if (name === "date_of_joining" || name === "confirmation_date") return userDateProblem(name, form, { isNew });
   const rule = USER_FIELD_RULES[name];
   return rule ? fieldProblem(rule, value, { country: form.country }) : "";
 }
@@ -36,7 +54,7 @@ export function userFieldProblem(name, form, required = {}) {
 /** { field: message } for the whole form; `only` (a Set) limits the check to those fields. */
 export function validateUserForm(form, { required = ADD_REQUIRED, only } = {}) {
   const errors = {};
-  const names = new Set([...Object.keys(USER_FIELD_RULES), ...Object.keys(required)]);
+  const names = new Set([...Object.keys(USER_FIELD_RULES), ...Object.keys(required), "date_of_joining", "confirmation_date"]);
   for (const name of names) {
     if (only && !only.has(name)) continue;
     const message = userFieldProblem(name, form, required);

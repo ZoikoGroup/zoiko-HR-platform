@@ -29,14 +29,14 @@ export function validateTravelForm(form, today = todayString()) {
 
   const from = String(form.from || "").trim();
   const to = String(form.to || "").trim();
-  if (!from) e.from = "Choose the travel start date.";
-  else if (!isDate(from)) e.from = "Enter a valid start date.";
+  if (!from) e.from = "Choose your departure date (the day you leave).";
+  else if (!isDate(from)) e.from = "Enter a valid departure date.";
   else if (from < today) e.from = PAST_TRAVEL_MESSAGE;
 
-  if (!to) e.to = "Choose the travel end date.";
-  else if (!isDate(to)) e.to = "Enter a valid end date.";
+  if (!to) e.to = "Choose your return date (the day you come back).";
+  else if (!isDate(to)) e.to = "Enter a valid return date.";
   else if (to < today) e.to = PAST_TRAVEL_MESSAGE;
-  else if (!e.from && from && to < from) e.to = "The end date cannot be before the start date.";
+  else if (!e.from && from && to < from) e.to = "The return date cannot be before the departure date.";
   return e;
 }
 
@@ -60,7 +60,7 @@ export function serverTravelErrors(err) {
   const message = err?.message || "";
   if (!Object.keys(fieldErrors).length) {
     if (/past/i.test(message)) fieldErrors.from = message;
-    else if (/end date/i.test(message)) fieldErrors.to = message;
+    else if (/return date|end date/i.test(message)) fieldErrors.to = message;
   }
   return { fieldErrors, message: Object.keys(fieldErrors).length ? "" : message || "The travel request could not be submitted." };
 }

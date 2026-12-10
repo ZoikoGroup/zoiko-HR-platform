@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
 import {
+  Plus,
   RefreshCw,
   X,
   Search,
@@ -86,6 +87,25 @@ function salaryRange(item) {
   return `${one(item.min_salary)} – ${one(item.max_salary)}`;
 }
 
+/** Everyone linked to the designation, active or not. Deleting is refused while any remain. */
+function holderCount(item) {
+  if (item?.holders_count != null) return Number(item.holders_count) || 0;
+  // Older cached payloads only had the active count; it still blocks the obvious case.
+  return Number(item?.employees_count) || 0;
+}
+
+/** Why Delete is unavailable, in the same terms the server uses: reassign first or mark it inactive. */
+function deleteBlockedReason(item) {
+  const total = holderCount(item);
+  if (!total) return "";
+  const active = Number(item?.employees_count) || 0;
+  const others = Math.max(0, total - active);
+  const breakdown = active && others ? `${active} active and ${others} former or inactive`
+    : active ? `${active} active`
+      : `${others} former or inactive`;
+  return `${total} employee${total === 1 ? "" : "s"} hold this designation (${breakdown}). Reassign them first, or mark it inactive.`;
+}
+
 export default function DesignationList() {
   const narrow = useNarrowScreen();
   const [records, setRecords] = useState([]);
@@ -97,13 +117,29 @@ export default function DesignationList() {
   const [formData, setFormData] = useState(initialForm);
   const [detailItem, setDetailItem] = useState(null);
   const [editingId, setEditingId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);   // row whose delete request is in flight
+  // BUG-25: deleting a designation people hold asks where they go (or offers Mark inactive) instead of a greyed-out button
+  const [moveFor, setMoveFor] = useState(null);          // the designation being deleted
+  const [moveTo, setMoveTo] = useState("");
+  const [moveError, setMoveError] = useState("");
   const [newPeople, setNewPeople] = useState([]);      // people to give a new designation to, right after it is created
   const [refreshing, setRefreshing] = useState(false);
   const [notice, setNotice] = useState(null); // { type: "success" | "error", text }
+  // BUG-43: the message is a pop-up that closes itself (success 4 s, error 8 s); × still closes it at once
+  useEffect(() => {
+    if (!notice) return undefined;
+    const t = setTimeout(() => setNotice(null), notice.type === "error" ? 8000 : 4000);
+    return () => clearTimeout(t);
+  }, [notice]);
   const [modalError, setModalError] = useState("");
   const [sourceFilter, setSourceFilter] = useState("all");
   const [departmentFilter, setDepartmentFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
+  // BUG-41: the dashboard cards open this list filtered (?status=active|inactive, ?filled=1 = held by someone)
+  const [statusFilter, setStatusFilter] = useState(() => {
+    const v = new URLSearchParams(window.location.search).get("status");
+    return ["active", "inactive"].includes(v) ? v : "all";
+  });
+  const [filledOnly, setFilledOnly] = useState(() => new URLSearchParams(window.location.search).get("filled") === "1");
   const [search, setSearch] = useState("");
   const [lastUpdated, setLastUpdated] = useState(new Date());
 
@@ -128,11 +164,12 @@ export default function DesignationList() {
       if (sourceFilter === "none" ? r.source : sourceFilter !== "all" && r.source !== sourceFilter) return false;
       if (departmentFilter !== "all" && (r.department_name || "") !== departmentFilter) return false;
       if (statusFilter !== "all" && (r.status || "active") !== statusFilter) return false;
+      if (filledOnly && !(Number(r.employees_count) > 0)) return false;
       if (!q) return true;
       return [r.title, r.department_name, r.level].some((v) => String(v || "").toLowerCase().includes(q));
     });
     return sortDesignations(rows, settings.default_sort_field, settings.default_sort_direction);
-  }, [records, search, sourceFilter, departmentFilter, statusFilter, settings.default_sort_field, settings.default_sort_direction]);
+  }, [records, search, sourceFilter, departmentFilter, statusFilter, filledOnly, settings.default_sort_field, settings.default_sort_direction]);
 
   const pageSize = settings.items_per_page || 15;
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -152,10 +189,36 @@ export default function DesignationList() {
     setDetailItem(item);
     setShowDetail(true);
     setHolders(null);
+    // a different role must not inherit the previous panel's authorization form
+    setPositionAuthorization(null);
+    setPositionError("");
+    setPositionComment("");
     getDesignationHolders(item.id)
       .then((rows) => setHolders(Array.isArray(rows) ? rows : rows?.data || []))
       .catch(() => setHolders([]));
   };
+
+  const closeDetail = useCallback(() => {
+    setShowDetail(false);
+    setDetailItem(null);
+    setHolders(null);
+    setPositionAuthorization(null);
+    setPositionError("");
+    setPositionComment("");
+  }, []);
+
+  // The slide-over owns Escape while open, and the page behind it cannot scroll.
+  useEffect(() => {
+    if (!showDetail) return undefined;
+    const onKeyDown = (event) => { if (event.key === "Escape") closeDetail(); };
+    document.addEventListener("keydown", onKeyDown);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [showDetail, closeDetail]);
 
   const fetchRecords = useCallback((opts = {}) => {
     setLoading(true);
@@ -194,6 +257,24 @@ export default function DesignationList() {
     if (ok) setNotice({ type: "success", text: "Designation list refreshed." });
     setRefreshing(false);
   };
+
+  // BUG-51: add a designation (from this page, or from a level in the Level Matrix: ?new=1&level=L3)
+  const openCreate = useCallback((level = "") => {
+    setEditingId(null);
+    setFormData({ title: "", department_name: "", level: level || "", description: "", status: "active" });
+    setNewPeople([]);
+    setModalError("");
+    setShowModal(true);
+  }, []);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("new") !== "1") return;
+    const level = (q.get("level") || "").toUpperCase();
+    openCreate(/^L\d{1,2}$/.test(level) ? level : "");
+    q.delete("new"); q.delete("level");                   // a refresh does not open it again
+    const rest = q.toString();
+    window.history.replaceState(window.history.state, "", window.location.pathname + (rest ? `?${rest}` : ""));
+  }, [openCreate]);
 
   const handleOpenEdit = (item, e) => {
     e.stopPropagation();
@@ -243,18 +324,70 @@ export default function DesignationList() {
       });
   };
 
-  const handleDelete = (id, e) => {
-    e.stopPropagation();
-    if (window.confirm("Are you sure you want to delete this designation?")) {
-      deleteDesignation(id)
-        .then(() => {
-          setNotice({ type: "success", text: "Designation deleted." });
-          notifyDesignationsUpdated();
-          return fetchRecords({ fresh: true });
-        })
-        .catch((err) => {
-          setNotice({ type: "error", text: err?.message || "Could not delete the designation." });
-        });
+  const moveAndDelete = async () => {
+    const item = moveFor;
+    if (!item || !moveTo) { setMoveError("Choose the designation its people move to."); return; }
+    setDeletingId(item.id);
+    setMoveError("");
+    try {
+      await deleteDesignation(item.id, Number(moveTo));
+      const target = records.find((r) => String(r.id) === String(moveTo));
+      setRecords((prev) => prev.filter((r) => r.id !== item.id));
+      if (detailItem?.id === item.id) closeDetail();
+      setMoveFor(null);
+      const n = holderCount(item);
+      setNotice({ type: "success", text: `"${item.title}" deleted. ${n} ${n === 1 ? "person moved" : "people moved"} to "${target?.title || "the chosen designation"}".` });
+      notifyDesignationsUpdated();
+      await fetchRecords({ fresh: true });
+    } catch (err) {
+      setMoveError(err?.message || "Could not delete the designation.");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+  const markInactiveInstead = async () => {
+    const item = moveFor;
+    if (!item) return;
+    setDeletingId(item.id);
+    setMoveError("");
+    try {
+      await updateDesignation(item.id, { status: "inactive" });
+      setMoveFor(null);
+      setNotice({ type: "success", text: `"${item.title}" is now inactive. Its people keep it; nobody new can be given it.` });
+      notifyDesignationsUpdated();
+      await fetchRecords({ fresh: true });
+    } catch (err) {
+      setMoveError(err?.message || "Could not mark the designation inactive.");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleDelete = async (item, e) => {
+    e?.stopPropagation();
+    if (deleteBlockedReason(item)) {
+      setMoveFor(item);
+      setMoveTo("");
+      setMoveError("");
+      return;
+    }
+    if (deletingId) return;
+    if (!window.confirm(`Delete "${item.title}"? This cannot be undone.`)) return;
+
+    setDeletingId(item.id);
+    setNotice(null);
+    try {
+      await deleteDesignation(item.id);
+      // Remove it at once, then reload for the live counts; a failed reload keeps the removal visible.
+      setRecords((prev) => prev.filter((r) => r.id !== item.id));
+      if (detailItem?.id === item.id) closeDetail();
+      setNotice({ type: "success", text: `"${item.title}" deleted.` });
+      notifyDesignationsUpdated();
+      await fetchRecords({ fresh: true });
+    } catch (err) {
+      setNotice({ type: "error", text: err?.message || "Could not delete the designation." });
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -321,25 +454,18 @@ export default function DesignationList() {
       isRefreshing={refreshing}
       onRefresh={handleRefresh}
       actions={
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleRefresh}
-            disabled={refreshing}
-            aria-label="Refresh designations"
-            title="Refresh from the server"
-            className="inline-flex items-center justify-center rounded-xl border border-white/20 bg-white/10 px-3 py-2.5 text-white hover:bg-white/20 transition-all disabled:opacity-60"
-          >
-            <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} aria-hidden="true" />
-          </button>
-        </div>
+        <button type="button" onClick={() => openCreate()} data-testid="add-designation"
+          className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700">
+          <Plus className="h-4 w-4" aria-hidden="true" /> Add designation
+        </button>
       }
     >
       {/* Feedback Toast / Banner */}
       {notice && (
         <div
           role={notice.type === "error" ? "alert" : "status"}
-          className={`mb-5 flex items-start justify-between gap-3 rounded-2xl border px-4 py-3 text-sm shadow-xs transition-all ${
+          data-testid="designation-toast"
+          className={`fixed right-4 top-20 z-[120] flex w-[min(26rem,calc(100vw-2rem))] items-start justify-between gap-3 rounded-2xl border px-4 py-3 text-sm shadow-lg transition-all ${
             notice.type === "error"
               ? "bg-rose-50 border-rose-200 text-rose-800"
               : "bg-emerald-50 border-emerald-200 text-emerald-800"
@@ -447,7 +573,14 @@ export default function DesignationList() {
               </select>
             </div>
 
-            {(search || sourceFilter !== "all" || departmentFilter !== "all" || statusFilter !== "all") && (
+            {filledOnly && (
+              <button type="button" onClick={() => setFilledOnly(false)} data-testid="filled-chip"
+                className="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800 hover:bg-teal-100"
+                title="Showing designations someone holds. Click to show all.">
+                Held by someone ×
+              </button>
+            )}
+            {(search || sourceFilter !== "all" || departmentFilter !== "all" || statusFilter !== "all" || filledOnly) && (
               <button
                 type="button"
                 onClick={() => {
@@ -455,6 +588,7 @@ export default function DesignationList() {
                   setSourceFilter("all");
                   setDepartmentFilter("all");
                   setStatusFilter("all");
+                  setFilledOnly(false);
                 }}
                 className="px-2.5 py-1.5 text-xs font-medium text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded-lg transition-colors"
               >
@@ -475,7 +609,9 @@ export default function DesignationList() {
               {records.length === 0 ? "No designations yet. They appear as soon as employees with a job title are added." : "No designations match your search or filter."}
             </li>
           )}
-          {visible.map((item) => (
+          {visible.map((item) => {
+            const blocked = deleteBlockedReason(item);
+            return (
             <li key={item.id} className="px-4 py-3.5">
               <button type="button" onClick={() => openDetail(item)} className="block w-full text-left">
                 <span className="flex items-start justify-between gap-2">
@@ -495,13 +631,18 @@ export default function DesignationList() {
                   <span className="mt-0.5 block text-xs text-gray-600">{peopleCount(item.employees_count)}</span>
                 )}
               </button>
-              <div className="mt-2 flex gap-1">
+              <div className="mt-2 flex flex-wrap items-center gap-1">
                 <button type="button" onClick={(e) => handleOpenEdit(item, e)} className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-blue-600 hover:bg-blue-50">Edit</button>
-                <button type="button" onClick={(e) => handleDelete(item.id, e)} disabled={item.employees_count > 0}
-                  className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:text-gray-300">Delete</button>
+                <button type="button" onClick={(e) => handleDelete(item, e)} disabled={deletingId === item.id}
+                  title={blocked ? `${blocked} Delete asks where they move.` : `Delete ${item.title}`}
+                  className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:text-gray-300 disabled:hover:bg-transparent">
+                  {deletingId === item.id ? "Deleting…" : "Delete"}
+                </button>
+                {blocked && <span className="text-[11px] font-medium text-gray-400" title={blocked}>In use</span>}
               </div>
             </li>
-          ))}
+            );
+          })}
         </ul>
         ) : (
         <div className="overflow-x-auto">
@@ -541,7 +682,9 @@ export default function DesignationList() {
                 </tr>
               ) : null}
 
-              {visible.map((item) => (
+              {visible.map((item) => {
+                const blocked = deleteBlockedReason(item);
+                return (
                 <tr
                   key={item.id}
                   onClick={() => openDetail(item)}
@@ -618,17 +761,19 @@ export default function DesignationList() {
                       </button>
                       <button
                         type="button"
-                        onClick={(e) => handleDelete(item.id, e)}
-                        disabled={item.employees_count > 0}
-                        title={item.employees_count > 0 ? `${item.employees_count} employee(s) hold this designation; reassign them first` : "Delete designation"}
+                        onClick={(e) => handleDelete(item, e)}
+                        disabled={deletingId === item.id}
+                        title={blocked ? `${blocked} Delete asks where they move.` : "Delete designation"}
                         className="px-2.5 py-1 text-xs font-semibold text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded-lg transition-colors disabled:text-gray-300 disabled:hover:bg-transparent disabled:cursor-not-allowed"
                       >
-                        Delete
+                        {deletingId === item.id ? "Deleting…" : "Delete"}
                       </button>
+                      {blocked && <span className="text-[11px] font-medium text-gray-400" title={blocked}>In use</span>}
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -663,8 +808,11 @@ export default function DesignationList() {
 
       {/* Slide-over Detail Panel */}
       {showDetail && detailItem && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex justify-end transition-opacity">
-          <div className="w-full max-w-full sm:max-w-md bg-white h-full p-4 sm:p-6 shadow-2xl overflow-y-auto flex flex-col justify-between animate-in slide-in-from-right duration-200">
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex justify-end transition-opacity"
+          data-testid="role-detail-backdrop" onClick={closeDetail}>
+          <div role="dialog" aria-modal="true" aria-label={`Role details for ${detailItem.title}`}
+            data-testid="role-details" onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-full sm:max-w-md bg-white h-full p-4 sm:p-6 shadow-2xl overflow-y-auto flex flex-col justify-between animate-in slide-in-from-right duration-200">
             <div>
               <div className="flex items-start justify-between gap-3 pb-4 border-b border-gray-100 mb-5">
                 <div>
@@ -673,7 +821,8 @@ export default function DesignationList() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowDetail(false)}
+                  onClick={closeDetail}
+                  aria-label="Close role details"
                   className="rounded-lg p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
                 >
                   <X className="w-5 h-5" />
@@ -788,7 +937,7 @@ export default function DesignationList() {
 
             <button
               type="button"
-              onClick={() => setShowDetail(false)}
+              onClick={closeDetail}
               className="w-full py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-xl text-xs font-semibold transition-colors"
             >
               Close Panel
@@ -917,6 +1066,39 @@ export default function DesignationList() {
         </div>
       )}
 
+      {moveFor && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="dialog" aria-modal="true"
+          aria-labelledby="move-delete-title" onKeyDown={(e) => { if (e.key === "Escape" && !deletingId) setMoveFor(null); }}>
+          <div className="w-full max-w-md rounded-2xl border border-gray-100 bg-white p-6 shadow-2xl">
+            <h3 id="move-delete-title" className="text-base font-bold text-gray-900">Delete “{moveFor.title}”?</h3>
+            <p className="mt-2 text-sm text-gray-600">
+              {holderCount(moveFor)} {holderCount(moveFor) === 1 ? "person holds" : "people hold"} this designation. Choose where they move;
+              their job title changes to it too. Then “{moveFor.title}” is deleted.
+            </p>
+            <label htmlFor="move-delete-target" className="mt-4 block text-xs font-semibold text-gray-700">Move them to</label>
+            <select id="move-delete-target" value={moveTo} onChange={(e) => { setMoveTo(e.target.value); setMoveError(""); }}
+              className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800">
+              <option value="">Choose a designation</option>
+              {records.filter((r) => r.id !== moveFor.id && String(r.status || "active").toLowerCase() === "active")
+                .sort((a, b) => String(a.title).localeCompare(String(b.title)))
+                .map((r) => <option key={r.id} value={r.id}>{r.title}{r.department_name ? ` · ${r.department_name}` : ""}</option>)}
+            </select>
+            {moveError && <p role="alert" className="mt-2 text-xs font-medium text-rose-700">{moveError}</p>}
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+              <button type="button" onClick={markInactiveInstead} disabled={Boolean(deletingId)}
+                className="rounded-xl px-3 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-100 disabled:opacity-50">Mark inactive instead</button>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setMoveFor(null)} disabled={Boolean(deletingId)}
+                  className="rounded-xl border border-gray-200 px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">Cancel</button>
+                <button type="button" onClick={moveAndDelete} disabled={Boolean(deletingId) || !moveTo}
+                  className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50">
+                  {deletingId ? "Deleting…" : "Move and delete"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </DesignationLayout>
   );
 }

@@ -512,6 +512,12 @@ def classify_intent(text: str) -> str:
         return "chitchat:ack"
     if _CAPABILITIES_RE.match(text):
         return "chitchat:capabilities"
+    # Workflow Agent (AI-005/006): "Prepare the onboarding documents / the NDA and affidavit for Jane HR" — the organization's approved
+    # package documents, checked for missing details and put in HR's prepared queue. Before the D9 check, which keeps "welcome
+    # letter", "onboarding checklist" and a lone "job description" (AI-written text for a person or a role).
+    from app.modules.assistant.adapters.zoiko_hr import documents_action
+    if documents_action.is_prepare_documents_request(text):
+        return "prepare_documents"
     # D9: "Prepare a welcome letter for Ada" starts an AI-assisted draft through the drafting service (HR only, all of its
     # checks); review, approval and handoff stay on the AI Drafts page. Checked before the document refusal below.
     # M6: "Prepare the onboarding for Jane" builds a workflow agent plan (HR only, nothing runs until confirmed). Only
@@ -522,11 +528,27 @@ def classify_intent(text: str) -> str:
     from app.modules.assistant import draft_intents
     if draft_intents.is_draft_request(text):
         return "draft_request"
+    # Workflow Agent (AI-004): "Prepare the onboarding for Jane HR" — plan, approve, then run the New Hires screen's own steps.
+    # After the draft check, so "prepare the onboarding DOCUMENTS for Jane" stays a draft; before the screen-help routes.
+    from app.modules.assistant.adapters.zoiko_hr import onboarding_action
+    if onboarding_action.is_prepare_request(text):
+        return "prepare_onboarding"
+    # Workflow Agent: "Change Jane Doe's job title to Senior Engineer", "Remind everyone about overdue onboarding tasks"
+    from app.modules.assistant.adapters.zoiko_hr import employee_action, reminders_action
+    if employee_action.is_update_request(text):
+        return "update_employee_record"
+    if reminders_action.is_reminder_request(text):
+        return "send_task_reminders"
     # generated documents: Mira lists your own pending ones and explains templates; it never reads, approves or issues them
     from app.modules.assistant import document_intents
     doc_intent = document_intents.classify(text)
     if doc_intent:
         return doc_intent
+    # "Show me the employees whose probation reviews are due this week", "who is on leave today" (brief s.5): a list read from
+    # live records for the asker, written without the model. Whole requests for a list only; how-to questions stay how-tos.
+    from app.modules.assistant.copilot_core import list_queries
+    if list_queries.recognise(text):
+        return "list_query"
     # "What needs to be done next?" — the asker's open work from live records (M2), answered without the model
     from app.modules.assistant.copilot_core import next_actions
     if next_actions.is_next_actions_question(text):
@@ -669,6 +691,8 @@ def process_turn(db: Session, turn: ChatTurn, employee, subject=None) -> ChatTur
         return _answer_agent_plan(db, turn, employee)
     if intent == "next_actions":
         return _answer_next_actions(db, turn, employee)
+    if intent == "list_query":
+        return _answer_list_query(db, turn, employee)
     if intent == "person_status":
         return _answer_person_status(db, turn, employee)
     if intent == "leave_balance":
@@ -806,6 +830,19 @@ def _answer_next_actions(db: Session, turn: ChatTurn, employee) -> ChatTurn:
     db.flush()
     sections = ADAPTER.work_items(db, employee, getattr(turn, "page_route", None))
     return _finalize(db, turn, next_actions.render(sections), AnswerType.GROUNDED, ConfidenceState.SUPPORTED)
+
+
+def _answer_list_query(db: Session, turn: ChatTurn, employee) -> ChatTurn:
+    """Data queries (brief s.5): the list asked for, from the product adapter — authorised for the asker inside it, their
+    tenant only, names and dates only. Written from the rows, no model call."""
+    from app.modules.assistant.adapters.zoiko_hr import ADAPTER
+    from app.modules.assistant.copilot_core import list_queries
+    turn.status = TurnStatus.RETRIEVING
+    db.flush()
+    result = ADAPTER.list_query(db, employee, list_queries.recognise(turn.user_input_text))
+    if not result.allowed:
+        return _finalize(db, turn, list_queries.render(result), AnswerType.RESTRICTED, ConfidenceState.RESTRICTED)
+    return _finalize(db, turn, list_queries.render(result), AnswerType.GROUNDED, ConfidenceState.SUPPORTED)
 
 
 def _answer_person_status(db: Session, turn: ChatTurn, employee) -> ChatTurn:

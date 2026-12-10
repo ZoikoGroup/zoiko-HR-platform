@@ -13,11 +13,21 @@ import { formatDate, formatTime12h } from "../../../../utils/dateTime";
 
 const STATUS = { PENDING: "Waiting for a decision", APPROVED: "Approved", REJECTED: "Refused" };
 
+/** True when a YYYY-MM-DD date is no more than a year before or after today (a typed "0006" year is caught). */
+export function withinAYear(value, now = new Date()) {
+  const d = new Date(`${String(value).slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return false;
+  const day = 86400000;
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.abs(d - today) <= 366 * day;
+}
+
 /** What still stops an overtime request from being sent, each tied to its field (BUG-30). */
 export function overtimeMissing(ot, partial = {}) {
   const out = [];
   if (partial.date) out.push({ field: "date", text: "Finish the date: day, month and year." });
   else if (!ot.date) out.push({ field: "date", text: "Choose the date of the overtime." });
+  else if (!withinAYear(ot.date)) out.push({ field: "date", text: "Choose a date within a year of today (check the year)." });   // BUG-54
   if (partial.start_time) out.push({ field: "start_time", text: "Finish the start time: hours, minutes and AM/PM." });
   else if (!ot.start_time) out.push({ field: "start_time", text: "Enter when the overtime starts." });
   if (partial.end_time) out.push({ field: "end_time", text: "Finish the end time: hours, minutes and AM/PM." });
@@ -61,24 +71,27 @@ function OvertimeForm({ busy, onSend }) {
     <form ref={root} onSubmit={submit} noValidate aria-label="Overtime request" className="space-y-4 text-sm">
       <div className="grid items-start gap-x-3 gap-y-4 sm:grid-cols-3">
         <div>
-          <label htmlFor={`${id}-date`} className={LABEL}>Date</label>
-          <input id={`${id}-date`} data-field="date" type="date" value={ot.date} onChange={typed("date")} className={ctl("date")} {...aria("date")} />
+          <label htmlFor={`${id}-date`} className={LABEL}>Date <span className="text-rose-600" aria-hidden="true">*</span><span className="sr-only">(required)</span></label>
+          <input id={`${id}-date`} data-field="date" type="date" value={ot.date} required aria-required="true"
+            min={(() => { const d = new Date(); d.setFullYear(d.getFullYear() - 1); return d.toISOString().slice(0, 10); })()}
+            max={(() => { const d = new Date(); d.setFullYear(d.getFullYear() + 1); return d.toISOString().slice(0, 10); })()} onChange={typed("date")} className={ctl("date")} {...aria("date")} />
           {fieldError("date")}
         </div>
         <div>
-          <label htmlFor={`${id}-from`} className={LABEL}>From</label>
+          <label htmlFor={`${id}-from`} className={LABEL}>From <span className="text-rose-600" aria-hidden="true">*</span><span className="sr-only">(required)</span></label>
           <input id={`${id}-from`} data-field="start_time" type="time" value={ot.start_time} onChange={typed("start_time")} className={ctl("start_time")} {...aria("start_time")} />
           {fieldError("start_time")}
         </div>
         <div>
-          <label htmlFor={`${id}-to`} className={LABEL}>To</label>
+          <label htmlFor={`${id}-to`} className={LABEL}>To <span className="text-rose-600" aria-hidden="true">*</span><span className="sr-only">(required)</span></label>
           <input id={`${id}-to`} data-field="end_time" type="time" value={ot.end_time} onChange={typed("end_time")} className={ctl("end_time")} {...aria("end_time")} />
           {fieldError("end_time")}
         </div>
       </div>
       <div>
-        <label htmlFor={`${id}-reason`} className={LABEL}>Reason</label>
-        <input id={`${id}-reason`} data-field="reason" value={ot.reason} maxLength={500} onChange={(e) => setOt((o) => ({ ...o, reason: e.target.value }))}
+        <label htmlFor={`${id}-reason`} className={LABEL}>Reason <span className="text-rose-600" aria-hidden="true">*</span><span className="sr-only">(required)</span></label>
+        <input id={`${id}-reason`} data-field="reason" value={ot.reason} maxLength={500} required aria-required="true"
+          placeholder="Why the overtime is needed (at least 3 characters)" onChange={(e) => setOt((o) => ({ ...o, reason: e.target.value }))}
           className={ctl("reason")} {...aria("reason")} />
         {fieldError("reason")}
       </div>

@@ -291,9 +291,13 @@ def collect(db: Session, user, page_route: Optional[str] = None, today: Optional
     today = today or dt.date.today()
     role = _role(user)
     team_ids = [e.id for e in scope_service.get_team_members(db, user)] if role == "manager" else []
+    from app.modules.assistant.adapters.zoiko_hr import insights            # noticed without being asked (HR only, read-only)
     sections = [s for s in (
         onboarding(db, user, today), offboarding(db, user, today), approvals(db, user, today, team_ids),
-        assigned(db, user, today), probation(db, user, today, team_ids), setup(db, user), mine(db, user, today),
+        assigned(db, user, today), probation(db, user, today, team_ids), setup(db, user),
+        insights.second_approvals(db, user, today), insights.reviews(db, user, today), insights.acknowledgements(db, user, today),
+        insights.records(db, user, today),
+        mine(db, user, today),
     ) if s is not None]
     focus = focus_for(page_route)
     if focus == "onboarding" and page_route and page_route.startswith("/zoiko-hr/onboarding/settings"):
@@ -304,6 +308,7 @@ def collect(db: Session, user, page_route: Optional[str] = None, today: Optional
 _FOCUS = (("/zoiko-hr/onboarding", "onboarding"), ("/zoiko-hr/offboarding", "offboarding"),
           ("/zoiko-hr/leave/requests", "approvals"), ("/zoiko-hr/documents/approvals", "approvals"),
           ("/zoiko-hr/attendance/approvals", "approvals"), ("/zoiko-hr/performance/probation", "probation"),
+          ("/zoiko-hr/performance/reviews", "reviews"), ("/zoiko-hr/employee-management/employees", "records"),
           ("/employee/ess/offboarding-tasks", "assigned"))
 
 

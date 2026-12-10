@@ -130,7 +130,7 @@ test("inside a category: files with version, access and read progress; new versi
   assert.ok(screen.getByRole("button", { name: "Share Company Policies" }));
   assert.equal(screen.getByRole("button", { name: "Upload to Company Policies" }).closest("header"), null);
   fireEvent.click(within(row).getByRole("button", { name: "More actions for Code of conduct" }));
-  fireEvent.click(within(row).getByRole("menuitem", { name: "New version" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "New version" }));
   const dialog = screen.getByRole("dialog", { name: /New version of Code of conduct/ });
   fireEvent.change(within(dialog).getByLabelText("File"), { target: { files: [new File(["%PDF"], "v3.pdf")] } });
   fireEvent.click(within(dialog).getByRole("checkbox", { name: /Material change/ }));

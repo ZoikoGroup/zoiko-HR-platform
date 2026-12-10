@@ -1,23 +1,18 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "An update on your interview" %}
-{% set preheader = "An update on your interview for " ~ position ~ " at " ~ organization_name ~ "." %}
+{% set title = "Your interview for " ~ position %}
+{% set preheader = "Thank you for interviewing for " ~ position ~ " at " ~ organization_name ~ "." %}
 {% set badge = "Not selected" %}
 {% set badge_tone = "neutral" %}
 {% set footer_reason %}You are receiving this because you interviewed with {{ organization_name }}.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">An update on your interview</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ candidate_name }}</strong>, thank you for taking the time to interview for the <strong class="dm-text-strong" style="{{ S.strong }}">{{ position }}</strong> role at {{ organization_name }}.</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">After careful consideration, we have decided not to move forward with your application at this stage. This was not an easy decision, and we genuinely appreciate the effort you put into the process.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Thank you for interviewing with us</h1>
+{{ ui.greeting(candidate_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">Thank you for taking the time to interview for the <strong class="dm-text-strong" style="{{ S.strong }}">{{ position }}</strong> role on {{ date_display }}. We enjoyed learning about your experience.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">After careful thought, we've decided not to move forward with your application for this role. I know this isn't the news you were hoping for, and it wasn't an easy decision.</p>
 {% if message %}
 {% call ui.notice("A note from the hiring team", "neutral") %}{{ message }}{% endcall %}
 {% endif %}
-{% call ui.details() %}
-{{ ui.detail_row("Position", position, first=True) }}
-{{ ui.detail_row("Interview", interview_type_label) }}
-{{ ui.detail_row("Interview date", date_display) }}
-{{ ui.detail_row("Outcome", "Not selected") }}
-{% endcall %}
-<p class="t-body dm-text-body" style="{{ S.p }}">We'd be glad to hear from you again for future roles that match your experience. We wish you every success.</p>
-{{ ui.signoff(organization_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">We'll keep your details on file, and we'd be glad to hear from you again when a role that fits your experience opens up. I wish you every success in your search.</p>
+{{ ui.signoff(closing="Kind regards") }}
 {% endblock %}

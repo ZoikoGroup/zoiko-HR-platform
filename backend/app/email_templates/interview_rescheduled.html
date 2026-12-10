@@ -1,20 +1,20 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Interview rescheduled" %}
-{% set preheader = "The interview for " ~ position ~ " moved to " ~ date_display ~ (" at " ~ time_display if time_display else "") ~ "." %}
+{% set title = "Your interview has a new time" if is_candidate else "Interview with " ~ candidate_name ~ " moved" %}
+{% set preheader = "Now " ~ date_display ~ (" at " ~ time_display if time_display else "") ~ ". The updated calendar invitation is attached." %}
 {% set badge = "Rescheduled" %}
 {% set badge_tone = "warning" %}
 {% set footer_reason %}You are receiving this because an interview with {{ organization_name }} changed on Zoiko HR.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Interview rescheduled</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ recipient_name }}</strong>, the interview {% if is_candidate %}for the <strong class="dm-text-strong" style="{{ S.strong }}">{{ position }}</strong> role{% else %}with <strong class="dm-text-strong" style="{{ S.strong }}">{{ candidate_name }}</strong>{% endif %} has been rescheduled. The updated calendar invitation is attached.</p>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">{% if is_candidate %}Your interview has a new time{% else %}Your interview with {{ candidate_name }} has moved{% endif %}</h1>
+{{ ui.greeting(recipient_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">{% if is_candidate %}Your interview for the <strong class="dm-text-strong" style="{{ S.strong }}">{{ position }}</strong> role has been moved{% else %}The interview with <strong class="dm-text-strong" style="{{ S.strong }}">{{ candidate_name }}</strong> for the {{ position }} role has been moved{% endif %}{% if previous_display %} from {{ previous_display }}{% endif %}. The new details are below, and the updated calendar invitation is attached.</p>
 {% call ui.details() %}
-{{ ui.detail_row("New date", date_display, first=True) }}
-{{ ui.detail_row("New time", time_display or "To be confirmed") }}
-{% if previous_display %}{{ ui.detail_row("Previously", previous_display) }}{% endif %}
+{{ ui.detail_row("New time", date_display ~ (", " ~ time_display if time_display else " (time to be confirmed)"), first=True) }}
 {{ ui.detail_row("Format", interview_type_label) }}
-{% if location %}{{ ui.detail_row("Location", location) }}{% endif %}
+{% if location %}{{ ui.detail_row("Where", location) }}{% endif %}
 {% endcall %}
 {% if meeting_link %}{{ ui.button(meeting_link, "Join the meeting") }}{% endif %}
-{{ ui.signoff(organization_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">{% if is_candidate %}Sorry for any inconvenience. If the new time doesn't suit you, just reply to this email and we'll work something out.{% else %}Please update your calendar if it doesn't pick up the change automatically.{% endif %}</p>
+{{ ui.signoff() }}
 {% endblock %}

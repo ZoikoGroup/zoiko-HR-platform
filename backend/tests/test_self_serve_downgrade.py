@@ -127,3 +127,22 @@ def test_if_stripe_refuses_the_customer_keeps_their_plan_and_the_change_is_retri
     env.db.refresh(change)
     assert env.fx.sub.plan_code == PlanCode.ADVANCED, "never change what the customer has while Stripe still bills the old price"
     assert change.status == PlanChangeStatus.BLOCKED
+
+
+def test_a_missing_renewal_date_is_read_from_stripe_before_scheduling(env):
+    """BUG-48: "Downgrade to Core" failed on orgs whose renewal date the webhook never stored."""
+    from unittest.mock import patch
+    env.fx.sub.renewal_anchor_date = None
+    env.db.add(ProviderRef(organization_id=40, stripe_customer_id="cus_1", stripe_subscription_id="sub_1"))
+    env.db.commit()
+    with patch("app.modules.billing.router.stripe_enabled", return_value=True),          patch("app.modules.billing.stripe_client.retrieve_subscription", return_value={"current_period_end": 1893456000}):
+        r = env.post("/billing/me/downgrade", json={"target_plan_code": "core"})
+    assert r.status_code == 200, r.text
+    assert r.json()["effective_at"].startswith("2030-01-01")
+
+
+def test_the_impact_check_gives_the_date_and_the_features_lost(env):
+    """BUG-48: the confirmation popup lists what stops working and when."""
+    body = env.post("/billing/me/downgrade-impact", json={"target_plan_code": "core"}).json()
+    assert body["effective_at"].startswith(env.fx.sub.renewal_anchor_date.date().isoformat())
+    assert isinstance(body["features_lost"], list)

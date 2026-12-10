@@ -201,3 +201,20 @@ test("a quiz without questions shows 'Needs questions' in the list", async (t) =
   await load(t, { items: [{ ...A1, questions_count: 0 }] });
   assert.match(document.querySelector("tbody tr").textContent, /Needs questions/);
 });
+
+test("BUG-19: the status and its tags stack the same way in every row, spaced, on one line each", async (t) => {
+  await load(t, { items: [{ ...A1, title: "Html", course_department: "UI developers" },
+    { ...A1, id: 2, title: "Python Fundamentals", course_department: "engineering", questions_count: 0 }] });
+  const cells = [...document.querySelectorAll('[data-testid="quiz-status"]')];
+  assert.equal(cells.length, 2);
+  for (const cell of cells) {
+    const stack = cell.firstElementChild;
+    assert.match(stack.className, /flex-col/);
+    assert.match(stack.className, /gap-1\.5/);
+    for (const pill of stack.children) assert.match(pill.className, /whitespace-nowrap/);
+    assert.equal(stack.children[0].textContent, "Active");
+  }
+  assert.deepEqual([...cells[0].firstElementChild.children].map((p) => p.textContent), ["Active", "UI developers only"]);
+  assert.deepEqual([...cells[1].firstElementChild.children].map((p) => p.textContent), ["Active", "Needs questions", "engineering only"]);
+  assert.match(cells[0].className, /pr-6/, "space before the column edge");
+});

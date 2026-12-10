@@ -1,17 +1,15 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Evaluation workspace active" %}
-{% set preheader = "Your Zoiko HR evaluation workspace is active." %}
+{% set title = "Your Zoiko HR evaluation has started" %}
+{% set preheader = organization_name ~ "'s evaluation workspace is ready and runs until " ~ evaluation_end_date ~ "." %}
 {% set badge = "Active" %}
 {% set badge_tone = "success" %}
+{% set footer_reason %}You are receiving this because you manage the Zoiko HR evaluation for {{ organization_name }}.{% endset %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Evaluation workspace active</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong> team,</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">The evaluation workspace for <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong> is active until {{ evaluation_end_date }}. You can now begin testing approved product functionality.</p>
-{% call ui.details() %}
-{{ ui.detail_row("Organization", organization_name, first=True) }}
-{{ ui.detail_row("Evaluation ends", evaluation_end_date) }}
-{% endcall %}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your evaluation workspace is ready</h1>
+{{ ui.greeting(None) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">Welcome to Zoiko HR. The evaluation workspace for <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong> is set up and active until <strong class="dm-text-strong" style="{{ S.strong }}">{{ evaluation_end_date }}</strong>.</p>
+{% call ui.next_steps("Getting started") %}Sign in and try the features in your evaluation with your own people and scenarios — the closer it is to how you work today, the more useful it will be. If you get stuck or want a walkthrough, just reply to this email.{% endcall %}
 {{ ui.button(action_url, "Open evaluation workspace") }}
-{{ ui.signoff() }}
+{{ ui.signoff("The Zoiko HR Team") }}
 {% endblock %}

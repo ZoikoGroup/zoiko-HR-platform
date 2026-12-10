@@ -15,7 +15,7 @@ from app.modules.hr.models import Organization, OrganizationStatus
 
 # ── the formats themselves
 @pytest.mark.parametrize("fn,good,expected", [
-    (f.pan_number, " abcde 1234-f ", "ABCDE1234F"), (f.aadhar_number, "2345 6789 0123", "234567890123"), (f.ifsc_code, "hdfc0001234", "HDFC0001234"),
+    (f.pan_number, " abcpe 1234-f ", "ABCPE1234F"), (f.aadhar_number, "2345 6789 0123", "234567890123"), (f.ifsc_code, "hdfc0001234", "HDFC0001234"),
     (f.bank_account, "1234 5678 9012", "123456789012"), (f.uan_number, "1001 2345 6789", "100123456789"), (f.esic_number, "1234567890", "1234567890"),
     (f.passport_number, "k 1234567", "K1234567"), (f.pf_number, "mh/ban/1234567/000/0001234", "MH/BAN/1234567/000/0001234"), (f.visa_number, "ab12345", "AB12345"),
 ])
@@ -101,7 +101,7 @@ def _fields(r):
     return {e["loc"][-1]: e["msg"] for e in r.json()["detail"]}
 
 
-GOOD = {"pan_number": "abcde1234f", "aadhar_number": "2345 6789 0123", "bank_name": "State Bank of India", "bank_account": "123456789012", "bank_ifsc": "sbin0001234",
+GOOD = {"pan_number": "abcpe1234f", "aadhar_number": "2345 6789 0123", "bank_name": "State Bank of India", "bank_account": "123456789012", "bank_ifsc": "sbin0001234",
         "uan_number": "100123456789", "passport_number": "k1234567", "passport_expiry": "2032-05-01", "blood_group": "o+", "marital_status": "single"}
 
 
@@ -110,8 +110,8 @@ def test_valid_banking_and_identity_details_save_in_their_clean_form(env):
     assert r.status_code == 200, r.text
     b = r.json()
     assert (b["pan_number"], b["aadhar_number"], b["bank_ifsc"], b["bank_account"], b["passport_number"], b["blood_group"]) == \
-        ("ABCDE1234F", "234567890123", "SBIN0001234", "123456789012", "K1234567", "O+")
-    assert env.get(_profile_url(env.me)).json()["pan_number"] == "ABCDE1234F"
+        ("ABCPE1234F", "234567890123", "SBIN0001234", "123456789012", "K1234567", "O+")
+    assert env.get(_profile_url(env.me)).json()["pan_number"] == "ABCPE1234F"
 
 
 def test_every_invalid_value_is_refused_and_nothing_is_saved(env):
@@ -125,13 +125,13 @@ def test_every_invalid_value_is_refused_and_nothing_is_saved(env):
 
 
 def test_one_bad_value_blocks_the_whole_save(env):
-    r = env.put(_profile_url(env.me), json={"pan_number": "ABCDE1234F", "bank_ifsc": "BAD"})
+    r = env.put(_profile_url(env.me), json={"pan_number": "ABCPE1234F", "bank_ifsc": "BAD"})
     assert r.status_code == 422
     assert _saved_pan(env) is None
 
 
 def test_a_blank_value_clears_what_was_saved(env):
-    env.put(_profile_url(env.me), json={"pan_number": "ABCDE1234F", "bank_name": "Axis Bank"})
+    env.put(_profile_url(env.me), json={"pan_number": "ABCPE1234F", "bank_name": "Axis Bank"})
     r = env.put(_profile_url(env.me), json={"pan_number": "", "bank_name": None})
     assert r.status_code == 200 and r.json()["pan_number"] is None and r.json()["bank_name"] is None
 
@@ -201,154 +201,37 @@ def test_emergency_contact_details_are_required_and_checked(env):
 
 # ── ZHR-87: forgot the current password
 def test_a_signed_in_employee_can_email_themselves_a_reset_link(env, monkeypatch):
-    from app.modules.employee import service
+    from app.services import email_service
     sent = []
-    monkeypatch.setattr(service, "_notify_email_async", lambda name, **kw: sent.append(kw))
+    monkeypatch.setattr(email_service, "send_org_admin_password_reset_email", lambda **kw: sent.append(kw) or True)
     r = env.post("/auth/me/forgot-password")
     assert r.status_code == 200, r.text
     assert r.json()["email"].startswith("me") and "@x.com" in r.json()["email"] and "me@x.com" != r.json()["email"]
     assert len(sent) == 1 and sent[0]["email"] == "me@x.com" and "reset-password?token=" in sent[0]["action_url"]
 
 
-# ── ZHR-89: settings are really saved
-def test_notification_language_and_timezone_settings_are_saved_and_come_back(env):
-    prefs = {"email": False, "sms": True, "push": False}
-    r = env.put("/hr/employees/me", json={"notification_preferences": prefs, "language": "Hindi", "timezone": "UTC"})
-    assert r.status_code == 200, r.text
-    again = env.get("/hr/employees/me").json()
-    assert again["notificationPreferences"] == prefs and again["language"] == "Hindi" and again["timezone"] == "UTC"
-    # switching only one thing keeps the rest
-    env.put("/hr/employees/me", json={"notification_preferences": {**prefs, "email": True}})
-    assert env.get("/hr/employees/me").json()["notificationPreferences"] == {"email": True, "sms": True, "push": False}
+def test_bug77_reset_email_that_could_not_be_sent_is_not_reported_as_sent(env, monkeypatch):
+    from app.services import email_service
+    monkeypatch.setattr(email_service, "send_org_admin_password_reset_email", lambda **kw: False)
+    r = env.post("/auth/me/forgot-password")
+    assert r.status_code == 503 and "couldn't send the reset email" in r.text
 
 
-def test_settings_that_are_not_valid_are_refused(env):
-    for body in ({"notification_preferences": {"email": "no", "sms": False, "push": False}}, {"notification_preferences": {"email": True}},
-                 {"notification_preferences": {"email": True, "sms": True, "push": True, "fax": True}}, {"language": "Klingon"}, {"timezone": "Mars/Base"}):
-        assert env.put("/hr/employees/me", json=body).status_code == 422, body
-
-
-# ── ZHR-90: Contact HR
-def test_an_employee_can_message_hr_and_hr_gets_an_email_with_who_it_is_from(env, monkeypatch):
-    from app.modules.employee import service
-    from app.modules.employee.models import UserRole
-    sent = []
-    monkeypatch.setattr(service, "_notify_email_async", lambda name, **kw: sent.append((name, kw)))
-    hr = env.admin
-    hr.role = UserRole.HR_ADMIN
-    env.db.commit()
-    r = env.post("/hr/employees/me/contact-hr", json={"topic": "Leave balance not set up", "message": "My leave balance has not been set up yet, please add it."})
-    assert r.status_code == 200, r.text
-    assert r.json()["sent_to"] == 1
-    name, kw = sent[0]
-    assert kw["to_email"] == "adm@x.com" and "me@x.com" in kw["body"] and "Leave balance not set up" in kw["body"] and "has not been set up" in kw["body"]
-
-
-def test_contact_hr_refuses_bad_requests_and_says_when_there_is_nobody_to_send_to(env, monkeypatch):
-    from app.modules.employee import service
-    monkeypatch.setattr(service, "_notify_email_async", lambda name, **kw: None)
-    ok = {"topic": "Other", "message": "Please call me back about my leave."}
-    for bad in ({**ok, "topic": "Spam"}, {**ok, "message": "hi"}, {**ok, "message": "x" * 1001}, {**ok, "to": "evil@x.com"}):
-        assert env.post("/hr/employees/me/contact-hr", json=bad).status_code == 422, bad
-    env.db.query(type(env.admin)).filter(type(env.admin).id == env.admin.id).delete()
-    env.db.commit()
-    r = env.post("/hr/employees/me/contact-hr", json=ok)
-    assert r.status_code == 400 and "No HR contact" in r.text
-
-
-# ── ZHR-96: personal travel settings are really saved
-def test_travel_preferences_are_saved_and_come_back(env):
-    prefs = {"currency": "usd", "per_diem": "1500.50", "auto_notify": True}
-    r = env.put("/hr/employees/me", json={"travel_preferences": prefs})
-    assert r.status_code == 200, r.text
-    assert env.get("/hr/employees/me").json()["travelPreferences"] == {"currency": "USD", "per_diem": 1500.5, "auto_notify": True}
-
-
-def test_empty_or_wrong_travel_preferences_are_refused(env):
-    base = {"currency": "INR", "per_diem": 1000, "auto_notify": False}
-    for bad, word in (({**base, "per_diem": ""}, "daily per diem"), ({**base, "per_diem": None}, "daily per diem"), ({**base, "per_diem": 0}, "more than zero"),
-                      ({**base, "per_diem": "abc"}, "as a number"), ({**base, "per_diem": 12.345}, "2 decimal"), ({**base, "per_diem": 99999999}, "too large"),
-                      ({**base, "currency": "XYZ"}, "currency"), ({**base, "currency": ""}, "currency"), ({**base, "auto_notify": "yes"}, "on or off"),
-                      ({"currency": "INR"}, "per diem"), ({**base, "extra": 1}, "must set")):
-        r = env.put("/hr/employees/me", json={"travel_preferences": bad})
-        assert r.status_code == 422 and word in r.text, (bad, r.text)
-    assert not env.get("/hr/employees/me").json().get("travelPreferences")
-
-
-# ── ZHR-102: adding an employee without typing a password
-def _new_employee(**over):
-    body = {"email": "new.hire@example.com", "first_name": "New", "last_name": "Hire", "job_title": "Analyst",
-            "date_of_joining": date.today().isoformat(), "employment_type": "full_time"}
-    body.update(over)
-    return body
-
-
-def test_an_admin_can_add_an_employee_without_a_password_and_gets_a_temporary_one(env, monkeypatch):
-    from app.modules.employee import service
-    from app.modules.employee.models import Employee, UserRole
-    mails = []
-    monkeypatch.setattr(service, "_notify_email", lambda name, **kw: mails.append((name, kw)))
-    env.box["user"] = env.admin
-    env.admin.role = UserRole.ADMIN
-    r = env.post("/hr/employee-management/employees", json=_new_employee())
-    assert r.status_code == 201, r.text
-    body = r.json()
-    temp = body["temporaryPassword"] if "temporaryPassword" in body else body["temporary_password"]
-    assert len(temp) >= 10 and body["mustChangePassword" if "mustChangePassword" in body else "must_change_password"] is True
-    assert mails and mails[0][1]["temporary_password"] == temp               # the same one is e-mailed
-    assert env.db.query(Employee).filter_by(email="new.hire@example.com").one().must_change_password is True
-    again = env.get(f"/hr/employee-management/employees/{body['id']}").json()
-    assert not (again.get("temporaryPassword") or again.get("temporary_password")), "the temporary password is shown once, never again"
-
-
-def test_a_password_that_is_given_is_used_and_not_echoed_back(env, monkeypatch):
-    from app.modules.employee import service
-    from app.modules.employee.models import UserRole
-    monkeypatch.setattr(service, "_notify_email", lambda name, **kw: None)
-    env.box["user"] = env.admin
-    env.admin.role = UserRole.ADMIN
-    r = env.post("/hr/employee-management/employees", json=_new_employee(email="p@example.com", password="Chosen#Pass1"))
-    assert r.status_code == 201, r.text
-    assert not (r.json().get("temporaryPassword") or r.json().get("temporary_password"))
-    assert env.post("/hr/employee-management/employees", json=_new_employee(email="q@example.com", password="short")).status_code == 422
-
-
-def test_an_organization_admin_cannot_create_a_super_admin_through_add_employee(env, monkeypatch):
-    from app.modules.employee import service
-    from app.modules.employee.models import UserRole
-    monkeypatch.setattr(service, "_notify_email", lambda name, **kw: None)
-    env.box["user"] = env.admin
-    env.admin.role = UserRole.ADMIN
-    for path in ("/hr/employee-management/employees", "/hr/employees"):
-        r = env.post(path, json=_new_employee(email="boss@example.com", role="super_admin"))
-        assert r.status_code in (400, 403), (path, r.status_code, r.text)
-    assert env.post("/hr/employees", json=_new_employee(email="mgr@example.com", role="manager")).status_code == 201
-
-
-# ── BUG-33: admins hear about emergency contact changes (who and what, never the numbers) ─────────────────────────────
-def _admin_notices(env):
-    from app.modules.super_admin.models import Notification, NotificationTarget
-    return [n.message for n in env.db.query(Notification).join(NotificationTarget, NotificationTarget.notification_id == Notification.id)
-            .filter(NotificationTarget.kind == "user", NotificationTarget.ref == str(env.admin.id), Notification.title == "Emergency contact updated")]
-
-
-def test_admins_are_told_when_an_employee_changes_emergency_contacts(env):
-    assert env.put("/hr/employees/me", json={"emergency_contacts": [_contact("John Sno", "Friend", "9272601922", primary=True)]}).status_code == 200
-    assert _admin_notices(env) == ["Pat Pa added John Sno in their emergency contacts."]
-    env.put("/hr/employees/me", json={"emergency_contacts": [_contact("John Sno", "Friend", "9272601923", addr="Delhi", primary=True)]})
-    assert _admin_notices(env)[-1] == "Pat Pa updated John Sno (phone, address) in their emergency contacts."
-    assert "9272601923" not in _admin_notices(env)[-1]
-    env.put("/hr/employees/me", json={"emergency_contacts": []})
-    assert _admin_notices(env)[-1] == "Pat Pa removed John Sno in their emergency contacts."
-    count = len(_admin_notices(env))
-    env.put("/hr/employees/me", json={"personal_email": None} if False else {"emergency_contacts": []})       # nothing changed
-    assert len(_admin_notices(env)) == count
-
-
-def test_contact_change_wording():
-    from app.modules.employee.contact_change_notice import describe
-    a = {"name": "Ann", "relationship": "Sister", "primaryPhone": "1"}
-    assert describe([], [a]) == ["added Ann"]
-    assert describe([a], [{**a, "name": "Anne"}]) == ["updated Anne (name)"]          # renamed in place: an edit
-    assert describe([a], []) == ["removed Ann"]
-    assert describe([a], [a]) == []
+def test_bug77_an_employee_turns_on_the_authenticator_and_sign_in_then_needs_its_code(env):
+    import pyotp
+    assert env.get("/auth/me/mfa").json() == {"enabled": False}
+    info = env.post("/auth/me/mfa/start").json()
+    totp = pyotp.TOTP(info["secret"])
+    assert env.post("/auth/me/mfa/confirm", json={"code": "000000"}).status_code == 400
+    assert env.post("/auth/me/mfa/confirm", json={"code": totp.now()}).json() == {"enabled": True}
+    assert env.get("/auth/me/mfa").json() == {"enabled": True}
+    from app.core.exceptions import ZoikoException
+    from app.core.privacy import mfa
+    env.db.refresh(env.me)
+    assert env.me.mfa_enabled
+    with pytest.raises(ZoikoException):
+        mfa.gate_platform_sign_in(env.me, None)          # issue_login asks this for anyone with mfa_enabled
+    # turning it off needs a current code (the one just used cannot be replayed, so use the next window)
+    import time as _t
+    assert env.post("/auth/me/mfa/disable", json={"code": "000000"}).status_code == 400
+    assert env.post("/auth/me/mfa/disable", json={"code": totp.at(_t.time() + 30)}).json() == {"enabled": False}

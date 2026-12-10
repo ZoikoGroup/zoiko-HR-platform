@@ -381,6 +381,20 @@ def modify_subscription_price(
     }
 
 
+def set_cancel_at_period_end(stripe_subscription_id: str, cancel: bool) -> dict:
+    """BUG-47: schedule (cancel=True) or undo (cancel=False) the end of a subscription at the close of its paid period.
+    Returns {"cancel_at_period_end", "current_period_end"} so the caller can show when access ends."""
+    stripe = get_stripe()
+    err_cls = _stripe_error_cls(stripe)
+    try:
+        sub = stripe.Subscription.modify(stripe_subscription_id, cancel_at_period_end=bool(cancel))
+    except err_cls as e:
+        logger.error("[stripe] cancel_at_period_end=%s failed for %s: %s", cancel, stripe_subscription_id, e)
+        raise RuntimeError(f"Stripe could not {'schedule the cancellation' if cancel else 'resume the subscription'}: {e}") from e
+    _, end = subscription_period(sub)
+    return {"cancel_at_period_end": _g(sub, "cancel_at_period_end"), "current_period_end": end}
+
+
 def retrieve_subscription(stripe_subscription_id: str) -> dict:
     """Retrieve a Stripe subscription as a plain dict."""
     stripe = get_stripe()

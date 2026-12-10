@@ -108,3 +108,27 @@ export function missingDetails(course) {
   if (!(Number(course?.duration_hours) > 0)) gaps.push("duration");
   return gaps;
 }
+
+// BUG-54: Category and Provider are chosen from a list (common choices + what the catalog already uses), with
+// "Use “…”" for a new one; Department comes from the organization's departments.
+export const CATEGORY_SUGGESTIONS = ["Compliance", "Technical", "Soft Skills", "Leadership", "Safety", "Onboarding", "Product", "Sales"];
+export const PROVIDER_SUGGESTIONS = ["Internal", "Coursera", "Udemy", "LinkedIn Learning", "External trainer"];
+
+/** Options for a pick-or-add list: `known` first (as stored), then suggestions not already there (case-insensitive),
+ *  and the current value if it is neither, so editing an older course never loses it. Sorted A–Z. */
+export function choiceOptions(known = [], suggestions = [], current = "") {
+  const seen = new Map();
+  for (const v of [...known, ...suggestions, current]) {
+    const t = String(v ?? "").trim();
+    if (t && !seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t);
+  }
+  return [...seen.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))
+    .map((t) => ({ value: t, label: t }));
+}
+
+/** Department names from GET /hr/departments, whichever shape it answers in; active ones only. */
+export function departmentNames(resp) {
+  const raw = resp?.data ?? resp;
+  const list = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : Array.isArray(raw?.data) ? raw.data : [];
+  return list.filter((d) => d && d.is_active !== false).map((d) => d.name).filter(Boolean);
+}

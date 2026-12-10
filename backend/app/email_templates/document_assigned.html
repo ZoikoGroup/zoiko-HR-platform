@@ -1,17 +1,14 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
-{% set title = "Document required in Zoiko HR" %}
-{% set preheader = "A document action is required in Zoiko HR." %}
-{% set badge = "Action required" %}
+{% set title = document_name ~ " is waiting for you" %}
+{% set preheader = "Please complete it in Zoiko HR" ~ (" by " ~ due_at_local if due_at_local else "") ~ "." %}
+{% set badge = "Waiting for you" %}
 {% set badge_tone = "info" %}
 {% block content %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Document required in Zoiko HR</h1>
-<p class="t-body dm-text-body" style="{{ S.p }}">Hello {{ first_name }},</p>
-<p class="t-body dm-text-body" style="{{ S.p }}">A document action for <strong class="dm-text-strong" style="{{ S.strong }}">{{ document_name }}</strong> is assigned to you in Zoiko HR. Due by {{ due_at_local }}. Action required.</p>
-{% call ui.details() %}
-{{ ui.detail_row("Document", document_name, first=True) }}
-{{ ui.detail_row("Due date", due_at_local) }}
-{% endcall %}
-{{ ui.button(action_url, "Review document request") }}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">A document is waiting for you</h1>
+{{ ui.greeting(first_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}"><strong class="dm-text-strong" style="{{ S.strong }}">{{ document_name }}</strong> is waiting for you in Zoiko HR.{% if due_at_local %} Please take a look and complete what's needed by {{ due_at_local }}.{% else %} Please take a look and complete what's needed.{% endif %}</p>
+{{ ui.button(action_url, "Open the document") }}
+<p class="t-body dm-text-body" style="{{ S.p }}">If you have a question about it, just reply to this email.</p>
 {{ ui.signoff() }}
 {% endblock %}

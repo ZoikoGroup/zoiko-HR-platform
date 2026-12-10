@@ -3,7 +3,7 @@ import { NavLink } from "react-router-dom";
 import { Calendar, Clock, CheckCircle, XCircle, Search, Trash2, Filter, AlertCircle, FileText } from "lucide-react";
 import HRPage from "../../../components/HRPage";
 import { visibleLeaveTabs } from "../../../utils/leaveTabs";
-import { getLeaveRequests, reviewLeaveRequest, getLeaveDashboard, getHrEmployees, deleteLeaveRequest } from "../../../service/hrService";
+import { getLeaveRequests, reviewLeaveRequest, getLeaveDashboard, getHrEmployees, deleteLeaveRequest, getDepartments } from "../../../service/hrService";
 import { formatDate as formatDateUtil } from "../../../utils/dateTime";
 import { KPI_CARD, KPI_GLOW, KPI_ICON, KPI_LABEL, KPI_VALUE, kpiTheme } from "../../../components/ui/kpiTheme";
 import { ConfirmFamilyLeaveModal, FAMILY_TYPES, LeaveRecordsModal, RefuseLeaveModal } from "./LeaveDecisionTools";
@@ -103,6 +103,23 @@ function formatDate(dateStr) {
   return formatDateUtil(dateStr);
 }
 
+/** The Department filter's choices (BUG-52): every department of the organisation (active first, then inactive, marked),
+ *  plus any other name employees carry; one entry per name whatever its case. */
+export function departmentChoices(res, extraNames = []) {
+  const raw = res?.data?.data ?? res?.data?.items ?? res?.data ?? res?.items ?? res ?? [];
+  const list = Array.isArray(raw) ? raw : [];
+  const seen = new Map();
+  const add = (name, inactive) => {
+    const n = String(name || "").trim();
+    if (!n) return;
+    const key = n.toLowerCase();
+    if (!seen.has(key) || (seen.get(key).inactive && !inactive)) seen.set(key, { id: n, name: n, inactive: Boolean(inactive) });
+  };
+  for (const d of list) add(d?.name || d?.department_name, d?.is_active === false);
+  for (const n of extraNames) add(n, false);
+  return [...seen.values()].sort((a, b) => (a.inactive - b.inactive) || a.name.localeCompare(b.name));
+}
+
 export default function LeaveRequests() {
   const [records, setRecords] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -110,7 +127,11 @@ export default function LeaveRequests() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  // BUG-45: the report cards open this list filtered (?status=approved|rejected|pending)
+  const [statusFilter, setStatusFilter] = useState(() => {
+    const v = new URLSearchParams(window.location.search).get("status");
+    return ["pending", "approved", "rejected"].includes(v) ? v : "";
+  });
   const [departmentFilter, setDepartmentFilter] = useState("");
   const [approverFilter, setApproverFilter] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -123,9 +144,12 @@ export default function LeaveRequests() {
     let mounted = true;
     const fetch = async () => {
       try {
-        const [dashData, emps] = await Promise.all([
+        // BUG-52: the Department filter lists the organisation's departments (from Departments), not only names found on
+        // employee records — those are often blank, which left the list empty
+        const [dashData, emps, depts] = await Promise.all([
           getLeaveDashboard(),
           getHrEmployees(),
+          getDepartments({ include_inactive: true }).catch(() => null),
         ]);
         if (!mounted) return;
         if (dashData) {
@@ -141,7 +165,7 @@ export default function LeaveRequests() {
           const d = e.department || e.department_name;
           return typeof d === "object" && d !== null ? d.name || String(d.id) : d;
         }).filter(Boolean))];
-        setDepartments(deptNames.map(name => ({ id: name, name })));
+        setDepartments(departmentChoices(depts, deptNames));
       } catch {
         // ignore
       }
@@ -260,7 +284,7 @@ export default function LeaveRequests() {
                 className="px-3 py-2 border border-gray-200 rounded-xl text-sm bg-gray-50 focus:outline-none focus:border-teal-500 focus:bg-white transition-colors">
                 <option value="">All Departments</option>
                 {departments.map((dept) => (
-                  <option key={dept.id} value={dept.name}>{dept.name}</option>
+                  <option key={dept.id} value={dept.name}>{dept.name}{dept.inactive ? " (inactive)" : ""}</option>
                 ))}
               </select>
             </div>

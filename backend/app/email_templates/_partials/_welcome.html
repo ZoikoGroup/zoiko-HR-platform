@@ -36,34 +36,33 @@
 
 {% macro portal_link(url, expires) -%}
 {% if url %}
+<p class="t-body dm-text-body" style="{{ S.p }}">Everything happens in your secure pre-onboarding portal, and there's no account or password to set up.</p>
 {{ ui.button(url, "Start pre-onboarding") }}
 {{ ui.link_fallback(url) }}
-{% if expires %}<p class="dm-text-muted" style="{{ S.muted }}">Link valid until {{ expires }}. No account or password is needed.</p>{% endif %}
+{% if expires %}<p class="dm-text-muted" style="{{ S.muted }}">The link is personal to you and works until {{ expires }}.</p>{% endif %}
 {% else %}
-{% call ui.notice(None, "info") %}
-<strong class="dm-text-strong" style="{{ S.strong }}">Your pre-onboarding link</strong><br>
+{% call ui.notice("Your pre-onboarding link is on its way", "info") %}
 Your HR team will send you a separate email with the link to your secure pre-onboarding portal. You don't need to do anything until it arrives.
 {% endcall %}
 {% endif %}
 {%- endmacro %}
 
 {% macro privacy() -%}
-{% call ui.notice(None, "warning") %}
-<strong class="dm-text-strong" style="{{ S.strong }}">Keep your documents safe</strong><br>
+{% call ui.notice("Keep your documents safe", "warning") %}
 Never send ID documents by email; upload them only in the secure portal.
 {% endcall %}
 {%- endmacro %}
 
 {% macro support(company, hr_name, hr_email) -%}
-<h2 class="dm-text-strong" style="{{ S.h2 }}">Need help?</h2>
+<h2 class="dm-text-strong" style="{{ S.h2 }}">Questions?</h2>
 <p class="t-body dm-text-body" style="{{ S.p }}">
-{% if hr_email %}Contact {% if hr_name %}{{ hr_name }}{% else %}the {{ company }} HR team{% endif %} at <a class="dm-link" href="mailto:{{ hr_email }}" style="{{ S.link }}">{{ hr_email }}</a>{% if hr_name %} ({{ company }} HR){% endif %}, or reply to this email.
-{% else %}Contact {% if hr_name %}{{ hr_name }} in the {{ company }} HR team{% else %}the {{ company }} HR team{% endif %}.
+{% if hr_email %}Just reply to this email, or contact {% if hr_name %}{{ hr_name }} in the {{ company }} HR team{% else %}the {{ company }} HR team{% endif %} at <a class="dm-link" href="mailto:{{ hr_email }}" style="{{ S.link }}">{{ hr_email }}</a>. We're happy to help.
+{% else %}{% if hr_name %}{{ hr_name }} in the {{ company }} HR team{% else %}The {{ company }} HR team{% endif %} will be happy to help with anything you're unsure about.
 {% endif %}
 </p>
-<p class="t-body dm-text-body" style="{{ S.p }}">If you need an accessible alternative or any adjustment to complete these steps, let us know and we will arrange it.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">If you need an accessible alternative or any adjustment to complete these steps, let us know and we'll arrange it.</p>
 {%- endmacro %}
 
 {% macro signoff(signature, company) -%}
-<p class="t-body dm-text-body" style="{{ S.p }}margin:8px 0 0 0;">Warm regards,<br><strong class="dm-text-strong" style="{{ S.strong }}">{{ signature }}</strong><br>{{ company }}</p>
+<p class="t-body dm-text-body" style="{{ S.p }}margin:20px 0 0 0;">Warm regards,<br><strong class="dm-text-strong" style="{{ S.strong }}">{{ signature }}</strong>{% if company and company not in signature %}<br><span class="dm-text-muted" style="font-size:14px;line-height:21px;color:#4b5563;">{{ company }}</span>{% endif %}</p>
 {%- endmacro %}

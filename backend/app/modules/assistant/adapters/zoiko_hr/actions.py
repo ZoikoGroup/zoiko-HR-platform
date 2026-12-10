@@ -27,6 +27,22 @@ class ActionSpec:
     validate: Callable                                        # (db, workflow, fields) -> [(check, ok, message)]
     execute: Callable                                         # (db, workflow, fields, employee_id) -> record id
     after: Optional[Callable] = None                          # (db, record_id, employee_id), after commit; never fails it
+    # What the person sees on the card. Defaults are the book_leave ones, so that action is unchanged.
+    title: str = "Leave request draft"
+    submit_label: str = "Submit leave request"
+    confirm_label: str = "Confirm request"
+    success_text: str = "Leave request submitted successfully."
+    editable: bool = True                                     # False: the fields are shown, not edited (the plan is what is approved)
+    # Optional hooks for actions that act on someone else's record (the Workflow Agent's):
+    draft_ctx: Optional[Callable] = None                      # (db, user, text) -> (fields, what is missing); replaces `draft`
+    authorize: Optional[Callable] = None                      # (db, user) -> None, or what to tell a person who may not use it
+    describe: Optional[Callable] = None                       # (db, workflow, fields) -> {"summary", "plan", "notes"} for the card
+    ask: str = "I need a bit more before you can submit it"   # the clarifying question's lead-in
+    drafted: str = "I've drafted a leave request based on your message. Review the details and confirm to submit it."
+    started: str = "I've started a leave request"             # the answer when something is still missing
+    # Second-person approval: (db, workflow, fields) -> why another person must approve first, or None. When it returns text, the
+    # person who asked cannot execute until a different authorised person has approved the exact same plan.
+    second_approval: Optional[Callable] = None
 
 
 # ── book_leave ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -241,7 +257,46 @@ def after_book_leave(db: Session, record_id: int, employee_id: int) -> None:
         leave_documents.after_created(db, booked, employee_id)     # isolated: never fails the booking
 
 
+from app.modules.assistant.adapters.zoiko_hr import documents_action as _docs   # noqa: E402
+from app.modules.assistant.adapters.zoiko_hr import onboarding_action as _onb   # noqa: E402
+from app.modules.assistant.adapters.zoiko_hr import employee_action as _emp     # noqa: E402
+from app.modules.assistant.adapters.zoiko_hr import reminders_action as _rem    # noqa: E402
+
 ACTIONS: dict[str, ActionSpec] = {
     "book_leave": ActionSpec("book_leave", "leave_requests", draft_book_leave, validate_book_leave, execute_book_leave,
                              after_book_leave),
+    # Workflow Agent (AI-004): prepare a new hire's onboarding through the New Hires screen's own services
+    "prepare_onboarding": ActionSpec(
+        "prepare_onboarding", "onboarding_new_hires", lambda text: ({}, []), _onb.validate, _onb.execute, None,
+        title="Prepare onboarding", submit_label="Prepare onboarding", confirm_label="Approve this plan",
+        success_text="Onboarding prepared. Review the documents and checklist on New Hires.", editable=False,
+        draft_ctx=_onb.draft, authorize=_onb.authorize, describe=_onb.describe,
+        drafted="Here is what I will do for this new hire. Nothing happens until you approve the plan.",
+        started="I couldn't set up the onboarding yet"),
+    # Workflow Agent (AI-005, AI-006): the approved onboarding documents (Job Description, NDA, Affidavit, Daily KPI …) put in
+    # the hire's prepared queue for HR to review and send; approved wording only, nothing sent, issued or signed
+    "prepare_documents": ActionSpec(
+        "prepare_documents", "onboarding_new_hires", lambda text: ({}, []), _docs.validate, _docs.execute, None,
+        title="Prepare documents", submit_label="Prepare documents", confirm_label="Approve this plan",
+        success_text="Documents prepared for your review. Nothing has been sent.", editable=False,
+        draft_ctx=_docs.draft, authorize=_onb.authorize, describe=_docs.describe,
+        drafted="Here is what I found for this new hire's documents. Nothing happens until you approve the plan.",
+        started="I couldn't prepare the documents yet"),
+    # Workflow Agent: one change to one employee record (job title, department, reporting manager, phone). Department and reporting
+    # manager also need a second person's approval before they run.
+    "update_employee_record": ActionSpec(
+        "update_employee_record", "employees", lambda text: ({}, []), _emp.validate, _emp.execute, None,
+        title="Change employee record", submit_label="Change record", confirm_label="Approve this change",
+        success_text="The employee record has been updated.", editable=False,
+        draft_ctx=_emp.draft, authorize=_emp.authorize, describe=_emp.describe, second_approval=_emp.second_approval,
+        drafted="Here is the change I would make. Nothing changes until you approve it.",
+        started="I couldn't set up that change yet"),
+    # Workflow Agent: remind the owners of overdue onboarding and exit tasks (a notification, nothing else changes)
+    "send_task_reminders": ActionSpec(
+        "send_task_reminders", "notifications", lambda text: ({}, []), _rem.validate, _rem.execute, None,
+        title="Send task reminders", submit_label="Send reminders", confirm_label="Approve and send",
+        success_text="Reminders sent.", editable=False,
+        draft_ctx=_rem.draft, authorize=_rem.authorize, describe=_rem.describe,
+        drafted="Here is who I would remind. Nothing is sent until you approve.",
+        started="I couldn't set up the reminders yet"),
 }

@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import HRPage from "../../../components/HRPage";
-import { AlertTriangle, BookOpen, CheckCircle2, FolderTree } from "lucide-react";
+import SearchableSelect from "../../../components/SearchableSelect";
+import { urlParam } from "../../../utils/learningAccess";
+import { AlertTriangle, BookOpen, CheckCircle2, FolderTree, Pencil, Trash2, UserPlus, X } from "lucide-react";
 import { Notice, StatTile } from "../../../components/ui/moduleKit";
 import AssignCourseDialog from "./AssignCourseDialog.jsx";
 import {
@@ -9,10 +11,11 @@ import {
   updateCourse,
   deleteCourse,
   getCourseById,
+  getDepartments,
 } from "../../../service/hrService";
 import {
   COURSE_TYPES, COURSE_STATUSES, EMPTY_COURSE, courseToForm, validateCourseForm, coursePayload,
-  serverCourseErrors, missingDetails, typeLabel,
+  serverCourseErrors, missingDetails, typeLabel, CATEGORY_SUGGESTIONS, PROVIDER_SUGGESTIONS, choiceOptions, departmentNames,
 } from "../../../utils/courseForm";
 
 const ITEMS_PER_PAGE = 8;
@@ -26,11 +29,17 @@ export function pageWindow(page, totalPages, size = 7) {
 const inputBase = "w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-[#0f172a] dark:text-[#f1f5f9]";
 
 // One form for adding and editing, so both ask for (and check) exactly the same things.
-function CourseForm({ title, form, setForm, errors, setErrors, submitting, submitLabel, busyLabel, onSubmit, onCancel, showStatus }) {
-  const set = (key) => (e) => {
-    setForm((prev) => ({ ...prev, [key]: e.target.value }));
+function CourseForm({ title, form, setForm, errors, setErrors, submitting, submitLabel, busyLabel, onSubmit, onCancel, showStatus,
+  choices = {} }) {
+  const setValue = (key, value) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
     setErrors((prev) => (prev[key] || prev.submit ? { ...prev, [key]: undefined, submit: undefined } : prev));
   };
+  const set = (key) => (e) => setValue(key, e.target.value);
+  // BUG-54: Category, Provider and Department are dropdowns (searchable, same look as Course Type)
+  const categoryOptions = choiceOptions(choices.categories, CATEGORY_SUGGESTIONS, form.category);
+  const providerOptions = choiceOptions(choices.providers, PROVIDER_SUGGESTIONS, form.provider);
+  const departmentOptions = choiceOptions(choices.departments, [], form.department);
   const box = (name) => `${inputBase} ${errors[name] ? "border-red-300" : "border-gray-200 dark:border-[#334155]"}`;
   const err = (name) => (errors[name] ? <p role="alert" className="text-red-500 text-xs mt-1">{errors[name]}</p> : null);
   const star = <span className="text-red-500"> *</span>;
@@ -61,12 +70,16 @@ function CourseForm({ title, form, setForm, errors, setErrors, submitting, submi
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="c-category" className="block text-sm font-medium text-gray-700 dark:text-[#e2e8f0] mb-1">Category{star}</label>
-              <input id="c-category" type="text" value={form.category} maxLength={100} aria-invalid={!!errors.category} onChange={set("category")} placeholder="e.g. Compliance, Technical" className={box("category")} />
+              <SearchableSelect id="c-category" value={form.category} onChange={(v) => setValue("category", String(v).slice(0, 100))}
+                options={categoryOptions} placeholder="Select category" allowCustom invalid={!!errors.category}
+                searchPlaceholder="Search or type a new category…" listLabel="Categories" className={box("category")} />
               {err("category")}
             </div>
             <div>
               <label htmlFor="c-provider" className="block text-sm font-medium text-gray-700 dark:text-[#e2e8f0] mb-1">Provider{star}</label>
-              <input id="c-provider" type="text" value={form.provider} maxLength={150} aria-invalid={!!errors.provider} onChange={set("provider")} placeholder="e.g. Coursera, Internal" className={box("provider")} />
+              <SearchableSelect id="c-provider" value={form.provider} onChange={(v) => setValue("provider", String(v).slice(0, 150))}
+                options={providerOptions} placeholder="Select provider" allowCustom invalid={!!errors.provider}
+                searchPlaceholder="Search or type a new provider…" listLabel="Providers" className={box("provider")} />
               {err("provider")}
             </div>
           </div>
@@ -90,7 +103,10 @@ function CourseForm({ title, form, setForm, errors, setErrors, submitting, submi
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="c-dept" className="block text-sm font-medium text-gray-700 dark:text-[#e2e8f0] mb-1">Department</label>
-              <input id="c-dept" type="text" value={form.department} maxLength={100} aria-invalid={!!errors.department} onChange={set("department")} placeholder="e.g. Engineering" className={box("department")} />
+              <SearchableSelect id="c-dept" value={form.department} onChange={(v) => setValue("department", v)}
+                options={departmentOptions} placeholder="All departments" allowEmpty emptyLabel="All departments"
+                invalid={!!errors.department} searchPlaceholder="Search departments…" listLabel="Departments"
+                noMatchText="No department by that name. Add it in Departments first." className={box("department")} />
               {err("department")}
             </div>
             <div>
@@ -132,6 +148,11 @@ export default function LearningCourses({ isTab }) {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
+  const [detailsFilter, setDetailsFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState(() => urlParam("status", ["active", "inactive"]));   // BUG-58: Active Courses     // BUG-55: "complete" | "incomplete" from the summary cards
+  const [departments, setDepartments] = useState([]);
+  const tableRef = useRef(null);
+  const categoryRef = useRef(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editItem, setEditItem] = useState(null);
@@ -147,7 +168,8 @@ export default function LearningCourses({ isTab }) {
     setLoading(true);
     setError(null);
     try {
-      const data = await getCourses({ page: currentPage, per_page: ITEMS_PER_PAGE, search: query || undefined, category: categoryFilter || undefined });
+      const data = await getCourses({ page: currentPage, per_page: ITEMS_PER_PAGE, search: query || undefined,
+        category: categoryFilter || undefined, details: detailsFilter || undefined, ...(statusFilter ? { status: statusFilter } : {}) });
       if (ticket !== latest.current) return;
       const raw = data?.items || (Array.isArray(data) ? data : []);
       const items = Array.isArray(raw) ? raw : [];
@@ -156,6 +178,7 @@ export default function LearningCourses({ isTab }) {
         total: Number.isFinite(data?.total) ? data.total : items.length,
         catalogTotal: Number.isFinite(data?.catalog_total) ? data.catalog_total : Number.isFinite(data?.total) ? data.total : items.length,
         categories: Array.isArray(data?.categories) ? data.categories : [...new Set(items.map((c) => c.category).filter(Boolean))],
+        providers: Array.isArray(data?.providers) ? data.providers : [...new Set(items.map((c) => c.provider).filter(Boolean))],
         incomplete: Number.isFinite(data?.incomplete) ? data.incomplete : items.filter((c) => missingDetails(c).length > 0).length,
       });
     } catch (err) {
@@ -176,11 +199,24 @@ export default function LearningCourses({ isTab }) {
   useEffect(() => {
     fetchCourses();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentPage, query, categoryFilter]);
+  }, [currentPage, query, categoryFilter, detailsFilter, statusFilter]);
+
+  useEffect(() => {
+    let live = true;
+    getDepartments().then((r) => { if (live) setDepartments(departmentNames(r)); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
 
   const stats = { total: meta.catalogTotal, categories: meta.categories.length, incomplete: meta.incomplete };
   const categories = meta.categories;
-  const filtering = Boolean(query || search.trim() || categoryFilter);
+  const filtering = Boolean(query || search.trim() || categoryFilter || detailsFilter || statusFilter);
+  const choices = { categories, providers: meta.providers || [], departments };
+
+  // BUG-55: each summary card filters the catalog (or shows it all) and brings the list into view
+  const showList = () => tableRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  const pickDetails = (value) => { setDetailsFilter((cur) => (cur === value ? "" : value)); setCurrentPage(1); showList(); };
+  const showAll = () => { setSearch(""); setQuery(""); setCategoryFilter(""); setDetailsFilter(""); setStatusFilter(""); setCurrentPage(1); showList(); };
+  const pickCategory = () => { showList(); setTimeout(() => categoryRef.current?.focus(), 0); };
 
   const totalPages = Math.max(1, Math.ceil(meta.total / ITEMS_PER_PAGE));
   const safePage = Math.min(currentPage, totalPages);
@@ -265,10 +301,14 @@ export default function LearningCourses({ isTab }) {
 
       <div className="space-y-6">
         <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-          <StatTile label="Courses in catalog" value={stats.total} icon={BookOpen} tone="blue" hint="every course you offer" />
-          <StatTile label="Categories" value={stats.categories} icon={FolderTree} tone="violet" hint="topics the catalog covers" />
-          <StatTile label="Complete details" value={Math.max(0, stats.total - stats.incomplete)} of={stats.total || undefined} icon={CheckCircle2} tone="green" />
-          <StatTile label="Need details" value={stats.incomplete} icon={AlertTriangle} tone={stats.incomplete > 0 ? "amber" : "gray"} hint="missing a description, provider, type or duration" />
+          <StatTile label="Courses in catalog" value={stats.total} icon={BookOpen} tone="blue" hint="every course you offer"
+            onClick={showAll} active={!filtering} title="Show every course" />
+          <StatTile label="Categories" value={stats.categories} icon={FolderTree} tone="violet" hint="topics the catalog covers"
+            onClick={pickCategory} active={Boolean(categoryFilter)} title="Pick a category to filter the catalog" />
+          <StatTile label="Complete details" value={Math.max(0, stats.total - stats.incomplete)} of={stats.total || undefined} icon={CheckCircle2} tone="green"
+            onClick={() => pickDetails("complete")} active={detailsFilter === "complete"} />
+          <StatTile label="Need details" value={stats.incomplete} icon={AlertTriangle} tone={stats.incomplete > 0 ? "amber" : "gray"} hint="missing a description, provider, type or duration"
+            onClick={() => pickDetails("incomplete")} active={detailsFilter === "incomplete"} />
         </div>
         {stats.incomplete > 0 && (
           <Notice tone="amber" icon={AlertTriangle}>
@@ -286,7 +326,7 @@ export default function LearningCourses({ isTab }) {
         </div>
 
         {(meta.catalogTotal > 0 || filtering) && (
-          <div className="flex flex-wrap gap-3">
+          <div ref={tableRef} className="flex scroll-mt-4 flex-wrap items-center gap-3">
             <input
               type="text"
               placeholder="Search by title, category, or provider..."
@@ -295,6 +335,8 @@ export default function LearningCourses({ isTab }) {
               className="border border-slate-200 dark:border-[#334155] rounded-xl px-3 py-2 text-sm bg-white dark:bg-[#0f172a] w-64 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-[#0f172a] dark:text-[#f1f5f9]"
             />
             <select
+              ref={categoryRef}
+              aria-label="Filter by category"
               value={categoryFilter}
               onChange={(e) => { setCategoryFilter(e.target.value); setCurrentPage(1); }}
               className="border border-slate-200 dark:border-[#334155] rounded-xl px-3 py-2 text-sm bg-white dark:bg-[#0f172a] focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-[#0f172a] dark:text-[#f1f5f9]"
@@ -302,6 +344,20 @@ export default function LearningCourses({ isTab }) {
               <option value="">All Categories</option>
               {categories.map((cat) => <option key={cat} value={cat}>{cat}</option>)}
             </select>
+            {statusFilter && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
+                {statusFilter === "active" ? "Active courses" : "Inactive courses"}
+                <button type="button" onClick={() => { setStatusFilter(""); setCurrentPage(1); }} aria-label="Clear the status filter"
+                  className="rounded-full p-0.5 hover:bg-blue-100"><X size={12} aria-hidden="true" /></button>
+              </span>
+            )}
+            {detailsFilter && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
+                {detailsFilter === "incomplete" ? "Need details" : "Complete details"}
+                <button type="button" onClick={() => { setDetailsFilter(""); setCurrentPage(1); }} aria-label="Clear the details filter"
+                  className="rounded-full p-0.5 hover:bg-blue-100"><X size={12} aria-hidden="true" /></button>
+              </span>
+            )}
           </div>
         )}
 
@@ -353,12 +409,19 @@ export default function LearningCourses({ isTab }) {
                           </span>
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <div className="flex justify-end gap-2">
-                            <button onClick={() => setAssignItem(c)} disabled={c.status !== "active"} aria-label={`Assign ${c.course_name}`}
+                          {/* BUG-57: separate, spaced buttons with icons; Delete set apart from the others */}
+                          <div className="flex items-center justify-end gap-3 whitespace-nowrap" data-testid="course-actions">
+                            <button type="button" onClick={() => setAssignItem(c)} disabled={c.status !== "active"} aria-label={`Assign ${c.course_name}`}
                               title={c.status === "active" ? "Assign to employees" : "Set the course to Active to assign it"}
-                              className="text-emerald-600 hover:text-emerald-800 text-xs font-medium disabled:cursor-not-allowed disabled:text-gray-300">Assign</button>
-                            <button onClick={() => openEdit(c)} className="text-blue-600 hover:text-blue-800 text-xs font-medium">Edit</button>
-                            <button onClick={() => handleDelete(c)} className="text-red-600 hover:text-red-800 text-xs font-medium">Delete</button>
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:border-gray-200 disabled:bg-gray-50 disabled:text-gray-400">
+                              <UserPlus size={13} aria-hidden="true" />Assign</button>
+                            <button type="button" onClick={() => openEdit(c)} aria-label={`Edit ${c.course_name}`} title="Edit this course"
+                              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 transition hover:bg-blue-100">
+                              <Pencil size={13} aria-hidden="true" />Edit</button>
+                            <span aria-hidden="true" className="h-5 w-px bg-slate-200 dark:bg-slate-600" />
+                            <button type="button" onClick={() => handleDelete(c)} aria-label={`Delete ${c.course_name}`} title="Delete this course"
+                              className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50 dark:bg-transparent">
+                              <Trash2 size={13} aria-hidden="true" />Delete</button>
                           </div>
                         </td>
                       </tr>
@@ -386,12 +449,12 @@ export default function LearningCourses({ isTab }) {
 
       {showCreateModal && (
         <CourseForm title="Add New Course" form={formData} setForm={setFormData} errors={formErrors} setErrors={setFormErrors}
-          submitting={submitting} submitLabel="Add Course" busyLabel="Adding..." onSubmit={(e) => save(e, null)} onCancel={closeForm} showStatus={false} />
+          submitting={submitting} submitLabel="Add Course" busyLabel="Adding..." onSubmit={(e) => save(e, null)} onCancel={closeForm} showStatus={false} choices={choices} />
       )}
 
       {editItem && (
         <CourseForm title="Edit Course" form={formData} setForm={setFormData} errors={formErrors} setErrors={setFormErrors}
-          submitting={submitting} submitLabel="Update Course" busyLabel="Updating..." onSubmit={(e) => save(e, editItem)} onCancel={closeForm} showStatus />
+          submitting={submitting} submitLabel="Update Course" busyLabel="Updating..." onSubmit={(e) => save(e, editItem)} onCancel={closeForm} showStatus choices={choices} />
       )}
 
       {assignItem && (

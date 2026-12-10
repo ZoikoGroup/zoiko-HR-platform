@@ -55,7 +55,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Thank you, we have your request · Your reference is · Where you'll hear from us · I agree that Zoiko HR may contact me about this request. · Your plan, payments and subscription in one place. · View-only for your role · Your payment went through at Stripe, but we have not been able to confirm it on your plan yet. · Check payment again · Choose your plan · Pick a plan and billing cycle. Payment is taken on the secure Stripe checkout. · Payments are processed by Stripe. Card details never reach our servers. · Changes require an organization billing authority. · Nothing to manage until you have an active subscription. · What each plan includes · Technical entitlement status (for support)"
+   "about": "Undo the cancellation: the plan keeps renewing as before. · Thank you, we have your request · Your reference is · Where you'll hear from us · I agree that Zoiko HR may contact me about this request. · Your plan changes to · This downgrade can't be scheduled until the items below are resolved. · Your plan, payments and subscription in one place. · View-only for your role · Your payment went through at Stripe, but we have not been able to confirm it on your plan yet. · Check payment again · Choose your plan · Pick a plan and billing cycle. Payment is taken on the secure Stripe checkout. · Payments are processed by Stripe. Card details never reach our servers."
   },
   {
    "section": "ORGANIZATION ADMIN",
@@ -141,7 +141,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Choose which document categories employees upload, which are required, and which need an expiry date · Joined on or after · Joined on or before · This is you. You can't send a document reminder to yourself. · This person is no longer active. · Nothing to upload or fix: every required document is uploaded (any waiting ones are in Approval Workflow). · Nobody on this page needs a reminder · Documents to Action · Awaiting My Signature · Documents to action · You don't have access to this · Ask your organization admin if you think you should. · Send on (optional) · Send now instead · The reminder could not be sent."
+   "about": "Choose which document categories employees upload, which are required, and which need an expiry date · Joined on or after · Joined on or before · This is you. You can't send a document reminder to yourself. · This person is no longer active. · Nothing to upload or fix: every required document is uploaded (any waiting ones are in Approval Workflow). · Managers & admins · Nobody on this page needs a reminder · Documents to Action · Awaiting My Signature · Documents to action · You don't have access to this · Ask your organization admin if you think you should. · Send on (optional) · Send now instead · The reminder could not be sent."
   },
   {
    "section": "PRODUCTS",
@@ -241,7 +241,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Comprehensive visibility into organizational units, workforce distribution, leadership assignments, and budget utilization. · Organize your company workforce, assign leadership, and allocate financial budgets by creating your first department. · Actual expenditure YTD · All heads assigned · Budget Allocation & Expenditure · Financial allocation vs spent budget for major operating departments · Workforce Headcount Distribution · Personnel density and direct team sizes across organization branches · Department Leadership Roster · Appointed Heads of Departments overseeing operational teams · Hierarchy & Unit Health · Active Status Rate · Explore Structure Tree · Refresh department data"
+   "about": "Comprehensive visibility into organizational units, workforce distribution, leadership assignments, and budget utilization. · Organize your company workforce, assign leadership, and allocate financial budgets by creating your first department. · Actual expenditure YTD · All heads assigned · Budget Allocation & Expenditure · Financial allocation vs spent budget for major operating departments · Workforce Headcount Distribution · Personnel density and direct team sizes across organization branches · Department Leadership Roster · Appointed Heads of Departments overseeing operational teams · Hierarchy & Unit Health · Active Status Rate · Explore Structure Tree"
   },
   {
    "section": "PRODUCTS",
@@ -256,7 +256,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Comprehensive registry of organizational entities, hierarchy paths, leadership, and budget allocation · All Budget Statuses · Near Limit (80%–100%) · Reset All Filters · Add First Department · Head of Dept · Define entity parameters, leadership, and budget allocation · Number(formData.budget) && ( · Parent Department (Optional) · Department Purpose / Notes · Could not modify department active status. · Modify Department Unit · Create Department Unit · Head of department (optional) · This unit will be restored to active status across employee records, org trees, and reporting lists."
+   "about": "Comprehensive registry of organizational entities, hierarchy paths, leadership, and budget allocation · All Budget Statuses · Near Limit (80%–100%) · Reset All Filters · Add First Department · Head of Dept · Define entity parameters, leadership, and budget allocation · Number(formData.budget) && ( · Parent Department (Optional) · Department Purpose / Notes · Active: shown in department pickers, the structure and reports. · Inactive: hidden from department pickers. Its people, history and budget are kept. · Activate: show this department in pickers, the structure and reports again. · Could not modify department active status. · Modify Department Unit · Create Department Unit"
   },
   {
    "section": "PRODUCTS",
@@ -271,7 +271,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Interactive organizational structure, functional parent-child reporting pathways, and unit governance · Manage in Directory · Create a department in the directory to initialize your organizational hierarchy. · Add Primary Unit · Head of Department · Mandate / Description · Open in Directory · Refresh department data · Department sync failed: · Updated just now · Updated 2m ago · Live · Updated just now"
+   "about": "Interactive organizational structure, functional parent-child reporting pathways, and unit governance · Manage in Directory · Create a department in the directory to initialize your organizational hierarchy. · Add Primary Unit · Head of Department · Mandate / Description · Open in Directory · Every branch is open · Open every branch · Every branch is closed · Close every branch · Reload the department figures from the server · Department sync failed: · Updated just now · Updated 2m ago · Live · Updated just now · Sync failed: try again"
   },
   {
    "section": "PRODUCTS",
@@ -286,7 +286,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Department Financial Analytics & Reports · Financial allocation auditing, budget variance tracking, and operational expenditure telemetry · Export CSV Report · All Budget Tiers · Near Limit (80%–100%) · Root Entities Only · Head of Department · Surplus remaining available · Deficit (Expenditure over allocated cap) · Refresh department data · Department sync failed: · Updated just now · Updated 2m ago · Live · Updated just now"
+   "about": "Department Financial Analytics & Reports · Financial allocation auditing, budget variance tracking, and operational expenditure telemetry · Export CSV Report · All Budget Tiers · Near Limit (80%–100%) · Root Entities Only · Head of Department · Surplus remaining available · Deficit (Expenditure over allocated cap) · Reload the department figures from the server · Department sync failed: · Updated just now · Updated 2m ago · Live · Updated just now · Sync failed: try again"
   },
   {
    "section": "PRODUCTS",
@@ -301,7 +301,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Overview of organizational job titles, seniority levels, department allocation, and roles · Lowest minimum to highest maximum · Employees in Designations · Active employees assigned · Create your first designation to see levels, salary bands, and department coverage here. · Go to Designation List · Salary Ranges by Level · Recently Added Designations · Entry to Mid (L1-L3) · Refresh designation data · Live · Updated just now · Designation sync error:"
+   "about": "Overview of organizational job titles, seniority levels, department allocation, and roles · Lowest minimum to highest maximum · Employees in Designations · Active employees assigned · Create your first designation to see levels, salary bands, and department coverage here. · Go to Designation List · Salary Ranges by Level · Recently Added Designations · Entry to Mid (L1-L3) · Reload the designation figures from the server · Live · Updated just now · Designation sync error:"
   },
   {
    "section": "PRODUCTS",
@@ -316,7 +316,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Comprehensive catalogue of organizational roles, hierarchy mapping, and workforce assignments · Refresh from the server · Add User form · People with this designation · Reason for position request · Reports to designation ID · Pay grade ID · Approved job description · Submit position request · Define role parameters, department alignment, and hierarchy level · Designation list refreshed. · Could not save the designation. · Could not load the position authorization record. · Could not submit the position request. · Could not save the position decision. · Filter by source · Filter by department · Filter by status · Add New Designation · Give it to employees (optional)"
+   "about": "Comprehensive catalogue of organizational roles, hierarchy mapping, and workforce assignments · Add User form · Held by someone × · People with this designation · Reason for position request · Reports to designation ID · Pay grade ID · Approved job description · Submit position request · Define role parameters, department alignment, and hierarchy level · Move them to · Choose a designation · Mark inactive instead · Designation list refreshed. · Could not save the designation. · Choose the designation its people move to. · Could not delete the designation. · Could not mark the designation inactive. · Could not load the position authorization record. · Could not submit the position request."
   },
   {
    "section": "PRODUCTS",
@@ -331,7 +331,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Level Matrix & Structure · Comprehensive organizational seniority levels, reporting ladders, and role stratification · Open in list · Interns, trainees, and junior staff · Associates and junior specialists · Senior specialists and leads · Team leads and department managers · Senior managers and directors · Directors and senior directors · Senior vice presidents · Give these a level so they sit in the hierarchy · Above the maximum depth in Settings · Assign a seniority tier to place in the matrix. · Refresh designation data · Live · Updated just now · Designation sync error:"
+   "about": "Level Matrix & Structure · Comprehensive organizational seniority levels, reporting ladders, and role stratification · Open in list · Interns, trainees, and junior staff · Associates and junior specialists · Senior specialists and leads · Team leads and department managers · Senior managers and directors · Directors and senior directors · Senior vice presidents · Give these a level so they sit in the hierarchy · Above the maximum depth in Settings · Assign a seniority tier to place in the matrix. · Reload the designation figures from the server · Live · Updated just now · Designation sync error:"
   },
   {
    "section": "PRODUCTS",
@@ -346,7 +346,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Analytics, functional distribution, compensation envelopes, and staffing growth telemetry · Minimum - maximum pay across current headcount · Reports appear once designations exist: add them in the list or upload employees with a Designation column. · Go to Designation List · Active employees holding a designation, by joining date (cumulative) · Quarterly creation cadence and catalog expansion · Budget by Department · Salary budget (min - max) · Employees in Designations · All have a salary range · Refresh designation data · Live · Updated just now · Designation sync error:"
+   "about": "Analytics, functional distribution, compensation envelopes, and staffing growth telemetry · Minimum - maximum pay across current headcount · Reports appear once designations exist: add them in the list or upload employees with a Designation column. · Go to Designation List · Active employees holding a designation, by joining date (cumulative) · Quarterly creation cadence and catalog expansion · Budget by Department · Salary budget (min - max) · Employees in Designations · All have a salary range · Reload the designation figures from the server · Live · Updated just now · Designation sync error:"
   },
   {
    "section": "PRODUCTS",
@@ -391,7 +391,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Team leave calendar view · View team leaves and company holidays · Change leave dates · New start date · New end date · Add Company Holiday · Name and date are required · Choose both the start and the end date. · The end date cannot be before the start date. · Choose new dates to move this leave. · The leave could not be moved. · Save new dates"
+   "about": "Team leave calendar view · View team leaves and company holidays · Change leave dates · New start date · New end date · Add Company Holiday · Name and date are required · Choose both the start and the end date. · The end date cannot be before the start date. · Choose new dates to move this leave. · The leave could not be moved. · Leave type colour legend · Save new dates"
   },
   {
    "section": "PRODUCTS",
@@ -435,7 +435,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Live attendance metrics, workforce distribution, and statistics · 0 ? \"up\" : v · Live Workforce Overview · Real-time snapshot of employee availability, remote work status, and department-level attendance trends. · Attendance Trend (7 days) · Shifts & Work Policy · Everyone expected so far has checked in. · Not checked in · Department for today · Today could not be loaded. · Nobody is expected today. · Last closed day · Not checked in yet"
+   "about": "Live attendance metrics, workforce distribution, and statistics · 0 ? \"up\" : v · Live Workforce Overview · Real-time snapshot of employee availability, remote work status, and department-level attendance trends. · Attendance Trend (7 days) · Shifts & Work Policy · ( /* BUG-47: every label gets the same two-line space, so all headings start on one line and all numbers sit on one line too, whether a label wraps (\"Not checked in\") or not */ · Everyone expected so far has checked in. · Not checked in · Department for today · Today could not be loaded. · Nobody is expected today. · Last closed day · Not checked in yet"
   },
   {
    "section": "PRODUCTS",
@@ -450,7 +450,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Daily Attendance Records · Every punch, correction and change, with who made it and why. · The export failed. · This record could not be opened. · Record removed. It stays in the history. · The record was not removed. · Attendance could not be loaded. · Nobody has punched in or been marked for these dates yet. · Shifts & Work Policy · 2026-11-18 09:40 AM · The history could not be loaded. · Work it out from the times · Go back to the status worked out from the times · Kept in the record's history with your name. · This person already has a record for that day. Edit it instead. · Add attendance record"
+   "about": "Daily Attendance Records · Every punch, correction and change, with who made it and why. · The export failed. · This record could not be opened. · Record removed. It stays in the history. · The record was not removed. · Attendance could not be loaded. · Nobody has punched in or been marked for these dates yet. · Shifts & Work Policy · Day summary and history · Beyond the standard day · 2026-11-18 09:40 AM · The history could not be loaded. · Work it out from the times · Go back to the status worked out from the times · Kept in the record's history with your name. · This person already has a record for that day. Edit it instead. · Add attendance record"
   },
   {
    "section": "PRODUCTS",
@@ -510,7 +510,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Avg Work Hours · Data-driven insights, efficiency metrics, and comprehensive attendance reporting · 0 ? \"up\" : ch[key] · Filter and export attendance reports · Attendance Volume Trend · Shift Efficiency Comparison · Detailed Department Summary · Shifts & Work Policy"
+   "about": "Avg Work Hours · Data-driven insights, efficiency metrics, and comprehensive attendance reporting · 0 ? \"up\" : ch[key] · Filter and export attendance reports · Attendance Volume Trend · Shift Efficiency Comparison · Detailed Department Summary · Last 30 days · 9 Nov – 9 Dec 2026 · Shifts & Work Policy"
   },
   {
    "section": "PRODUCTS",
@@ -604,7 +604,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Top Candidate Sources · Hiring pipeline, open requisitions, and recruitment telemetry · Candidates you add or who apply appear here by stage. · Live candidate stages · 1px solid #E2E8F0 · 0 10px 25px -5px rgba(0,0,0,0.1) · Interviews This Week · Offers In Progress · Time to Hire · Offer Acceptance Rate · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded."
+   "about": "Top Candidate Sources · Hiring pipeline, open requisitions, and recruitment telemetry · Show open requisitions · Show candidates not yet hired or rejected · Show upcoming interviews · Show offers not yet accepted or declined · Show hired candidates · Show issued offers and their responses · Candidates you add or who apply appear here by stage. · (r[p.key] ? ( · HEALTH_VISIBLE && ( · Live candidate stages · Add departments, then raise requisitions to see their health here. · The dashboard could not be refreshed. Check your connection and try again. · Interviews This Week · Offers In Progress · Time to Hire · Offer Acceptance Rate · Nothing to compare with in the previous period"
   },
   {
    "section": "PRODUCTS",
@@ -634,7 +634,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "How the recruiting team reaches the candidate. · The role they applied for and where they came from. · Background that helps the hiring team shortlist. · Visible to the recruiting team only. · Manage applicant pool · Applicant details and activity · Review, screen, and move applicants through every hiring stage. · Import from CV · View in Onboarding → · Email bounced – check the address · Candidate privacy notice · Optional reviewed note for final-stage offer rejections · Review bulk rejection · Review the server preflight results before confirming these candidate status changes. · Confirming rejects eligible candidates. Candidates skipped or not found will remain unchanged."
+   "about": "How the recruiting team reaches the candidate. · The role they applied for and where they came from. · Background that helps the hiring team shortlist. · Visible to the recruiting team only. · Manage applicant pool · Applicant details and activity · Review, screen, and move applicants through every hiring stage. · Import from CV · View in Onboarding → · Email bounced – check the address · Candidate privacy notice · Optional reviewed note for final-stage offer rejections · Active (not hired or rejected) · Review bulk rejection · Review the server preflight results before confirming these candidate status changes."
   },
   {
    "section": "PRODUCTS",
@@ -649,7 +649,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Nothing scheduled today · Notes for the panel · Not linked to a candidate record: the candidate is not emailed · Coordinate interview schedules, interview panels, and feedback completion. · All feedback is in · Interviews in the last and next 30 days · % of the busiest interviewer · Interview panels appear here once interviews are scheduled. · Boolean(a && b) && ((a.s · Not linked to a candidate record, so no invitation is emailed to them. · Pick a start time to use these. · Add the link so the invitation includes it. · Pick a start time to check for overlaps. · Send calendar invitations · Result pending · record · Held interviews with no feedback or scorecard yet"
+   "about": "Nothing scheduled today · Notes for the panel · Not linked to a candidate record: the candidate is not emailed · Coordinate interview schedules, interview panels, and feedback completion. · All feedback is in · Interviews in the last and next 30 days · % of the busiest interviewer · Interview panels appear here once interviews are scheduled. · Boolean(a && b) && ((a.s · Not linked to a candidate record, so no invitation is emailed to them. · Pick a start time to use these. · Add the link so the invitation includes it. · Pick a start time to check for overlaps. · Send calendar invitations · Held interviews with no feedback or scorecard yet"
   },
   {
    "section": "PRODUCTS",
@@ -664,7 +664,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Manage offer letter · Request offer withdrawal · Offer letter readiness · Sent to candidate · Email Delivery Status · Offer letter setup · Start Date (from) · Link to candidate · Without a linked candidate the offer can't be emailed, and accepting it won't mark them hired or start onboarding. · Choose the offer type · Work country (sets the currency) · Proposed start date · Employing / contracting entity · 0 && ![\"ISSUED\", \"EXECUTED\"].includes(letterState.data?.letter?.status) && ( · What the letter needs · Generate server letter · Send to candidate · Resend signing link · Amend issued offer · Approval comment (optional) · Someone other than the person who prepared the offer must approve it."
+   "about": "Opens Recruitment Settings › Your offer letter · Manage offer letter · Request offer withdrawal · Offer letter readiness · Sent to candidate · Email Delivery Status · (keptDates[key] && keptDates[key] · Offer letter setup · Start Date (from) · Link to candidate · Without a linked candidate the offer can't be emailed, and accepting it won't mark them hired or start onboarding. · Choose the offer type · Work country (sets the currency) · Proposed start date · On or before the start date. · Employing / contracting entity · 0 && ![\"ISSUED\", \"EXECUTED\"].includes(letterState.data?.letter?.status) && ( · What the letter needs · Generate server letter · Send to candidate · Resend signing link"
   },
   {
    "section": "PRODUCTS",
@@ -679,7 +679,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Manage offer letter · Request offer withdrawal · Offer letter readiness · Sent to candidate · Email Delivery Status · Offer letter setup · Start Date (from) · Link to candidate · Without a linked candidate the offer can't be emailed, and accepting it won't mark them hired or start onboarding. · Choose the offer type · Work country (sets the currency) · Proposed start date · Employing / contracting entity · 0 && ![\"ISSUED\", \"EXECUTED\"].includes(letterState.data?.letter?.status) && ( · What the letter needs · Generate server letter · Send to candidate · Resend signing link · Amend issued offer · Approval comment (optional) · Someone other than the person who prepared the offer must approve it."
+   "about": "Opens Recruitment Settings › Your offer letter · Manage offer letter · Request offer withdrawal · Offer letter readiness · Sent to candidate · Email Delivery Status · (keptDates[key] && keptDates[key] · Offer letter setup · Start Date (from) · Link to candidate · Without a linked candidate the offer can't be emailed, and accepting it won't mark them hired or start onboarding. · Choose the offer type · Work country (sets the currency) · Proposed start date · On or before the start date. · Employing / contracting entity · 0 && ![\"ISSUED\", \"EXECUTED\"].includes(letterState.data?.letter?.status) && ( · What the letter needs · Generate server letter · Send to candidate · Resend signing link"
   },
   {
    "section": "PRODUCTS",
@@ -693,7 +693,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Your offer letter, candidate privacy, data retention and how offer letters are approved. · Your offer letter · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Candidate privacy and retention controls · Recruitment privacy settings · Manage candidate privacy contacts, retention, and recruitment data practices. · Privacy contact email · Candidate data retention (months) · Talent pool opt-in URL · CV parsing is used to extract candidate details · Issue a confirmation when offer conditions are cleared · Offer letters without approval · Recruitment privacy settings could not be loaded."
+   "about": "Your offer letter, candidate privacy, data retention and how offer letters are approved. · Your offer letter · Offer letter setup · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Candidate privacy and retention controls · Recruitment privacy settings · Manage candidate privacy contacts, retention, and recruitment data practices. · Privacy contact email · Candidate data retention (months) · Talent pool opt-in URL · CV parsing is used to extract candidate details · Issue a confirmation when offer conditions are cleared · Offer letters without approval · All changes saved."
   },
   {
    "section": "PRODUCTS",
@@ -749,7 +749,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Request, collect and review new hires' onboarding documents. · Add a file for a new hire, or one that belongs to no one yet. · The new hire is emailed a link to upload these through their pre-onboarding page. · Offer letter, job description, KPIs, NDA, contract, affidavit, self-disclosure, application, DWR and velocity report. Only documents that are ready are sent. · Sent – voluntary · Request documents from a new hire · Not sent yet – see why · Not sent yet · Nothing to preview yet. · If this new hire has an open request for the same category, the upload fills that request. · There are no active new hires. · Documents to request"
+   "about": "Request, collect and review new hires' onboarding documents. · Add a file for a new hire, or one that belongs to no one yet. · The new hire is emailed a link to upload these through their pre-onboarding page. · Offer letter, job description, KPIs, NDA, contract, affidavit, self-disclosure, application, DWR and velocity report. Only documents that are ready are sent. · Sent – voluntary · Request documents from a new hire · Not sent yet · Nothing to preview yet. · If this new hire has an open request for the same category, the upload fills that request. · There are no active new hires. · Documents to request · The new hire is emailed this reason and asked to upload the document again."
   },
   {
    "section": "PRODUCTS",
@@ -896,7 +896,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Why people leave, from their own answers. · Why people leave · Answers are visible to HR only. Managers never see them. · Reasons for leaving · Answers by department · Answers by month · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded.",
+   "about": "Why people leave, from their own answers. · Why people leave · Answers are visible to HR only. Managers never see them. · Sent from / Sent to · “Sent from” cannot be after today. · “Sent to” cannot be after today. · “Sent to” must be on or after “Sent from”. · Reasons for leaving · Answers by department · Answers by month · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded.",
    "plan_feature": "hr.lifecycle.offboarding"
   },
   {
@@ -978,7 +978,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Manage your organization's assets and assign them to employees · Where your assets are · Every asset by status. Pick one to filter the inventory. · Return to the organization · Condition and notes · Laptops, phones, ID cards, furniture: anything your people use. Types not in the list can be added too. · Create and optionally assign to an employee · A serial number is generated automatically from the asset tag. · Assign to Employee · Too many assets were added in a short time. Wait a few minutes and save again. · Categories set up · Added in 30 days · Filter by status · Pick a type from the list, type your own, or add a new type. · Leave it available, or hand it to someone now."
+   "about": "Manage your organization's assets and assign them to employees · Show every asset (clears the status, search and employee filters) · Where your assets are · Every asset by status. Pick one to filter the inventory. · Return to the organization · Condition and notes · Laptops, phones, ID cards, furniture: anything your people use. Types not in the list can be added too. · Create and optionally assign to an employee · A serial number is generated automatically from the asset tag. · Assign to Employee · Assigned (to the chosen employee) · Too many assets were added in a short time. Wait a few minutes and save again. · Categories set up · Added in 30 days · Filter by status"
   },
   {
    "section": "PRODUCTS",
@@ -1006,7 +1006,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Enrollments per Month · New enrollments over the last 12 months · Courses by Category · Where your catalog's courses sit · The latest people to join a course"
+   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Open the answers waiting for a mark · Open the training programs · Enrollments per Month · New enrollments over the last 12 months · Courses by Category"
   },
   {
    "section": "PRODUCTS",
@@ -1021,7 +1021,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Enrollments per Month · New enrollments over the last 12 months · Courses by Category · Where your catalog's courses sit · The latest people to join a course"
+   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Open the answers waiting for a mark · Open the training programs · Enrollments per Month · New enrollments over the last 12 months · Courses by Category"
   },
   {
    "section": "PRODUCTS",
@@ -1035,7 +1035,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Enrollments per Month · New enrollments over the last 12 months · Courses by Category · Where your catalog's courses sit · The latest people to join a course"
+   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Open the answers waiting for a mark · Open the training programs · Enrollments per Month · New enrollments over the last 12 months · Courses by Category"
   },
   {
    "section": "PRODUCTS",
@@ -1050,7 +1050,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Enrollments per Month · New enrollments over the last 12 months · Courses by Category · Where your catalog's courses sit · The latest people to join a course"
+   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Open the answers waiting for a mark · Open the training programs · Enrollments per Month · New enrollments over the last 12 months · Courses by Category"
   },
   {
    "section": "PRODUCTS",
@@ -1064,7 +1064,7 @@
     "manager",
     "hr_admin"
    ],
-   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Enrollments per Month · New enrollments over the last 12 months · Courses by Category · Where your catalog's courses sit · The latest people to join a course"
+   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Open the answers waiting for a mark · Open the training programs · Enrollments per Month · New enrollments over the last 12 months · Courses by Category"
   },
   {
    "section": "PRODUCTS",
@@ -1077,7 +1077,7 @@
    "roles": [
     "hr_admin"
    ],
-   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Enrollments per Month · New enrollments over the last 12 months · Courses by Category · Where your catalog's courses sit · The latest people to join a course"
+   "about": "How learning is going across the organization: courses, enrollments, completions and reviews. · The course catalog: add courses, keep their details complete and assign them to people. · Who is enrolled in which course, their progress and completion. · Scheduled training sessions, their trainers, places and participants. · Quizzes and their questions, attempts and answers waiting for a mark. · Certifications your people hold, with their issue and expiry dates. · Learning & Development · Overview of learning and development KPIs. · Open the answers waiting for a mark · Open the training programs · Enrollments per Month · New enrollments over the last 12 months · Courses by Category"
   },
   {
    "section": "PRODUCTS",
@@ -1316,7 +1316,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Submit and monitor operational items · New Travel Request · Purpose of Travel · The travel requests could not be loaded. · Choose the staff member, and enter the destination, start date and end date. · The end date cannot be before the start date. · The travel request could not be created. Please try again. · Travel request deleted. · The travel request could not be deleted."
+   "about": "Submit and monitor operational items · New Travel Request · Purpose of Travel · The travel requests could not be loaded. · Choose the staff member, and enter the destination, departure date and return date. · The return date cannot be before the departure date. · The travel request could not be created. Please try again. · Travel request deleted. · The travel request could not be deleted."
   },
   {
    "section": "PRODUCTS",
@@ -1457,7 +1457,7 @@
     "employee",
     "manager"
    ],
-   "about": "Visa & Work Permits · Banking & Documents · Date of Birth · Date of Joining · Work Permit Expiry · Employee Self Service"
+   "about": "Visa & Work Permits · Banking & Documents · Date of Birth · Date of Joining · Not confirmed yet · set by HR · Work Permit Expiry · For example AWS Solutions Architect · For example Employee of the Month 2025 · Employee Self Service"
   },
   {
    "section": "MY WORKSPACE",
@@ -1496,7 +1496,7 @@
     "employee",
     "manager"
    ],
-   "about": "Set as primary · Full home address · Employee Self Service"
+   "about": "Set as primary · Employee Self Service"
   },
   {
    "section": "MY WORKSPACE",
@@ -1509,7 +1509,7 @@
     "employee",
     "manager"
    ],
-   "about": "Manage your password and authentication preferences. · Use your new password the next time you sign in. · Add an extra layer of security to your account with 2FA. · You'll be asked for a verification code each time you sign in from a new device. · At least 8 characters · One uppercase letter · One special character · Enter your current password · Password is too weak · Passwords do not match · Confirm your password · Forgot your current password? Email me a reset link · Create a strong password · Confirm New Password · Re-enter your new password · 2FA is enabled on your account · Use Google Authenticator or Authy · Confirm new password · Employee Self Service"
+   "about": "Manage your password and authentication preferences. · Use your new password the next time you sign in. · Add an extra layer of security to your account with 2FA. · 1. Add this account to your authenticator app · In Google Authenticator or Authy choose \"Enter a setup key\" and type this key, or open the link on your phone. · Open in my authenticator app · 2. Enter the 6-digit code it shows · To turn off two-factor authentication, enter the 6-digit code your app shows now. · You'll be asked for the 6-digit code from your app each time you sign in with your password. · At least 8 characters · One uppercase letter · One special character · Enter your current password · Password is too weak"
   },
   {
    "section": "MY WORKSPACE",
@@ -1535,7 +1535,7 @@
     "employee",
     "manager"
    ],
-   "about": "Overtime and attendance corrections, and the decisions on them. · This was an emergency · Before you send: · Ask before you work overtime unless it is an emergency. A request for a past date is recorded as retrospective. · Waiting for a decision · Finish the date: day, month and year. · Choose the date of the overtime. · Finish the start time: hours, minutes and AM/PM. · Enter when the overtime starts. · Finish the end time: hours, minutes and AM/PM. · Enter when the overtime ends. · The end time must differ from the start time. · Give a reason for the overtime. · The request could not be sent. · Overtime request sent to your manager. · My overtime requests"
+   "about": "Overtime and attendance corrections, and the decisions on them. · This was an emergency · Before you send: · Ask before you work overtime unless it is an emergency. A request for a past date is recorded as retrospective. · Waiting for a decision · Finish the date: day, month and year. · Choose the date of the overtime. · Choose a date within a year of today (check the year). · Finish the start time: hours, minutes and AM/PM. · Enter when the overtime starts. · Finish the end time: hours, minutes and AM/PM. · Enter when the overtime ends. · The end time must differ from the start time. · Give a reason for the overtime. · Why the overtime is needed (at least 3 characters)"
   },
   {
    "section": "MY WORKSPACE",
@@ -1561,7 +1561,7 @@
     "employee",
     "manager"
    ],
-   "about": "Clearance work for colleagues who are leaving, and resignations to decide. · Resignations to decide · My clearance tasks · Why it is not accepted (the employee sees this) · Your offboarding tasks could not be loaded. · You have no open offboarding tasks. · Nothing done yet. · Employee Self Service · “Forms” still has 2 files. Move or remove them first. · That didn't work. Please try again.",
+   "about": "Your hand-over tasks, clearance work for colleagues who are leaving, and resignations to decide. · Resignations to decide · My clearance tasks · Why it is not accepted (the employee sees this) · Your offboarding tasks could not be loaded. · You have no open offboarding tasks. · Nothing done yet. · Employee Self Service · “Forms” still has 2 files. Move or remove them first. · That didn't work. Please try again.",
    "plan_feature": "hr.lifecycle.offboarding"
   },
   {
@@ -1783,7 +1783,7 @@
     "employee",
     "manager"
    ],
-   "about": "Raise and track your business travel requests. · New Travel Request · Travel Date From · Travel Date To · Employee Self Service"
+   "about": "Raise and track your business travel requests. · New Travel Request · Employee Self Service"
   },
   {
    "section": "MY WORKSPACE",

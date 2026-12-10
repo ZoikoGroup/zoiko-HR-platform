@@ -107,7 +107,8 @@ def test_roles_endpoint_is_role_aware_and_described(world):
     assert all(r["label"] and r["description"] and r["scope"] in ("platform", "organization") for r in org_roles)
     assert {r["value"]: r["label"] for r in org_roles}["admin"] == "Organization Admin"
     org = [r["value"] for r in org_roles]
-    assert "super_admin" not in org and set(org) == {"admin", "hr_admin", "billing_admin", "manager", "employee"}
+    # QA BUG-67: Billing Admin is no longer offered to organization admins
+    assert "super_admin" not in org and set(org) == {"admin", "hr_admin", "manager", "employee"}
     assert [r["value"] for r in c.get("/hr/admin/roles", headers=_token(u["hr1"])).json()["roles"]] == ["employee"]
     assert c.get("/hr/admin/roles", headers=_token(u["emp1"])).status_code == 403
     assert c.get("/hr/admin/roles").status_code == 401
@@ -115,7 +116,7 @@ def test_roles_endpoint_is_role_aware_and_described(world):
     assert c.get("/hr/admin/roles", headers=_token(u["sa"])).status_code == 404
 
 
-ORG_ROLES = ["admin", "hr_admin", "billing_admin", "manager", "employee"]
+ORG_ROLES = ["admin", "hr_admin", "manager", "employee"]          # billing_admin: no longer assignable (BUG-67)
 
 
 @pytest.mark.parametrize("role", ORG_ROLES)
@@ -612,3 +613,12 @@ def test_a_real_address_still_signs_in(world, strict_emails):
     r = world["c"].post("/auth/login", json={"email": "Emp1.Real@Gmail.com", "password": PW})
     assert r.status_code == 200, r.text
     assert r.json()["access_token"]
+
+
+
+def test_bug67_billing_admin_cannot_be_given_but_an_existing_one_keeps_it_on_edit(world):
+    c, u = world["c"], world["u"]
+    h = _token(u["admin1"])
+    r = c.post("/hr/admin/users", headers=h, json={"first_name": "Bill", "last_name": "Ing", "email": "billy@example.com",
+                                                  "role": "billing_admin"})
+    assert r.status_code == 403 and "billing_admin" in r.text

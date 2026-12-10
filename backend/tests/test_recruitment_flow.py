@@ -328,13 +328,18 @@ def test_interview_result_email_templates_render():
     base = {"candidate_name": "Sam Rivera", "position": "Dev", "organization_name": "Acme", "interview_type_label": "Video interview",
             "date_display": "Thu, Nov 19, 2026"}
     cleared = email_service.render_email("interview_cleared.html", {**base, "subject": "s", "message": "See you <soon>"})
-    assert "cleared this interview" in cleared.html and "See you &lt;soon&gt;" in cleared.html, "the note is escaped"
+    assert "cleared this round" in cleared.html and "See you &lt;soon&gt;" in cleared.html, "the note is escaped (and is the next step)"
+    assert "Hi Sam," in cleared.text and "What happens next" in cleared.text, "BUG-10: personal, with a next step"
+    assert "Position" not in cleared.text, "BUG-10: no data table repeating the message"
     rejected = email_service.render_email("interview_rejected.html", {**base, "subject": "s", "message": None})
     assert "not to move forward" in rejected.text and "A note from the hiring team" not in rejected.text
     internal = email_service.render_email("interview_result_recorded.html", {
         **base, "subject": "s", "recipient_name": "Hana", "cleared": False, "result_label": "Not selected", "rating": 3,
         "recorded_by": "Alex T", "candidate_emailed": True, "review_url": "https://app.example.com/zoiko-hr/recruitment/interviews"})
-    assert "Not selected" in internal.text and "3 / 5" in internal.text and "moved to Rejected" in internal.text
+    assert "Not selected" in internal.text and "rated 3 out of 5" in internal.text and "moved to Rejected" in internal.text
+    signed = email_service.render_email("interview_cleared.html", {
+        **base, "subject": "s", "message": None, **email_service.sender_context({"name": "Priya Shah", "title": "Talent Acquisition", "email": "priya@acme.test"})})
+    assert "Priya Shah" in signed.text and "Talent Acquisition" in signed.text, "BUG-10: signed by the recruiter"
 
 
 def _bell(env, person) -> list:
