@@ -205,20 +205,6 @@
    "path": [
     "Zoiko HR",
     "Documents",
-    "Document Templates"
-   ],
-   "href": "/zoiko-hr/documents/templates",
-   "roles": [
-    "hr_admin",
-    "admin"
-   ],
-   "about": "The canonical template catalogue and your organization's approved versions. · All templates are blocked until an approved jurisdiction version is active for your organization. · Risk / sensitivity · Organization-approved templates are currently switched off by the platform. Only platform counsel versions can be used. · Your plan does not include organization-approved templates. Only platform counsel versions can be used. · When both a platform counsel version and an organization-approved version apply, use the organization's version. · Only an organization admin can change these settings. You are viewing them read-only."
-  },
-  {
-   "section": "PRODUCTS",
-   "path": [
-    "Zoiko HR",
-    "Documents",
     "Jurisdiction Packs"
    ],
    "href": "/zoiko-hr/documents/jurisdiction-packs",

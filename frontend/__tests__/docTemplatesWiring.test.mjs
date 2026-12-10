@@ -47,12 +47,12 @@ test("candidate signing and verification are public routes outside the app shell
 test("navigation links to the new pages and roles allow the shared ones", () => {
   assert.ok(nav.includes('"/employee/documents/signatory-queue"'), "no nav entry for the signatory queue");
   // back in the sidebar on request (2026-12-07): the pages HR and organization admins must use to set up documents
-  for (const href of ["/zoiko-hr/documents/generated", "/zoiko-hr/documents/templates", "/zoiko-hr/documents/jurisdiction-packs",
-    "/organization-admin/legal-entities"]) {
+  for (const href of ["/zoiko-hr/documents/generated", "/zoiko-hr/documents/jurisdiction-packs", "/organization-admin/legal-entities"]) {
     assert.ok(nav.includes(`"${href}"`), `${href} should be in the sidebar`);
   }
   // still removed from the sidebar (2026-10-22); the pages stay routed for the links inside the app
-  for (const href of ["/zoiko-hr/documents/clauses", "/zoiko-hr/documents/centre", "/zoiko-hr/documents/policies",
+  // Document Templates was removed (Super Admin BUG-08); its old links redirect to Documents
+  for (const href of ["/zoiko-hr/documents/templates", "/zoiko-hr/documents/clauses", "/zoiko-hr/documents/centre", "/zoiko-hr/documents/policies",
     "/zoiko-hr/documents/policy-distributions", "/zoiko-hr/documents/governance"]) {
     assert.ok(!nav.includes(`"${href}"`), `${href} should not be in the sidebar`);
   }

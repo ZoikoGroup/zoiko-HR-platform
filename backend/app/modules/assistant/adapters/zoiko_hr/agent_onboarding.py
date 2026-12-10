@@ -178,7 +178,8 @@ _NO_ACCOUNT = ("The welcome letter is prepared for the new hire's employee accou
 
 
 _ENGINE_REASONS = {
-    "NO_ACTIVE_VARIANT": "The welcome letter template is not released for this country yet (Documents → Document Templates).",
+    "NO_ACTIVE_VARIANT": ("The welcome letter is not released for this country yet. An organization admin can release it: "
+                          "open a welcome letter draft in Documents → AI Drafts and choose \"Set up onboarding documents\"."),
     "NO_ACTIVE_PACK": "Documents are not set up for this new hire's work country yet (Documents → Jurisdiction Packs).",
     "NO_EMPLOYER_ENTITY": "No employing legal entity is set up (Organization Admin → Legal Entities).",
     "WORK_COUNTRY_UNKNOWN": "The new hire's work country is not set.",

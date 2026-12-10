@@ -71,7 +71,6 @@ import {
   Laptop,
   ListFilter,
   Plus,
-  ScrollText,
   HandCoins,
   Hourglass,
   Webhook,
@@ -175,7 +174,6 @@ const products = {
           { label: "AI Drafts",            href: "/zoiko-hr/documents/ai-drafts",           icon: FileText, featureKey: "hr.ai.draft_summary" },
           // the template engine (doc_templates): what is released per country, and the documents generated from it
           { label: "Generated Documents",  href: "/zoiko-hr/documents/generated",           icon: FileCheck2, featureKey: "hr.documents.templates" },
-          { label: "Document Templates",   href: "/zoiko-hr/documents/templates",           icon: ScrollText, featureKey: "hr.documents.templates", excludeRoles: [ROLES.MANAGER] },
           { label: "Jurisdiction Packs",   href: "/zoiko-hr/documents/jurisdiction-packs",  icon: Globe, featureKey: "hr.documents.templates", excludeRoles: [ROLES.MANAGER] },
         ]},
         { label: "Departments",        icon: Building2, children: [
