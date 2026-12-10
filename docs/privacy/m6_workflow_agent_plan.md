@@ -1,6 +1,6 @@
 # M6 Workflow Agent: plan (for approval before coding)
 
-Status: **approved 2026-12-07** (all four recommendations below accepted). M6.0–M6.3 done; M6.4 next.
+Status: **approved 2026-12-07** (all four recommendations below accepted). M6.0–M6.4 done; M6.5 next.
 
 Source requirements: "ZOIKOHR AI Development Requirements" §4 and "ZOIKOHR AI Copilot" §5 (docs/ai-copilot/, not in git).
 Guiding rule from both: *let AI do the work, let the system enforce the rules, let people remain in control.*
@@ -108,3 +108,10 @@ About **8–9 working days**. Each part is committed separately on `ravi-changes
   "Prepare the onboarding for Jane" routes to the agent; "the onboarding documents / checklist" stays a D9 draft.
 - **M6.3 done.** Chat plan panel (`AgentPlanPanel.jsx`): choose steps, "Yes, send it" for each outward step, confirm and
   run, results with links, retry of what did not complete, cancel.
+- **M6.4 done.** "What is left for Jane?" (`person_status`) lists overdue items first (checklist and clearance items past
+  their due date; documents still awaited from a new hire after the joining date) and counts them in the heading. For a
+  new hire it also shows the welcome letter when it is prepared but not issued, and, for people who may use the agent,
+  "The Copilot can prepare": what a plan would hold now (checked read only through the same step checks; no plan is
+  stored, nothing is audited or sent), the reason for anything that cannot be done yet, and how the asker's own last
+  plan for this person went (a step that did not complete, or a plan waiting for confirmation). Plans stay the
+  requester's own: another HR person does not see them.

@@ -140,6 +140,23 @@ def create(db: Session, actor, *, goal_id: str, subject_id: int, idempotency_key
     return plan
 
 
+def preview(db: Session, actor, goal_id: str, subject) -> list[tuple[registry.StepSpec, registry.StepCheck]] | None:
+    """What a plan for this goal would hold now, read only (for "What is left for Jane?"); None when the requester may
+    not use the agent or the goal is unknown. Nothing is stored or audited."""
+    g = registry.goal(goal_id)
+    if g is None or policy.denial(db, actor.organization_id, actor):
+        return None
+    return [(spec, spec.check(db, actor, subject)) for spec in g.steps]
+
+
+def latest(db: Session, actor, goal_id: str, subject_id: int) -> ChatAgentPlan | None:
+    """The requester's newest plan for this goal and subject (plans are the requester's own)."""
+    return (db.query(ChatAgentPlan)
+            .filter(ChatAgentPlan.organization_id == actor.organization_id, ChatAgentPlan.requester_id == actor.id,
+                    ChatAgentPlan.goal_id == goal_id, ChatAgentPlan.subject_id == subject_id)
+            .order_by(ChatAgentPlan.id.desc()).first())
+
+
 def get(db: Session, actor, plan_id: int) -> ChatAgentPlan:
     """The requester's own plan in their organization; anyone else gets NOT_FOUND (nothing about it is revealed)."""
     plan = db.query(ChatAgentPlan).filter(ChatAgentPlan.id == plan_id,

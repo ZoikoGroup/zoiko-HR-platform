@@ -43,6 +43,12 @@ def agent(world, monkeypatch):
     return world, hire, template, sent
 
 
+def _left_for(world, who, name, today=None):
+    from app.modules.assistant.adapters.zoiko_hr import person_status
+    from app.modules.assistant.copilot_core import next_actions
+    return next_actions.render_person(person_status.lookup(world.db, world.u[who], name, today=today))
+
+
 def _steps(plan_json):
     return {s["step_id"]: s for s in plan_json["steps"]}
 
@@ -108,6 +114,10 @@ def test_confirmed_steps_run_through_the_onboarding_services_and_the_letter_is_n
     # asking again: everything is done, nothing runs twice
     again = service.create(world.db, hr, goal_id="prepare_onboarding", subject_id=hire.id)
     assert (again.state, again.stop_code) == ("completed", "NOTHING_TO_DO")
+    # M6.4: "What is left for Nora?" shows the letter waiting to be issued and nothing more for the Copilot to do
+    text = _left_for(world, "a_hr", "Nora")
+    assert f"**Prepared, waiting for you**\n- Welcome letter {doc.document_number}: prepared, not issued yet" in text
+    assert "The Copilot can prepare" not in text
 
 
 def test_only_hr_of_the_organization_and_only_its_own_new_hires(agent):
@@ -150,3 +160,71 @@ def test_a_chat_turn_carries_the_plan_to_the_panel_through_the_api_schema(agent)
     plan = service.get(world.db, world.u["a_hr"], action["plan_id"])
     assert plan.subject_id == hire.id and plan.state == "proposed" and plan.turn_id == turn.id
     assert "Nothing has been done yet" in body["answer_text"]
+
+
+# ── M6.4: "What is left for …" ───────────────────────────────────────────────────────────────────────────────────────
+def test_what_is_left_says_what_the_copilot_can_still_prepare_without_doing_anything(agent):
+    from app.modules.assistant.models import ChatAgentPlan
+    world, hire, template, sent = agent
+    text = _left_for(world, "a_hr", "Nora")
+    assert "**The Copilot can prepare**" in text
+    assert "- Assign onboarding checklists: Assign 'IT setup'; 1 task owner(s) are notified" in text
+    assert "- Prepare the welcome letter: can't be done yet. The welcome letter is prepared for the new hire's employee account" in text
+    assert "- Send the pre-onboarding portal invite: E-mail the pre-onboarding portal link to Nora Newstarter" in text
+    assert 'Ask "Prepare the onboarding for Nora Newstarter" to do these. Nothing runs until you confirm.' in text
+    assert "Prepared, waiting for you" not in text                       # no letter yet
+    # looking changed nothing: no plan, no checklist, no e-mail
+    assert world.db.query(ChatAgentPlan).count() == 0
+    assert world.db.query(OnboardingChecklist).filter_by(onboarding_new_hire_id=hire.id).count() == 0
+    assert sent == {"invite": [], "tasks": []}
+
+
+def test_what_is_left_points_to_an_open_plan_and_to_a_step_that_did_not_complete(agent, monkeypatch):
+    from fastapi import HTTPException
+
+    from app.modules.hr import onboarding_flow
+    world, hire, template, sent = agent
+    hr = world.u["a_hr"]
+    plan = service.create(world.db, hr, goal_id="prepare_onboarding", subject_id=hire.id)
+    text = _left_for(world, "a_hr", "Nora")
+    assert "is waiting for your confirmation in the chat where you asked" in text and 'Ask "Prepare' not in text
+
+    def refuse(*a, **k):
+        raise HTTPException(status_code=400, detail="The portal is closed for this organization.")
+    monkeypatch.setattr(onboarding_flow, "issue_portal_link", refuse)
+    service.confirm(world.db, hr, plan.id, fingerprint=plan.fingerprint, steps=["send_portal_invite"],
+                    outward_confirmed=["send_portal_invite"])
+    assert service.run(world.db, hr, plan.id).state == "failed"
+    text = _left_for(world, "a_hr", "Nora")
+    line = next(l for l in text.splitlines() if l.startswith("- Send the pre-onboarding portal invite"))
+    assert "your last attempt on" in line and "did not complete" in line, line
+    assert 'Ask "Prepare the onboarding for Nora Newstarter"' in text
+
+
+def test_what_is_left_shows_no_copilot_steps_when_the_agent_is_off(agent, monkeypatch):
+    world, hire, template, sent = agent
+    monkeypatch.setattr(settings, "COPILOT_AGENT_RELEASED", False)
+    text = _left_for(world, "a_hr", "Nora")
+    assert text.startswith("**Nora Newstarter (Analyst)") and "Copilot" not in text
+
+
+def test_overdue_items_come_first(agent):
+    from app.modules.hr import service as hr_service
+    world, hire, template, sent = agent
+    world.db.commit()
+    hr_service.assign_checklist_template(world.db, hire.id, template.id, 1)
+    item = (world.db.query(OnboardingChecklistItem).join(OnboardingChecklist, OnboardingChecklistItem.checklist_id == OnboardingChecklist.id)
+            .filter(OnboardingChecklist.onboarding_new_hire_id == hire.id).one())
+    item.due_date = date.today() - timedelta(days=2)
+    world.db.add(OnboardingDocument(organization_id=1, onboarding_new_hire_id=hire.id, title="Passport", category="id_proof",
+                                    status="requested"))
+    world.db.commit()
+    text = _left_for(world, "a_hr", "Nora", today=hire.joining_date + timedelta(days=1))   # after the first day
+    heading, rest = text.split("\n", 1)
+    assert "· 2 overdue**" in heading, heading
+    groups = [l for l in text.splitlines() if l.startswith("**")][1:]
+    assert groups[0] == "**Overdue (2)**", groups
+    assert "- Create laptop account (overdue since" in text
+    assert "- Passport: waiting for Nora to upload it (joining date has passed)" in text
+    before = _left_for(world, "a_hr", "Nora", today=date.today())         # before joining: the document is not late
+    assert "· 1 overdue**" in before.splitlines()[0] and "joining date has passed" not in before
