@@ -1,6 +1,6 @@
 # M6 Workflow Agent: plan (for approval before coding)
 
-Status: **approved 2026-12-07** (all four recommendations below accepted). M6.0–M6.4 done; M6.5 next.
+Status: **approved 2026-12-07** (all four recommendations below accepted). M6.0–M6.5 done; waiting for the three sign-offs ([m6_signoff.md](m6_signoff.md)).
 
 Source requirements: "ZOIKOHR AI Development Requirements" §4 and "ZOIKOHR AI Copilot" §5 (docs/ai-copilot/, not in git).
 Guiding rule from both: *let AI do the work, let the system enforce the rules, let people remain in control.*
@@ -115,3 +115,8 @@ About **8–9 working days**. Each part is committed separately on `ravi-changes
   stored, nothing is audited or sent), the reason for anything that cannot be done yet, and how the asker's own last
   plan for this person went (a step that did not complete, or a plan waiting for confirmation). Plans stay the
   requester's own: another HR person does not see them.
+- **M6.5 done.** Mapping to the code and evidence: [m6_workflow_agent_mapping.md](m6_workflow_agent_mapping.md).
+  Sign-off sheet for HR/Legal, Privacy/Security and QA: [m6_signoff.md](m6_signoff.md).
+- **2026-12-10: PR #122 (4bce18c) reverted on ravi-changes.** It added a second, unplanned "prepare the onboarding" path
+  on the leave request engine (through `start_onboarding`, which hides errors) and M7–M9 features without the agreed plan,
+  sign-offs or release switches. Those features return through this plan.
