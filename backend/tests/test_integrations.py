@@ -941,3 +941,14 @@ def test_overview_is_empty_without_data_and_super_admin_only(world):
         "organizations": [], "totals": {"workspaces": 0, "workflows": 0, "active_workflows": 0, "runs_7d": 0, "failed_7d": 0}}
     world["box"]["user"] = Employee(id=99, email="e@x.test", role=UserRole.EMPLOYEE)
     assert c.get("/super-admin/workflow/overview").status_code == 403
+
+
+def test_bug23_webhook_name_must_read_as_a_name(world):
+    c = world["client"]
+    for bad in ["2823728", "x1y2z3", "ab", "CRM#@!", "   "]:
+        r = _create_hook(c, name=bad)
+        assert r.status_code == 422, bad
+    ok = _create_hook(c, name="Payroll_sync-v2")
+    assert ok.status_code == 201
+    wid = ok.json()["id"]
+    assert c.patch(f"/super-admin/hub/webhooks/{wid}", json={"name": "99"}).status_code == 422

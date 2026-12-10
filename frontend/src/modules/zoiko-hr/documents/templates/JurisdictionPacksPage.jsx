@@ -145,7 +145,7 @@ export default function JurisdictionPacksPage() {
     <HRPage title="Jurisdiction packs" subtitle="The legal basis for using templates in each country your organization employs people in."
       actions={
         <div className="flex flex-wrap gap-2">
-          <Link to={TEMPLATES_PATH} className={btnSecondary}><ArrowLeft className="h-4 w-4" /> Templates</Link>
+          <Link to={TEMPLATES_PATH} className={btnSecondary}><ArrowLeft className="h-4 w-4" /> Documents</Link>
           <button type="button" className={btnPrimary} onClick={() => setFormFor({ pack: null })}><Plus className="h-4 w-4" /> New pack</button>
         </div>
       }>

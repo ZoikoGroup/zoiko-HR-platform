@@ -32,6 +32,7 @@ const STATUS_META = {
   resolved: { label: "Resolved", color: EMERALD, bg: EMERALD_100, Icon: CheckCircle2 },
   dismissed: { label: "Dismissed", color: SLATE, bg: SLATE_100, Icon: XCircle },
   matched: { label: "Matched", color: EMERALD, bg: EMERALD_100, Icon: CheckCircle2 },
+  not_checked: { label: "Not checked", color: AMBER, bg: AMBER_100, Icon: AlertTriangle },
 };
 
 function statusMeta(status) {
@@ -111,11 +112,7 @@ export default function BillingReconciliationPage() {
     try {
       const data = await billingService.reconcileSubscription(selectedOrg.id);
       setResult(data);
-      if (data.status === "open") {
-        notify(`Reconciliation case #${data.id} opened for ${selectedOrg.name || `Org #${selectedOrg.id}`}`, "success");
-      } else {
-        notify(`Subscription state matches Stripe cleanly for ${selectedOrg.name || `Org #${selectedOrg.id}`}`, "success");
-      }
+      // BUG-16/25: the result card carries the full statement; no separate toast that could contradict it.
       await loadCases();
     } catch (e) {
       notify(e.message || "Reconciliation failed", "error");
@@ -201,7 +198,7 @@ export default function BillingReconciliationPage() {
             className="flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50 shrink-0 cursor-pointer transition-all shadow-sm hover:shadow-md"
             style={{ background: `linear-gradient(135deg, ${BLUE} 0%, ${BLUE_DEEP} 100%)` }}
           >
-            <PlayCircle className="h-4 w-4" /> {running ? "Checking..." : "Run Reconciliation"}
+            {running ? <RefreshCw className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />} {running ? "Checking with Stripe…" : "Run Reconciliation"}
           </button>
         </div>
       </div>
@@ -216,29 +213,52 @@ export default function BillingReconciliationPage() {
             <StatusBadge status={result.status} />
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-[12.5px]">
-            <div>
-              <span className="block" style={{ color: "#94A3B8" }}>Case ID</span>
-              <span className="font-semibold" style={{ color: INK }}>{result.id ? `#${result.id}` : "—"}</span>
-            </div>
-            <div>
-              <span className="block" style={{ color: "#94A3B8" }}>Reason</span>
-              <span className="font-semibold capitalize" style={{ color: INK }}>{(result.reason || "—").replace(/_/g, " ")}</span>
-            </div>
-            <div>
-              <span className="block" style={{ color: "#94A3B8" }}>Opened By</span>
-              <span className="font-semibold" style={{ color: INK }}>{result.opened_by || "—"}</span>
-            </div>
-            <div>
-              <span className="block" style={{ color: "#94A3B8" }}>Created At</span>
-              <span className="font-semibold" style={{ color: INK }}>{result.created_at ? formatDateTime(result.created_at) : "Just now"}</span>
-            </div>
+          {/* BUG-16/25: a plain statement first, then what was compared, side by side. */}
+          <div role="status" data-testid="recon-summary"
+            className={`rounded-[14px] border p-4 text-[13.5px] font-medium ${result.matched ? "border-emerald-200 bg-emerald-50 text-emerald-800" : result.status === "not_checked" ? "border-amber-200 bg-amber-50 text-amber-900" : "border-red-200 bg-red-50 text-red-800"}`}>
+            {result.summary || (result.matched ? "Subscription state matches Stripe. No discrepancies found." : result.notes)}
+            <span className="mt-1 block text-[11.5px] font-normal opacity-80">
+              Checked {result.checked_at ? formatDateTime(result.checked_at) : "just now"} by {result.opened_by || "—"}
+              {result.id ? <> · Case <span className="font-semibold">#{result.id}</span> opened ({String(result.reason || "").replace(/_/g, " ")})</> : null}
+            </span>
           </div>
 
-          {result.notes && (
-            <div className="rounded-[14px] p-3 text-[12.5px]" style={{ background: SLATE_100, color: INK_SOFT }}>
-              <span className="font-semibold block mb-1" style={{ color: "#94A3B8" }}>Notes / Discrepancies:</span>
-              <p>{result.notes}</p>
+          {Array.isArray(result.differences) && result.differences.length > 0 && (
+            <ul className="list-disc space-y-1 pl-5 text-[12.5px]" style={{ color: INK_SOFT }}>
+              {result.differences.map((d) => <li key={d}>{d}</li>)}
+            </ul>
+          )}
+
+          {Array.isArray(result.comparison) && result.comparison.length > 0 && (
+            <div className="overflow-x-auto rounded-[14px] border" style={{ borderColor: LINE }}>
+              <table className="w-full text-left text-[12.5px]">
+                <thead>
+                  <tr className="text-[11px] uppercase tracking-wider" style={{ background: SLATE_100, color: "#64748B" }}>
+                    <th className="px-4 py-2.5">Checked</th>
+                    <th className="px-4 py-2.5">This platform</th>
+                    <th className="px-4 py-2.5">Stripe</th>
+                    <th className="px-4 py-2.5">Result</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {result.comparison.map((row) => {
+                    const fmt = (v) => (v === null || v === undefined || v === "" ? "—" : typeof v === "boolean" ? (v ? "Yes" : "No")
+                      : /^\d{4}-\d{2}-\d{2}T/.test(String(v)) ? formatDateTime(v) : String(v).replace(/_/g, " "));
+                    return (
+                      <tr key={row.field} className="border-t" style={{ borderColor: LINE }}>
+                        <td className="px-4 py-2.5 font-semibold" style={{ color: INK }}>{row.label}</td>
+                        <td className="px-4 py-2.5" style={{ color: INK_SOFT }}>{fmt(row.local)}</td>
+                        <td className="px-4 py-2.5 font-mono text-[12px]" style={{ color: INK_SOFT }}>{fmt(row.stripe)}</td>
+                        <td className="px-4 py-2.5">
+                          {row.match === true ? <span className="font-semibold text-emerald-700">Matches</span>
+                            : row.match === false ? <span className="font-semibold text-red-700">Differs</span>
+                            : <span className="text-slate-400">For information</span>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </div>

@@ -7,6 +7,27 @@ import {
   Btn, Card, ErrorNote, Field, Modal, Spinner, StatusPill, SuperAdminOnly, fmt, inputCls, useAction, useIsSuperAdmin,
 } from "./integrationsUi";
 
+// Super Admin BUG-23/31: a webhook name reads as a name — letters, numbers, spaces, hyphens, underscores — and holds a
+// real word (at least two letters in a row), so "2823728#@" or "x1y2z3" are refused. The server applies the same rule.
+export function webhookNameProblem(value) {
+  const t = String(value || "").trim();
+  if (!t) return "Enter a name for this webhook.";
+  if (t.length < 3) return "Name must be at least 3 characters.";
+  if (!/^[A-Za-z0-9 _-]+$/.test(t)) return "Name can contain only letters, numbers, spaces, hyphens and underscores.";
+  if (!/[A-Za-z]{2,}/.test(t)) return "Name must contain a real word, e.g. Payroll sync.";
+  return "";
+}
+
+export function webhookUrlProblem(value) {
+  const t = String(value || "").trim();
+  if (!t) return "Enter the endpoint URL.";
+  let u;
+  try { u = new URL(t); } catch { return "Enter a full URL, e.g. https://example.com/hooks/zoiko."; }
+  if (u.protocol !== "https:") return "The endpoint must use https://.";
+  if (!u.hostname.includes(".")) return "Enter a public address with a domain, e.g. example.com.";
+  return "";
+}
+
 function SecretReveal({ secret, onClose }) {
   const [copied, setCopied] = useState(false);
   async function copy() {
@@ -93,23 +114,39 @@ function WebhookForm({ events, onClose, onCreated }) {
     setSelected((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
   }
 
+  const [errs, setErrs] = useState({});
+
   async function submit(e) {
     e.preventDefault();
-    const created = await run(() => integrationsService.createWebhook({ name, url, events: selected }));
+    // Super Admin BUG-23/31: every field is checked on Register, and all problems show at once.
+    const found = {};
+    const n = webhookNameProblem(name);
+    if (n) found.name = n;
+    const u = webhookUrlProblem(url);
+    if (u) found.url = u;
+    if (selected.length === 0) found.events = "Choose at least one event.";
+    setErrs(found);
+    if (Object.keys(found).length) return;
+    const created = await run(() => integrationsService.createWebhook({ name: name.trim(), url: url.trim(), events: selected }));
     if (created) onCreated(created.signing_secret);
   }
 
   return (
     <Modal title="Register New Webhook" onClose={onClose}>
-      <form onSubmit={submit}>
+      <form onSubmit={submit} noValidate>
         <ErrorNote message={error} />
-        <Field label="Name">
-          <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} />
+        <Field label="Name" hint="Letters, numbers, spaces, hyphens and underscores, e.g. Payroll sync.">
+          <input className={`${inputCls} ${errs.name ? "border-red-400" : ""}`} value={name} aria-invalid={Boolean(errs.name)}
+            onChange={(e) => { setName(e.target.value); setErrs((x) => ({ ...x, name: "" })); }} maxLength={120} />
+          {errs.name ? <p className="mt-1 text-xs text-red-600" data-testid="name-error">{errs.name}</p> : null}
         </Field>
         <Field label="Endpoint URL" hint="Must be a public https URL. Private and internal addresses are rejected.">
-          <input className={inputCls} type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/hooks/zoiko" required />
+          <input className={`${inputCls} ${errs.url ? "border-red-400" : ""}`} type="url" value={url} aria-invalid={Boolean(errs.url)}
+            onChange={(e) => { setUrl(e.target.value); setErrs((x) => ({ ...x, url: "" })); }} placeholder="https://example.com/hooks/zoiko" />
+          {errs.url ? <p className="mt-1 text-xs text-red-600" data-testid="url-error">{errs.url}</p> : null}
         </Field>
         <p className="mb-1 text-xs font-semibold text-slate-600">Events</p>
+        {errs.events ? <p className="mb-1 text-xs text-red-600">{errs.events}</p> : null}
         <div className="mb-3 max-h-64 space-y-1 overflow-y-auto">
           {events.map((ev) => (
             <label key={ev.key} className="flex items-start gap-2 text-xs text-slate-600">
@@ -126,7 +163,7 @@ function WebhookForm({ events, onClose, onCreated }) {
         </div>
         <div className="mt-4 flex justify-end gap-2">
           <Btn onClick={onClose} disabled={pending}>Cancel</Btn>
-          <Btn tone="primary" type="submit" disabled={pending || selected.length === 0}>{pending ? "Registering…" : "Register"}</Btn>
+          <Btn tone="primary" type="submit" disabled={pending}>{pending ? "Registering…" : "Register"}</Btn>
         </div>
       </form>
     </Modal>

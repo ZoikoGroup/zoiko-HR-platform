@@ -5,6 +5,8 @@ import {
   Loader2, RefreshCw, Info, Send, Lock, GitBranch, DollarSign,
 } from "lucide-react";
 import { billingService } from "../../service/billingService";
+import CurrencyPicker, { ManageCurrencies } from "../../components/billing/CurrencyPicker";
+import { realTextProblem } from "../../utils/profileForm";
 import { catalogService } from "../../service/catalogService";
 import { PRICING_PENDING_TEXT } from "../../utils/catalogPriceUtil";
 
@@ -81,12 +83,26 @@ const BLANK_FORM = {
 // Structured per-field validation. Returns a map of field -> message; empty
 // object means valid. Prices are required unless the plan is contract-priced
 // (mirror of the backend rule in modules/billing/router.py create_plan).
-function validateForm(form) {
+// Super Admin BUG-03 (mirrors billing/schemas.py): a version looks like ZHR-COM-BILL-001-v9, a name reads as words.
+export const VERSION_RE = /^(?:[A-Z0-9]{1,12}-){0,6}v\d{1,4}$/i;
+export function planNameProblem(name) {
+  const t = String(name || "").trim().replace(/\s+/g, " ");
+  if (!t) return "";
+  if (t.length > 60) return "Plan name can be at most 60 characters.";
+  if (!/^[A-Za-z][A-Za-z0-9 &()'.+-]*$/.test(t)) return "Plan name can contain letters, numbers, spaces and & ( ) ' . + - and must start with a letter.";
+  return realTextProblem(t, "Plan name");
+}
+
+export function validateForm(form) {
   const errors = {};
 
   if (!form.catalog_version.trim()) {
     errors.catalog_version = "Catalog version is required.";
+  } else if (!VERSION_RE.test(form.catalog_version.trim()) || form.catalog_version.trim().length > 60) {
+    errors.catalog_version = "Catalog version must look like ZHR-COM-BILL-001-v9: letters, digits and hyphens, ending in -v and a number.";
   }
+  const nameMsg = planNameProblem(form.name);
+  if (nameMsg) errors.name = nameMsg;
 
   if (!form.is_contract_priced) {
     const monthly = form.monthly_price.trim();
@@ -167,6 +183,16 @@ export default function BillingPlansPage() {
 
   // Distinct catalog versions present in the current data, and which are
   // fully published vs draft.
+  // Super Admin BUG-02: the table shows one catalog version at a time (every version repeats every plan), and at most one draft
+  // is open; "Create Draft Version" is offered only when there is none.
+  // Super Admin BUG-05: the Billing Overview cards open this page filtered (?pricing=self_serve | contract). Those cards count
+  // every version, so a pricing filter shows all versions and the numbers match.
+  const [pricingFilter, setPricingFilter] = useState(() => {
+    const v = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "").get("pricing");
+    return v === "self_serve" || v === "contract" ? v : "";
+  });
+  const [versionFilter, setVersionFilter] = useState(() => (pricingFilter ? "__all" : ""));
+  const [showCurrencies, setShowCurrencies] = useState(false);
   const versions = useMemo(() => {
     const map = new Map();
     for (const p of plans) {
@@ -179,6 +205,14 @@ export default function BillingPlansPage() {
     }
     return Array.from(map.entries()).map(([v, e]) => ({ version: v, ...e }));
   }, [plans]);
+  const openDraft = useMemo(() => versions.filter((v) => v.published === 0).map((v) => v.version)
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).pop() || null, [versions]);
+  const latestPublished = useMemo(() => versions.filter((v) => v.published > 0).map((v) => v.version)
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).pop() || null, [versions]);
+  const shownVersion = versionFilter === "__all" ? null : (versionFilter || latestPublished || openDraft);
+  const shownPlans = useMemo(() => (shownVersion ? plans.filter((p) => p.catalog_version === shownVersion) : plans)
+    .filter((p) => (pricingFilter === "self_serve" ? p.is_self_serve_enabled : pricingFilter === "contract" ? p.is_contract_priced : true)),
+  [plans, shownVersion, pricingFilter]);
 
   // A catalog version holds one plan per code. Detect the collision while the
   // user is still in the form so "Add Plan" is never a dead end that only fails
@@ -220,6 +254,19 @@ export default function BillingPlansPage() {
 
   const set = (key, val) => setForm(f => ({ ...f, [key]: val }));
 
+  // Super Admin BUG-03: a new plan goes into an open draft that has room for its code, or into the next version number —
+  // chosen from a list, never typed.
+  const versionChoices = useMemo(() => {
+    const taken = plans.map(p => p.catalog_version);
+    const sorted = [...new Set(taken)].filter(v => VERSION_RE.test(v)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    const highest = sorted[sorted.length - 1] || BLANK_FORM.catalog_version;
+    const code = String(form.code || "").toLowerCase();
+    const drafts = versions.filter(v => v.published === 0 && VERSION_RE.test(v.version) && !codesInVersion.get(v.version)?.has(code))
+      .map(v => ({ value: v.version, label: `${v.version} (open draft)` }));
+    const next = sorted.length ? suggestNextVersion(highest, taken) : BLANK_FORM.catalog_version;
+    return [...drafts, { value: next, label: `${next} (new version)` }];
+  }, [plans, versions, codesInVersion, form.code]);
+
   const openCreate = () => {
     setCreating(true);
     setEditing(null);
@@ -230,12 +277,14 @@ export default function BillingPlansPage() {
     const taken = plans.map(p => p.catalog_version);
     const base = BLANK_FORM.catalog_version;
     const used = codesInVersion.get(base) ?? new Set();
+    const openDraftWithRoom = versions.find(v => v.published === 0 && VERSION_RE.test(v.version)
+      && !codesInVersion.get(v.version)?.has(String(BLANK_FORM.code)))?.version;
+    const sorted = [...new Set(taken)].filter(v => VERSION_RE.test(v)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     setForm({
       ...BLANK_FORM,
-      catalog_version:
-        used.has(String(BLANK_FORM.code)) || used.size >= PLAN_CODES.length
-          ? suggestNextVersion(base, taken)
-          : base,
+      catalog_version: openDraftWithRoom
+        || (sorted.length ? suggestNextVersion(sorted[sorted.length - 1], taken)
+          : (used.has(String(BLANK_FORM.code)) || used.size >= PLAN_CODES.length ? suggestNextVersion(base, taken) : base)),
     });
   };
 
@@ -363,11 +412,8 @@ export default function BillingPlansPage() {
     try {
       const res = await catalogService.createCatalogVersion();
       await loadPlans();
-      setCreating(true);
-      setEditing(null);
-      setFieldErrors({});
-      setFormError(null);
-      setForm({ ...BLANK_FORM, catalog_version: res.catalog_version });
+      // show the new draft (a full copy of the live plans) instead of opening an empty Add Plan form
+      setVersionFilter(res.catalog_version);
     } catch (e) {
       setError(e.message || "Failed to create a new catalog version.");
     } finally {
@@ -460,14 +506,31 @@ export default function BillingPlansPage() {
               <RefreshCw className="h-4 w-4" />
             </button>
             <button
-              onClick={handleNewVersion}
-              disabled={cloning || versions.length === 0}
-              className="flex items-center gap-2 rounded-lg border border-slate-300 text-slate-700 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 transition disabled:opacity-40 disabled:cursor-not-allowed"
-              title="Copy the current catalog version into a new draft version you can re-price and publish later"
+              onClick={() => setShowCurrencies(true)}
+              className="flex items-center gap-2 rounded-lg border border-slate-300 text-slate-700 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 transition"
+              title="Choose the currencies plans and discounts can be priced in"
             >
-              <GitBranch className="h-4 w-4" />
-              {cloning ? "Creating…" : "New Version"}
+              Currencies
             </button>
+            {openDraft ? (
+              <button
+                onClick={() => setVersionFilter(openDraft)}
+                className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 px-4 py-2.5 text-sm font-semibold hover:bg-amber-100 transition"
+                title={`Draft ${openDraft} is open. Re-price or add plans there, then publish it. Only one draft can be open at a time.`}
+              >
+                <GitBranch className="h-4 w-4" /> Open draft {openDraft.split("-").pop()}
+              </button>
+            ) : (
+              <button
+                onClick={handleNewVersion}
+                disabled={cloning || versions.length === 0}
+                className="flex items-center gap-2 rounded-lg border border-slate-300 text-slate-700 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 transition disabled:opacity-40 disabled:cursor-not-allowed"
+                title="Copy every plan of the live catalog into a new draft version, to change prices for everyone and publish later"
+              >
+                <GitBranch className="h-4 w-4" />
+                {cloning ? "Creating…" : "Create Draft Version"}
+              </button>
+            )}
             <button
               onClick={() => openPublish(versions.find(v => v.published < v.total)?.version || plans[0]?.catalog_version || "")}
               disabled={versions.length === 0}
@@ -478,6 +541,7 @@ export default function BillingPlansPage() {
             </button>
             <button
               onClick={openCreate}
+              title="Add one new plan (for example a new tier) to a catalog version"
               className="flex items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 text-sm font-semibold transition shadow-[0_4px_14px_rgba(59,130,246,0.3)]"
             >
               <Plus className="h-4 w-4" /> Add Plan
@@ -493,6 +557,31 @@ export default function BillingPlansPage() {
           <button onClick={loadPlans} className="ml-auto text-red-600 underline text-xs font-semibold">Retry</button>
         </div>
       )}
+
+      {(versions.length > 1 || pricingFilter) && (
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <label htmlFor="plan-version-filter" className="font-semibold text-slate-600">Catalog version</label>
+          <select id="plan-version-filter" value={versionFilter || shownVersion || "__all"} onChange={(e) => setVersionFilter(e.target.value)}
+            className="rounded-xl border border-slate-200 bg-white py-2 px-3 text-sm text-slate-800">
+            {[...versions].sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true })).map((v) => (
+              <option key={v.version} value={v.version}>
+                {v.version}{v.version === latestPublished ? " — live" : v.published === 0 ? " — draft" : " — published earlier"}
+              </option>
+            ))}
+            <option value="__all">All versions ({plans.length} rows)</option>
+          </select>
+          <span className="text-xs text-slate-500">Each version is a full copy of the catalog, so a plan appears once per version.</span>
+          {pricingFilter && (
+            <span data-testid="pricing-filter" className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
+              {pricingFilter === "self_serve" ? "Self-serve plans" : "Contract priced (Enterprise)"}
+              <button type="button" aria-label="Clear the pricing filter" onClick={() => { setPricingFilter(""); setVersionFilter(""); }}
+                className="ml-1 rounded-full px-1 hover:bg-blue-100">×</button>
+            </span>
+          )}
+        </div>
+      )}
+
+      {showCurrencies && <ManageCurrencies onClose={() => setShowCurrencies(false)} />}
 
       <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
         {plans.length === 0 ? (
@@ -515,11 +604,11 @@ export default function BillingPlansPage() {
                   <th className="py-3.5 px-5">Published</th>
                   <th className="py-3.5 px-5">Self-Serve</th>
                   <th className="py-3.5 px-5">Active</th>
-                  <th className="py-3.5 px-5" />
+                  <th className="py-3.5 px-5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {plans.map((plan) => (
+                {shownPlans.map((plan) => (
                   <tr key={plan.id} className="text-sm hover:bg-blue-50/40 transition group">
                     <td className="py-4 px-5">
                       <div className="flex items-center gap-2.5">
@@ -582,22 +671,24 @@ export default function BillingPlansPage() {
                         : <XCircle className="h-4 w-4 text-red-400" />
                       }
                     </td>
-                    <td className="py-4 px-5">
+                    <td className="py-4 px-5 text-right whitespace-nowrap">
                       {plan.is_published ? (
                         <button
                           onClick={() => openReprice(plan)}
-                          className="p-1.5 rounded-lg text-slate-300 hover:text-blue-600 hover:bg-blue-100/70 opacity-0 group-hover:opacity-100 transition"
+                          aria-label={`Change price of ${plan.name || plan.code} ${plan.catalog_version}`}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:text-blue-700 hover:border-blue-200 hover:bg-blue-50 transition"
                           title={`Change the rate for ${plan.name || plan.code}. This cuts a new catalog version, syncs Stripe, and publishes it — the registration page picks it up immediately. Existing subscribers keep their current rate.`}
                         >
-                          <DollarSign className="h-4 w-4" />
+                          <DollarSign className="h-3.5 w-3.5" /> Change price
                         </button>
                       ) : (
                         <button
                           onClick={() => openEdit(plan)}
-                          className="p-1.5 rounded-lg text-slate-300 hover:text-blue-600 hover:bg-blue-100/70 opacity-0 group-hover:opacity-100 transition"
-                          title="Edit draft plan"
+                          aria-label={`Edit ${plan.name || plan.code} ${plan.catalog_version}`}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:text-blue-700 hover:border-blue-200 hover:bg-blue-50 transition"
+                          title="Edit this draft plan"
                         >
-                          <Edit3 className="h-4 w-4" />
+                          <Edit3 className="h-3.5 w-3.5" /> Edit
                         </button>
                       )}
                     </td>
@@ -658,21 +749,27 @@ export default function BillingPlansPage() {
                 <Input
                   type="text"
                   value={form.name}
-                  onChange={e => set("name", e.target.value)}
+                  onChange={e => applyChange({ name: e.target.value })}
+                  onBlur={handleBlur}
+                  invalid={!!fieldErrors.name}
+                  maxLength={60}
                   placeholder="e.g. Core Plan"
                 />
+                {fieldErrors.name && <FieldError>{fieldErrors.name}</FieldError>}
               </div>
 
               <div>
                 <FieldLabel required>Catalog Version</FieldLabel>
-                <Input
-                  type="text"
-                  value={form.catalog_version}
-                  onChange={e => applyChange({ catalog_version: e.target.value })}
-                  onBlur={handleBlur}
-                  invalid={!!fieldErrors.catalog_version}
-                  placeholder="e.g. ZHR-COM-BILL-001-v1"
-                />
+                {creating ? (
+                  <Select value={form.catalog_version} onChange={e => applyChange({ catalog_version: e.target.value })} aria-label="Catalog version">
+                    {!versionChoices.some(c => c.value === form.catalog_version) && form.catalog_version && (
+                      <option value={form.catalog_version}>{form.catalog_version}</option>
+                    )}
+                    {versionChoices.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+                  </Select>
+                ) : (
+                  <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 font-mono text-sm text-slate-700" aria-label="Catalog version">{form.catalog_version}</p>
+                )}
                 {fieldErrors.catalog_version && <FieldError>{fieldErrors.catalog_version}</FieldError>}
                 {versionTaken && (
                   <div className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2">
@@ -749,13 +846,7 @@ export default function BillingPlansPage() {
 
               <div>
                 <FieldLabel>Currency</FieldLabel>
-                <Select value={form.currency} onChange={e => set("currency", e.target.value)}>
-                  <option value="USD">USD</option>
-                  <option value="EUR">EUR</option>
-                  <option value="GBP">GBP</option>
-                  <option value="AED">AED</option>
-                  <option value="INR">INR</option>
-                </Select>
+<CurrencyPicker id="plan-currency" value={form.currency} onChange={(v) => set("currency", v)} />
               </div>
 
               <div>

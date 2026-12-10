@@ -151,7 +151,9 @@ function AppraisalCard({ a, goals, busy, onSelf, onComment }) {
 }
 
 export default function EmployeeMyPerformance() {
-  const [tab, setTab] = useState("overview");
+  const [tab, setTabRaw] = useState("overview");
+  // BUG-49: a message belongs to the tab it was shown on — switching tabs clears it.
+  const setTab = useCallback((k) => { setTabRaw(k); setNotice(null); }, []);
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState(null);

@@ -737,7 +737,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Everyone who is leaving, and what is left to do. · Upcoming last working days · Open exits by type · Approved exits appear here until their last day. · Start an exit · Resignations, decisions and clearance updates appear here. · Leaving this month · Overdue clearance tasks · Assets not returned · Attrition (last 12 months) · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Notice ends on · End of contract · Death in service · Pay in lieu of notice · Manager or team · Health or personal reasons · Restructuring / redundancy · Choose the last working day.",
+   "about": "Everyone who is leaving, and what is left to do. · Upcoming last working days · Open exits by type · Approved exits appear here until their last day. · Start an exit · Resignations, decisions and clearance updates appear here. · Leaving this month · Overdue clearance tasks · Assets not returned · Attrition (last 12 months) · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Updated at 14:32 · Notice ends on · End of contract · Death in service · Pay in lieu of notice · Manager or team · Health or personal reasons · Restructuring / redundancy · Choose the last working day.",
    "plan_feature": "hr.lifecycle.offboarding"
   },
   {
@@ -797,7 +797,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Open clearance tasks across every exit, by owner. · Tasks appear here once an exit is approved. · Mark not needed · Why is it not needed? · Task marked not needed. · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded.",
+   "about": "Open clearance tasks across every exit, by owner. · Tasks appear here once an exit is approved. · Mark not needed · Why is it not needed? · Task marked not needed. · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Updated at 14:32",
    "plan_feature": "hr.lifecycle.offboarding"
   },
   {
@@ -812,7 +812,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Company property held by people who are leaving. · Nothing matches this filter. · Amount to recover (optional) · Added to the final settlement as a deduction. · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded.",
+   "about": "Company property held by people who are leaving. · Nothing matches this filter. · Amount to recover (optional) · Added to the final settlement as a deduction. · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Updated at 14:32",
    "plan_feature": "hr.lifecycle.offboarding"
   },
   {
@@ -827,7 +827,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Final settlements: leave pay-out, notice, deductions and payment. · Nothing matches this filter. · Payment reference (optional) · Pending (draft or approved) · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded.",
+   "about": "Final settlements: leave pay-out, notice, deductions and payment. · Nothing matches this filter. · Payment reference (optional) · Pending (draft or approved) · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Updated at 14:32",
    "plan_feature": "hr.lifecycle.offboarding"
   },
   {
@@ -842,7 +842,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Why people leave, from their own answers. · Why people leave · Answers are visible to HR only. Managers never see them. · Sent from / Sent to · “Sent from” cannot be after today. · “Sent to” cannot be after today. · “Sent to” must be on or after “Sent from”. · Reasons for leaving · Answers by department · Answers by month · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded.",
+   "about": "Why people leave, from their own answers. · Why people leave · Answers are visible to HR only. Managers never see them. · Sent from / Sent to · “Sent from” cannot be after today. · “Sent to” cannot be after today. · “Sent to” must be on or after “Sent from”. · Reasons for leaving · Answers by department · Answers by month · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Updated at 14:32",
    "plan_feature": "hr.lifecycle.offboarding"
   },
   {

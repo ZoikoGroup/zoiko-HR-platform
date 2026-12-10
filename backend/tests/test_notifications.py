@@ -96,8 +96,8 @@ def world():
 
     def send(**payload):
         box["user"] = users["sa"]
-        payload.setdefault("title", "Hello")
-        payload.setdefault("message", "Body text")
+        payload.setdefault("title", "Hello there")
+        payload.setdefault("message", "Body text here")
         if payload.get("target_user_ids") or payload.get("target_user_id"):
             # The platform endpoint refuses to address a person (ZHR-PRIV-001 D03). A notification the SYSTEM sends to one person
             # (e.g. a reply to their ticket) still goes through the service: that is the path these scoping tests exercise.
@@ -252,7 +252,7 @@ class TestReadState:
         assert world.client.post(f"/notifications/{nid}/unread").json()["unread_count"] == 1  # idempotent
 
     def test_unread_filter_and_pagination(self, world):
-        ids = [world.send(title=f"n{i}", target_type="all") for i in range(5)]
+        ids = [world.send(title=f"Notice {i}", target_type="all") for i in range(5)]
         world.as_("emp1a")
         world.client.post(f"/notifications/{ids[0]}/read")
         unread = world.client.get("/notifications", params={"filter": "unread"}).json()
@@ -324,7 +324,7 @@ class TestOutOfScopeAccess:
 
 class TestContent:
     def test_preview_sender_and_timestamps(self, world):
-        world.send(title="Maintenance", message="x " * 200, target_type="all")
+        world.send(title="Maintenance", message="word " * 200, target_type="all")
         item = world.as_("emp1a").get("/notifications").json()["items"][0]
         assert item["sender_name"] == "Zoiko HR Admin"
         assert len(item["preview"]) <= 140 and item["preview"].endswith("…")
@@ -399,7 +399,7 @@ class TestSuperAdminDetail:
                                  json={"title": "x", "message": "y"}).status_code == 403
 
     def test_list_honours_pagination_and_read_filter(self, world):
-        ids = [world.send(title=f"n{i}") for i in range(5)]
+        ids = [world.send(title=f"Notice {i}") for i in range(5)]
         world.db.query(Notification).filter_by(id=ids[0]).update({"is_read": True})
         world.db.commit()
         world.as_("sa")
@@ -421,8 +421,8 @@ class TestSuperAdminDetail:
 class TestCreateValidation:
     def _post(self, world, **body):
         world.as_("sa")
-        body.setdefault("title", "T")
-        body.setdefault("message", "M")
+        body.setdefault("title", "Team update")
+        body.setdefault("message", "Meeting moved to Friday")
         return world.client.post("/super-admin/notifications", json=body)
 
     def test_unknown_org_is_400(self, world):
@@ -537,3 +537,16 @@ def test_every_notification_creator_states_its_audience_explicitly():
                     internal_ok.append(ast.literal_eval(kwargs["target_type"]))
     assert not offenders, f"Notification() without an explicit target_type: {offenders}"
     assert internal_ok and all(t == "system" for t in internal_ok), internal_ok
+
+
+def test_bug11_title_and_message_must_be_real_text():
+    from app.core.identity_formats import meaningful_text_problem as p
+    for title, message in [("*&^!*&(@(&^@)&*@", "Server maintenance tonight"),
+                           ("Maintenance", "&*^!^)!&)^!7^!"),
+                           ("87uoho7535@T@@%&@%&fi$*@", "Server maintenance tonight"),
+                           ("Hi", "Server maintenance tonight"),
+                           ("Maintenance", "<p>  </p>")]:
+        assert p(title, "Title", 3, 120) or p(message, "Message", 5, 5000), (title, message)
+    assert p("Planned maintenance", "Title", 3, 120) is None
+    assert p("<p>Back at 10:00 - see https://status.x.com/a1b2</p>", "Message", 5, 5000) is None
+    assert p("Release v2.1", "Title", 3, 120) is None

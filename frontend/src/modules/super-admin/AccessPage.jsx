@@ -8,6 +8,8 @@ import { superAdminService } from "../../service/superAdminService";
 import EvaluationTimeRemaining from "../../components/EvaluationTimeRemaining";
 import OrgPicker from "../../components/OrgPicker";
 import { formatDateTime } from "../../utils/dateTime";
+import { personNameProblem } from "../../utils/meaningfulText";
+import { phoneError, PHONE_MAX_LENGTH } from "../../utils/phone";
 
 const PAGE_SIZE = 20;
 const SEARCH_DEBOUNCE_MS = 350;
@@ -91,6 +93,12 @@ export default function AccessPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
+  // Super Admin BUG-18: the confirmation closes by itself after a few seconds; Dismiss still works.
+  useEffect(() => {
+    if (!notice) return undefined;
+    const t = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(t);
+  }, [notice]);
   const [busyId, setBusyId] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
   const [reload, setReload] = useState(0);
@@ -206,10 +214,10 @@ export default function AccessPage() {
         </div>
 
         {notice && (
-          <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-700 text-sm flex items-center gap-3">
+          <div role="status" className="rounded-3xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-700 text-sm flex items-center gap-3">
             <CheckCircle2 className="h-5 w-5 flex-shrink-0" />
             <span>{notice}</span>
-            <button onClick={() => setNotice(null)} className="ml-auto underline text-xs font-semibold">Dismiss</button>
+            <button onClick={() => setNotice(null)} aria-label="Dismiss" className="ml-auto rounded-lg p-1 hover:bg-emerald-100"><X size={16} /></button>
           </div>
         )}
 
@@ -450,12 +458,40 @@ function AddAdminModal({ onClose, onCreated }) {
   const [form, setForm] = useState({ first_name: "", last_name: "", email: "", phone: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
-  const valid = org && form.first_name.trim() && form.last_name.trim() && /^\S+@\S+\.\S+$/.test(form.email.trim());
+  const [errors, setErrors] = useState({});
+  const set = (k) => (e) => {
+    const v = e.target.value;
+    setForm((f) => ({ ...f, [k]: v }));
+    if (errors[k]) setErrors((x) => ({ ...x, [k]: undefined }));
+  };
+
+  // Super Admin BUG-17: every field is checked and the message shows under it (same rules as the server).
+  const check = (k, f = form, o = org) => {
+    if (k === "org") return o ? "" : "Choose the organization.";
+    if (k === "first_name") return personNameProblem(f.first_name, "First name");
+    if (k === "last_name") return personNameProblem(f.last_name, "Last name");
+    if (k === "email") {
+      const v = f.email.trim();
+      if (!v) return "Work e-mail is required.";
+      return /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/.test(v) ? "" : "Enter a valid e-mail address, for example name@company.com.";
+    }
+    if (k === "phone") return phoneError(f.phone);
+    return "";
+  };
+  const blur = (k) => () => { const m = check(k); setErrors((x) => ({ ...x, [k]: m || undefined })); };
+  const fieldCls = (k) => `${inputCls} ${errors[k] ? "border-red-400 ring-2 ring-red-100" : ""}`;
+  const errText = (k) => errors[k] ? <p id={`aa-${k}-error`} className="mt-1 text-xs text-red-600">{errors[k]}</p> : null;
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!valid) return;
+    if (busy) return;
+    const next = {};
+    for (const k of ["org", "first_name", "last_name", "email", "phone"]) { const m = check(k); if (m) next[k] = m; }
+    setErrors(next);
+    if (Object.keys(next).length) {
+      setError("Fix the highlighted fields to send the invitation.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -468,7 +504,14 @@ function AddAdminModal({ onClose, onCreated }) {
       });
       onCreated(res?.message || "Administrator added. They set their own password through the secure link.");
     } catch (err) {
-      setError(err.message || "Could not add the administrator.");
+      // A field the server refused is shown under that field.
+      const bad = (err?.validation || []).reduce((acc, v) => {
+        const k = Array.isArray(v?.loc) ? v.loc[v.loc.length - 1] : null;
+        if (k) acc[k] = String(v.msg || "").replace(/^Value error, /, "");
+        return acc;
+      }, {});
+      if (Object.keys(bad).length) { setErrors(bad); setError("Fix the highlighted fields to send the invitation."); }
+      else setError(err.message || "Could not add the administrator.");
     } finally {
       setBusy(false);
     }
@@ -476,7 +519,7 @@ function AddAdminModal({ onClose, onCreated }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <form onSubmit={submit} role="dialog" aria-modal="true" aria-label="Add administrator"
+      <form noValidate onSubmit={submit} role="dialog" aria-modal="true" aria-label="Add administrator"
         className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-lg font-bold text-slate-800">Add organization administrator</h3>
@@ -485,32 +528,41 @@ function AddAdminModal({ onClose, onCreated }) {
         <div className="space-y-4">
           <div>
             <label className={labelCls}>Organization *</label>
-            <OrgPicker selectedOrg={org} onSelect={setOrg} />
+            <OrgPicker selectedOrg={org} onSelect={(o) => { setOrg(o); if (o) setErrors((x) => ({ ...x, org: undefined })); }} />
+            {errText("org")}
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className={labelCls}>First name *</label>
-              <input value={form.first_name} onChange={set("first_name")} maxLength={100} className={inputCls} />
+              <input aria-label="First name" value={form.first_name} onChange={set("first_name")} onBlur={blur("first_name")} maxLength={60}
+                aria-invalid={!!errors.first_name} className={fieldCls("first_name")} />
+              {errText("first_name")}
             </div>
             <div>
               <label className={labelCls}>Last name *</label>
-              <input value={form.last_name} onChange={set("last_name")} maxLength={100} className={inputCls} />
+              <input aria-label="Last name" value={form.last_name} onChange={set("last_name")} onBlur={blur("last_name")} maxLength={60}
+                aria-invalid={!!errors.last_name} className={fieldCls("last_name")} />
+              {errText("last_name")}
             </div>
           </div>
           <div>
             <label className={labelCls}>Work e-mail *</label>
-            <input type="email" value={form.email} onChange={set("email")} className={inputCls} />
+            <input aria-label="Work e-mail" type="email" value={form.email} onChange={set("email")} onBlur={blur("email")} maxLength={254}
+              aria-invalid={!!errors.email} className={fieldCls("email")} placeholder="name@company.com" />
+            {errText("email")}
           </div>
           <div>
             <label className={labelCls}>Phone</label>
-            <input value={form.phone} onChange={set("phone")} className={inputCls} />
+            <input aria-label="Phone" type="tel" inputMode="tel" value={form.phone} onChange={set("phone")} onBlur={blur("phone")} maxLength={PHONE_MAX_LENGTH}
+              aria-invalid={!!errors.phone} className={fieldCls("phone")} placeholder="+91 98765 43210" />
+            {errText("phone")}
           </div>
           <p className="text-xs text-slate-500">They receive an invitation and set their own password; the platform never sees it.</p>
           {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
         </div>
         <div className="mt-6 flex justify-end gap-3">
           <button type="button" onClick={onClose} className="rounded-full border border-slate-200 px-4 py-2 text-sm text-slate-600 hover:bg-slate-50">Cancel</button>
-          <button type="submit" disabled={!valid || busy}
+          <button type="submit" disabled={busy}
             className="flex items-center gap-2 rounded-full bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50">
             {busy && <Loader2 className="h-4 w-4 animate-spin" />} Send invitation
           </button>

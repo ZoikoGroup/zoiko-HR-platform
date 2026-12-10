@@ -3,8 +3,9 @@ import PageHeader from "../../components/PageHeader";
 import OrgPicker from "../../components/OrgPicker";
 import {
   AlertTriangle, CreditCard, Plus, Save, X, Loader2, RefreshCw,
-  CheckCircle, Building2, Search, Clock, ChevronDown,
+  CheckCircle, Building2, Search, Clock, ChevronDown, Pencil, Lock,
 } from "lucide-react";
+import CurrencyPicker from "../../components/billing/CurrencyPicker";
 import { billingService } from "../../service/billingService";
 import { superAdminService } from "../../service/superAdminService";
 import { formatDate } from "../../utils/dateTime";
@@ -38,6 +39,25 @@ const BLANK_FORM = {
   is_stackable: false,
 };
 
+// Super Admin BUG-06: same rule as the server: a real reference of letters/digits and simple separators.
+export const CAMPAIGN_ID_RE = /^[A-Za-z0-9][A-Za-z0-9 _\-./()]{0,59}$/;
+export function campaignIdProblem(v) {
+  const t = (v || "").trim();
+  if (!t) return "Campaign / Contract ID is required.";
+  if (!CAMPAIGN_ID_RE.test(t)) return "Use letters, digits, spaces and - _ . / ( ) only (up to 60 characters), starting with a letter or digit.";
+  if (!/[A-Za-z0-9]{2}/.test(t)) return "The campaign or contract id must contain a real reference, not just symbols.";
+  return "";
+}
+
+// datetime-local wants "YYYY-MM-DDTHH:mm" in local time.
+function toLocalInput(iso) {
+  if (!iso) return "";
+  const d = new Date(/[zZ]|[+-]\d\d:\d\d$/.test(iso) ? iso : `${iso}Z`);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function isExpired(dateStr) {
   if (!dateStr) return false;
   return new Date(dateStr) < new Date();
@@ -57,6 +77,10 @@ export default function BillingDiscountsPage() {
   const [formError, setFormError] = useState(null);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState(BLANK_FORM);
+  // Super Admin BUG-06: the same dialog edits an existing discount (editing = that discount).
+  const [editing, setEditing] = useState(null);
+  const [approvers, setApprovers] = useState([]);
+  const [approversLoading, setApproversLoading] = useState(false);
 
   // Org list for picker
   const [orgs, setOrgs] = useState([]);
@@ -95,17 +119,50 @@ export default function BillingDiscountsPage() {
 
   const set = (key, val) => setForm(f => ({ ...f, [key]: val }));
 
+  // Who may approve: active Super Admins plus the chosen organization's Billing Admins.
+  useEffect(() => {
+    if (!creating) return undefined;
+    let alive = true;
+    setApproversLoading(true);
+    billingService.getDiscountApprovers(form.organization_id || undefined)
+      .then((d) => { if (alive) setApprovers(d?.list || []); })
+      .catch(() => { if (alive) setApprovers([]); })
+      .finally(() => { if (alive) setApproversLoading(false); });
+    return () => { alive = false; };
+  }, [creating, form.organization_id]);
+
   const openCreate = () => {
+    setEditing(null);
     setCreating(true);
     setFormError(null);
     setForm(BLANK_FORM);
     if (orgs.length === 0) loadOrgs();
   };
 
+  const openEdit = (d) => {
+    setEditing(d);
+    setCreating(true);
+    setFormError(null);
+    setForm({
+      organization_id: d.organization_id,
+      campaign_or_contract_id: d.campaign_or_contract_id || "",
+      approver: (d.approver || "").toLowerCase(),
+      package_eligibility: d.package_eligibility || "",
+      currency: d.currency || "USD",
+      effective_start: toLocalInput(d.effective_start),
+      effective_end: toLocalInput(d.effective_end),
+      is_stackable: !!d.is_stackable,
+    });
+    if (orgs.length === 0) loadOrgs();
+  };
+
   const closeModal = () => {
     setCreating(false);
+    setEditing(null);
     setFormError(null);
   };
+
+  const approverValid = approvers.some((a) => a.email === form.approver);
 
   const handleSave = async () => {
     setFormError(null);
@@ -113,34 +170,40 @@ export default function BillingDiscountsPage() {
       setFormError("Please select an organization.");
       return;
     }
-    if (!form.campaign_or_contract_id.trim()) {
-      setFormError("Campaign / Contract ID is required.");
+    const idProblem = campaignIdProblem(form.campaign_or_contract_id);
+    if (idProblem) {
+      setFormError(idProblem);
       return;
     }
-    if (!form.approver.trim()) {
-      setFormError("Approver is required.");
+    if (!approverValid) {
+      setFormError("Choose the approver from the list: an active Super Admin or a Billing Admin of this organization.");
       return;
     }
     if (!form.effective_start) {
       setFormError("Effective start date is required.");
       return;
     }
+    if (form.effective_end && new Date(form.effective_end) < new Date(form.effective_start)) {
+      setFormError("The end date cannot be before the start date.");
+      return;
+    }
+    const body = {
+      campaign_or_contract_id: form.campaign_or_contract_id.trim(),
+      approver: form.approver,
+      package_eligibility: form.package_eligibility.trim() || null,
+      currency: form.currency,
+      effective_start: new Date(form.effective_start).toISOString(),
+      effective_end: form.effective_end ? new Date(form.effective_end).toISOString() : null,
+      is_stackable: form.is_stackable,
+    };
     setSaving(true);
     try {
-      await billingService.createDiscount({
-        organization_id: Number(form.organization_id),
-        campaign_or_contract_id: form.campaign_or_contract_id.trim(),
-        approver: form.approver.trim(),
-        package_eligibility: form.package_eligibility.trim() || null,
-        currency: form.currency,
-        effective_start: new Date(form.effective_start).toISOString(),
-        effective_end: form.effective_end ? new Date(form.effective_end).toISOString() : null,
-        is_stackable: form.is_stackable,
-      });
+      if (editing) await billingService.updateDiscount(editing.id, body);
+      else await billingService.createDiscount({ ...body, organization_id: Number(form.organization_id) });
       closeModal();
       loadDiscounts();
     } catch (e) {
-      setFormError(e.message || "Failed to create discount.");
+      setFormError(e.message || (editing ? "Failed to save the discount." : "Failed to create discount."));
     } finally {
       setSaving(false);
     }
@@ -213,6 +276,7 @@ export default function BillingDiscountsPage() {
                   <th className="py-3.5 px-5">Effective Period</th>
                   <th className="py-3.5 px-5">Stackable</th>
                   <th className="py-3.5 px-5">Status</th>
+                  <th className="py-3.5 px-5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -272,6 +336,18 @@ export default function BillingDiscountsPage() {
                           </span>
                         )}
                       </td>
+                      <td className="py-4 px-5 text-right whitespace-nowrap">
+                        {expired ? (
+                          <span className="inline-flex items-center gap-1 text-xs text-slate-400" title="Expired discounts are kept as they were">
+                            <Lock className="h-3.5 w-3.5" /> Read-only
+                          </span>
+                        ) : (
+                          <button type="button" onClick={() => openEdit(d)} aria-label={`Edit discount ${d.campaign_or_contract_id}`}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-[#FF7A00] hover:text-[#FF7A00] transition">
+                            <Pencil className="h-3.5 w-3.5" /> Edit
+                          </button>
+                        )}
+                      </td>
                     </tr>
                   );
                 })}
@@ -291,7 +367,7 @@ export default function BillingDiscountsPage() {
                 <div className="w-9 h-9 rounded-xl bg-blue-50 flex items-center justify-center">
                   <CreditCard className="h-5 w-5 text-blue-500" />
                 </div>
-                <h3 className="text-base font-bold text-slate-800">Add Discount</h3>
+                <h3 className="text-base font-bold text-slate-800">{editing ? `Edit Discount #${editing.id}` : "Add Discount"}</h3>
               </div>
               <button onClick={closeModal} className="p-1.5 hover:bg-slate-100 rounded-lg transition">
                 <X className="h-5 w-5 text-slate-400" />
@@ -308,11 +384,18 @@ export default function BillingDiscountsPage() {
 
               <div>
                 <FieldLabel required>Organization</FieldLabel>
-                <OrgPicker
-                  selectedOrg={orgs.find(o => o.id === form.organization_id) || (form.organization_id ? { id: form.organization_id, name: `Org #${form.organization_id}` } : null)}
-                  onSelect={(org) => set("organization_id", org ? org.id : null)}
-                  placeholder="Select or search organization..."
-                />
+                {editing ? (
+                  <p className="rounded-xl border border-slate-200 bg-slate-50 py-2.5 px-4 text-sm text-slate-600">
+                    {orgMap[form.organization_id] || `Org #${form.organization_id}`}
+                    <span className="ml-2 text-[11px] text-slate-400">(a discount stays with its organization)</span>
+                  </p>
+                ) : (
+                  <OrgPicker
+                    selectedOrg={orgs.find(o => o.id === form.organization_id) || (form.organization_id ? { id: form.organization_id, name: `Org #${form.organization_id}` } : null)}
+                    onSelect={(org) => { set("organization_id", org ? org.id : null); set("approver", ""); }}
+                    placeholder="Select or search organization..."
+                  />
+                )}
               </div>
 
               <div>
@@ -321,43 +404,57 @@ export default function BillingDiscountsPage() {
                   type="text"
                   value={form.campaign_or_contract_id}
                   onChange={e => set("campaign_or_contract_id", e.target.value)}
+                  maxLength={60}
                   placeholder="e.g. CAMPAIGN-2024-Q4"
                 />
+                {form.campaign_or_contract_id && campaignIdProblem(form.campaign_or_contract_id) && (
+                  <p className="mt-1 text-xs text-red-600">{campaignIdProblem(form.campaign_or_contract_id)}</p>
+                )}
               </div>
 
               <div>
                 <FieldLabel required>Approver</FieldLabel>
-                <InputField
-                  type="text"
-                  value={form.approver}
+                <select
+                  id="discount-approver"
+                  aria-label="Approver"
+                  value={approverValid ? form.approver : ""}
                   onChange={e => set("approver", e.target.value)}
-                  placeholder="Name or email of approver"
-                />
+                  disabled={approversLoading}
+                  className="w-full rounded-xl border border-slate-200 bg-white py-2.5 px-4 text-sm text-slate-800 outline-none focus:border-[#FF7A00] focus:ring-2 focus:ring-[#FF7A00]/20 transition"
+                >
+                  <option value="">{approversLoading ? "Loading approvers…" : "Choose an approver"}</option>
+                  {approvers.map(a => (
+                    <option key={a.email} value={a.email}>{a.name} · {a.role} ({a.email})</option>
+                  ))}
+                </select>
+                {editing && form.approver && !approverValid && !approversLoading && (
+                  <p className="mt-1 text-xs text-amber-700">
+                    Saved approver "{editing.approver}" isn't an admin on the platform. Choose a valid approver to save.
+                  </p>
+                )}
+                {!approversLoading && approvers.length === 0 && (
+                  <p className="mt-1 text-xs text-red-600">No active Super Admin or Billing Admin can approve this discount.</p>
+                )}
               </div>
 
               <div>
                 <FieldLabel>Package Eligibility</FieldLabel>
-                <InputField
-                  type="text"
+                <select
+                  aria-label="Package Eligibility"
                   value={form.package_eligibility}
                   onChange={e => set("package_eligibility", e.target.value)}
-                  placeholder="Optional — e.g. core, advanced"
-                />
+                  className="w-full rounded-xl border border-slate-200 bg-white py-2.5 px-4 text-sm text-slate-800 outline-none focus:border-[#FF7A00] focus:ring-2 focus:ring-[#FF7A00]/20 transition"
+                >
+                  <option value="">Any package</option>
+                  <option value="core">Core</option>
+                  <option value="advanced">Advanced</option>
+                  <option value="enterprise">Enterprise</option>
+                </select>
               </div>
 
               <div>
                 <FieldLabel>Currency</FieldLabel>
-                <select
-                  value={form.currency}
-                  onChange={e => set("currency", e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white py-2.5 px-4 text-sm text-slate-800 outline-none focus:border-[#FF7A00] focus:ring-2 focus:ring-[#FF7A00]/20 transition"
-                >
-                  <option value="USD">USD</option>
-                  <option value="EUR">EUR</option>
-                  <option value="GBP">GBP</option>
-                  <option value="AED">AED</option>
-                  <option value="INR">INR</option>
-                </select>
+                <CurrencyPicker id="discount-currency" value={form.currency} onChange={(v) => set("currency", v)} />
               </div>
 
               <div className="grid grid-cols-2 gap-4">
@@ -406,7 +503,7 @@ export default function BillingDiscountsPage() {
                 className="flex items-center gap-2 px-5 py-2 rounded-full bg-[#FF7A00] text-white text-sm font-semibold hover:bg-[#e56e00] disabled:opacity-60 transition shadow-sm"
               >
                 {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                Create Discount
+                {editing ? "Save Changes" : "Create Discount"}
               </button>
             </div>
           </div>

@@ -2,6 +2,10 @@ import { api } from "./api";
 
 // Billing & Subscription API client — mirrors the backend billing router.
 export const billingService = {
+  // ── Billing currencies (Super Admin BUG-01) ──────────────────────────────
+  getCurrencies: (opts) => api.get("/billing/currencies", opts),
+  saveCurrencies: (codes) => api.put("/billing/currencies", { codes }),
+
   // ── Plans ────────────────────────────────────────────────────────────────
   getPlans: (params, opts) => api.get("/billing/plans", { params, ...opts }),
   createPlan: (data) => api.post("/billing/plans", data),
@@ -12,6 +16,7 @@ export const billingService = {
   getEvaluations: (orgId, opts) => api.get(`/billing/evaluations/${orgId}`, opts),
   startEvaluation: (data) => api.post("/billing/evaluations", data),
   endEvaluation: (id, data) => api.post(`/billing/evaluations/${id}/end`, data),
+  extendEvaluation: (id, data) => api.post(`/billing/evaluations/${id}/extend`, data),
 
   // ── Conversions ──────────────────────────────────────────────────────────
   convertEvaluation: (id, data) => api.post(`/billing/evaluations/${id}/convert`, data),
@@ -27,6 +32,8 @@ export const billingService = {
   // ── Discounts ────────────────────────────────────────────────────────────
   getDiscounts: (params, opts) => api.get("/billing/discounts", { params, ...opts }),
   createDiscount: (data) => api.post("/billing/discounts", data),
+  updateDiscount: (id, data) => api.put(`/billing/discounts/${id}`, data),
+  getDiscountApprovers: (orgId) => api.get("/billing/discounts/approvers", { params: orgId ? { org_id: orgId } : {} }),
 
   // ── Checkout (Stripe hosted) ─────────────────────────────────────────────
   createCheckoutSession: (data, idempotencyKey) => {

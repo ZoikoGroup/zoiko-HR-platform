@@ -7,7 +7,6 @@ import { ROLE_ALLOWED_PREFIXES, ROLES } from "../src/config/roles.js";
 
 const SHARED_LAYER_PATHS = [
   "/shared/id",
-  "/shared/workflow",
   "/shared/hub",
   "/shared/connect",
 ];

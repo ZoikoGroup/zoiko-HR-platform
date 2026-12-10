@@ -410,7 +410,10 @@ export default function Sidebar({ open, onClose }) {
   const filteredSections = useFilteredNavigation(role, product, products, entitlementsLoading ? null : entitlements);
   const [searchQuery, setSearchQuery] = useState("");
   const [collapsed, setCollapsed] = useState(() => Boolean(readStore(COLLAPSED_KEY, false)));
-  const [folded, setFolded] = useState(() => readStore(FOLDED_KEY, {}) || {});
+  // Super Admin BUG-13: every group starts open. Folding a heading lasts for this visit only, so a group folded once
+  // (often by an accidental click) no longer stays hidden behind an "N hidden" label on every later visit.
+  const [folded, setFolded] = useState({});
+  useEffect(() => { try { window.localStorage.removeItem(FOLDED_KEY); } catch { /* ignore */ } }, []);
   const [hover, setHover] = useState(null);
   const leaveTimer = useRef(null);
   const searchRef = useRef(null);
@@ -513,9 +516,7 @@ export default function Sidebar({ open, onClose }) {
 
   const toggleSection = (title) => {
     setFolded((f) => {
-      const next = { ...f, [title]: !f[title] };
-      writeStore(FOLDED_KEY, next);
-      return next;
+      return { ...f, [title]: !f[title] };
     });
   };
   const onRailHover = useCallback((item, rect) => {

@@ -1,4 +1,6 @@
-import { useState, useMemo, useCallback, useEffect } from "react";
+import { useState, useMemo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { createPortal } from "react-dom";
+import { placeMenu } from "../../utils/menuPlacement";
 import { RefreshBar } from "../../components/LoadingSkeletons";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { keys } from "../../service/queryKeys";
@@ -33,6 +35,26 @@ export default function SuperAdminOrganizationsPage() {
   const [rejectReason, setRejectReason] = useState("");
   const [deleteOrg, setDeleteOrg] = useState(null);
   const [openMenuId, setOpenMenuId] = useState(null);
+  // Super Admin BUG-04: the row menu is drawn on the page (a portal), placed from its button, so the table's scroll area cannot
+  // clip it; it opens upward when there is no room below (the last rows) and closes on scroll or resize.
+  const menuAnchor = useRef(null);
+  const menuRef = useRef(null);
+  const [menuPos, setMenuPos] = useState(null);
+  useLayoutEffect(() => {
+    if (openMenuId === null) { setMenuPos(null); return undefined; }
+    const place = () => {
+      const r = menuAnchor.current?.getBoundingClientRect();
+      if (!r) return;
+      const height = menuRef.current?.offsetHeight || 220;
+      const p = placeMenu({ anchorTop: r.top, anchorBottom: r.bottom }, height, window.innerHeight);
+      setMenuPos({ top: p.top, left: Math.max(8, Math.min(r.right - 192, window.innerWidth - 200)), up: p.up, maxHeight: p.maxHeight });
+    };
+    place();                                           // the menu is already in the page here, so its real height is known
+    const close = () => setOpenMenuId(null);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", close, true);
+    return () => { window.removeEventListener("resize", close); window.removeEventListener("scroll", close, true); };
+  }, [openMenuId]);
   // B15: a row's "More options" menu also closes on Escape (the backdrop already handles outside clicks).
   useEffect(() => {
     if (openMenuId === null) return undefined;
@@ -536,14 +558,17 @@ export default function SuperAdminOrganizationsPage() {
                             {/* More Options */}
                             <div className="relative">
                               {openMenuId === o.id && (
-                                <div className="fixed inset-0 z-30" onClick={() => setOpenMenuId(null)} />
+                                <div className="fixed inset-0 z-[65]" onClick={() => setOpenMenuId(null)} />
                               )}
-                              <button onClick={() => setOpenMenuId(openMenuId === o.id ? null : o.id)}
+                              <button onClick={(e) => { menuAnchor.current = e.currentTarget; setOpenMenuId(openMenuId === o.id ? null : o.id); }}
+                                aria-haspopup="menu" aria-expanded={openMenuId === o.id} aria-label={`More options for ${o.name}`}
                                 className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-100/70 rounded-lg transition-all shadow-none" title="More options">
                                 <MoreVertical className="w-4 h-4" />
                               </button>
-                              {openMenuId === o.id && (
-                                <div className="absolute right-0 top-full z-40 mt-2 w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                              {openMenuId === o.id && createPortal(
+                                <div ref={menuRef} role="menu" aria-label={`Actions for ${o.name}`} data-testid="org-row-menu" data-placement={menuPos?.up ? "up" : "down"}
+                                  style={{ position: "fixed", top: menuPos?.top ?? -9999, left: menuPos?.left ?? -9999, maxHeight: menuPos?.maxHeight, overflowY: menuPos?.maxHeight ? "auto" : undefined }}
+                                  className="z-[70] w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
                                   <button onClick={() => { setOpenMenuId(null); navigate(`/super-admin/organizations/${o.id}`); }}
                                     className="flex w-full items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 hover:bg-blue-50 hover:text-blue-600 transition text-left">
                                     <Eye className="h-4 w-4 text-blue-500" /> View details
@@ -581,7 +606,8 @@ export default function SuperAdminOrganizationsPage() {
                                     className="flex w-full items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-red-600 hover:bg-red-50 transition text-left disabled:opacity-40">
                                     <Trash2 className="h-4 w-4" /> Delete permanently
                                   </button>
-                                </div>
+                                </div>,
+                                document.body,
                               )}
                             </div>
                           </div>

@@ -85,7 +85,12 @@ export default function BillingPlanChangesPage() {
   const isAdmin = [ROLES.SUPER_ADMIN, ROLES.PLATFORM_ADMIN].includes(role);
   const qc = useQueryClient();
 
-  const [selectedOrg, setSelectedOrg] = useState(null);
+  // Super Admin BUG-07: "Upgrade plan" on a converted evaluation opens this page for that organization (?org=&name=).
+  const [selectedOrg, setSelectedOrg] = useState(() => {
+    const q = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
+    const id = Number(q.get("org"));
+    return id ? { id, name: q.get("name") || `Org #${id}` } : null;
+  });
   const activeOrgId = orgId || selectedOrg?.id;
 
   const [subscription, setSubscription] = useState(null);

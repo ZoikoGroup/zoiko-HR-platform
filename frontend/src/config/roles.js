@@ -57,7 +57,6 @@ export const ROLE_ALLOWED_PREFIXES = {
     "/super-admin/jit-support-access",
     "/super-admin/audit-logs",
     "/super-admin/demo-requests",
-    "/super-admin/template-controls",
     "/super-admin/pricing-requests",
     "/super-admin/notifications",
     // ── Shared & platform ──

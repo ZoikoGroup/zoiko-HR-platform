@@ -597,7 +597,7 @@ REQUIRE_OWN = os.getenv("HR_OFFER_LETTER_REQUIRE_OWN_TEMPLATE", "1") != "0"
 TEMPLATE_REQUIRED = {"code": "OFFER_LETTER_TEMPLATE_REQUIRED",
                      "message": "Upload your offer letter in Recruitment › Settings first. Offer letters are only made from "
                                 "your own uploaded letter design.",
-                     "fix": {"label": "Set up your offer letter", "href": "/zoiko-hr/recruitment/settings"}}
+                     "fix": {"label": "Set up offer letters in Recruitment Settings", "href": "/zoiko-hr/recruitment/settings#own-offer-letter"}}
 
 
 def required_missing(db, organization_id: Optional[int], canonical_id: Optional[str]) -> bool:

@@ -173,6 +173,27 @@ def real_text_problem(value, label: str) -> Optional[str]:
     return None
 
 
+def meaningful_text_problem(value, label: str, min_len: int = 1, max_len: int = 2000) -> Optional[str]:
+    """Super Admin BUG-11/17: a title or message must read as text, not a run of symbols. HTML tags and links are
+    ignored; what is left needs a word of two or more letters, and letters/digits must make up most of it."""
+    raw = str(value or "")
+    text = re.sub(r"<[^>]*>", " ", raw)
+    text = re.sub(r"&[a-zA-Z#0-9]+;", " ", text)
+    text = re.sub(r"https?://\S+|www\.\S+", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) < min_len:
+        return f"{label} must be at least {min_len} characters."
+    if len(text) > max_len:
+        return f"{label} can be at most {max_len} characters."
+    if not re.search(r"[^\W\d_]{2,}", text):
+        return f"Enter a valid {label.lower()}: use words, not only numbers or symbols."
+    chars = [c for c in text if not c.isspace()]
+    alnum = sum(1 for c in chars if c.isalnum())
+    if chars and alnum / len(chars) < 0.6:
+        return f"Enter a valid {label.lower()}: it is mostly symbols."
+    return None
+
+
 def real_text(value, label: str, max_len: int = 2000) -> Optional[str]:
     text = free_text(value, label, max_len)
     problem = real_text_problem(text, label)

@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import PageHeader from "../../components/PageHeader";
 import OrgPicker from "../../components/OrgPicker";
+import CurrencyPicker from "../../components/billing/CurrencyPicker";
 import { billingService } from "../../service/billingService";
 import { formatDate, formatDateTime } from "../../utils/dateTime";
 import KpiBox from "../../components/ui/KpiBox";
@@ -214,21 +215,8 @@ export default function BillingInvoicesPage() {
 
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">Currency</label>
-            <select
-              value={currencyFilter}
-              onChange={(e) => {
-                setCurrencyFilter(e.target.value);
-                setPage(1);
-              }}
-              className="w-full rounded-xl border border-slate-200 bg-white py-2.5 px-4 text-sm text-slate-800 outline-none focus:border-[#3B82F6] transition"
-            >
-              <option value="">All Currencies</option>
-              <option value="USD">USD ($)</option>
-              <option value="EUR">EUR (€)</option>
-              <option value="GBP">GBP (£)</option>
-              <option value="AED">AED (AED)</option>
-              <option value="INR">INR (₹)</option>
-            </select>
+            <CurrencyPicker id="invoice-currency-filter" allowEmpty emptyLabel="All Currencies" ariaLabel="Filter by currency" value={currencyFilter}
+              onChange={(v) => { setCurrencyFilter(v); setPage(1); }} />
           </div>
         </div>
 

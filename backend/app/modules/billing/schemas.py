@@ -5,10 +5,11 @@ Pydantic request/response models for the billing foundation + lifecycle endpoint
 List responses use { list, total } convention per super_admin pattern.
 """
 
+import re
 from datetime import datetime
 from typing import Optional, List
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.modules.billing.models import (
     BillingClassification,
@@ -108,6 +109,38 @@ class PlanResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+# Super Admin BUG-03: a catalog version follows the catalog's naming (e.g. ZHR-COM-BILL-001-v9) and a plan name reads as words.
+import re as _re
+
+_VERSION_RE = _re.compile(r"^(?:[A-Z0-9]{1,12}-){0,6}v\d{1,4}$", _re.IGNORECASE)
+
+
+def _check_catalog_version(v):
+    if v is None:
+        return v
+    text = str(v).strip()
+    if not _VERSION_RE.fullmatch(text) or len(text) > 60:
+        raise ValueError("Catalog version must look like ZHR-COM-BILL-001-v9: letters, digits and hyphens, ending in -v and a number.")
+    return text
+
+
+def _check_plan_name(v):
+    if v is None:
+        return v
+    text = " ".join(str(v).split())
+    if not text:
+        return None
+    if len(text) > 60:
+        raise ValueError("Plan name can be at most 60 characters.")
+    if not _re.fullmatch(r"[A-Za-z][A-Za-z0-9 &()'.+\-]*", text):
+        raise ValueError("Plan name can contain letters, numbers, spaces and & ( ) ' . + - and must start with a letter.")
+    from app.core.identity_formats import real_text_problem
+    problem = real_text_problem(text, "Plan name")
+    if problem:
+        raise ValueError(problem)
+    return text
+
+
 class PlanCreateRequest(BaseModel):
     code: PlanCode
     name: Optional[str] = None
@@ -120,6 +153,16 @@ class PlanCreateRequest(BaseModel):
     currency: Optional[str] = "USD"
     description: Optional[str] = None
 
+    @field_validator("catalog_version", mode="before")
+    @classmethod
+    def _v_version(cls, v):
+        return _check_catalog_version(v)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _v_name(cls, v):
+        return _check_plan_name(v)
+
 
 class PlanUpdateRequest(BaseModel):
     name: Optional[str] = None
@@ -131,6 +174,16 @@ class PlanUpdateRequest(BaseModel):
     annual_price: Optional[float] = None
     currency: Optional[str] = None
     description: Optional[str] = None
+
+    @field_validator("catalog_version", mode="before")
+    @classmethod
+    def _v_version(cls, v):
+        return _check_catalog_version(v)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _v_name(cls, v):
+        return _check_plan_name(v)
 
 
 class PlanListResponse(BaseModel):
@@ -244,6 +297,10 @@ class EvaluationResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class EvaluationExtendRequest(BaseModel):
+    evaluation_ends_at: datetime
+
+
 class EvaluationListResponse(BaseModel):
     list: List[EvaluationResponse]
     total: int
@@ -354,15 +411,98 @@ class CancelRequest(BaseModel):
 
 # ── Discount schemas ──────────────────────────────────────────────────────────
 
+# Super Admin BUG-06: a campaign / contract id is a short reference made of letters, digits and simple
+# separators, and it has to contain at least one letter or digit run (so "0*))*@)_*@" is refused).
+CAMPAIGN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _\-./()]{0,59}$")
+
+
+def _check_campaign_id(v: str) -> str:
+    v = (v or "").strip()
+    if not v:
+        raise ValueError("Enter the campaign or contract id.")
+    if not CAMPAIGN_ID_RE.match(v):
+        raise ValueError("Use letters, digits, spaces and - _ . / ( ) only (up to 60 characters), starting with a letter or digit.")
+    if not re.search(r"[A-Za-z0-9]{2,}", v):
+        raise ValueError("The campaign or contract id must contain a real reference, not just symbols.")
+    return v
+
+
+def _check_package(v):
+    v = (v or "").strip().lower()
+    if not v:
+        return None
+    if v not in {"core", "advanced", "enterprise"}:
+        raise ValueError("Choose a package: core, advanced or enterprise (or leave it empty for any).")
+    return v
+
+
+def _check_dates(start, end):
+    if start and end and end < start:
+        raise ValueError("The end date cannot be before the start date.")
+
+
 class DiscountCreateRequest(BaseModel):
     organization_id: int
     campaign_or_contract_id: str
+    # The approver's email: one of the people GET /billing/discounts/approvers lists (checked in the router).
     approver: str
     package_eligibility: Optional[str] = None
     currency: Optional[str] = "USD"
     effective_start: datetime
     effective_end: Optional[datetime] = None
     is_stackable: bool = False
+
+    @field_validator("campaign_or_contract_id")
+    @classmethod
+    def _campaign(cls, v):
+        return _check_campaign_id(v)
+
+    @field_validator("package_eligibility")
+    @classmethod
+    def _package(cls, v):
+        return _check_package(v)
+
+    @field_validator("approver")
+    @classmethod
+    def _approver(cls, v):
+        return (v or "").strip().lower()
+
+    @model_validator(mode="after")
+    def _dates(self):
+        _check_dates(self.effective_start, self.effective_end)
+        return self
+
+
+class DiscountUpdateRequest(BaseModel):
+    """Super Admin BUG-06: every field but the organization can be corrected after creation."""
+    campaign_or_contract_id: Optional[str] = None
+    approver: Optional[str] = None
+    package_eligibility: Optional[str] = None
+    currency: Optional[str] = None
+    effective_start: Optional[datetime] = None
+    effective_end: Optional[datetime] = None
+    is_stackable: Optional[bool] = None
+
+    @field_validator("campaign_or_contract_id")
+    @classmethod
+    def _campaign(cls, v):
+        return None if v is None else _check_campaign_id(v)
+
+    @field_validator("package_eligibility")
+    @classmethod
+    def _package(cls, v):
+        return _check_package(v)
+
+    @field_validator("approver")
+    @classmethod
+    def _approver(cls, v):
+        return None if v is None else v.strip().lower()
+
+
+class DiscountApprover(BaseModel):
+    email: str
+    name: str
+    role: str
 
 
 class DiscountResponse(BaseModel):
@@ -505,7 +645,7 @@ class ReconciliationCaseResponse(BaseModel):
     # required int field would reject at response-validation time.
     id: Optional[int] = None
     organization_id: int
-    reason: str
+    reason: Optional[str] = None
     status: str
     local_snapshot: Optional[dict] = None
     stripe_snapshot: Optional[dict] = None
@@ -514,6 +654,13 @@ class ReconciliationCaseResponse(BaseModel):
     resolved_by: Optional[str] = None
     resolved_at: Optional[datetime] = None
     created_at: Optional[datetime] = None
+    # Super Admin BUG-16/25: the run's outcome in plain words, and what was compared.
+    matched: Optional[bool] = None
+    summary: Optional[str] = None
+    comparison: Optional[List[dict]] = None
+    differences: Optional[List[str]] = None
+    organization_name: Optional[str] = None
+    checked_at: Optional[datetime] = None
 
     model_config = {"from_attributes": True}
 
@@ -548,6 +695,11 @@ class WebhookEventListResponse(BaseModel):
     payload: Optional[dict] = None
     created_at: Optional[datetime] = None
     processed_at: Optional[datetime] = None
+    # Super Admin BUG-15: who and how much, read from the Stripe object.
+    organization_id: Optional[int] = None
+    organization_name: Optional[str] = None
+    amount_cents: Optional[int] = None
+    currency: Optional[str] = None
 
     model_config = {"from_attributes": True}
 

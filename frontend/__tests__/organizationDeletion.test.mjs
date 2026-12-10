@@ -220,3 +220,20 @@ test("no page uses the old hard-delete confirmation-token flow any more", () => 
   assert.match(del, /body:/);
   assert.match(svc, /restoreOrganization/);
 });
+
+test("Super Admin BUG-04: the row menu is drawn on the page (not inside the table) and opens upward near the bottom", async (t) => {
+  await openOrganizations(t, { getOrganizations: async () => ({ organizations: [ORG], total: 1 }) });
+  const btn = screen.getByRole("button", { name: "More options for Acme Ltd" });
+  btn.getBoundingClientRect = () => ({ top: window.innerHeight - 40, bottom: window.innerHeight - 10, left: 900, right: 930, width: 30, height: 30 });
+  fireEvent.click(btn);
+  await settle();
+  const menu = screen.getByTestId("org-row-menu");
+  assert.equal(menu.parentElement, document.body, "rendered in a portal, so no table or scroll area can clip it");
+  assert.equal(menu.style.position, "fixed");
+  assert.equal(menu.getAttribute("data-placement"), "up", "no room below the last row: it opens upward");
+  assert.ok(within(menu).getByText(/Suspend access|Reactivate|Approve/));
+  fireEvent.keyDown(document, { key: "Escape" });
+  await settle();
+  assert.equal(screen.queryByTestId("org-row-menu"), null);
+  cleanup();                                  // unmount: the page's query cache would otherwise keep the process alive
+});

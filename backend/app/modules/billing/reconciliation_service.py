@@ -78,9 +78,11 @@ def reconcile_org(db: Session, organization_id: int, actor: str = "internal") ->
         if local_qty is not None and stripe_qty is not None and local_qty != stripe_qty:
             diffs.append(f"quantity: local={local_qty} stripe={stripe_qty}")
 
+    comparison = build_comparison(db, subscription, stripe_sub)
+
     if not diffs:
         logger.info("[reconciliation] Org %d — match, no case opened", organization_id)
-        return {"matched": True, "case_id": None, "diffs": []}
+        return {"matched": True, "case_id": None, "diffs": [], "comparison": comparison}
 
     # ── Mismatch: open case (Section 22 BILLING_COUNT_DISCREPANCY) ───────
     reason = ReconciliationCaseReason.STATUS_MISMATCH
@@ -98,7 +100,41 @@ def reconcile_org(db: Session, organization_id: int, actor: str = "internal") ->
     )
     db.commit()
     logger.warning("[reconciliation] Org %d — case %d opened: %s", organization_id, case.id, diffs)
-    return {"matched": False, "case_id": case.id, "diffs": diffs}
+    return {"matched": False, "case_id": case.id, "diffs": diffs, "comparison": comparison}
+
+
+def build_comparison(db: Session, subscription: BillingSubscription | None, stripe_sub: dict | None) -> list[dict]:
+    """Super Admin BUG-16/25: the side-by-side rows the page shows after a run (Stripe vs this platform).
+    `match` is True/False for the compared fields and None for information-only rows."""
+    stripe_sub = stripe_sub or {}
+    item = (stripe_sub.get("items") or [{}])[0] or {}
+    rows = []
+    local_status = subscription.status.value if subscription and subscription.status else None
+    rows.append({"field": "status", "label": "Subscription status", "local": local_status,
+                 "stripe": stripe_sub.get("status"), "match": local_status == stripe_sub.get("status")})
+    local_qty = subscription.quantity if subscription else None
+    stripe_qty = item.get("quantity")
+    rows.append({"field": "quantity", "label": "Billed seats", "local": local_qty, "stripe": stripe_qty,
+                 "match": None if local_qty is None or stripe_qty is None else local_qty == stripe_qty})
+    plan_label, plan_match = None, None
+    if subscription and subscription.plan_id:
+        from app.modules.billing.models import BillingPlan
+        plan = db.query(BillingPlan).filter(BillingPlan.id == subscription.plan_id).first()
+        if plan:
+            cycle = subscription.billing_cycle.value if subscription.billing_cycle else None
+            plan_label = f"{plan.name or plan.code.value} ({cycle or 'cycle not set'})"
+            expected = plan.stripe_annual_price_id if cycle == "annual" else plan.stripe_monthly_price_id
+            if expected and item.get("price_id"):
+                plan_match = expected == item.get("price_id")
+    rows.append({"field": "plan", "label": "Plan & price", "local": plan_label, "stripe": item.get("price_id"), "match": plan_match})
+    end = stripe_sub.get("current_period_end")
+    if isinstance(end, (int, float)):
+        end = datetime.utcfromtimestamp(end).isoformat()
+    local_renew = subscription.renewal_anchor_date.isoformat() if subscription and subscription.renewal_anchor_date else None
+    rows.append({"field": "period", "label": "Current period ends", "local": local_renew, "stripe": end, "match": None})
+    rows.append({"field": "cancel", "label": "Cancels at period end", "local": None,
+                 "stripe": stripe_sub.get("cancel_at_period_end"), "match": None})
+    return rows
 
 
 def _open_case(
