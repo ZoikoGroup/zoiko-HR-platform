@@ -44,6 +44,7 @@ ALLOWED_SYSTEM_MODULES = (
     "app.modules.hr.offboarding.jobs",
     "app.modules.hr.offboarding.router",
     "app.modules.support_access.scheduler",
+    "app.modules.assistant.drafting.jobs",
     "app.modules.support_login",
     "app.modules.sales_leads.demo",
     # knowledge eligibility: the tenant's own sources PLUS platform-wide and public ones, filtered explicitly in the query

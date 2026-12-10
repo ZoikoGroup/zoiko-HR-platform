@@ -216,6 +216,10 @@ class Settings(BaseSettings):
     COPILOT_DRAFT_CONCURRENT_PER_USER: int = Field(default=1, validation_alias="HR_COPILOT_DRAFT_CONCURRENT_PER_USER")
     COPILOT_DRAFT_CONCURRENT_PER_ORG: int = Field(default=5, validation_alias="HR_COPILOT_DRAFT_CONCURRENT_PER_ORG")
     COPILOT_DRAFT_EXPIRY_DAYS: int = Field(default=30, validation_alias="HR_COPILOT_DRAFT_EXPIRY_DAYS")
+    # M6 workflow agent: released in this environment at all (then each organization still turns it on). Default off.
+    COPILOT_AGENT_RELEASED: bool = Field(default=False, validation_alias="HR_COPILOT_AGENT_RELEASED")
+    # hours an unconfirmed plan stays open before it expires (it is rebuilt from the record when asked again)
+    COPILOT_AGENT_PLAN_EXPIRY_HOURS: int = Field(default=24, validation_alias="HR_COPILOT_AGENT_PLAN_EXPIRY_HOURS")
 
     # ── Real e-mail addresses only (app/core/email_quality.py, employee/service verification) ─────────
     # EMAIL_REAL_ONLY refuses placeholder and disposable addresses wherever an account or contact address is entered.

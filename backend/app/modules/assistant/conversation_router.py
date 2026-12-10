@@ -32,32 +32,10 @@ def get_capabilities(
     return {
         "generation_enabled": guardrails.is_generation_enabled(db, organization_id, employee_id=current_user.id),
         "actions_enabled": guardrails.is_actions_enabled(db, organization_id, employee_id=current_user.id),
-        "supported_workflow_types": ["book_leave", "prepare_onboarding", "prepare_documents", "update_employee_record", "send_task_reminders"],
+        "supported_workflow_types": ["book_leave"],
         "employee_restricted": guardrails.is_employee_processing_restricted(db, current_user.id),
         # D10: per mode (speech input / read aloud): offered here, and has the person acknowledged the current notice
         "voice": voice_policy.capabilities(db, organization_id, current_user.id),
-    }
-
-
-@conversation_router.get("/attention")
-def get_attention(
-    page_route: str | None = None,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
-    organization_id: int = Depends(get_organization_id),
-):
-    """What needs this person's attention, without their asking (brief s.3D): the same live, per-area-authorised records as
-    "What needs to be done next?", as counts and one line each, for the badge and the opening card on the chat. Read-only, no
-    model call, their organization only; a failure returns an empty list, never an error in the chat."""
-    from app.modules.assistant.adapters.zoiko_hr import ADAPTER
-    try:
-        sections = [s for s in ADAPTER.work_items(db, current_user, page_route) if s.items]
-    except Exception:                                          # noqa: BLE001 — the badge must never break the chat
-        sections = []
-    return {
-        "total": sum(max(s.total, len(s.items)) for s in sections),
-        "sections": [{"key": s.key, "title": s.title, "count": max(s.total, len(s.items)), "screen": s.screen,
-                      "preview": s.items[0].text, "overdue": any(i.overdue for i in s.items)} for s in sections],
     }
 
 

@@ -142,12 +142,12 @@ def test_a_letter_is_drafted_from_verified_facts_and_the_model_never_sees_them(w
     assert d.jurisdiction["country"] == "IN"
 
 
-@pytest.mark.parametrize("who,code", [("nowhere", "JURISDICTION_UNRESOLVED"), ("remote", "JURISDICTION_UNRESOLVED")])
-def test_jurisdiction_comes_from_the_record_or_generation_is_blocked(world, model, who, code):
+@pytest.mark.parametrize("who,why", [("nowhere", ["work_country"]), ("remote", ["cross_border"])])
+def test_jurisdiction_comes_from_the_record_or_generation_is_blocked(world, model, who, why):
     db, p = world
     with pytest.raises(DraftError) as e:
         _letter(db, p, subject_employee_id=p[who].id, locale="de-DE")      # UI locale is never a legal proxy
-    assert (e.value.status, e.value.code) == (422, code)
+    assert (e.value.status, e.value.code, e.value.fields) == (422, "JURISDICTION_UNRESOLVED", why)
     assert model.calls == [] and db.query(ChatDraft).count() == 0
 
 
@@ -593,9 +593,31 @@ def test_no_entity_on_the_record_uses_the_organizations_default_like_the_documen
     assert facts.resolve_jurisdiction(db, 1, e)["entity_id"] == ent.id
     ent.status = "inactive"                                  # an inactive entity is never used, by default or by id
     db.commit()
-    with pytest.raises(facts.FactsBlocked):
+    with pytest.raises(facts.FactsBlocked) as b:
         facts.resolve_jurisdiction(db, 1, e)
+    assert b.value.missing == ["no_employing_entity"]
     e.employing_entity_id = ent.id
     db.commit()
-    with pytest.raises(facts.FactsBlocked):
+    with pytest.raises(facts.FactsBlocked) as b:
         facts.resolve_jurisdiction(db, 1, e)
+    assert b.value.missing == ["no_employing_entity"]
+
+
+def test_a_blocked_jurisdiction_says_exactly_what_to_fix(world):
+    """Each cause has its own reason (no personal data), and the chat names it with where to fix it."""
+    from app.modules.assistant import draft_intents
+    from app.modules.assistant.drafting import facts
+    db, p = world
+    e = p["nowhere"]
+    ent = db.query(EmployerEntity).filter(EmployerEntity.organization_id == 1).one()
+    ent.country, ent.legal_name = "", ""
+    db.commit()
+    with pytest.raises(facts.FactsBlocked) as b:
+        facts.resolve_jurisdiction(db, 1, e)
+    assert b.value.missing == ["entity_country", "entity_legal_name", "work_country"]
+    text = draft_intents.refusal_text("JURISDICTION_UNRESOLVED", b.value.missing)
+    assert "has no country" in text and "has no legal name" in text and "work country is not set" in text
+    assert "Organization Admin → Legal Entities" in text and "Work location & employer" in text
+    assert "cross-border" in draft_intents.refusal_text("JURISDICTION_UNRESOLVED", ["cross_border"])
+    # an unknown or missing reason still gets the general message
+    assert draft_intents.refusal_text("JURISDICTION_UNRESOLVED") == draft_intents.REFUSALS["JURISDICTION_UNRESOLVED"]

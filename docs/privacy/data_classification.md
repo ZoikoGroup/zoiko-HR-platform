@@ -158,6 +158,16 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 - **PERSONAL_BASIC**: `workflow_id`
 - **PERSONAL_CONFIDENTIAL**: `evidence_type`, `payload`
 
+## `chat_agent_plans` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
+- **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
+- **PERSONAL_BASIC**: `goal_id`, `subject_id`, `requester_id`, `turn_id`
+- **PERSONAL_CONFIDENTIAL**: `goal_version`, `subject_type`, `state`, `snapshot_hash`, `fingerprint`, `row_version`, `idempotency_key`, `expires_at`, `confirmed_at`, `finished_at`, `stop_code`
+
+## `chat_agent_steps` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
+- **PLATFORM_META**: `id`, `organization_id`, `created_at`
+- **PERSONAL_BASIC**: `plan_id`, `step_id`
+- **PERSONAL_CONFIDENTIAL**: `seq`, `kind`, `state`, `selected`, `outward_confirmed_at`, `detail`, `result`, `failure_code`, `failure_message`, `started_at`, `finished_at`
+
 ## `chat_attachment_processing` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `created_at`
 - **PERSONAL_CONFIDENTIAL**: `attachment_id`, `stage`, `status`, `detail`

@@ -216,8 +216,8 @@ def test_a_leavers_open_items_are_listed(world):
                                  due_date=TODAY - dt.timedelta(days=1)))
     world.db.commit()
     text = _status_of(world, "hr", "Ben User")
-    assert "**Ben User — exit request waiting for a decision (case EX-1)**" in text
-    assert "- Return laptop (IT, overdue since 30 Nov, required)" in text
+    assert "**Ben User — exit request waiting for a decision (case EX-1) · 1 overdue**" in text
+    assert "**Overdue (1)**\n- Return laptop (IT, overdue since 30 Nov, required)" in text
 
 
 def test_only_hr_and_admins_get_person_details(world):

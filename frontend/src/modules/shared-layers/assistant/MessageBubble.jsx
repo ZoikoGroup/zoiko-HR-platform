@@ -4,6 +4,7 @@ import zoikoHrIcon from "../../../assets/zoikohr-icon-svg.svg";
 import SourceChip from "./SourceChip";
 import FeedbackControl from "./FeedbackControl";
 import WorkflowPanel from "./WorkflowPanel";
+import AgentPlanPanel from "./AgentPlanPanel";
 import AnswerText from "./AnswerText";
 import HandoffPanel from "./HandoffPanel";
 
@@ -154,6 +155,11 @@ export default function AssistantAnswer({ turn, streamingText, isStreaming, conv
         {turn.workflow_id && !isStreaming && (
           <WorkflowPanel workflowId={turn.workflow_id} onExecuted={onWorkflowExecuted} />
         )}
+
+        {/* M6: a workflow agent plan the Copilot built; nothing runs until it is confirmed in the panel */}
+        {!isStreaming && (turn.next_actions || []).filter((a) => a?.type === "agent_plan" && Number.isInteger(a.plan_id)).map((a) => (
+          <AgentPlanPanel key={a.plan_id} planId={a.plan_id} />
+        ))}
 
         {showHandoff && (
           <HandoffPanel conversationId={conversationId} turnId={turn.id} defaultSummary={turn.user_input_text} reason={handoffReason} />

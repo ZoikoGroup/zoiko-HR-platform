@@ -17,6 +17,7 @@ from app.modules.assistant.privacy_router import privacy_router
 from app.modules.assistant.attachment_router import attachment_router
 from app.modules.assistant.public_router import public_router
 from app.modules.assistant.drafting.router import drafting_router
+from app.modules.assistant.agent.router import agent_router
 
 assistant_router = APIRouter()
 assistant_router.include_router(conversation_router)
@@ -30,3 +31,4 @@ assistant_router.include_router(privacy_router)
 assistant_router.include_router(attachment_router)
 assistant_router.include_router(public_router)
 assistant_router.include_router(drafting_router)
+assistant_router.include_router(agent_router)

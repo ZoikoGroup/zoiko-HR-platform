@@ -22,6 +22,14 @@ export const decideDraft = (draft, decision, extra = {}) =>
 export const cancelDraft = (draft, reason) => api.post(`${base}/${draft.id}/cancel`, reason ? { reason } : {}, ifMatch(draft.etag));
 export const handoffDraft = (draft) => api.post(`${base}/${draft.id}/handoff`, {}, ifMatch(draft.etag));
 
+// One-step onboarding document setup (backend app/modules/hr/onboarding_letter_setup.py): an organization admin releases the
+// unchanged starter welcome letter and onboarding checklist for a country, so approved drafts of those types can be handed off.
+export const ONBOARDING_SETUP_TYPES = ["welcome_letter", "onboarding_checklist"];
+export const ONBOARDING_SETUP_REASONS = ["NO_ACTIVE_VARIANT", "NO_ACTIVE_PACK"];
+export const getOnboardingSetup = (country) =>
+  api.get("/hr/onboarding/document-setup", country ? { params: { country } } : undefined);
+export const runOnboardingSetup = (body) => api.post("/hr/onboarding/document-setup", body);
+
 // What each refusal means for the person, in plain words (no policy internals).
 const MESSAGES = {
   POLICY_DENIED: "Drafting is not available to you right now.",
@@ -98,9 +106,24 @@ const FACT_LABELS = {
   date_of_leaving: "last working day (from an approved or completed offboarding case)",
 };
 
+// Which part of the employer / work-country record is wrong (backend draft_facts.JURISDICTION_PROBLEMS), and where to fix it.
+const RECORD = "User Management → Edit user → Work location & employer";
+const ENTITIES = "Organization Admin → Legal Entities (an organization admin does this)";
+const JURISDICTION_TEXT = {
+  no_employing_entity: `No employing legal entity is set for this employee, and your organization has no active default one. Add one in ${ENTITIES}, or choose it in ${RECORD}.`,
+  entity_country: `The employee's employing legal entity has no country. Add it in ${ENTITIES}.`,
+  entity_legal_name: `The employee's employing legal entity has no legal name. Add it in ${ENTITIES}.`,
+  work_country: `The employee's work country is not set. Set it in ${RECORD}.`,
+  cross_border: `The employee's employing legal entity is in a different country from their work country. The Copilot cannot draft for cross-border employees yet. If one of them is wrong, correct it in ${RECORD}.`,
+};
+
 export function draftErrorText(e) {
+  const fields = Array.isArray(e?.fields) ? e.fields : [];
+  if (e?.code === "JURISDICTION_UNRESOLVED" && fields.some((f) => JURISDICTION_TEXT[f])) {
+    return `${fields.filter((f) => JURISDICTION_TEXT[f]).map((f) => JURISDICTION_TEXT[f]).join(" ")} Then try again.`;
+  }
   const base = MESSAGES[e?.code] || e?.message || "Something went wrong.";
-  if (e?.code !== "MISSING_FACTS" || !Array.isArray(e?.fields) || !e.fields.length) return base;
+  if (e?.code !== "MISSING_FACTS"|| !Array.isArray(e?.fields) || !e.fields.length) return base;
   return `${base} Missing: ${e.fields.map((f) => FACT_LABELS[f] || f.replace(/_/g, " ")).join(", ")}.`;
 }
 

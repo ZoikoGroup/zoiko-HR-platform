@@ -88,17 +88,6 @@
     {"id": "next-not-howto", "category": "next_actions", "role": "employee", "q": "What do I need to do to apply for leave?", "intent": "book_leave", "note": "a how-to question, not a request for the to-do list"},
 
     {"id": "prod-emp-what-is-zoiko-hr", "category": "product", "role": "employee", "q": "What is Zoiko HR?"},
-    {"id": "prod-hr-what-can-you-do", "category": "product", "role": "hr_admin", "q": "What can you help me with?", "intent": "chitchat:capabilities"},
-    {"id": "lq-hr-probation-week", "category": "next_actions", "role": "hr_admin", "q": "Show me all employees whose probation reviews are due this week", "intent": "list_query"},
-    {"id": "lq-hr-on-leave", "category": "next_actions", "role": "hr_admin", "q": "Who is on leave today?", "intent": "list_query"},
-    {"id": "lq-hr-incomplete-records", "category": "next_actions", "role": "hr_admin", "q": "Which employees have incomplete records?", "intent": "list_query"},
-    {"id": "lq-hr-acks", "category": "next_actions", "role": "hr_admin", "q": "Who hasn't acknowledged the code of conduct?", "intent": "list_query"},
-    {"id": "lq-mgr-overdue-reviews", "category": "next_actions", "role": "manager", "q": "Which appraisals are overdue?", "intent": "list_query"},
-    {"id": "lq-howto-stays-howto", "category": "next_actions", "role": "hr_admin", "q": "How do I schedule a probation review?", "intent": "navigation_help"},
-    {"id": "agent-hr-prepare-onboarding", "category": "next_actions", "role": "hr_admin", "q": "Prepare the complete onboarding process for Jane HR at Zoiko Industries", "intent": "prepare_onboarding"},
-    {"id": "agent-hr-prepare-documents", "category": "next_actions", "role": "hr_admin", "q": "Prepare the onboarding documents for Jane HR", "intent": "prepare_documents"},
-    {"id": "agent-hr-prepare-named-docs", "category": "next_actions", "role": "hr_admin", "q": "Prepare the NDA and the Affidavit of Employment Exclusivity for Jane HR", "intent": "prepare_documents"},
-    {"id": "agent-welcome-letter-stays-a-draft", "category": "next_actions", "role": "hr_admin", "q": "Prepare a welcome letter for Ada", "intent": "draft_request"},
-    {"id": "agent-lone-job-description-stays-a-draft", "category": "next_actions", "role": "hr_admin", "q": "Draft a job description for Software Engineer", "intent": "draft_request"}
+    {"id": "prod-hr-what-can-you-do", "category": "product", "role": "hr_admin", "q": "What can you help me with?", "intent": "chitchat:capabilities"}
   ]
 }

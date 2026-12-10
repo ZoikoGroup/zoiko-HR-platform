@@ -84,6 +84,7 @@ export const ROLE_ALLOWED_PREFIXES = {
     "/organization-admin/billing-and-plan",
     "/organization-admin/pay-invoice",
     "/organization-admin/support-access",
+    "/organization-admin/legal-entities",
     // documents issued to them and documents waiting for them as an authorised signatory (doc_templates)
     "/employee/documents/company",
     "/employee/documents/policies",

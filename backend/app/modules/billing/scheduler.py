@@ -253,16 +253,6 @@ def _ensure_scheduler():
         replace_existing=True,
         misfire_grace_time=3600,
     )
-    # Mira's morning summary: one notification per HR admin / manager who has something waiting (counts only; opt-out honoured).
-    from app.modules.assistant.adapters.zoiko_hr.digest import daily_job as _assistant_digest
-    _scheduler.add_job(
-        privacy_ctx.scheduled(_assistant_digest, reason="scheduled job: visits every organization"),
-        CronTrigger(hour=8, minute=30),
-        id="assistant_daily_digest",
-        name="Send Mira's morning summary",
-        replace_existing=True,
-        misfire_grace_time=3600,
-    )
     # Generated documents: reminders, expiry, HR-DOC-016 expiry items and digest, retention flags, policies for new joiners.
     from app.modules.doc_templates.jobs import register as _register_doc_template_jobs
     _register_doc_template_jobs(_scheduler)

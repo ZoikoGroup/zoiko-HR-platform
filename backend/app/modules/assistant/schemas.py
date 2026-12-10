@@ -95,6 +95,7 @@ class NextAction(BaseModel):
     label: str
     workflow_id: Optional[int] = None
     route: Optional[str] = None          # an in-app path set by the server (e.g. "Open in AI Drafts"), never from model text
+    plan_id: Optional[int] = None        # M6: the workflow agent plan the chat panel shows (nothing runs until confirmed there)
 
 
 class TurnResponse(BaseModel):
@@ -200,30 +201,10 @@ class WorkflowResponse(BaseModel):
     confirmation_token: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime]
-    # what the card shows (adapters/zoiko_hr/actions.py ActionSpec): the action's wording, the plan to approve, the result
-    title: str = ""
-    submit_label: str = ""
-    confirm_label: str = ""
-    success_text: str = ""
-    editable: bool = True
-    summary: str = ""
-    plan: list[str] = []
-    notes: list[str] = []
-    result_lines: list[str] = []
-    # second-person approval: why another person must approve, whether they have, who asked (shown to the approver)
-    needs_second_approval: bool = False
-    second_reason: str = ""
-    second_approved: bool = False
-    requested_by: str = ""
 
 
 class WorkflowConfirmRequest(BaseModel):
     confirmation_token: str
-
-
-class SecondApprovalRequest(BaseModel):
-    approve: bool = True
-    note: Optional[str] = Field(None, max_length=300)
 
 
 # ── Knowledge admin ────────────────────────────────────────────────────────────
@@ -317,7 +298,7 @@ class OperationalControlUpdate(BaseModel):
     # every switch the controls page lists (AI and action switches, voice switch and the two voice modes, D9 drafting)
     control_type: Literal["generation_kill_switch", "action_kill_switch", "voice_kill_switch",
                           "voice_input_enabled", "voice_playback_enabled",
-                          "drafting_enabled", "drafting_kill_switch"]
+                          "drafting_enabled", "drafting_kill_switch", "agent_enabled"]
     is_enabled: bool
 
 

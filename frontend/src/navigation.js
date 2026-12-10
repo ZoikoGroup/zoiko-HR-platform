@@ -71,7 +71,6 @@ import {
   Laptop,
   ListFilter,
   Plus,
-  ScrollText,
   HandCoins,
   Hourglass,
   Webhook,
@@ -173,6 +172,9 @@ const products = {
           { label: "Company Documents",    href: "/zoiko-hr/documents/company-documents",   icon: Building2 },
           { label: "Approval Workflow",    href: "/zoiko-hr/documents/approvals",           icon: ClipboardCheck, featureKey: "hr.documents.workflow" },
           { label: "AI Drafts",            href: "/zoiko-hr/documents/ai-drafts",           icon: FileText, featureKey: "hr.ai.draft_summary" },
+          // the template engine (doc_templates): what is released per country, and the documents generated from it
+          { label: "Generated Documents",  href: "/zoiko-hr/documents/generated",           icon: FileCheck2, featureKey: "hr.documents.templates" },
+          { label: "Jurisdiction Packs",   href: "/zoiko-hr/documents/jurisdiction-packs",  icon: Globe, featureKey: "hr.documents.templates", excludeRoles: [ROLES.MANAGER] },
         ]},
         { label: "Departments",        icon: Building2, children: [
           { label: "Dashboard",            href: "/zoiko-hr/departments",             icon: LayoutDashboard },
@@ -457,6 +459,9 @@ const organizationAdminDashboard = {
   items: [
     { label: "Dashboard", href: "/organization-admin/dashboard", icon: LayoutDashboard },
     { label: "My Organization", href: "/organization-admin/organization", icon: Building2 },
+    // employer entities and authorised signatories: what every generated document is issued under (the API lets only
+    // organization admins change them)
+    { label: "Legal Entities", href: "/organization-admin/legal-entities", icon: Landmark, excludeRoles: [ROLES.HR_ADMIN] },
     { label: "Payroll Guidance", href: "/organization-admin/payroll-guidance", icon: BookOpen, badge: "Payroll" },
     { label: "Billing & Plan", href: "/organization-admin/billing-and-plan", icon: CreditCard },
     // approving platform support access is the organization admin's call (the API refuses HR admins)
