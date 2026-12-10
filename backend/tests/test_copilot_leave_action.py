@@ -174,3 +174,24 @@ def test_a_reason_is_required_where_apply_leave_requires_one(world):
     db, ada, conv = world
     wf_id, wf = _validated(db, ada, conv, f"Book annual leave {START.isoformat()} to {END.isoformat()}")
     assert wf.status == WorkflowStatus.DRAFT and "Give a reason of at least 10 characters." in _messages(db, wf_id)
+
+
+def test_a_request_of_a_removed_action_type_can_be_viewed_but_not_run(world):
+    """Requests started by an assistant action that was later removed (e.g. "prepare_onboarding" from PR #122) stay
+    viewable; checking, confirming or running them says so plainly instead of failing with a server error."""
+    from app.core.exceptions import BadRequestException
+    db, ada, conv = world
+    turn = conversation_service.create_and_process_turn(
+        db, conv, ada, f"I want to take annual leave from {START.isoformat()} to {END.isoformat()} for a family trip")
+    wf_id = next(a["workflow_id"] for a in conversation_service.serialize_turn(db, turn)["next_actions"])
+    wf = action_service.get_workflow(db, 1, ada.id, wf_id)
+    wf.workflow_type = "prepare_onboarding"
+    db.commit()
+    assert action_service.get_workflow(db, 1, ada.id, wf_id).workflow_type == "prepare_onboarding"   # still viewable
+    for call in (lambda: action_service.validate_workflow(db, 1, ada.id, wf_id),
+                 lambda: action_service.confirm_workflow(db, 1, ada.id, wf_id, "x"),
+                 lambda: action_service.execute_workflow(db, 1, ada.id, wf_id, "key-x")):
+        with pytest.raises(BadRequestException) as e:
+            call()
+        assert "can no longer do this kind of request" in str(e.value.detail if hasattr(e.value, "detail") else e.value)
+    assert db.query(LeaveRequest).count() == 0

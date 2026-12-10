@@ -148,8 +148,16 @@ def update_fields(db: Session, organization_id: int, employee_id: int, workflow_
     return workflow
 
 
+def _require_known_type(workflow) -> None:
+    """A request started by an assistant action that no longer exists (removed from the adapter) can still be viewed, but
+    not checked, confirmed or run: say so instead of failing."""
+    if workflow.workflow_type not in ADAPTER.actions:
+        raise BadRequestException("The assistant can no longer do this kind of request. Use the product screen for it instead.")
+
+
 def validate_workflow(db: Session, organization_id: int, employee_id: int, workflow_id: int) -> ChatWorkflow:
     workflow = _get_workflow(db, organization_id, employee_id, workflow_id)
+    _require_known_type(workflow)
     if workflow.status not in (WorkflowStatus.DRAFT,):
         raise BadRequestException(f"Cannot validate a workflow in status '{workflow.status.value}'.")
 
@@ -183,6 +191,7 @@ def get_confirmation_token(db: Session, workflow: ChatWorkflow) -> str:
 def confirm_workflow(db: Session, organization_id: int, employee_id: int, workflow_id: int,
                       confirmation_token: str) -> ChatWorkflow:
     workflow = _get_workflow(db, organization_id, employee_id, workflow_id)
+    _require_known_type(workflow)
     if workflow.status != WorkflowStatus.VALIDATED:
         raise BadRequestException(f"Cannot confirm a workflow in status '{workflow.status.value}'. Validate it first.")
 
@@ -213,6 +222,7 @@ def execute_workflow(db: Session, organization_id: int, employee_id: int, workfl
         raise ZoikoException(403, "ASSISTANT_ACTIONS_DISABLED", "Actions are currently disabled by an administrator.")
 
     workflow = _get_workflow(db, organization_id, employee_id, workflow_id)
+    _require_known_type(workflow)
 
     existing_key = (
         db.query(ChatIdempotencyKey)
