@@ -23,7 +23,7 @@ test("lists what is waiting and asks the what-next question on one click", async
     { key: "records", title: "Employee records: 4 incomplete", count: 4, overdue: false },
     { key: "acks", title: "Acknowledgements: 1 overdue", count: 1, overdue: true }] };
   const asked = [];
-  render(React.createElement(AttentionCard, { delayMs: 0, onAsk: (q) => asked.push(q), pageRoute: "/zoiko-hr/onboarding" }));
+  render(React.createElement(AttentionCard, { onAsk: (q) => asked.push(q), pageRoute: "/zoiko-hr/onboarding" }));
   await settle();
   assert.ok(screen.getByText("5 things need your attention"));
   assert.ok(screen.getByText("Employee records: 4 incomplete"));
@@ -36,7 +36,7 @@ test("lists what is waiting and asks the what-next question on one click", async
 
 test("shows nothing when nothing is waiting", async () => {
   server.answer = { total: 0, sections: [] };
-  const { container } = render(React.createElement(AttentionCard, { delayMs: 0, onAsk: () => {} }));
+  const { container } = render(React.createElement(AttentionCard, { onAsk: () => {} }));
   await settle();
   assert.equal(container.textContent, "");
   cleanup();
@@ -44,7 +44,7 @@ test("shows nothing when nothing is waiting", async () => {
 
 test("shows nothing, and no error, when the check fails", async () => {
   server.answer = new Error("boom");
-  const { container } = render(React.createElement(AttentionCard, { delayMs: 0, onAsk: () => {} }));
+  const { container } = render(React.createElement(AttentionCard, { onAsk: () => {} }));
   await settle();
   assert.equal(container.textContent, "");
   cleanup();
