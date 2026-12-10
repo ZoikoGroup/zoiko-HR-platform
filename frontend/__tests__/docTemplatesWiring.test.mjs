@@ -31,8 +31,9 @@ test("every template-engine page is registered as a route", () => {
   for (const p of [...HR_PAGES, "/employee/documents/signatory-queue"]) {
     assert.ok(routes.includes(`"${p}":`), `missing route ${p}`);
   }
-  // the organization-admin legal entities page was removed on request (2026-10-22)
-  assert.ok(!routes.includes('"/organization-admin/legal-entities":'), "the legal entities page is gone");
+  // the organization-admin legal entities page was removed on request (2026-10-22) and brought back on request
+  // (2026-12-07): document drafting needs the employing entity and its signatory, and nothing else sets them
+  assert.ok(routes.includes('"/organization-admin/legal-entities":'), "missing route /organization-admin/legal-entities");
   // the governance reports page was removed on request (2026-11-10); records stay exportable where they are shown
   assert.ok(!routes.includes('"/zoiko-hr/documents/governance":'), "the governance page is gone");
 });
@@ -45,13 +46,17 @@ test("candidate signing and verification are public routes outside the app shell
 
 test("navigation links to the new pages and roles allow the shared ones", () => {
   assert.ok(nav.includes('"/employee/documents/signatory-queue"'), "no nav entry for the signatory queue");
-  // removed from the sidebar on request (2026-10-22); the pages stay routed for the links inside the app
-  for (const href of ["/zoiko-hr/documents/generated", "/zoiko-hr/documents/templates", "/zoiko-hr/documents/clauses",
-    "/zoiko-hr/documents/jurisdiction-packs", "/zoiko-hr/documents/centre", "/zoiko-hr/documents/policies",
-    "/zoiko-hr/documents/policy-distributions", "/zoiko-hr/documents/governance", "/organization-admin/legal-entities"]) {
+  // back in the sidebar on request (2026-12-07): the pages HR and organization admins must use to set up documents
+  for (const href of ["/zoiko-hr/documents/generated", "/zoiko-hr/documents/templates", "/zoiko-hr/documents/jurisdiction-packs",
+    "/organization-admin/legal-entities"]) {
+    assert.ok(nav.includes(`"${href}"`), `${href} should be in the sidebar`);
+  }
+  // still removed from the sidebar (2026-10-22); the pages stay routed for the links inside the app
+  for (const href of ["/zoiko-hr/documents/clauses", "/zoiko-hr/documents/centre", "/zoiko-hr/documents/policies",
+    "/zoiko-hr/documents/policy-distributions", "/zoiko-hr/documents/governance"]) {
     assert.ok(!nav.includes(`"${href}"`), `${href} should not be in the sidebar`);
   }
-  assert.equal((roles.match(/"\/organization-admin\/legal-entities"/g) || []).length, 0, "no role opens the removed page");
+  assert.equal((roles.match(/"\/organization-admin\/legal-entities"/g) || []).length, 1, "organization admins only");
   assert.equal((roles.match(/"\/employee\/documents\/signatory-queue"/g) || []).length, 2, "admin and hr_admin (others via /employee/documents)");
 });
 
