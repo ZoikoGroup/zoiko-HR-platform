@@ -14,6 +14,7 @@ every artifact produced here as pending the real approved catalog (Section 3).
 """
 
 import logging
+from app.core.field_rules import raise_if_errors
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -550,6 +551,46 @@ def end_evaluation(db: Session, evaluation_id: int) -> OrganizationEvaluation:
     return evaluation
 
 
+def extend_evaluation(db: Session, evaluation_id: int, new_end: datetime) -> tuple[OrganizationEvaluation, dict]:
+    """Super Admin BUG-07: give an evaluation more time. An active one gets a later end date; an ended one
+    is reopened until the new date (unless the organization has since become a paying account or has
+    another evaluation running). Returns the evaluation and the before-state for the audit trail."""
+    evaluation = get_evaluation(db, evaluation_id)
+    if evaluation.status == EvaluationStatus.CONVERTED:
+        raise BadRequestException("This evaluation was converted to a paid plan, so it can't be extended. "
+                                  "Use Plan Changes to upgrade the plan.")
+    if new_end.tzinfo is not None:
+        new_end = new_end.astimezone(timezone.utc).replace(tzinfo=None)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if new_end <= now:
+        raise_if_errors({"evaluation_ends_at": "Choose a new end date in the future."})
+    current_end = evaluation.evaluation_ends_at
+    if current_end is not None and current_end.tzinfo is not None:
+        current_end = current_end.astimezone(timezone.utc).replace(tzinfo=None)
+    if evaluation.status == EvaluationStatus.ACTIVE and current_end and new_end <= current_end:
+        raise_if_errors({"evaluation_ends_at": "Choose a date after the current end date to extend the evaluation."})
+    if new_end > now + timedelta(days=366):
+        raise_if_errors({"evaluation_ends_at": "An evaluation can be extended by up to a year at a time."})
+
+    before = {"status": role_value(evaluation.status),
+              "evaluation_ends_at": evaluation.evaluation_ends_at.isoformat() if evaluation.evaluation_ends_at else None}
+    subscription = get_or_create_subscription(db, evaluation.organization_id)
+    if evaluation.status == EvaluationStatus.EVALUATION_ENDED:
+        if (subscription.billing_classification == BillingClassification.COMMERCIAL
+                and subscription.status == SubscriptionStatus.ACTIVE):
+            raise BadRequestException("This organization is already a paying account, so the evaluation can't be reopened.")
+        other = get_active_evaluation(db, evaluation.organization_id)
+        if other and other.id != evaluation.id:
+            raise BadRequestException("This organization already has another evaluation running.")
+        evaluation.status = EvaluationStatus.ACTIVE
+        subscription.billing_classification = BillingClassification.EVALUATION
+        subscription.status = SubscriptionStatus.EVALUATION
+    evaluation.evaluation_ends_at = new_end
+    db.commit()
+    db.refresh(evaluation)
+    return evaluation, before
+
+
 def expire_overdue_evaluations(db: Session) -> list[OrganizationEvaluation]:
     """Daily walk (ZHR-COM-ENT-001 §9): any ACTIVE evaluation past its
     evaluation_ends_at ends automatically — no charge, no Stripe/provider call.
@@ -763,10 +804,11 @@ def convert_evaluation(
         raise BadRequestException(
             "This account has already been converted to a commercial account."
         )
-    if evaluation.status != EvaluationStatus.ACTIVE:
+    # Super Admin BUG-07: an evaluation that has ended (the customer decided after the trial) can still be
+    # converted to a paid plan; only an already-converted one cannot.
+    if evaluation.status not in (EvaluationStatus.ACTIVE, EvaluationStatus.EVALUATION_ENDED):
         raise BadRequestException(
-            f"Evaluation is {role_value(evaluation.status).replace('_', ' ')}, "
-            "not active, so it cannot be converted."
+            f"Evaluation is {role_value(evaluation.status).replace('_', ' ')}, so it cannot be converted."
         )
 
     plan = get_plan_by_id(db, plan_id)
@@ -1081,6 +1123,72 @@ def create_discount(
         is_stackable=is_stackable,
     )
     db.add(discount)
+    db.commit()
+    db.refresh(discount)
+    return discount
+
+
+def discount_approvers(db: Session, organization_id: Optional[int] = None) -> list[dict]:
+    """Super Admin BUG-06: who may approve a discount: active platform Super Admins, plus the Billing
+    Admins of the discount's organization. The approver is stored as that person's email."""
+    from app.modules.employee.models import UserRole
+    q = db.query(Employee).filter(Employee.is_active == True)  # noqa: E712
+    roles = Employee.role == UserRole.SUPER_ADMIN
+    if organization_id:
+        roles = roles | ((Employee.role == UserRole.BILLING_ADMIN) & (Employee.organization_id == organization_id))
+    rows = q.filter(roles).order_by(Employee.first_name, Employee.last_name).all()
+    out = []
+    for e in rows:
+        if getattr(e, "status", None) in (EmployeeStatus.ARCHIVED,) or not e.email:
+            continue
+        role = getattr(e.role, "value", e.role)
+        out.append({"email": e.email.strip().lower(), "name": e.full_name or e.email,
+                    "role": "Super Admin" if role == "super_admin" else "Billing Admin"})
+    return out
+
+
+def check_discount_approver(db: Session, approver: str, organization_id: Optional[int]) -> str:
+    approver = (approver or "").strip().lower()
+    if not approver:
+        raise_if_errors({"approver": "Choose who approved this discount."})
+    if approver not in {a["email"] for a in discount_approvers(db, organization_id)}:
+        raise_if_errors({"approver": "Choose an approver from the list: an active Super Admin or a Billing Admin of this organization."})
+    return approver
+
+
+def _discount_overlap(db: Session, organization_id: int, start, end, exclude_id: Optional[int] = None):
+    q = db.query(BillingDiscount).filter(
+        BillingDiscount.organization_id == organization_id,
+        BillingDiscount.is_stackable == False,  # noqa: E712
+        BillingDiscount.effective_start <= (end or datetime.max.replace(tzinfo=None)),
+        (BillingDiscount.effective_end == None) | (BillingDiscount.effective_end >= start),  # noqa: E711
+    )
+    if exclude_id:
+        q = q.filter(BillingDiscount.id != exclude_id)
+    return q.first()
+
+
+def discount_is_expired(d: BillingDiscount) -> bool:
+    end = d.effective_end
+    if end is None:
+        return False
+    if end.tzinfo is not None:
+        end = end.astimezone(timezone.utc).replace(tzinfo=None)
+    return end < datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def update_discount(db: Session, discount: BillingDiscount, changes: dict) -> BillingDiscount:
+    """Super Admin BUG-06: correct an existing discount. Expired ones stay as they were (read-only)."""
+    if discount_is_expired(discount):
+        raise BadRequestException("This discount has expired, so it is kept as it was and can't be edited.")
+    for k, v in changes.items():
+        setattr(discount, k, v)
+    if discount.effective_end and discount.effective_start and discount.effective_end < discount.effective_start:
+        raise_if_errors({"effective_end": "The end date cannot be before the start date."})
+    if not discount.is_stackable and _discount_overlap(db, discount.organization_id, discount.effective_start,
+                                                        discount.effective_end, exclude_id=discount.id):
+        raise BadRequestException("Another non-stackable discount for this organization overlaps these dates. "
+                                  "Change the dates or mark this one stackable.")
     db.commit()
     db.refresh(discount)
     return discount

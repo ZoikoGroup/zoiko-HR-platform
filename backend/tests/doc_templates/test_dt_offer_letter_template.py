@@ -517,7 +517,7 @@ def test_there_is_no_default_offer_letter_only_the_uploaded_one(world, monkeypat
     r = world.post("a_hr", f"/hr/recruitment/offers/{o['id']}/letter")
     assert r.status_code == 409 and r.json()["detail"]["code"] == "OFFER_LETTER_TEMPLATE_REQUIRED", r.text
     steps = {s["key"]: s for s in world.get("a_hr", f"/hr/recruitment/offers/{o['id']}/letter/readiness").json()["steps"]}
-    assert steps["wording"]["ok"] is False and steps["wording"]["fix"]["href"] == "/zoiko-hr/recruitment/settings"
+    assert steps["wording"]["ok"] is False and steps["wording"]["fix"]["href"] == "/zoiko-hr/recruitment/settings#own-offer-letter"
 
     _upload(world)
     assert world.post("a_admin", f"{BASE}/activate").status_code == 200

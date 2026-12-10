@@ -6,10 +6,11 @@ is an organization admin. The answer is a minimised view (pseudonymous reference
 
 These replace the platform's use of /hr/admin/users, which is a tenant-plane route and closed to platform identities.
 """
+import re
 from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_super_admin
@@ -26,12 +27,38 @@ from app.modules.super_admin.models import AuditAction, AuditLog
 router = APIRouter(prefix="/super-admin/users", tags=["Super Admin"], dependencies=[Depends(get_current_super_admin)])
 
 
+_NAME_RE = re.compile(r"^[^\W\d_][^\W\d_ .'\-]*(?:[ .'\-]+[^\W\d_]+)*[.]?$")
+
+
 class TenantAdminCreate(BaseModel):
     organization_id: int
-    first_name: str = Field(..., min_length=1, max_length=100)
-    last_name: str = Field(..., min_length=1, max_length=100)
+    first_name: str = Field(..., min_length=1, max_length=60)
+    last_name: str = Field(..., min_length=1, max_length=60)
     email: EmailStr
     phone: Optional[str] = None
+
+    # Super Admin BUG-17: names are letters only, phone is a real number, e-mail is normalised.
+    @field_validator("first_name", "last_name")
+    @classmethod
+    def _name(cls, v, info):
+        label = "First name" if info.field_name == "first_name" else "Last name"
+        v = re.sub(r"\s+", " ", (v or "").strip())
+        if not v:
+            raise ValueError(f"{label} is required.")
+        if not _NAME_RE.match(v):
+            raise ValueError(f"{label} can contain only letters, spaces and . ' - and must start with a letter.")
+        return v
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v):
+        return str(v).strip().lower()
+
+    @field_validator("phone")
+    @classmethod
+    def _phone(cls, v):
+        from app.core.phone import normalize_phone
+        return normalize_phone(v)
 
 
 def _view(e: Employee) -> dict:

@@ -1,12 +1,34 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
 import { TableSkeleton } from "../../components/LoadingSkeletons";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { keys } from "../../service/queryKeys";
-import { Hourglass, AlertTriangle, PlayCircle, Square, ArrowUpRight, Clock, X } from "lucide-react";
+import { Hourglass, AlertTriangle, PlayCircle, Square, ArrowUpRight, Clock, X, CalendarPlus, TrendingUp } from "lucide-react";
 import PageHeader from "../../components/PageHeader";
 import OrgPicker from "../../components/OrgPicker";
 import { billingService } from "../../service/billingService";
-import { formatDate, formatDateTime } from "../../utils/dateTime";
+import { formatDateTime } from "../../utils/dateTime";
+
+// Super Admin BUG-07: the actions each status allows (the server enforces the same rules).
+export function evaluationActions(status) {
+  const s = String(status || "").toLowerCase();
+  if (s === "active") return ["convert", "extend", "end"];
+  if (s === "evaluation_ended" || s === "expired") return ["convert", "extend"];
+  if (s === "converted") return ["upgrade"];
+  return [];
+}
+
+const STATUS_FILTERS = [
+  { value: "", label: "All" },
+  { value: "active", label: "Active" },
+  { value: "evaluation_ended", label: "Ended" },
+  { value: "converted", label: "Converted" },
+];
+
+function toLocalInput(d) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 // Must match app.modules.billing.models.DataClassification exactly (lowercase
 // enum values) — this previously listed SYNTHETIC/PRODUCTION_LIKE/PRODUCTION,
@@ -28,6 +50,13 @@ export default function BillingEvaluationsPage() {
   const [selectedOrg, setSelectedOrg] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
+  const navigate = useNavigate();
+  const [statusFilter, setStatusFilter] = useState("");
+  // End needs a confirmation; Extend asks for the new end date.
+  const [endConfirm, setEndConfirm] = useState(null);
+  const [extendModal, setExtendModal] = useState(null);
+  const [extendDate, setExtendDate] = useState("");
+  const [extendError, setExtendError] = useState(null);
 
   const [startModal, setStartModal] = useState(false);
   const [startForm, setStartForm] = useState({ evaluation_ends_at: "", approved_package_scope: "", data_classification: "synthetic", conversion_owner: "" });
@@ -35,7 +64,8 @@ export default function BillingEvaluationsPage() {
   const qc = useQueryClient();
   // Plans are needed by the convert dialog; they change rarely and are shared with the other billing pages' cache.
   const plansQuery = useQuery({ queryKey: keys.billing.plans(), queryFn: ({ signal }) => billingService.getPlans(undefined, { signal }), retry: false });
-  const plans = plansQuery.data?.list || [];
+  // Only plans customers can be put on: published and active.
+  const plans = (plansQuery.data?.list || []).filter((p) => p.is_active !== false && (p.is_published ?? !!p.published_at));
 
   const [convertModal, setConvertModal] = useState(null);
   const [convertError, setConvertError] = useState(null);
@@ -50,19 +80,21 @@ export default function BillingEvaluationsPage() {
     queryKey: keys.billing.evaluations.list({ organization_id: selectedOrg?.id ?? null }),
     queryFn: async ({ signal }) => {
       if (selectedOrg) {
-        const [evalData, convData] = await Promise.all([
-          billingService.getEvaluations(selectedOrg.id, { signal }),
-          billingService.getConversions(selectedOrg.id, { signal }),
-        ]);
-        return { evaluations: evalData.list || [], conversions: convData.list || [] };
+        const evalData = await billingService.getEvaluations(selectedOrg.id, { signal });
+        return { evaluations: (evalData.list || []).map((e) => ({ organization_name: selectedOrg.name, ...e })) };
       }
-      const evalData = await billingService.getPlatformEvaluations(undefined, { signal });
-      return { evaluations: evalData.list || [], conversions: [] };
+      const evalData = await billingService.getPlatformEvaluations({ limit: 500 }, { signal });
+      return { evaluations: evalData.list || [] };
     },
     placeholderData: keepPreviousData,
   });
-  const evaluations = evalQuery.data?.evaluations || [];
-  const conversions = evalQuery.data?.conversions || [];
+  const allEvaluations = evalQuery.data?.evaluations || [];
+  const counts = useMemo(() => allEvaluations.reduce((acc, e) => {
+    const k = String(e.status).toLowerCase(); acc[k] = (acc[k] || 0) + 1; return acc;
+  }, {}), [allEvaluations]);
+  const evaluations = statusFilter
+    ? allEvaluations.filter((e) => String(e.status).toLowerCase() === statusFilter)
+    : allEvaluations;
   const loading = evalQuery.isPending;                                   // first load only; refreshes keep the rows
   const loadError = evalQuery.isError ? (evalQuery.error?.message || "Failed to load evaluations") : null;
 
@@ -95,16 +127,52 @@ export default function BillingEvaluationsPage() {
     }
   };
 
-  const handleEnd = async (evaluationId) => {
-    setBusy(evaluationId);
+  const nameOf = (ev) => ev.organization_name || `Organization #${ev.organization_id}`;
+
+  const handleEnd = async (ev) => {
+    setBusy(ev.id);
     try {
-      await billingService.endEvaluation(evaluationId);
+      await billingService.endEvaluation(ev.id);
+      setEndConfirm(null);
+      setSuccess(`The evaluation for ${nameOf(ev)} has ended. Its users can no longer sign in until it is converted or extended.`);
       loadData();
     } catch (e) {
+      setEndConfirm(null);
       setError(e.message || "Failed to end evaluation");
     } finally {
       setBusy(null);
     }
+  };
+
+  const openExtend = (ev) => {
+    const base = new Date(ev.evaluation_ends_at || Date.now());
+    const from = base > new Date() ? base : new Date();
+    setExtendDate(toLocalInput(new Date(from.getTime() + 14 * 86400000)));
+    setExtendError(null);
+    setExtendModal(ev);
+  };
+
+  const handleExtend = async () => {
+    if (!extendModal || !extendDate) return;
+    const when = new Date(extendDate);
+    if (when <= new Date()) { setExtendError("Choose a new end date in the future."); return; }
+    setBusy("extend");
+    setExtendError(null);
+    try {
+      const reopened = String(extendModal.status).toLowerCase() !== "active";
+      await billingService.extendEvaluation(extendModal.id, { evaluation_ends_at: when.toISOString() });
+      setSuccess(`${nameOf(extendModal)}'s evaluation ${reopened ? "was reopened" : "now runs"} until ${formatDateTime(when.toISOString())}.`);
+      setExtendModal(null);
+      loadData();
+    } catch (e) {
+      setExtendError(e.message || "Failed to extend the evaluation");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const openUpgrade = (ev) => {
+    navigate(`/super-admin/billing/plan-changes?org=${ev.organization_id}&name=${encodeURIComponent(nameOf(ev))}`);
   };
 
   const openConvert = (ev) => {
@@ -135,7 +203,7 @@ export default function BillingEvaluationsPage() {
         order_form_reference: convertForm.order_form_reference.trim() || null,
         signed_agreement_reference: convertForm.signed_agreement_reference.trim() || null,
       });
-      const orgName = convertModal.organization_name || `Organization #${convertModal.organization_id}`;
+      const orgName = nameOf(convertModal);
       setConvertModal(null);
       setConvertForm({ plan_id: "", billing_cycle: "monthly", quantity_basis: "", commercial_effective_at: "", approver: "", order_form_reference: "", signed_agreement_reference: "" });
       setSuccess(`${orgName} was converted to a commercial account.`);
@@ -196,9 +264,22 @@ export default function BillingEvaluationsPage() {
                   <Hourglass className="h-5 w-5" />
                 </span>
                 <span className="text-[#334155]">
-                  {selectedOrg ? `Evaluations for ${selectedOrg.name}` : `All Platform Evaluations (${evaluations.length})`}
+                  {selectedOrg ? `Evaluations for ${selectedOrg.name}` : `All Platform Evaluations (${allEvaluations.length})`}
                 </span>
               </h3>
+              {/* BUG-12: converted evaluations are found through this filter (the Conversion History panel is gone). */}
+              <div role="group" aria-label="Filter by status" className="flex flex-wrap items-center gap-1.5">
+                {STATUS_FILTERS.map((f) => {
+                  const n = f.value ? (counts[f.value] || 0) : allEvaluations.length;
+                  const on = statusFilter === f.value;
+                  return (
+                    <button key={f.value || "all"} type="button" aria-pressed={on} onClick={() => setStatusFilter(f.value)}
+                      className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${on ? "border-[#2563EB] bg-[#2563EB] text-white" : "border-[#E2E8F0] bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700"}`}>
+                      {f.label} ({n})
+                    </button>
+                  );
+                })}
+              </div>
               {selectedOrg && (
                 <button
                   onClick={() => setStartModal(true)}
@@ -211,7 +292,7 @@ export default function BillingEvaluationsPage() {
 
             {evaluations.length === 0 ? (
               <div className="px-6 py-10 text-center text-sm text-[#475569]/70">
-                {selectedOrg ? "No evaluations for this organization yet" : "No active or historical evaluations found"}
+                {statusFilter ? "No evaluations with this status" : selectedOrg ? "No evaluations for this organization yet" : "No active or historical evaluations found"}
               </div>
             ) : (
               <div className="space-y-3 p-6">
@@ -222,11 +303,12 @@ export default function BillingEvaluationsPage() {
                   // badge always rendered gray and Convert/End never showed
                   // up for a real active evaluation.
                   const isActive = String(ev.status).toLowerCase() === "active";
+                  const actions = evaluationActions(ev.status);
                   const pill = STATUS_PILLS[String(ev.status).toLowerCase()] || STATUS_PILLS.evaluation_ended;
                   return (
                   <div
                     key={ev.id}
-                    className={`flex items-start justify-between gap-4 rounded-xl border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-200 ease-in-out hover:-translate-y-0.5 hover:border-blue-200 hover:bg-blue-50/50 hover:shadow-lg ${isActive ? "border-l-[3px] border-l-[#2563EB]" : ""}`}
+                    className={`flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-200 ease-in-out hover:-translate-y-0.5 hover:border-blue-200 hover:bg-blue-50/50 hover:shadow-lg ${isActive ? "border-l-[3px] border-l-[#2563EB]" : ""}`}
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
@@ -250,21 +332,28 @@ export default function BillingEvaluationsPage() {
                         {ev.conversion_owner && <span>Owner: {ev.conversion_owner}</span>}
                       </div>
                     </div>
-                    {isActive && (
-                      <div className="flex shrink-0 items-center gap-2">
-                        <button
-                          onClick={() => openConvert(ev)}
-                          className="flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-semibold text-[#334155] shadow-sm transition-all duration-200 ease-in-out hover:border-blue-300 hover:bg-[#EFF6FF] hover:text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 active:translate-y-0.5"
-                        >
-                          <ArrowUpRight size={14} /> Convert
-                        </button>
-                        <button
-                          onClick={() => handleEnd(ev.id)}
-                          disabled={busy === ev.id}
-                          className="flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-semibold text-slate-600 shadow-sm transition-all duration-200 ease-in-out hover:border-blue-300 hover:bg-[#EFF6FF] hover:text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 active:translate-y-0.5 disabled:opacity-50"
-                        >
-                          <Square size={14} /> {busy === ev.id ? "Ending..." : "End"}
-                        </button>
+                    {actions.length > 0 && (
+                      <div className="flex shrink-0 flex-wrap items-center gap-2" aria-label={`Actions for ${nameOf(ev)}`}>
+                        {actions.includes("convert") && (
+                          <button type="button" onClick={() => openConvert(ev)} className="flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500/30">
+                            <ArrowUpRight size={14} /> Convert to plan
+                          </button>
+                        )}
+                        {actions.includes("upgrade") && (
+                          <button type="button" onClick={() => openUpgrade(ev)} className="flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-semibold text-[#334155] shadow-sm transition-all duration-200 ease-in-out hover:border-blue-300 hover:bg-[#EFF6FF] hover:text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:opacity-50">
+                            <TrendingUp size={14} /> Upgrade plan
+                          </button>
+                        )}
+                        {actions.includes("extend") && (
+                          <button type="button" onClick={() => openExtend(ev)} className="flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-semibold text-[#334155] shadow-sm transition-all duration-200 ease-in-out hover:border-blue-300 hover:bg-[#EFF6FF] hover:text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:opacity-50">
+                            <CalendarPlus size={14} /> {isActive ? "Extend" : "Extend / reopen"}
+                          </button>
+                        )}
+                        {actions.includes("end") && (
+                          <button type="button" onClick={() => setEndConfirm(ev)} disabled={busy === ev.id} className="flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-600 shadow-sm transition hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-500/20 disabled:opacity-50">
+                            <Square size={14} /> {busy === ev.id ? "Ending..." : "End evaluation"}
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -274,43 +363,6 @@ export default function BillingEvaluationsPage() {
             )}
           </div>
 
-          <div className="rounded-2xl border border-[#E2E8F0] bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04),0_4px_16px_rgba(15,23,42,0.06)] transition-all duration-200 ease-in-out">
-            <h3 className="border-b border-[#EDF2F7] px-6 py-4 text-lg font-bold text-[#0F172A]">Conversion History</h3>
-            {conversions.length === 0 ? (
-              <div className="px-6 py-10 text-center text-sm text-[#475569]/70">No conversions on record</div>
-            ) : (
-              <div className="p-6">
-                <div className="overflow-hidden rounded-xl border border-[#E2E8F0]">
-                  <div className="hidden grid-cols-12 gap-3 bg-[#F1F5F9] px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500 md:grid">
-                    <div className="col-span-3">Catalog</div>
-                    <div className="col-span-3">Quantity Basis</div>
-                    <div className="col-span-3 text-right">Effective Date</div>
-                    <div className="col-span-3 text-right">Approver</div>
-                  </div>
-                  {conversions.map((c) => (
-                    <div key={c.id} className="grid grid-cols-2 gap-3 border-b border-[#EDF2F7] bg-white px-5 py-3.5 text-sm transition-all duration-200 ease-in-out last:border-b-0 hover:bg-blue-50/50 md:grid-cols-12">
-                      <div className="col-span-2 md:col-span-3">
-                        <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 md:hidden">Catalog</span>
-                        <span className="font-semibold text-[#1E293B]">Catalog v{c.catalog_version}</span>
-                      </div>
-                      <div className="col-span-2 md:col-span-3">
-                        <span className="mr-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500 md:hidden">Basis</span>
-                        <span className="text-[#475569]">{c.quantity_basis}</span>
-                      </div>
-                      <div className="col-span-1 text-right md:col-span-3">
-                        <span className="mr-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500 md:hidden">Effective</span>
-                        <span className="text-[#334155]">{formatDate(c.commercial_effective_at)}</span>
-                      </div>
-                      <div className="col-span-1 text-right md:col-span-3">
-                        <span className="mr-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500 md:hidden">Approver</span>
-                        <span className="text-[#475569]">{c.approver}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
         </>
       )}
 
@@ -374,11 +426,61 @@ export default function BillingEvaluationsPage() {
         </div>
       )}
 
+      {/* End evaluation: confirmation */}
+      {endConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm">
+          <div role="dialog" aria-modal="true" aria-labelledby="end-eval-title" className="w-full max-w-md rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xl">
+            <h3 id="end-eval-title" className="text-lg font-bold text-[#0F172A]">End the evaluation for {nameOf(endConfirm)}?</h3>
+            <p className="mt-2 text-sm text-slate-600">
+              Its users lose access straight away. You can still convert it to a paid plan or extend it later.
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button type="button" onClick={() => setEndConfirm(null)} disabled={busy === endConfirm.id} className="rounded-lg border border-[#E2E8F0] bg-white px-4 py-2 text-sm font-medium text-[#334155] hover:bg-slate-50">Cancel</button>
+              <button type="button" onClick={() => handleEnd(endConfirm)} disabled={busy === endConfirm.id} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-red-700 disabled:opacity-50">
+                {busy === endConfirm.id ? "Ending..." : "End evaluation"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Extend / reopen evaluation */}
+      {extendModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm">
+          <div role="dialog" aria-modal="true" aria-labelledby="extend-eval-title" className="w-full max-w-md rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xl">
+            <h3 id="extend-eval-title" className="text-lg font-bold text-[#0F172A]">
+              {String(extendModal.status).toLowerCase() === "active" ? "Extend" : "Reopen"} the evaluation for {nameOf(extendModal)}
+            </h3>
+            <p className="mt-1 text-xs text-slate-500">
+              Currently ends {extendModal.evaluation_ends_at ? formatDateTime(extendModal.evaluation_ends_at) : "—"}.
+              {String(extendModal.status).toLowerCase() !== "active" && " Reopening restores sign-in until the new date."}
+            </p>
+            <label htmlFor="extend-date" className={`${labelClass} mt-4`}>New end date *</label>
+            <input id="extend-date" type="datetime-local" value={extendDate} min={toLocalInput(new Date())}
+              onChange={(e) => setExtendDate(e.target.value)} className={inputClass} />
+            {extendError && (
+              <div role="alert" className="mt-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span>{extendError}</span>
+              </div>
+            )}
+            <div className="mt-6 flex justify-end gap-3">
+              <button type="button" onClick={() => setExtendModal(null)} disabled={busy === "extend"} className="rounded-lg border border-[#E2E8F0] bg-white px-4 py-2 text-sm font-medium text-[#334155] hover:bg-slate-50">Cancel</button>
+              <button type="button" onClick={handleExtend} disabled={!extendDate || busy === "extend"} className="rounded-lg bg-[#2563EB] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50">
+                {busy === "extend" ? "Saving..." : String(extendModal.status).toLowerCase() === "active" ? "Extend" : "Reopen"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Convert Evaluation Modal */}
       {convertModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.08),0_16px_40px_rgba(15,23,42,0.18)]">
-            <h3 className="mb-5 text-lg font-bold text-[#0F172A]">Convert Evaluation → Commercial</h3>
+            <h3 className="mb-1 text-lg font-bold text-[#0F172A]">Convert {nameOf(convertModal)} to a paid plan</h3>
+            <p className="mb-5 text-xs text-slate-500">
+              {String(convertModal.status).toLowerCase() === "active" ? "The evaluation ends and the organization becomes a paying account." : "The evaluation has ended; converting restores access on the chosen plan."}
+            </p>
             <div className="space-y-4">
               <div>
                 <label className={labelClass}>Plan *</label>

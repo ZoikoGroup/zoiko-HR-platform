@@ -20,7 +20,7 @@ const FORMS = {
   ],
 };
 
-function ConfigureDialog({ channel, onClose, onSaved }) {
+function ConfigureDialog({ channel, fromTest = false, onClose, onSaved }) {
   const [values, setValues] = useState({});
   const { pending, error, run } = useAction();
   const fields = FORMS[channel.key];
@@ -34,6 +34,11 @@ function ConfigureDialog({ channel, onClose, onSaved }) {
   return (
     <Modal title={`${channel.status === "Not configured" ? "Configure" : "Edit"} ${channel.name}`} onClose={onClose}>
       <form onSubmit={submit}>
+        {fromTest ? (
+          <p className="mb-3 rounded-xl border border-amber-100 bg-amber-50 p-3 text-xs text-amber-800">
+            {channel.name} isn't configured yet. Save its details below, then send a test message.
+          </p>
+        ) : null}
         <ErrorNote message={error} />
         {fields.map((f) => (
           <Field
@@ -71,28 +76,36 @@ function ConfigureDialog({ channel, onClose, onSaved }) {
   );
 }
 
-function TestDialog({ channel, onClose, onDone }) {
+function TestDialog({ channel, onClose, onDone, onSent }) {
   const [to, setTo] = useState("");
   const [message, setMessage] = useState("");
   const [result, setResult] = useState(null);
+  const [toError, setToError] = useState("");
   const { pending, error, run } = useAction();
   const isSms = channel.key === "twilio";
 
   async function submit(e) {
     e.preventDefault();
-    const res = await run(() => integrationsService.testChannel(channel.key, { to: to || undefined, message: message || undefined }));
-    if (res) setResult(res.message);
+    setResult(null);
+    if (isSms && !/^\+[1-9]\d{7,14}$/.test(to.trim())) {
+      setToError("Enter the phone number in international format, e.g. +14155550100.");
+      return;
+    }
+    setToError("");
+    const res = await run(() => integrationsService.testChannel(channel.key, { to: to.trim() || undefined, message: message.trim() || undefined }));
+    if (res) { setResult(res.message || "Test message sent."); onSent?.(res.message || "Test message sent."); }
     onDone(); // refresh: a failed test is recorded server-side too
   }
 
   return (
     <Modal title={`Send test message — ${channel.name}`} onClose={onClose}>
       <form onSubmit={submit}>
-        <ErrorNote message={error} />
-        {result ? <div className="mb-3 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-xs text-emerald-700">{result}</div> : null}
+        {error ? <div role="alert" className="mb-3 rounded-xl border border-red-100 bg-red-50 p-3 text-xs text-red-700"><b>Not sent.</b> {error}</div> : null}
+        {result ? <div role="status" className="mb-3 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-xs text-emerald-700"><b>Sent.</b> {result}</div> : null}
         {isSms ? (
           <Field label="Recipient phone (E.164)">
-            <input className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} placeholder="+14155550100" required />
+            <input className={inputCls} value={to} onChange={(e) => { setTo(e.target.value); setToError(""); }} placeholder="+14155550100" aria-invalid={Boolean(toError)} />
+            {toError ? <p className="mt-1 text-xs text-red-600">{toError}</p> : null}
           </Field>
         ) : null}
         <Field label="Message (optional)">
@@ -129,11 +142,19 @@ function ChannelRow({ channel, onConfigure, onTest, onDisconnect }) {
       {channel.editable ? (
         <div className="mt-3 flex flex-wrap gap-2">
           <Btn onClick={() => onConfigure(channel)}>{configured ? "Edit" : "Configure"}</Btn>
-          <span title={configured ? "" : "Configure this channel before sending a test message"}>
-            <Btn onClick={() => onTest(channel)} disabled={!configured}>Send Test Message</Btn>
-          </span>
+          {/* Super Admin BUG-21/29: never a silent greyed-out button. Configured → opens the test dialog;
+              not configured → says so and opens Configure instead. */}
+          <Btn
+            onClick={() => (configured ? onTest(channel) : onConfigure(channel, true))}
+            title={configured ? `Send a test message through ${channel.name}` : "Configure this channel first to send a test message"}
+          >
+            Send Test Message
+          </Btn>
           {configured ? <Btn tone="danger" onClick={() => onDisconnect(channel)}>Disconnect</Btn> : null}
         </div>
+      ) : null}
+      {channel.editable && !configured ? (
+        <p className="mt-2 text-xs text-amber-700" data-testid="configure-first">Configure this channel first to send a test message.</p>
       ) : null}
     </div>
   );
@@ -142,7 +163,15 @@ function ChannelRow({ channel, onConfigure, onTest, onDisconnect }) {
 export default function ZoikoConnectPage() {
   const [channels, setChannels] = useState(null);
   const [loadError, setLoadError] = useState("");
-  const [configuring, setConfiguring] = useState(null);
+  const [configuring, setConfiguringRaw] = useState(null);
+  const [configuringForTest, setConfiguringForTest] = useState(false);
+  const setConfiguring = useCallback((ch, forTest = false) => { setConfiguringRaw(ch); setConfiguringForTest(Boolean(ch) && forTest); }, []);
+  const [pageNote, setPageNote] = useState("");
+  useEffect(() => {
+    if (!pageNote) return undefined;
+    const t = setTimeout(() => setPageNote(""), 5000);
+    return () => clearTimeout(t);
+  }, [pageNote]);
   const [testing, setTesting] = useState(null);
   const [disconnecting, setDisconnecting] = useState(null);
   const disconnect = useAction();
@@ -175,6 +204,12 @@ export default function ZoikoConnectPage() {
       <div className="space-y-6 font-sans">
         <PageHeader title="Zoiko Connect" description="Outbound messaging channels: email, Slack and SMS." />
         <ErrorNote message={loadError} />
+        {pageNote ? (
+          <div role="status" className="flex items-start justify-between gap-3 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-xs text-emerald-700">
+            <span>{pageNote}</span>
+            <button type="button" aria-label="Dismiss" onClick={() => setPageNote("")} className="font-bold">×</button>
+          </div>
+        ) : null}
         <Card title="Integrated Channels" icon={Globe}>
           {channels === null ? (
             <Spinner />
@@ -188,9 +223,14 @@ export default function ZoikoConnectPage() {
         </Card>
 
         {configuring ? (
-          <ConfigureDialog channel={configuring} onClose={() => setConfiguring(null)} onSaved={() => { setConfiguring(null); load(); }} />
+          <ConfigureDialog
+            channel={configuring}
+            fromTest={configuringForTest}
+            onClose={() => setConfiguring(null)}
+            onSaved={() => { setConfiguring(null); setPageNote(`${configuring.name} saved.${configuringForTest ? " You can now send a test message." : ""}`); load(); }}
+          />
         ) : null}
-        {testing ? <TestDialog channel={testing} onClose={() => setTesting(null)} onDone={load} /> : null}
+        {testing ? <TestDialog channel={testing} onClose={() => setTesting(null)} onDone={load} onSent={(m) => setPageNote(m)} /> : null}
         {disconnecting ? (
           <Modal title={`Disconnect ${disconnecting.name}?`} onClose={() => setDisconnecting(null)}>
             <ErrorNote message={disconnect.error} />

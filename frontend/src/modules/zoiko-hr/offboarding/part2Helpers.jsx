@@ -112,6 +112,8 @@ export const humanize = (s) => String(s || "").replace(/_/g, " ").replace(/^./, 
 export function RefreshButton({ onRefresh, label = "Refresh", className = "", size = "md" }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);           // "ok" | "failed"
+  const [lastAt, setLastAt] = useState(null);            // BUG-55: a lasting "Updated at 14:32" so a refresh that
+                                                         // brings back the same rows is still visibly done
   useEffect(() => {
     if (!result) return undefined;
     const t = setTimeout(() => setResult(null), result === "ok" ? 2500 : 6000);
@@ -124,6 +126,7 @@ export function RefreshButton({ onRefresh, label = "Refresh", className = "", si
     try {
       const ok = await onRefresh?.();
       setResult(ok === false ? "failed" : "ok");
+      if (ok !== false) setLastAt(new Date());
     } catch {
       setResult("failed");
     } finally {
@@ -134,6 +137,12 @@ export function RefreshButton({ onRefresh, label = "Refresh", className = "", si
     : result === "ok" ? "border-emerald-200 bg-emerald-50 text-emerald-700"
     : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50";
   return (
+    <span className="inline-flex items-center gap-2">
+    {lastAt && !busy ? (
+      <span className="hidden text-xs text-slate-400 sm:inline" data-testid="refresh-time">
+        Updated at {lastAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+      </span>
+    ) : null}
     <button type="button" onClick={run} disabled={busy} aria-busy={busy} data-testid="offboarding-refresh"
       className={`inline-flex items-center gap-2 rounded-xl border font-medium shadow-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-300 disabled:cursor-wait ${
         size === "sm" ? "px-2.5 py-1 text-xs" : "px-4 py-2.5 text-sm"} ${look} ${className}`}>
@@ -141,5 +150,6 @@ export function RefreshButton({ onRefresh, label = "Refresh", className = "", si
         : <RefreshCw className={`${size === "sm" ? "h-3.5 w-3.5" : "h-4 w-4"} ${busy ? "animate-spin" : ""}`} aria-hidden="true" />}
       <span aria-live="polite">{busy ? "Refreshing…" : result === "ok" ? "Updated" : result === "failed" ? "Couldn't refresh" : label}</span>
     </button>
+    </span>
   );
 }

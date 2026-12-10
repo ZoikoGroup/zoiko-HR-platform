@@ -18,6 +18,7 @@ mock.module("../src/service/billingService.js", { exports: { billingService: {
   getPlans: async () => { calls.plans += 1; return { list: [{ id: 1, code: "core", name: "Core" }] }; },
   endEvaluation: async (id) => { calls.ended.push(id); active = false; return {}; },
 } } });
+mock.module("react-router-dom", { exports: { useNavigate: () => () => {}, Link: ({ to, children }) => h("a", { href: to }, children), NavLink: ({ to, children }) => h("a", { href: to }, children) } });
 mock.module("../src/service/superAdminService.js", { exports: { superAdminService: { getOrganizations: async () => ({ organizations: [], total: 0 }) } } });
 const { default: Page } = await import("../src/modules/super-admin/BillingEvaluationsPage.jsx");
 const { keys } = await import("../src/service/queryKeys.js");
@@ -43,7 +44,10 @@ test("ending an evaluation refetches the list and marks organizations and the da
   client.setQueryData(keys.superAdmin.commandCenter.lifecycle(), { created: 1 });
   render(withQuery(h(Page), client));
   await settle(300);
-  fireEvent.click(screen.getByRole("button", { name: /^end$/i }));
+  // Super Admin BUG-07: End asks for confirmation first
+  fireEvent.click(screen.getByRole("button", { name: /^end evaluation$/i }));
+  const confirm = screen.getAllByRole("button", { name: /^end evaluation$/i });
+  fireEvent.click(confirm[confirm.length - 1]);
   await settle(400);
   assert.deepEqual(calls.ended, [3]);
   assert.equal(calls.list, 2, "list refetched");

@@ -16,11 +16,11 @@ test("Prompt 4 pages have routes and navigation entries", () => {
   // the documents centre stays routed but left the sidebar on request (2026-10-22)
   assert.ok(routes.includes('"/zoiko-hr/documents/centre":') && !navigation.includes('"/zoiko-hr/documents/centre"'));
   for (const route of ["/zoiko-hr/performance/probation",
-    "/employee/documents/to-action", "/employee/performance", "/super-admin/template-controls"]) {
+    "/employee/documents/to-action", "/employee/performance"]) {
     assert.ok(navigation.includes(`"${route}"`), `missing navigation entry for ${route}`);
     assert.ok(routes.includes(`"${route}":`), `missing route for ${route}`);
   }
-  assert.match(roles, /"\/super-admin\/template-controls"/);
+  assert.doesNotMatch(roles, /"\/super-admin\/template-controls"/); // removed (Super Admin BUG-13)
 });
 
 test("the ESS home shows documents to action", () => {

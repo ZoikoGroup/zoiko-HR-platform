@@ -85,6 +85,8 @@ from app.modules.billing.schemas import (
     ConversionRequest,
     ConversionResponse,
     DiscountCreateRequest,
+    DiscountUpdateRequest,
+    EvaluationExtendRequest,
     DiscountListResponse,
     DiscountResponse,
     DowngradeDryRunResponse,
@@ -356,6 +358,20 @@ def list_plans(
     )
 
 
+@billing_router.get("/currencies", summary="Billing currencies: the ones plans can use, and every ISO currency that can be added")
+def list_billing_currencies(db: Session = Depends(get_db), current_user=Depends(get_current_billing_admin)):
+    from app.modules.billing import currencies as billing_currencies
+    return billing_currencies.payload(db)
+
+
+@billing_router.put("/currencies", summary="Choose the billing currencies (Super Admin only)")
+def save_billing_currencies(body: dict, db: Session = Depends(get_db), current_user=Depends(get_current_billing_owner)):
+    from app.modules.billing import currencies as billing_currencies
+    from app.modules.billing.models import BillingPlan
+    in_use = [c for (c,) in db.query(BillingPlan.currency).distinct().all() if c]
+    return billing_currencies.save(db, (body or {}).get("codes") or [], in_use=in_use)
+
+
 @billing_router.post(
     "/plans",
     response_model=PlanResponse,
@@ -366,6 +382,8 @@ def create_plan(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_billing_owner),
 ):
+    from app.modules.billing import currencies as billing_currencies
+    data.currency = billing_currencies.check(db, data.currency or "USD")
     if not data.is_contract_priced and (data.monthly_price is None or data.annual_price is None):
         raise BadRequestException(
             "Monthly Price and Annual Price are required for self-serve plans. "
@@ -435,6 +453,9 @@ def update_plan(
     current_user=Depends(get_current_billing_owner),
 ):
     plan = service.get_plan_by_id(db, plan_id)
+    if data.currency is not None:
+        from app.modules.billing import currencies as billing_currencies
+        data.currency = billing_currencies.check(db, data.currency, keep=plan.currency)
 
     # Section 17 immutability: a PUBLISHED plan is append-only — refuse any
     # mutation instead of silently succeeding.
@@ -577,6 +598,15 @@ def create_catalog_version_draft(
     must contain every plan or the ones it omits disappear from sale. Cloning
     guarantees completeness. Clones are drafts (published_at NULL) and carry no
     Stripe price ids."""
+    # Super Admin BUG-02: one open draft at a time. Every click used to copy the whole catalog again, which is how the list filled
+    # with identical draft versions; the open draft is the place to re-price and add plans until it is published.
+    from app.modules.billing.models import BillingPlan
+    from sqlalchemy import func as _f
+    drafts = [v for (v, published) in db.query(BillingPlan.catalog_version, _f.max(BillingPlan.published_at))
+              .group_by(BillingPlan.catalog_version).all() if published is None]
+    if drafts:
+        raise BadRequestException(
+            f"Draft version {sorted(drafts)[-1]} is already open. Re-price or add plans there and publish it before starting another draft.")
     from_version, plans = catalog_service.clone_plan_version(
         db,
         from_version=data.from_version,
@@ -790,6 +820,31 @@ def end_evaluation(
         entity_id=evaluation.id,
         before={"status": "active"},
         after={"status": "evaluation_ended"},
+    )
+    return evaluation
+
+
+@billing_router.post(
+    "/evaluations/{evaluation_id}/extend",
+    response_model=EvaluationResponse,
+    summary="Extend an evaluation, or reopen an ended one until a new date (Super Admin BUG-07)",
+)
+def extend_evaluation(
+    evaluation_id: int,
+    data: EvaluationExtendRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_billing_owner),
+):
+    evaluation, before = service.extend_evaluation(db, evaluation_id, data.evaluation_ends_at)
+    service.log_billing_audit(
+        db,
+        actor=current_user,
+        organization_id=evaluation.organization_id,
+        action=BillingAuditAction.EVALUATION_EXTENDED,
+        entity_type="OrganizationEvaluation",
+        entity_id=evaluation.id,
+        before=before,
+        after={"status": "active", "evaluation_ends_at": evaluation.evaluation_ends_at.isoformat()},
     )
     return evaluation
 
@@ -1009,6 +1064,66 @@ def list_discounts(
     return DiscountListResponse(list=discounts, total=len(discounts))
 
 
+@billing_router.get(
+    "/discounts/approvers",
+    summary="People who may approve a discount for an organization (Super Admin BUG-06)",
+)
+def list_discount_approvers(
+    org_id: Optional[int] = Query(None),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_billing_admin),
+):
+    role = _get_billing_role(current_user)
+    _check_billing_permission(role, "view_discounts")
+    if org_id:
+        _check_org_scope(current_user, org_id)
+    return {"list": service.discount_approvers(db, org_id)}
+
+
+@billing_router.put(
+    "/discounts/{discount_id}",
+    response_model=DiscountResponse,
+    summary="Correct an existing discount (expired ones stay read-only)",
+)
+def update_discount(
+    discount_id: int,
+    data: DiscountUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_billing_admin),
+):
+    from app.modules.billing.models import BillingDiscount
+    from app.modules.billing import currencies as billing_currencies
+    role = _get_billing_role(current_user)
+    _check_billing_permission(role, "manage_discounts")
+    discount = db.query(BillingDiscount).filter(BillingDiscount.id == discount_id).first()
+    if not discount:
+        raise NotFoundException("Discount not found")
+    _check_org_scope(current_user, discount.organization_id)
+    changes = data.model_dump(exclude_unset=True)
+    if "approver" in changes:
+        changes["approver"] = service.check_discount_approver(db, changes["approver"], discount.organization_id)
+    if "currency" in changes:
+        changes["currency"] = billing_currencies.check(db, changes["currency"] or "USD", keep=discount.currency)
+    for k in ("campaign_or_contract_id", "effective_start", "is_stackable"):
+        if k in changes and changes[k] is None:
+            changes.pop(k)
+    before = {k: (getattr(discount, k).isoformat() if hasattr(getattr(discount, k), "isoformat") else getattr(discount, k))
+              for k in changes}
+    discount = service.update_discount(db, discount, changes)
+    service.log_billing_audit(
+        db,
+        actor=current_user,
+        organization_id=discount.organization_id,
+        action=BillingAuditAction.DISCOUNT_UPDATED,
+        entity_type="BillingDiscount",
+        entity_id=discount.id,
+        before=before,
+        after={k: (getattr(discount, k).isoformat() if hasattr(getattr(discount, k), "isoformat") else getattr(discount, k))
+               for k in changes},
+    )
+    return discount
+
+
 @billing_router.post(
     "/discounts",
     response_model=DiscountResponse,
@@ -1022,6 +1137,9 @@ def create_discount(
     role = _get_billing_role(current_user)
     _check_billing_permission(role, "manage_discounts")
     _check_org_scope(current_user, data.organization_id)
+    from app.modules.billing import currencies as billing_currencies
+    data.currency = billing_currencies.check(db, data.currency or "USD")
+    data.approver = service.check_discount_approver(db, data.approver, data.organization_id)
 
     discount = service.create_discount(
         db,
@@ -1648,10 +1766,40 @@ def list_webhook_events(
     events = (
         db.query(BillingWebhookEvent)
         .order_by(BillingWebhookEvent.created_at.desc())
-        .limit(limit)
+        .limit(min(max(limit, 1), 500))
         .all()
     )
-    return events
+    # Super Admin BUG-15: name the organization and the amount each event is about.
+    from app.modules.billing.webhook_service import _find_org_by_stripe_ids, _metadata_org_id
+    from app.modules.hr.models import Organization
+    rows, org_ids = [], set()
+    for ev in events:
+        obj = ((ev.payload or {}).get("data") or {}).get("object") or {}
+        org_id = _metadata_org_id(obj) if isinstance(obj, dict) else None
+        if not org_id and isinstance(obj, dict):
+            try:
+                cust = obj.get("customer") if isinstance(obj.get("customer"), str) else None
+                sub = obj.get("subscription") if isinstance(obj.get("subscription"), str) else None
+                found = _find_org_by_stripe_ids(db, customer_id=cust, subscription_id=sub) if (cust or sub) else None
+                org_id = getattr(found, "id", found) if found else None
+            except Exception:  # noqa: BLE001 - a lookup problem must not hide the list
+                org_id = None
+        amount = None
+        if isinstance(obj, dict):
+            for key in ("amount_total", "amount_paid", "amount_due", "amount"):
+                if isinstance(obj.get(key), int):
+                    amount = obj[key]
+                    break
+        row = WebhookEventListResponse.model_validate(ev).model_dump()
+        row.update(organization_id=org_id if isinstance(org_id, int) else None, amount_cents=amount,
+                   currency=(obj.get("currency") or "").upper() or None if isinstance(obj, dict) else None)
+        if row["organization_id"]:
+            org_ids.add(row["organization_id"])
+        rows.append(row)
+    names = dict(db.query(Organization.id, Organization.name).filter(Organization.id.in_(org_ids)).all()) if org_ids else {}
+    for row in rows:
+        row["organization_name"] = names.get(row["organization_id"])
+    return rows
 
 
 @billing_router.post(
@@ -1941,14 +2089,52 @@ def reconcile_subscription(
         organization_id=data.organization_id,
         actor=getattr(current_user, "email", "unknown"),
     )
+    from app.modules.hr.models import Organization
+    org = db.query(Organization).filter(Organization.id == data.organization_id).first()
+    org_name = getattr(org, "name", None) or f"Organization #{data.organization_id}"
+    checked_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    comparison = result.get("comparison") or []
+    diffs = result.get("diffs") or []
+    labels = {"status": "subscription status", "quantity": "billed seats"}
+    pretty = []
+    for d in diffs:
+        head = d.split(":", 1)[0]
+        if head in labels:
+            pretty.append(f"{labels[head][0].upper()}{labels[head][1:]} differs ({d.split(':', 1)[1].strip()})")
+        elif head == "missing_stripe_subscription_ref":
+            pretty.append("This organization has no Stripe subscription linked, so there is nothing in Stripe to compare.")
+        elif head.startswith("stripe_fetch_error"):
+            pretty.append("Stripe could not be reached: " + d.split(":", 1)[-1].strip())
+        else:
+            pretty.append(d)
+    checked = ", ".join(r["label"].lower() for r in comparison if r.get("match") is not None) or "subscription status"
 
     if result["matched"]:
         return ReconciliationCaseResponse(
             organization_id=data.organization_id,
-            reason="status_mismatch",
-            status="resolved",
-            notes="Subscription state matches Stripe — no case opened.",
+            organization_name=org_name,
+            reason=None,
+            status="matched",
+            matched=True,
+            summary=f"Reconciliation completed for {org_name}: {checked} match Stripe. No discrepancies found, no case opened.",
+            comparison=comparison,
+            differences=[],
+            notes=None,
             opened_by=getattr(current_user, "email", "unknown"),
+            checked_at=checked_at,
+        )
+
+    if result.get("case_id") is None:
+        return ReconciliationCaseResponse(
+            organization_id=data.organization_id,
+            organization_name=org_name,
+            status="not_checked",
+            matched=False,
+            summary=f"Reconciliation could not be completed for {org_name}. " + (pretty[0] if pretty else ""),
+            comparison=comparison,
+            differences=pretty,
+            opened_by=getattr(current_user, "email", "unknown"),
+            checked_at=checked_at,
         )
 
     # Fetch the case that was opened
@@ -1962,10 +2148,16 @@ def reconcile_subscription(
     if not case:
         return ReconciliationCaseResponse(
             organization_id=data.organization_id,
+            organization_name=org_name,
             reason="status_mismatch",
             status="open",
-            notes=f"Diffs: {'; '.join(result.get('diffs', []))}",
+            matched=False,
+            summary=f"Reconciliation found {len(pretty)} difference(s) for {org_name}.",
+            comparison=comparison,
+            differences=pretty,
+            notes=f"Diffs: {'; '.join(diffs)}",
             opened_by=getattr(current_user, "email", "unknown"),
+            checked_at=checked_at,
         )
 
     # Log audit
@@ -1981,7 +2173,13 @@ def reconcile_subscription(
         source="reconciliation",
     )
 
-    return case
+    out = ReconciliationCaseResponse.model_validate(case).model_dump()
+    out.update(
+        organization_name=org_name, matched=False, comparison=comparison, differences=pretty, checked_at=checked_at,
+        summary=(f"Reconciliation found {len(pretty)} difference{'s' if len(pretty) != 1 else ''} between Stripe and "
+                 f"{org_name}'s billing record. Case #{case.id} was opened for review; nothing was changed automatically."),
+    )
+    return out
 
 
 # ── Plan Change endpoints (Prompt 4) ──────────────────────────────────────

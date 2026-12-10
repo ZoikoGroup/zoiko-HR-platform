@@ -13,7 +13,7 @@ const calls = { list: [], read: [] };
 let readIds = new Set();
 const row = (id) => ({ id, title: `Notice ${id}`, message: "m", notification_type: "info", priority: "normal", target_type: "all", is_read: readIds.has(id), created_at: "2026-10-01T10:00:00Z", sent_at: "2026-10-01T10:00:00Z", target_summary: "All users", content_available: true });
 mock.module("../src/service/superAdminService.js", { exports: { superAdminService: {
-  getNotifications: async (p) => { calls.list.push(p); return { notifications: [row(1), row(2)], total: 2 }; },
+  getNotifications: async (p) => { if (p?.page_size !== 1) calls.list.push(p); /* page_size 1 = the Unread tab count (BUG-27) */ return { notifications: [row(1), row(2)], total: 2 }; },
   markNotificationRead: async (id) => { calls.read.push(id); readIds.add(id); return {}; },
   deleteNotification: async () => ({}), createNotification: async () => ({}), getNotification: async () => ({}),
   getOrganizations: async () => ({ organizations: [], total: 0 }),

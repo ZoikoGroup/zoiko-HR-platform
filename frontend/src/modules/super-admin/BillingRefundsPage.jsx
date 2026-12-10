@@ -125,6 +125,29 @@ export default function BillingRefundsPage() {
     qc.invalidateQueries({ queryKey: keys.billing.refunds.all });
     qc.invalidateQueries({ queryKey: keys.billing.invoices.all });
   };
+
+  // Super Admin BUG-09: Refresh reloads the summary cards and the list, spins while it works, then says so.
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshNote, setRefreshNote] = useState(null);
+  useEffect(() => {
+    if (!refreshNote) return undefined;
+    const t = setTimeout(() => setRefreshNote(null), 4000);
+    return () => clearTimeout(t);
+  }, [refreshNote]);
+  const handleRefresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshNote(null);
+    try {
+      await qc.refetchQueries({ queryKey: keys.billing.refunds.all, type: "active" }, { throwOnError: true });
+      const at = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      setRefreshNote({ ok: true, text: `Updated at ${at}` });
+    } catch {
+      setRefreshNote({ ok: false, text: "Couldn't refresh. Try again." });
+    } finally {
+      setRefreshing(false);
+    }
+  };
   const setFilter = (key, value) => setFilters((f) => ({ ...f, [key]: value }));
   const clearFilters = () => { setFilters(EMPTY_REFUND_FILTERS); setSelectedOrg(null); };
   const filtersActive = hasActiveRefundFilters(filters) || (!orgId && !!selectedOrg);
@@ -212,12 +235,18 @@ export default function BillingRefundsPage() {
         icon={DollarSign}
         action={
           <div className="flex items-center gap-2">
+            {refreshNote && (
+              <span role="status" className={`text-xs font-medium ${refreshNote.ok ? "text-emerald-600" : "text-red-600"}`}>{refreshNote.text}</span>
+            )}
             <button
-              onClick={refreshAll}
-              disabled={tableQuery.isFetching}
-              className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-600 shadow-sm transition hover:bg-slate-50 disabled:opacity-50"
+              type="button"
+              onClick={handleRefresh}
+              disabled={refreshing}
+              aria-busy={refreshing}
+              title="Reload the summary and the requests list"
+              className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-600 shadow-sm transition hover:bg-slate-50 disabled:opacity-60"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} /> {refreshing ? "Refreshing…" : "Refresh"}
             </button>
             {isAdmin && (
               <button
@@ -328,25 +357,26 @@ export default function BillingRefundsPage() {
             )}
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-4">
             {rows.map((req) => (
-              <div key={req.id} className="rounded-2xl border border-slate-100 bg-slate-50/50 p-4">
-                <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
+              <div key={req.id} data-testid="refund-card" className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
+                <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-center md:gap-6">
+                  <div className="min-w-0 flex-1 space-y-2.5 text-left">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                       <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${STATUS_TONES[req.status] || STATUS_TONES.pending_approval}`}>
                         {STATUS_LABELS[req.status] || req.status}
                       </span>
                       <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-bold uppercase tracking-wider text-slate-500">
                         {TYPE_LABELS[req.request_type] || req.request_type}
                       </span>
-                      <span className="text-sm font-bold text-slate-900">{formatMoney(req.amount_cents, req.currency)}</span>
-                      <span className="text-xs font-bold text-slate-700">
+                      <span className="text-base font-bold text-slate-900">{formatMoney(req.amount_cents, req.currency)}</span>
+                      <span className="text-slate-300" aria-hidden="true">·</span>
+                      <span className="text-sm font-semibold text-slate-700">
                         {req.organization_name || `Org #${req.organization_id}`}
                       </span>
                     </div>
-                    <p className="text-sm text-slate-700">{req.reason}</p>
-                    <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400">
+                    <p className="text-sm leading-relaxed text-slate-700"><span className="text-slate-400">Reason: </span>{req.reason}</p>
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 pt-0.5 text-xs text-slate-500">
                       <span className="flex items-center gap-1" title={req.created_at || ""}>
                         <Clock size={12} /> {req.created_at ? formatDateTime(req.created_at) : "—"}
                       </span>
@@ -362,13 +392,13 @@ export default function BillingRefundsPage() {
                   </div>
 
                   {isAdmin && req.status === "pending_approval" && (
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-2 md:pl-2">
                       <button onClick={() => openDecision(req, "approve")}
                         className="rounded-full bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700">
                         Approve
                       </button>
                       <button onClick={() => openDecision(req, "reject")}
-                        className="rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-100">
+                        className="rounded-full border border-red-200 bg-red-50 px-4 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-100">
                         Reject
                       </button>
                     </div>
