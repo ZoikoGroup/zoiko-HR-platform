@@ -2,6 +2,10 @@ import { api } from "./api";
 
 // Billing & Subscription API client — mirrors the backend billing router.
 export const billingService = {
+  // ── Billing currencies (Super Admin BUG-01) ──────────────────────────────
+  getCurrencies: (opts) => api.get("/billing/currencies", opts),
+  saveCurrencies: (codes) => api.put("/billing/currencies", { codes }),
+
   // ── Plans ────────────────────────────────────────────────────────────────
   getPlans: (params, opts) => api.get("/billing/plans", { params, ...opts }),
   createPlan: (data) => api.post("/billing/plans", data),

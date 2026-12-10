@@ -5,6 +5,7 @@ import {
   AlertTriangle, CreditCard, Plus, Save, X, Loader2, RefreshCw,
   CheckCircle, Building2, Search, Clock, ChevronDown,
 } from "lucide-react";
+import CurrencyPicker from "../../components/billing/CurrencyPicker";
 import { billingService } from "../../service/billingService";
 import { superAdminService } from "../../service/superAdminService";
 import { formatDate } from "../../utils/dateTime";
@@ -347,17 +348,7 @@ export default function BillingDiscountsPage() {
 
               <div>
                 <FieldLabel>Currency</FieldLabel>
-                <select
-                  value={form.currency}
-                  onChange={e => set("currency", e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white py-2.5 px-4 text-sm text-slate-800 outline-none focus:border-[#FF7A00] focus:ring-2 focus:ring-[#FF7A00]/20 transition"
-                >
-                  <option value="USD">USD</option>
-                  <option value="EUR">EUR</option>
-                  <option value="GBP">GBP</option>
-                  <option value="AED">AED</option>
-                  <option value="INR">INR</option>
-                </select>
+                <CurrencyPicker id="discount-currency" value={form.currency} onChange={(v) => set("currency", v)} />
               </div>
 
               <div className="grid grid-cols-2 gap-4">

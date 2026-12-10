@@ -356,6 +356,20 @@ def list_plans(
     )
 
 
+@billing_router.get("/currencies", summary="Billing currencies: the ones plans can use, and every ISO currency that can be added")
+def list_billing_currencies(db: Session = Depends(get_db), current_user=Depends(get_current_billing_admin)):
+    from app.modules.billing import currencies as billing_currencies
+    return billing_currencies.payload(db)
+
+
+@billing_router.put("/currencies", summary="Choose the billing currencies (Super Admin only)")
+def save_billing_currencies(body: dict, db: Session = Depends(get_db), current_user=Depends(get_current_billing_owner)):
+    from app.modules.billing import currencies as billing_currencies
+    from app.modules.billing.models import BillingPlan
+    in_use = [c for (c,) in db.query(BillingPlan.currency).distinct().all() if c]
+    return billing_currencies.save(db, (body or {}).get("codes") or [], in_use=in_use)
+
+
 @billing_router.post(
     "/plans",
     response_model=PlanResponse,
@@ -366,6 +380,8 @@ def create_plan(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_billing_owner),
 ):
+    from app.modules.billing import currencies as billing_currencies
+    data.currency = billing_currencies.check(db, data.currency or "USD")
     if not data.is_contract_priced and (data.monthly_price is None or data.annual_price is None):
         raise BadRequestException(
             "Monthly Price and Annual Price are required for self-serve plans. "
@@ -435,6 +451,9 @@ def update_plan(
     current_user=Depends(get_current_billing_owner),
 ):
     plan = service.get_plan_by_id(db, plan_id)
+    if data.currency is not None:
+        from app.modules.billing import currencies as billing_currencies
+        data.currency = billing_currencies.check(db, data.currency, keep=plan.currency)
 
     # Section 17 immutability: a PUBLISHED plan is append-only — refuse any
     # mutation instead of silently succeeding.
@@ -577,6 +596,15 @@ def create_catalog_version_draft(
     must contain every plan or the ones it omits disappear from sale. Cloning
     guarantees completeness. Clones are drafts (published_at NULL) and carry no
     Stripe price ids."""
+    # Super Admin BUG-02: one open draft at a time. Every click used to copy the whole catalog again, which is how the list filled
+    # with identical draft versions; the open draft is the place to re-price and add plans until it is published.
+    from app.modules.billing.models import BillingPlan
+    from sqlalchemy import func as _f
+    drafts = [v for (v, published) in db.query(BillingPlan.catalog_version, _f.max(BillingPlan.published_at))
+              .group_by(BillingPlan.catalog_version).all() if published is None]
+    if drafts:
+        raise BadRequestException(
+            f"Draft version {sorted(drafts)[-1]} is already open. Re-price or add plans there and publish it before starting another draft.")
     from_version, plans = catalog_service.clone_plan_version(
         db,
         from_version=data.from_version,
@@ -1022,6 +1050,8 @@ def create_discount(
     role = _get_billing_role(current_user)
     _check_billing_permission(role, "manage_discounts")
     _check_org_scope(current_user, data.organization_id)
+    from app.modules.billing import currencies as billing_currencies
+    data.currency = billing_currencies.check(db, data.currency or "USD")
 
     discount = service.create_discount(
         db,

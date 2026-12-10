@@ -8,7 +8,7 @@ List responses use { list, total } convention per super_admin pattern.
 from datetime import datetime
 from typing import Optional, List
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.modules.billing.models import (
     BillingClassification,
@@ -108,6 +108,38 @@ class PlanResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+# Super Admin BUG-03: a catalog version follows the catalog's naming (e.g. ZHR-COM-BILL-001-v9) and a plan name reads as words.
+import re as _re
+
+_VERSION_RE = _re.compile(r"^(?:[A-Z0-9]{1,12}-){0,6}v\d{1,4}$", _re.IGNORECASE)
+
+
+def _check_catalog_version(v):
+    if v is None:
+        return v
+    text = str(v).strip()
+    if not _VERSION_RE.fullmatch(text) or len(text) > 60:
+        raise ValueError("Catalog version must look like ZHR-COM-BILL-001-v9: letters, digits and hyphens, ending in -v and a number.")
+    return text
+
+
+def _check_plan_name(v):
+    if v is None:
+        return v
+    text = " ".join(str(v).split())
+    if not text:
+        return None
+    if len(text) > 60:
+        raise ValueError("Plan name can be at most 60 characters.")
+    if not _re.fullmatch(r"[A-Za-z][A-Za-z0-9 &()'.+\-]*", text):
+        raise ValueError("Plan name can contain letters, numbers, spaces and & ( ) ' . + - and must start with a letter.")
+    from app.core.identity_formats import real_text_problem
+    problem = real_text_problem(text, "Plan name")
+    if problem:
+        raise ValueError(problem)
+    return text
+
+
 class PlanCreateRequest(BaseModel):
     code: PlanCode
     name: Optional[str] = None
@@ -120,6 +152,16 @@ class PlanCreateRequest(BaseModel):
     currency: Optional[str] = "USD"
     description: Optional[str] = None
 
+    @field_validator("catalog_version", mode="before")
+    @classmethod
+    def _v_version(cls, v):
+        return _check_catalog_version(v)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _v_name(cls, v):
+        return _check_plan_name(v)
+
 
 class PlanUpdateRequest(BaseModel):
     name: Optional[str] = None
@@ -131,6 +173,16 @@ class PlanUpdateRequest(BaseModel):
     annual_price: Optional[float] = None
     currency: Optional[str] = None
     description: Optional[str] = None
+
+    @field_validator("catalog_version", mode="before")
+    @classmethod
+    def _v_version(cls, v):
+        return _check_catalog_version(v)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _v_name(cls, v):
+        return _check_plan_name(v)
 
 
 class PlanListResponse(BaseModel):
