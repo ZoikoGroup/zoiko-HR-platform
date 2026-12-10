@@ -269,12 +269,24 @@ def plan_features(role: str | None) -> set[str]:
     return {s["plan_feature"] for s in screens() if s.get("plan_feature") and visible_to(s, role)}
 
 
+_GENERIC_RE = re.compile(r"\b(polic(y|ies)|our|company|organi[sz]ation)\b", re.I)
+
+
 def screens_for_prompt(text: str, role: str | None, limit: int = 3, about_chars: int = 160) -> list[str]:
     """A few screens relevant to `text` that the asker can open, with what
     each page is for — for the answer prompts (the model names real screens only)."""
     rank = _ranker(text)
-    scored = [(rank(s), s) for s in screens() if visible_to(s, role)]
-    scored = [x for x in scored if x[0] > 0]
+    # the topic asked about outweighs the generic words around it: "the notice period in our resignation POLICY" is about
+    # resignations, not the Leave Policy screen (live test 2026-12-10); "the work from home policy" still finds Policies
+    topic = _ranker(_GENERIC_RE.sub(" ", text or ""))
+    scored = []
+    for s in screens():
+        if not visible_to(s, role):
+            continue
+        full = rank(s)
+        if full > 0:
+            on_topic = topic(s)
+            scored.append((3 * on_topic + (full - on_topic), s))
     scored.sort(key=lambda x: -x[0])
     return [_line(s, about_chars)[2:] for _, s in scored[:limit]]
 

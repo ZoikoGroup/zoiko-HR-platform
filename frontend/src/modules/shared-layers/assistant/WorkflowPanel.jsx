@@ -21,16 +21,27 @@ export default function WorkflowPanel({ workflowId, onExecuted }) {
   // logical operation rather than executing it twice.
   const [idempotencyKey, setIdempotencyKey] = useState(null);
 
-  const load = async () => {
-    const wf = await getWorkflow(workflowId);
-    setWorkflow(wf);
-    const values = {};
-    (wf.fields || []).forEach((f) => { values[f.field_name] = f.field_value ?? ""; });
-    setEditValues(values);
-  };
+  // A request that cannot be loaded (server slow or down, request removed) says so and can be retried: a spinner that
+  // never ends was what the live test found (2026-12-10).
+  const [loadError, setLoadError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    load();
+    let live = true;
+    setLoadError(null);
+    getWorkflow(workflowId)
+      .then((wf) => {
+        if (!live) return;
+        setWorkflow(wf);
+        const values = {};
+        (wf.fields || []).forEach((f) => { values[f.field_name] = f.field_value ?? ""; });
+        setEditValues(values);
+      })
+      .catch((e) => { if (live) setLoadError(e?.message || "This request could not be loaded."); });
+    return () => { live = false; };
+  }, [workflowId, attempt]);
+
+  useEffect(() => {
     setIdempotencyKey(`${workflowId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   }, [workflowId]);
 
@@ -47,6 +58,18 @@ export default function WorkflowPanel({ workflowId, onExecuted }) {
       setBusy(false);
     }
   };
+
+  if (!workflow && loadError) {
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-2 text-xs font-semibold text-rose-600">
+        <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> Couldn't load this request: {loadError}
+        <button type="button" onClick={() => setAttempt((n) => n + 1)}
+                className="rounded-full border border-[var(--zhr-border-default)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--zhr-text-secondary)]">
+          Try again
+        </button>
+      </div>
+    );
+  }
 
   if (!workflow) {
     return <div className="flex items-center gap-2 text-xs text-[var(--zhr-text-muted)]"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading request...</div>;

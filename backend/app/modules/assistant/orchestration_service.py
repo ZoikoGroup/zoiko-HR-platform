@@ -137,6 +137,7 @@ _LEAVE_STATUS_RE = re.compile(
 # The asker's own work profile facts.
 _MY_PROFILE_RE = re.compile(
     r"\bwho\s+is\s+my\s+(reporting\s+)?(manager|supervisor|boss|team\s+lead|lead)\b"
+    r"|\bmy\s+(reporting\s+)?(manager|supervisor|boss)'?s\s+name\b|\bwho\s+(do|should)\s+i\s+report\s+to\b"
     r"|\bmy\s+(department|designation|job\s+title|employee\s+(id|code|number)|joining\s+date|date\s+of\s+joining|"
     r"reporting\s+manager|work\s+email|employment\s+type)\b"
     r"|\bwhen\s+did\s+i\s+join\b|\bwhat\s+is\s+my\s+(role|position|title)\b",
@@ -837,7 +838,8 @@ def _start_reading(db: Session, turn: ChatTurn) -> None:
 
 def _answer_leave_balance(db: Session, turn: ChatTurn, subject) -> ChatTurn:
     _start_reading(db, turn)
-    return _data_answer(db, turn, hr_data.leave_balance(db, turn.organization_id, turn.employee_id, subject))
+    return _data_answer(db, turn, hr_data.leave_balance(db, turn.organization_id, turn.employee_id, subject,
+                                                        turn.user_input_text))
 
 
 def _answer_attendance_status(db: Session, turn: ChatTurn, subject) -> ChatTurn:
@@ -852,7 +854,8 @@ def _answer_leave_status(db: Session, turn: ChatTurn, subject) -> ChatTurn:
 
 def _answer_my_profile(db: Session, turn: ChatTurn, subject) -> ChatTurn:
     _start_reading(db, turn)
-    return _data_answer(db, turn, hr_data.my_profile(db, turn.organization_id, turn.employee_id, subject))
+    return _data_answer(db, turn, hr_data.my_profile(db, turn.organization_id, turn.employee_id, subject,
+                                                     turn.user_input_text))
 
 
 def _answer_holidays(db: Session, turn: ChatTurn) -> ChatTurn:

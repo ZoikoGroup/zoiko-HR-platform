@@ -9,6 +9,7 @@ how to say them. Each function returns a DataAnswer; the core records it as the 
 from __future__ import annotations
 
 import datetime
+import re
 from dataclasses import dataclass
 from typing import Optional
 
@@ -27,19 +28,41 @@ class DataAnswer:
     record_ref: Optional[str] = None   # the HR record the answer came from, for provenance
 
 
-def leave_balance(db: Session, organization_id: int, asker_id: int, subject) -> DataAnswer:
+# words people use for a leave type -> the balance keys they mean ("sick days" -> sick)
+_LEAVE_WORDS = {"sick": ("sick",), "casual": ("casual",), "earned": ("earned", "annual"), "annual": ("annual", "earned"),
+                "privilege": ("earned", "annual"), "maternity": ("maternity",), "paternity": ("paternity",),
+                "comp": ("comp_off",), "compensatory": ("comp_off",), "unpaid": ("unpaid",), "emergency": ("emergency",)}
+
+
+def _asked_leave_types(question: str) -> set[str]:
+    words = set(re.findall(r"[a-z]+", (question or "").lower()))
+    return {k for w in words for k in _LEAVE_WORDS.get(w, ())}
+
+
+def leave_balance(db: Session, organization_id: int, asker_id: int, subject, question: str = "") -> DataAnswer:
+    """The leave balance; only the type asked about when the question names one ("How many sick days do I get?")."""
     is_self = subject.id == asker_id
     balances = attendance_service.get_leave_balance(db, employee_id=subject.id, organization_id=organization_id)
     if not balances:
         who = "You don't" if is_self else f"{subject.full_name} doesn't"
         return DataAnswer(f"{who} have any leave balance records set up yet — contact HR to get this initialized.", False)
+    asked = _asked_leave_types(question)
+    chosen = {k: b for k, b in balances.items() if k in asked} if asked else {}
     lines = [
         f"{leave_type.replace('_', ' ').title()}: {b['total_days'] - b['used_days'] - b['pending_days']} day(s) remaining "
         f"({b['used_days']} used, {b['pending_days']} pending, {b['total_days']} total for {b['year']})"
-        for leave_type, b in balances.items()
+        for leave_type, b in (chosen or balances).items()
     ]
-    lead = "Here is your current leave balance:" if is_self else f"Here is {subject.full_name}'s current leave balance:"
-    return DataAnswer(f"{lead}\n" + "\n".join(lines), True, f"leave_balances:employee_id={subject.id}")
+    whose = "your" if is_self else f"{subject.full_name}'s"
+    if chosen:
+        names = " and ".join(k.replace("_", " ") for k in chosen)
+        lead = f"Here is {whose} {names} leave:"
+        tail = "\nFor the rules (how it builds up, carry forward), ask about the leave policy."
+        return DataAnswer(f"{lead}\n" + "\n".join(lines) + tail, True, f"leave_balances:employee_id={subject.id}")
+    lead = f"Here is {whose} current leave balance:"
+    if asked:                                        # a type was named but it is not set up for this person
+        lead = f"{'You have' if is_self else subject.full_name + ' has'} no balance for that leave type. " + lead
+    return DataAnswer(f"{lead[0].upper()}{lead[1:]}\n" + "\n".join(lines), True, f"leave_balances:employee_id={subject.id}")
 
 
 def attendance_status(db: Session, organization_id: int, asker_id: int, subject) -> DataAnswer:
@@ -84,10 +107,20 @@ def leave_status(db: Session, organization_id: int, asker_id: int, subject) -> D
     return DataAnswer(f"{lead}\n" + "\n".join(lines), True, f"leave_requests:employee_id={subject.id}")
 
 
-def my_profile(db: Session, organization_id: int, asker_id: int, subject) -> DataAnswer:
+_MANAGER_Q = re.compile(r"\b(manager|supervisor|boss|team\s+lead|lead|report\s+to)\b", re.I)
+
+
+def my_profile(db: Session, organization_id: int, asker_id: int, subject, question: str = "") -> DataAnswer:
+    """Work details; a question about the manager gets the manager (or says plainly that none is set)."""
     is_self = subject.id == asker_id
     department = db.get(Department, subject.department_id) if subject.department_id else None
     manager = db.get(Employee, subject.reporting_manager_id) if subject.reporting_manager_id else None
+    if _MANAGER_Q.search(question or ""):
+        whose = "Your" if is_self else f"{subject.full_name}'s"
+        if manager is not None:
+            return DataAnswer(f"{whose} reporting manager is {manager.full_name}.", True, f"employees:id={subject.id}")
+        return DataAnswer(f"{whose} record has no reporting manager set yet. HR can add it in the employee's profile "
+                          "(Employees → edit → Reporting manager).", False)
     designation = getattr(subject, "designation", None)
     facts = [
         ("Job title", getattr(designation, "title", None) or subject.job_title),
