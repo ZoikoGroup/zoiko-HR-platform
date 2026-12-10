@@ -19,8 +19,7 @@ Zoiko HR is the first adapter (adapters/zoiko_hr):
     data_answers.py          answers read straight from HR records (leave balance, attendance, holidays, roster…)
     work_items.py            "what needs to be done next" (onboarding, offboarding, approvals, probation, assigned…)
     person_status.py         "what's left for <person>" (one new hire or leaver, item by item)
-    actions.py               the workflow engine's actions (book_leave, prepare_onboarding), run by assistant/action_service.py
-    onboarding_action.py     the Workflow Agent's first action: prepare a new hire's onboarding (plan, approve, run)
+    actions.py               the workflow engine's actions (book_leave), run by assistant/action_service.py
 
 Authorisation stays with core/privacy/policy and the assistant's tool registry. Outside adapters/, the assistant module
 imports no product module (tests/test_copilot_next_actions.py fails the build if it does); the signed-in person's

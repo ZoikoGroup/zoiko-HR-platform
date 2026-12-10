@@ -76,13 +76,7 @@ COMPOSITE_INTENTS = ("next_actions", "person_status")
 # jurisdiction, verified facts, limits) exactly like the AI Drafts page; the chat adds no rights of its own
 # "prepare the onboarding for Jane" goes through agent.service (action kill switch, release flag, organization opt-in, HR
 # role, the requester's own organization) and runs nothing until the HR person confirms each step
-DELEGATED_INTENTS = ("draft_request", "agent_plan",
-                     # "prepare the onboarding for Jane": the action asks the privacy policy for the update right on
-                     # onboarding_new_hires (HR and organization admins) before it drafts anything, then plan -> approve -> run
-                     "prepare_onboarding", "prepare_documents", "update_employee_record", "send_task_reminders",
-                     # "show employees whose probation reviews are due this week": each kind of list authorizes the asker inside
-                     # the adapter (HR/admins: their organization; managers: their checked reports; others refused in words)
-                     "list_query")
+DELEGATED_INTENTS = ("draft_request", "agent_plan")
 
 
 def authorize_intent(user, intent: str, *, organization_id: Optional[int], target_employee_id: Optional[int] = None, department_id: Optional[int] = None,

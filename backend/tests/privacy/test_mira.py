@@ -25,9 +25,6 @@ PROMPTS = {
     "how many employees are in my organization": "org_headcount",
     "who is in the engineering department": "department_directory",
     "i want to book annual leave from 2026-11-02 to 2026-11-03": "book_leave",
-    "prepare the onboarding for Jane HR": "prepare_onboarding",
-    "change Jane Doe's job title to Senior Engineer": "update_employee_record",
-    "remind everyone about the overdue onboarding tasks": "send_task_reminders",
     "hello": "chitchat:greeting",
     "what is the carry forward policy": "policy_qa",
 }
