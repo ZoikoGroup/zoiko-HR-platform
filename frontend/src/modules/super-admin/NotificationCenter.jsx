@@ -2,6 +2,7 @@ import { useState, useMemo, useRef } from "react";
 import { TableSkeleton } from "../../components/LoadingSkeletons";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { keys } from "../../service/queryKeys";
+import { meaningfulTextProblem } from "../../utils/meaningfulText";
 import PageHeader from "../../components/PageHeader";
 import OrgPicker from "../../components/OrgPicker";
 import NotificationDetailDialog from "../../components/notifications/NotificationDetailDialog";
@@ -37,6 +38,7 @@ export default function NotificationCenter() {
   const [orgs, setOrgs] = useState([]); // [{id, name}]
   const [pickerKey, setPickerKey] = useState(0);
   const [sending, setSending] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   const sendInFlight = useRef(false);
@@ -55,6 +57,13 @@ export default function NotificationCenter() {
     queryFn: ({ signal }) => superAdminService.getNotifications(params, { signal }),
     placeholderData: keepPreviousData,
   });
+  // BUG-27: the Unread tab shows how many are unread (shares the cache with the list's keys).
+  const unreadParams = useMemo(() => ({ page: 1, page_size: 1, is_read: false }), []);
+  const unreadQuery = useQuery({
+    queryKey: keys.superAdmin.notifications.list(unreadParams),
+    queryFn: ({ signal }) => superAdminService.getNotifications(unreadParams, { signal }),
+  });
+  const unreadCount = unreadQuery.data?.total ?? null;
   const notifications = listQuery.data?.notifications || [];
   const total = listQuery.data?.total || 0;
   const loading = listQuery.isPending;                                  // first load only; refreshes keep the rows
@@ -102,10 +111,25 @@ export default function NotificationCenter() {
     return payload;
   };
 
+  const validateFields = (f = form) => {
+    const errs = {};
+    const t = meaningfulTextProblem(f.title, "Title", 3, 120);
+    if (t) errs.title = t;
+    const m = meaningfulTextProblem(f.message, "Message", 5, 5000);
+    if (m) errs.message = m;
+    return errs;
+  };
+
   const handleCreate = async (e) => {
     e.preventDefault();
     if (sendInFlight.current) return;
     setFormError(null);
+    const errs = validateFields();
+    setFieldErrors(errs);
+    if (Object.keys(errs).length) {
+      document.getElementById(errs.title ? "nc-title" : "nc-message")?.focus();
+      return;
+    }
     if (form.target_type === "organization" && orgs.length === 0) { setFormError("Select at least one organization."); return; }
     if (form.target_type === "role" && form.roles.length === 0) { setFormError("Select at least one role."); return; }
     sendInFlight.current = true;
@@ -118,7 +142,9 @@ export default function NotificationCenter() {
       setPage(1);
       load();
     } catch (err) {
-      setFormError(err.message || "Could not send the notification.");
+      const field = err?.response?.data?.detail?.field || err?.detail?.field;
+      if (field === "title" || field === "message") setFieldErrors({ [field]: err.message });
+      else setFormError(err.message || "Could not send the notification.");
     } finally {
       sendInFlight.current = false;
       setSending(false);
@@ -142,6 +168,16 @@ export default function NotificationCenter() {
         title="Notification Center"
         description="Send and manage platform-wide notifications"
         icon={Bell}
+        className="mb-6"
+        action={
+          <button
+            type="button"
+            onClick={() => { setShowCreate(!showCreate); setFieldErrors({}); setFormError(null); }}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#3B82F6] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700"
+          >
+            <Send className="h-4 w-4" /> New Notification
+          </button>
+        }
       />
 
       {error && (
@@ -159,32 +195,33 @@ export default function NotificationCenter() {
         </div>
       )}
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-2">
+      {/* BUG-19: the filter tabs sit in their own row, spaced from the header and the list. */}
+      <div className="mb-5 flex flex-wrap items-center gap-3">
+        <div role="tablist" aria-label="Filter notifications" className="inline-flex gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
           {["", "read", "unread"].map((f) => (
             <button
               key={f}
+              type="button"
+              role="tab"
+              aria-selected={filter === f}
               onClick={() => { setFilter(f); setPage(1); }}
-              className={`rounded-xl border px-4 py-2 text-sm font-medium transition ${
+              className={`rounded-lg px-4 py-1.5 text-sm font-medium transition ${
                 filter === f
-                  ? "border-[#3B82F6] bg-[#3B82F6]/5 text-[#3B82F6]"
-                  : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                  ? "bg-[#3B82F6] text-white shadow-sm"
+                  : "text-slate-600 hover:bg-slate-100"
               }`}
             >
               {f === "" ? "All" : f === "read" ? "Read" : "Unread"}
+              {f === "unread" && unreadCount > 0 && (
+                <span className={`ml-1.5 rounded-full px-1.5 py-px text-[11px] font-semibold ${filter === f ? "bg-white/25 text-white" : "bg-blue-100 text-blue-700"}`}>{unreadCount}</span>
+              )}
             </button>
           ))}
         </div>
-        <button
-          onClick={() => setShowCreate(!showCreate)}
-          className="inline-flex items-center gap-2 rounded-xl bg-[#3B82F6] px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 transition"
-        >
-          <Send className="h-4 w-4" /> New Notification
-        </button>
       </div>
 
       {showCreate ? (
-        <form onSubmit={handleCreate} className="mb-6 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+        <form noValidate onSubmit={handleCreate} className="mb-6 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h3 className="mb-4 text-lg font-semibold text-slate-800">Create Notification</h3>
           {formError && (
             <div role="alert" className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
@@ -194,15 +231,21 @@ export default function NotificationCenter() {
           <div className="grid gap-4 md:grid-cols-2">
             <div className="md:col-span-2">
               <label className="mb-1 block text-sm font-medium text-slate-700" htmlFor="nc-title">Title *</label>
-              <input id="nc-title" required value={form.title} maxLength={300}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
-                className={fieldCls} placeholder="Notification title" />
+              <input id="nc-title" required value={form.title} maxLength={120}
+                aria-invalid={!!fieldErrors.title} aria-describedby={fieldErrors.title ? "nc-title-error" : undefined}
+                onChange={(e) => { setForm({ ...form, title: e.target.value }); if (fieldErrors.title) setFieldErrors((x) => ({ ...x, title: undefined })); }}
+                onBlur={() => form.title && setFieldErrors((x) => ({ ...x, title: validateFields().title }))}
+                className={`${fieldCls} ${fieldErrors.title ? "border-red-400 ring-2 ring-red-100" : ""}`} placeholder="Notification title (3–120 characters)" />
+              {fieldErrors.title && <p id="nc-title-error" className="mt-1 text-xs text-red-600">{fieldErrors.title}</p>}
             </div>
             <div className="md:col-span-2">
               <label className="mb-1 block text-sm font-medium text-slate-700" htmlFor="nc-message">Message * <span className="font-normal text-slate-400">(plain text or simple HTML)</span></label>
-              <textarea id="nc-message" required rows={4} value={form.message}
-                onChange={(e) => setForm({ ...form, message: e.target.value })}
-                className={fieldCls} placeholder="Notification message" />
+              <textarea id="nc-message" required rows={4} value={form.message} maxLength={50000}
+                aria-invalid={!!fieldErrors.message} aria-describedby={fieldErrors.message ? "nc-message-error" : undefined}
+                onChange={(e) => { setForm({ ...form, message: e.target.value }); if (fieldErrors.message) setFieldErrors((x) => ({ ...x, message: undefined })); }}
+                onBlur={() => form.message && setFieldErrors((x) => ({ ...x, message: validateFields().message }))}
+                className={`${fieldCls} ${fieldErrors.message ? "border-red-400 ring-2 ring-red-100" : ""}`} placeholder="Notification message (5–5000 characters)" />
+              {fieldErrors.message && <p id="nc-message-error" className="mt-1 text-xs text-red-600">{fieldErrors.message}</p>}
             </div>
             <div>
               <label className="mb-1 block text-sm font-medium text-slate-700" htmlFor="nc-type">Type</label>
@@ -329,9 +372,9 @@ export default function NotificationCenter() {
             <p className="text-sm">Create a notification to get started</p>
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className="space-y-3 p-4">
             {notifications.map((n) => (
-              <div key={n.id} className={`flex items-start gap-4 px-6 py-4 transition hover:bg-slate-50 ${!n.is_read ? "bg-[#3B82F6]/[0.02]" : ""}`}>
+              <div key={n.id} className={`flex items-start gap-4 rounded-2xl border px-5 py-4 transition hover:bg-slate-50 ${!n.is_read ? "border-blue-100 bg-blue-50/40 border-l-4 border-l-[#3B82F6]" : "border-slate-200 bg-white"}`}>
                 <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100">
                   {priorityIcon(n.priority)}
                 </div>

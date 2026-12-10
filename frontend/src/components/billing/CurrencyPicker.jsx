@@ -17,7 +17,9 @@ export function useBillingCurrencies() {
   const [loading, setLoading] = useState(!cache);
   const reload = useCallback(() => {
     setLoading(true);
-    return billingService.getCurrencies()
+    // A failure of any kind (even a service without getCurrencies) keeps the built-in list.
+    return Promise.resolve()
+      .then(() => billingService.getCurrencies())
       .then((res) => { if (res?.enabled?.length) { cache = res; setData(res); } return res; })
       .catch(() => null)
       .finally(() => setLoading(false));

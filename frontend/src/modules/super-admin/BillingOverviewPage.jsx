@@ -171,10 +171,15 @@ export default function BillingOverviewPage() {
 
       {/* Secondary Stats Strip */}
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Self-Serve Enabled" value={selfServePlans.length} icon={CheckCircle} iconBg="#10B981" sub={`of ${plans.length} total plans`} />
-        <StatCard label="Enterprise Plans" value={contractPlans.length} icon={ShieldAlert} iconBg="#8B5CF6" sub="Contract priced" />
-        <StatCard label="Discount Records" value={discounts.length} icon={Percent} iconBg="#3B82F6" sub="All orgs" />
-        <StatCard label="Total Organizations" value={orgs.length} icon={Building2} iconBg="#64748B" sub="Recent active" />
+        {/* Super Admin BUG-05: every card opens what it counts, like the first row */}
+        <StatCard label="Self-Serve Enabled" value={selfServePlans.length} icon={CheckCircle} iconBg="#10B981" sub={`of ${plans.length} total plans`}
+          onClick={() => navigate("/super-admin/billing/plans?pricing=self_serve")} />
+        <StatCard label="Enterprise Plans" value={contractPlans.length} icon={ShieldAlert} iconBg="#8B5CF6" sub="Contract priced"
+          onClick={() => navigate("/super-admin/billing/plans?pricing=contract")} />
+        <StatCard label="Discount Records" value={discounts.length} icon={Percent} iconBg="#3B82F6" sub="All orgs"
+          onClick={() => navigate("/super-admin/billing/discounts")} />
+        <StatCard label="Total Organizations" value={orgs.length} icon={Building2} iconBg="#64748B" sub="Recent active"
+          onClick={() => navigate("/super-admin/organizations")} />
       </div>
 
       {/* Content Grid */}

@@ -3,11 +3,12 @@
 Every route is super-admin-only; every mutating action writes an AuditLog row.
 Existing AuditAction values are reused, with the specific event in `details`."""
 
+import re
 from datetime import datetime, timedelta
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
@@ -125,14 +126,41 @@ hub_router = APIRouter(
 )
 
 
+_WEBHOOK_NAME_RE = re.compile(r"^[A-Za-z0-9 _-]+$")
+
+
+def _check_webhook_name(v):
+    """Super Admin BUG-23/31: letters, numbers, spaces, hyphens, underscores, holding a real word."""
+    if v is None:
+        return v
+    t = v.strip()
+    if len(t) < 3:
+        raise ValueError("Name must be at least 3 characters.")
+    if not _WEBHOOK_NAME_RE.match(t):
+        raise ValueError("Name can contain only letters, numbers, spaces, hyphens and underscores.")
+    if not re.search(r"[A-Za-z]{2,}", t):
+        raise ValueError("Name must contain a real word, e.g. Payroll sync.")
+    return t
+
+
 class WebhookIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v):
+        return _check_webhook_name(v)
     url: str = Field(min_length=1, max_length=1000)
     events: List[str] = Field(min_length=1)
 
 
 class WebhookPatch(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v):
+        return _check_webhook_name(v)
     url: Optional[str] = Field(default=None, min_length=1, max_length=1000)
     events: Optional[List[str]] = Field(default=None, min_length=1)
 

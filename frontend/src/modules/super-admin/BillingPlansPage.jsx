@@ -185,7 +185,13 @@ export default function BillingPlansPage() {
   // fully published vs draft.
   // Super Admin BUG-02: the table shows one catalog version at a time (every version repeats every plan), and at most one draft
   // is open; "Create Draft Version" is offered only when there is none.
-  const [versionFilter, setVersionFilter] = useState("");
+  // Super Admin BUG-05: the Billing Overview cards open this page filtered (?pricing=self_serve | contract). Those cards count
+  // every version, so a pricing filter shows all versions and the numbers match.
+  const [pricingFilter, setPricingFilter] = useState(() => {
+    const v = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "").get("pricing");
+    return v === "self_serve" || v === "contract" ? v : "";
+  });
+  const [versionFilter, setVersionFilter] = useState(() => (pricingFilter ? "__all" : ""));
   const [showCurrencies, setShowCurrencies] = useState(false);
   const versions = useMemo(() => {
     const map = new Map();
@@ -204,7 +210,9 @@ export default function BillingPlansPage() {
   const latestPublished = useMemo(() => versions.filter((v) => v.published > 0).map((v) => v.version)
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).pop() || null, [versions]);
   const shownVersion = versionFilter === "__all" ? null : (versionFilter || latestPublished || openDraft);
-  const shownPlans = useMemo(() => (shownVersion ? plans.filter((p) => p.catalog_version === shownVersion) : plans), [plans, shownVersion]);
+  const shownPlans = useMemo(() => (shownVersion ? plans.filter((p) => p.catalog_version === shownVersion) : plans)
+    .filter((p) => (pricingFilter === "self_serve" ? p.is_self_serve_enabled : pricingFilter === "contract" ? p.is_contract_priced : true)),
+  [plans, shownVersion, pricingFilter]);
 
   // A catalog version holds one plan per code. Detect the collision while the
   // user is still in the form so "Add Plan" is never a dead end that only fails
@@ -550,7 +558,7 @@ export default function BillingPlansPage() {
         </div>
       )}
 
-      {versions.length > 1 && (
+      {(versions.length > 1 || pricingFilter) && (
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <label htmlFor="plan-version-filter" className="font-semibold text-slate-600">Catalog version</label>
           <select id="plan-version-filter" value={versionFilter || shownVersion || "__all"} onChange={(e) => setVersionFilter(e.target.value)}
@@ -563,6 +571,13 @@ export default function BillingPlansPage() {
             <option value="__all">All versions ({plans.length} rows)</option>
           </select>
           <span className="text-xs text-slate-500">Each version is a full copy of the catalog, so a plan appears once per version.</span>
+          {pricingFilter && (
+            <span data-testid="pricing-filter" className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
+              {pricingFilter === "self_serve" ? "Self-serve plans" : "Contract priced (Enterprise)"}
+              <button type="button" aria-label="Clear the pricing filter" onClick={() => { setPricingFilter(""); setVersionFilter(""); }}
+                className="ml-1 rounded-full px-1 hover:bg-blue-100">×</button>
+            </span>
+          )}
         </div>
       )}
 

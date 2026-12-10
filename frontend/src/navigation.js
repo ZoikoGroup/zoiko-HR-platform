@@ -54,7 +54,7 @@ import {
   UserPlus,
   Users,
   WalletCards,
-  Workflow,
+
   Save,
   UserRoundCheck,
   ThumbsUp,
@@ -153,7 +153,6 @@ const superAdminPlatformAdministration = {
   items: [
     { label: "Notifications", href: "/super-admin/notifications", icon: Bell },
     { label: "Demo Requests", href: "/super-admin/demo-requests", icon: CalendarDays },
-    { label: "Template Controls", href: "/super-admin/template-controls", icon: Shield },
     { label: "Pricing Requests", href: "/super-admin/pricing-requests", icon: Tag },
   ],
 };
@@ -431,20 +430,14 @@ const notificationsSection = {
   ],
 };
 
-// Shared Layers collapsible section
+// Shared Layers: its pages are listed directly under the heading, like every other group (Super Admin BUG-22).
+// Zoiko Workflow was removed (BUG-24).
 const sharedLayersSection = {
   title: "SHARED LAYERS",
   items: [
-    {
-      label: "Shared Layers",
-      icon: Layers,
-      children: [
-        { label: "Zoiko ID", href: "/shared/id", icon: UserCheck },
-        { label: "Zoiko Workflow", href: "/shared/workflow", icon: Workflow },
-        { label: "Zoiko Hub", href: "/shared/hub", icon: Layers },
-        { label: "Zoiko Connect", href: "/shared/connect", icon: Globe },
-      ],
-    },
+    { label: "Zoiko ID", href: "/shared/id", icon: UserCheck },
+    { label: "Zoiko Hub", href: "/shared/hub", icon: Layers },
+    { label: "Zoiko Connect", href: "/shared/connect", icon: Globe },
   ],
 };
 

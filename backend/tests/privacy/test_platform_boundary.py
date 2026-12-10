@@ -199,12 +199,12 @@ def test_E01_organization_audit_logs_and_login_activity_and_email_logs_are_minim
 
 
 def test_D03_notifications_cannot_be_addressed_to_a_person(world):
-    r = world.post("platform", "/super-admin/notifications", json={"title": "Hello", "message": "x", "target_user_ids": [world.u["a_emp1"].id]})
+    r = world.post("platform", "/super-admin/notifications", json={"title": "Hello", "message": "Platform note for you", "target_user_ids": [world.u["a_emp1"].id]})
     assert r.status_code == 400 and "individual" in r.text.lower()
-    ok = world.post("platform", "/super-admin/notifications", json={"title": "Hello", "message": "x", "target_org_ids": [1]})
+    ok = world.post("platform", "/super-admin/notifications", json={"title": "Hello", "message": "Platform note for you", "target_org_ids": [1]})
     assert ok.status_code in (200, 201), ok.text
     assert not all_canaries_in(ok.text)
-    by_plan = world.post("platform", "/super-admin/notifications", json={"title": "Plan note", "message": "x", "target_plans": ["not_assigned"]})
+    by_plan = world.post("platform", "/super-admin/notifications", json={"title": "Plan note", "message": "Platform note for you", "target_plans": ["not_assigned"]})
     assert by_plan.status_code in (200, 201), by_plan.text
 
 

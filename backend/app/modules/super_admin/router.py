@@ -1121,6 +1121,16 @@ def create_notification(
     current_user=Depends(get_current_super_admin),
 ):
     payload = data.model_dump()
+    # Super Admin BUG-11: title and message must be real text (title 3-120, message 5-5000 visible characters).
+    from app.core.identity_formats import meaningful_text_problem
+    problem = meaningful_text_problem((payload.get("title") or "").strip(), "Title", 3, 120)
+    if problem:
+        raise HTTPException(status_code=400, detail={"message": problem, "field": "title"})
+    body = payload.get("body_html") if (payload.get("body_html") or "").strip() else payload.get("message")
+    problem = meaningful_text_problem(body, "Message", 5, 5000)
+    if problem:
+        raise HTTPException(status_code=400, detail={"message": problem, "field": "message"})
+    payload["title"] = payload["title"].strip()
     # The platform addresses organizations, tenant-admin roles, plans or everyone: never an individual person. Who exactly receives
     # it is worked out on the server and the platform never gets the list (ZHR-PRIV-001 D03, E01). Internal notifications the
     # system itself sends to a person (a reply to their ticket) go through the service directly, not through this endpoint.

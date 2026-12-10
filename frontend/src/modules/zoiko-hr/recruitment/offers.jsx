@@ -5,7 +5,7 @@ import { NavLink, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Plus, X, Edit2, Trash2, AlertCircle, CheckCircle2, Building2, ChevronDown, Loader2, Eye, FileText, ShieldCheck,
   Undo2, Send, Mail, Clock, XCircle, MoreVertical, RefreshCw, Briefcase, MapPin, Phone, Circle, ExternalLink, Inbox,
-  GraduationCap, StickyNote, Activity as ActivityIcon, LayoutTemplate,
+  GraduationCap, StickyNote, Activity as ActivityIcon,
 } from "lucide-react";
 import RemunerationFields, { CountrySelect, currencyForCountry, guessCountry, useRegions } from "../../../components/RemunerationFields";
 import BusinessLookupFields, { checkBusinessId, checkPostal, useBusinessFormats } from "../../../components/BusinessLookupFields";
@@ -96,19 +96,6 @@ function offerStatus(o) {
   return { key: s, label: STATUS_LABEL[s] || s || "—", tone: "gray", icon: null };
 }
 
-// The offer letter templates (backend OFFER_LETTERS) and the server's selection rule, mirrored to show which template an
-// offer uses before its letter exists. Once a letter is generated its own canonical_id is shown instead.
-const OFFER_LETTER_IDS = ["HR-HIR-011", "HR-HIR-012", "HR-HIR-014", "HR-HIR-015", "HR-HIR-016", "HR-HIR-017"];
-function templateFor(o) {
-  if (o.amends_offer_id) return "HR-HIR-017";
-  const kind = o.employment_type || "full_time";
-  if (kind === "freelance") return null;
-  if (kind === "internship") return "HR-HIR-014";
-  if (kind === "contract") return "HR-HIR-015";
-  if (kind === "part_time") return "HR-HIR-016";
-  const open = (o.conditions || []).some((c) => c && typeof c === "object" && (c.status || "open") !== "cleared");
-  return open ? "HR-HIR-011" : "HR-HIR-012";
-}
 
 const PERIOD_WORD = { annual: "year", monthly: "month", weekly: "week", hourly: "hour" };
 function payBasis(o) {
@@ -325,7 +312,6 @@ export default function OfferManagement({ mode = "all" }) {
   const setSetupCountry = useCallback(() => navigate(OFFER_LETTER_SETTINGS), [navigate]);
   const [detailTab, setDetailTab] = useState("overview");
   const [detail, setDetail] = useState({ id: null, loading: false, error: "", doc: null, timeline: [] });
-  const [templates, setTemplates] = useState({ loaded: false, loading: false, error: "", items: [] });
 
   const load = useCallback(() => {
     setLoading(true);
@@ -850,21 +836,7 @@ export default function OfferManagement({ mode = "all" }) {
     ok: `A fresh signing link was emailed to ${o.candidate_name}.`,
   });
 
-  // ── templates tab ──────────────────────────────────────────────────────────────────────────────────────────────────
-  useEffect(() => {
-    if (tab !== "templates" || templates.loaded || templates.loading) return;
-    if (typeof docApi.listTemplates !== "function") { setTemplates({ loaded: true, loading: false, error: "", items: [] }); return; }
-    setTemplates((t) => ({ ...t, loading: true }));
-    docApi.listTemplates({ search: "HR-HIR", per_page: 100 })
-      .then((d) => setTemplates({ loaded: true, loading: false, error: "", items: asList(d).filter((t) => OFFER_LETTER_IDS.includes(t.canonical_id)) }))
-      .catch((e) => setTemplates({ loaded: true, loading: false, error: e?.message || "Templates could not be loaded.", items: [] }));
-  }, [tab, templates.loaded, templates.loading]);
 
-  const templateUse = useMemo(() => {
-    const m = {};
-    offers.forEach((o) => { const t = templateFor(o); if (t) (m[t] = m[t] || []).push(o); });
-    return m;
-  }, [offers]);
 
   // ── render ─────────────────────────────────────────────────────────────────────────────────────────────────────────
   const headerActions = issuedOnly ? (
@@ -874,10 +846,6 @@ export default function OfferManagement({ mode = "all" }) {
     </NavLink>
   ) : (
     <>
-      <NavLink to="/zoiko-hr/documents/templates"
-        className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50">
-        <LayoutTemplate className="h-4 w-4" /> Create Template
-      </NavLink>
       <SecondaryButton icon={ShieldCheck} onClick={setSetupCountry} title="Opens Recruitment Settings › Your offer letter">Offer letter setup</SecondaryButton>
       <PrimaryButton icon={Plus} onClick={openCreate}>New Offer</PrimaryButton>
     </>
@@ -971,14 +939,12 @@ export default function OfferManagement({ mode = "all" }) {
               ] : [
                 { value: "all", label: "All Offers", count: offers.length },
                 { value: "issued", label: "Offers Issued", count: tabRows.issued.length },
-                { value: "templates", label: "Templates" },
                 { value: "archive", label: "Archive", count: tabRows.archive.length },
               ]} />
             </div>
 
-            {tab === "templates" ? (
-              <TemplatesView templates={templates} use={templateUse} />
-            ) : (
+            {/* BUG-08: the Templates tab (and the template library it linked to) was removed. */}
+            {(
               <>
                 <div className="flex flex-wrap items-end gap-3 px-5 py-4">
                   <SearchInput value={search} onChange={resetPage(setSearch)} label="Search offers" placeholder="Search by candidate name, position, or requisition…" />
@@ -1452,50 +1418,6 @@ export default function OfferManagement({ mode = "all" }) {
   );
 }
 
-// ── Templates tab ────────────────────────────────────────────────────────────────────────────────────────────────────
-function TemplatesView({ templates, use }) {
-  const byId = Object.fromEntries((templates.items || []).map((t) => [t.canonical_id, t]));
-  return (
-    <div className="px-5 py-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-gray-500">Offer letter templates and the offers each one is selected for. Template wording is managed in the template library.</p>
-        <NavLink to="/zoiko-hr/documents/templates" className="inline-flex items-center gap-1 text-sm font-medium text-blue-600 hover:underline">
-          Open template library <ExternalLink className="h-3.5 w-3.5" />
-        </NavLink>
-      </div>
-      {templates.loading && <p role="status" className="py-4 text-sm text-gray-500">Loading templates…</p>}
-      {templates.error && <p className="py-2 text-sm text-amber-700">{templates.error}</p>}
-      <Table columns={[{ label: "Template" }, { label: "Availability" }, { label: "Active version", className: "hidden md:table-cell" }, { label: "Offers using it" }]}>
-        {OFFER_LETTER_IDS.map((cid) => {
-          const t = byId[cid];
-          const offers = use[cid] || [];
-          return (
-            <tr key={cid}>
-              <td className={td}>
-                <p className="font-mono text-xs text-gray-500">{cid}</p>
-                <p className="font-medium text-gray-900">{t?.title || "—"}</p>
-              </td>
-              <td className={td}>
-                {t ? (t.available ? <StatusPill tone="green">Available</StatusPill> : <span title={t.unavailable_reason || ""}><StatusPill tone="amber">Not available</StatusPill></span>) : <span className="text-gray-400">—</span>}
-                {t && !t.available && t.unavailable_reason && <p className="mt-1 text-xs text-gray-500">{t.unavailable_reason}</p>}
-              </td>
-              <td className={`${td} hidden md:table-cell`}>{t?.active_variant ? `v${t.active_variant.version}` : "—"}</td>
-              <td className={td}>
-                {offers.length ? (
-                  <>
-                    <p className="font-medium text-gray-900">{offers.length}</p>
-                    <p className="max-w-[18rem] truncate text-xs text-gray-500" title={offers.map((o) => o.candidate_name).join(", ")}>{offers.map((o) => o.candidate_name).join(", ")}</p>
-                  </>
-                ) : <span className="text-gray-400">0</span>}
-              </td>
-            </tr>
-          );
-        })}
-      </Table>
-      <p className="mt-3 text-xs text-gray-400">An offer's template follows its type (internship, contract, part-time, full-time with or without open conditions; amendments use the amendment letter). Freelance engagements have no offer letter template yet.</p>
-    </div>
-  );
-}
 
 // ── right-hand detail panel ──────────────────────────────────────────────────────────────────────────────────────────
 /** Every value the offer letter would print empty, named, with where it is filled. Required ones stop the letter being sent. */

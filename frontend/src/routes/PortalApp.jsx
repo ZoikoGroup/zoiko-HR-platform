@@ -116,9 +116,6 @@ const DocumentCategorySettings = lazyRoute(() => import("../modules/zoiko-hr/doc
 const AttendanceApprovals = lazyRoute(() => import("../modules/zoiko-hr/attendance/ApprovalsPage.jsx"));
 const ApprovalWorkflow = lazyRoute(() => import("../modules/zoiko-hr/documents/approvals/ApprovalWorkflowPage.jsx"));
 // Document template engine (docs/templates)
-const TemplateLibraryPage = lazyRoute(() => import("../modules/zoiko-hr/documents/templates/TemplateLibraryPage.jsx"));
-const TemplateDetailPage = lazyRoute(() => import("../modules/zoiko-hr/documents/templates/TemplateDetailPage.jsx"));
-const TemplateEditorPage = lazyRoute(() => import("../modules/zoiko-hr/documents/templates/TemplateEditorPage.jsx"));
 const ClauseLibraryPage = lazyRoute(() => import("../modules/zoiko-hr/documents/templates/ClauseLibraryPage.jsx"));
 const JurisdictionPacksPage = lazyRoute(() => import("../modules/zoiko-hr/documents/templates/JurisdictionPacksPage.jsx"));
 const GeneratedDocumentsPage = lazyRoute(() => import("../modules/zoiko-hr/documents/generated/GeneratedDocumentsPage.jsx"));
@@ -159,7 +156,6 @@ const ZoikoHRPerformanceDocuments = lazyRoute(() => import("../modules/zoiko-hr/
 const DocumentCentrePage = lazyRoute(() => import("../modules/zoiko-hr/documents/golive/DocumentCentrePage.jsx"));
 const EmployeeDocumentsToAction = lazyRoute(() => import("../pages/Peoples/Employees/Documents/Employee_DocumentsToAction.jsx"));
 const EmployeeMyPerformance = lazyRoute(() => import("../pages/Peoples/Employees/Performance/Employee_MyPerformance.jsx"));
-const SuperAdminTemplateEmergencyPage = lazyRoute(() => import("../modules/super-admin/TemplateEmergencyPage"));
 const ZoikoHRCompAllowances = lazyRoute(() => import("../modules/zoiko-hr/compensation/allowances.jsx"));
 const ZoikoHRCompBenefits = lazyRoute(() => import("../modules/zoiko-hr/compensation/benefits.jsx"));
 
@@ -212,7 +208,6 @@ const OrganizationsPage = lazyRoute(() => import("../modules/platform/Organizati
 const SubscriptionsPage = lazyRoute(() => import("../modules/platform/SubscriptionsPage"));
 
 const ZoikoIdPage = lazyRoute(() => import("../modules/shared-layers/ZoikoIdPage"));
-const ZoikoWorkflowPage = lazyRoute(() => import("../modules/shared-layers/ZoikoWorkflowPage"));
 const ZoikoHubPage = lazyRoute(() => import("../modules/shared-layers/ZoikoHubPage"));
 const ZoikoConnectPageModule = lazyRoute(() => import("../modules/shared-layers/ZoikoConnectPage"));
 const AdminKnowledgePage = lazyRoute(() => import("../modules/shared-layers/assistant/AdminKnowledgePage"));
@@ -264,7 +259,7 @@ const routeOverrides = {
   "/organizations": <OrganizationsPage />,
   "/subscriptions": <SubscriptionsPage />,
   "/shared/id": <ZoikoIdPage />,
-  "/shared/workflow": <ZoikoWorkflowPage />,
+  "/shared/workflow": <Navigate to="/super-admin/dashboard" replace />,   // Super Admin BUG-24: Zoiko Workflow removed
   "/shared/hub": <ZoikoHubPage />,
   "/shared/connect": <ZoikoConnectPageModule />,
   "/zoiko-hr": <ZoikoHRModule />,
@@ -396,9 +391,10 @@ const routeOverrides = {
   "/zoiko-hr/documents/settings/categories": <DocumentCategorySettings />,
   "/zoiko-hr/documents/settings/automation": <DocumentsAutomation />,
   // ("variants" is matched before ":canonicalId": react-router ranks the static segment higher)
-  "/zoiko-hr/documents/templates": <TemplateLibraryPage />,
-  "/zoiko-hr/documents/templates/variants/:variantId": <TemplateEditorPage />,
-  "/zoiko-hr/documents/templates/:canonicalId": <TemplateDetailPage />,
+  // Super Admin BUG-08: the Document Templates module was removed; old links land on the Documents dashboard.
+  "/zoiko-hr/documents/templates": <Navigate to="/zoiko-hr/documents" replace />,
+  "/zoiko-hr/documents/templates/variants/:variantId": <Navigate to="/zoiko-hr/documents" replace />,
+  "/zoiko-hr/documents/templates/:canonicalId": <Navigate to="/zoiko-hr/documents" replace />,
   "/zoiko-hr/documents/clauses": <ClauseLibraryPage />,
   "/zoiko-hr/documents/jurisdiction-packs": <JurisdictionPacksPage />,
   "/zoiko-hr/documents/generated": <GeneratedDocumentsPage />,
@@ -461,7 +457,7 @@ const routeOverrides = {
   "/super-admin/access": <SuperAdminAccessPage />,
   "/super-admin/audit-logs": <SuperAdminAuditLogsPage />,
   "/super-admin/demo-requests": <SuperAdminSalesRequestsPage />,
-  "/super-admin/template-controls": <SuperAdminTemplateEmergencyPage />,
+  "/super-admin/template-controls": <Navigate to="/super-admin/dashboard" replace />,   // Super Admin BUG-20: removed
   "/super-admin/pricing-requests": <SuperAdminSalesRequestsPage />,
   "/super-admin/notifications": <NotificationCenter />,
   "/shared/notifications": <NotificationsPage />,

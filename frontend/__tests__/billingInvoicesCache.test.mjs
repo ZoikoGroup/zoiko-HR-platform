@@ -12,6 +12,7 @@ const h = React.createElement;
 const state = { calls: [], fail: false, delay: 0 };
 const inv = (id) => ({ id, organization_id: 1, organization_name: "Acme", stripe_invoice_id: `in_${id}`, amount_due_cents: 1000, amount_paid_cents: 1000, currency: "USD", status: "paid", created_at: "2026-10-01T00:00:00Z" });
 mock.module("../src/service/billingService.js", { exports: { billingService: {
+  getCurrencies: async () => ({ enabled: [{ code: "USD", name: "US Dollar" }], all: [{ code: "USD", name: "US Dollar" }] }),
   getPlatformInvoices: async (p) => {
     state.calls.push(p);
     await new Promise((r) => setTimeout(r, state.delay));

@@ -373,13 +373,16 @@ def auto_prepare_offer_letter(db, actor, offer_id: int) -> dict:
     return {"auto": True, "generated": True, "document_id": doc.id, "canonical_id": doc.canonical_id}
 
 
+# Offer letters are set up in one place only — Recruitment Settings → "Your offer letter". Every offer-letter
+# fix sends the user there (the old Documents → Templates / packs / clauses route is not an offer-letter setup path).
+OFFER_LETTER_SETTINGS_HREF = "/zoiko-hr/recruitment/settings#own-offer-letter"
 LETTER_FIX_LINKS = {
     "plan": ("See plans", "/organization-admin/billing-and-plan"),
-    "pack": ("Set up a jurisdiction pack", "/zoiko-hr/documents/jurisdiction-packs"),
-    "template": ("Release the template", "/zoiko-hr/documents/templates"),
-    "clauses": ("Write and release the clauses", "/zoiko-hr/documents/clauses"),
+    "pack": ("Set up offer letters in Recruitment Settings", OFFER_LETTER_SETTINGS_HREF),
+    "template": ("Set up offer letters in Recruitment Settings", OFFER_LETTER_SETTINGS_HREF),
+    "clauses": ("Set up offer letters in Recruitment Settings", OFFER_LETTER_SETTINGS_HREF),
     "approval": ("Recruitment settings (Candidates → Privacy settings)", "/zoiko-hr/recruitment/candidates"),
-    "wording": ("Set up your offer letter", "/zoiko-hr/recruitment/settings"),
+    "wording": ("Set up offer letters in Recruitment Settings", OFFER_LETTER_SETTINGS_HREF),
 }
 
 

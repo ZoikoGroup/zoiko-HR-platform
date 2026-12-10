@@ -5,7 +5,8 @@ import { useAuth } from "../../../../../context/AuthContext";
 import { Modal } from "../../../../../components/billing-ui";
 import { formatDateTime } from "../../../../../utils/dateTime";
 
-export const TEMPLATES_PATH = "/zoiko-hr/documents/templates";
+// BUG-08: the template library was removed; "back" from clauses / packs goes to the Documents dashboard.
+export const TEMPLATES_PATH = "/zoiko-hr/documents";
 export const PACKS_PATH = "/zoiko-hr/documents/jurisdiction-packs";
 export const CLAUSES_PATH = "/zoiko-hr/documents/clauses";
 export const templatePath = (canonicalId) => `${TEMPLATES_PATH}/${encodeURIComponent(canonicalId)}`;

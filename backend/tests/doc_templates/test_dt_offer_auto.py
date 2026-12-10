@@ -115,7 +115,7 @@ def test_readiness_lists_every_missing_prerequisite_at_once_and_clears_when_set_
     assert r.status_code == 200, r.text
     steps = {s["key"]: s for s in r.json()["steps"]}
     assert r.json()["ready"] is False
-    assert not steps["pack"]["ok"] and steps["pack"]["fix"]["href"] == "/zoiko-hr/documents/jurisdiction-packs"
+    assert not steps["pack"]["ok"] and steps["pack"]["fix"]["href"] == "/zoiko-hr/recruitment/settings#own-offer-letter"
     assert not steps["template"]["ok"] and not steps["signatory"]["ok"] and not steps["approval"]["ok"]
     assert steps["entity"]["ok"] and steps["offer"]["ok"]
 

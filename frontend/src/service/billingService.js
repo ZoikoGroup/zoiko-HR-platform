@@ -16,6 +16,7 @@ export const billingService = {
   getEvaluations: (orgId, opts) => api.get(`/billing/evaluations/${orgId}`, opts),
   startEvaluation: (data) => api.post("/billing/evaluations", data),
   endEvaluation: (id, data) => api.post(`/billing/evaluations/${id}/end`, data),
+  extendEvaluation: (id, data) => api.post(`/billing/evaluations/${id}/extend`, data),
 
   // ── Conversions ──────────────────────────────────────────────────────────
   convertEvaluation: (id, data) => api.post(`/billing/evaluations/${id}/convert`, data),
@@ -31,6 +32,8 @@ export const billingService = {
   // ── Discounts ────────────────────────────────────────────────────────────
   getDiscounts: (params, opts) => api.get("/billing/discounts", { params, ...opts }),
   createDiscount: (data) => api.post("/billing/discounts", data),
+  updateDiscount: (id, data) => api.put(`/billing/discounts/${id}`, data),
+  getDiscountApprovers: (orgId) => api.get("/billing/discounts/approvers", { params: orgId ? { org_id: orgId } : {} }),
 
   // ── Checkout (Stripe hosted) ─────────────────────────────────────────────
   createCheckoutSession: (data, idempotencyKey) => {

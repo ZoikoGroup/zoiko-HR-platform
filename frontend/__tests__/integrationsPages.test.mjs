@@ -53,14 +53,62 @@ function setup(t, overrides = {}, role = "super_admin") {
 
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 80)); });
 
-test("Connect shows Not configured and disables Send Test Message", async (t) => {
+test("BUG-21/29: an unconfigured channel says to configure first, and Send Test opens Configure", async (t) => {
   setup(t);
   const { default: Page } = await import("../src/modules/shared-layers/ZoikoConnectPage.jsx");
   render(React.createElement(Page));
   await settle();
   assert.equal(screen.getAllByText("Not configured").length, 3);
   assert.equal(screen.queryByText(/zoiko-alerts/), null);
-  for (const b of screen.getAllByRole("button", { name: "Send Test Message" })) assert.equal(b.disabled, true);
+  assert.equal(screen.getAllByTestId("configure-first").length, 2);
+  const [slackTest] = screen.getAllByRole("button", { name: "Send Test Message" });
+  assert.equal(slackTest.disabled, false);
+  fireEvent.click(slackTest);
+  assert.ok(screen.getByText(/isn't configured yet/));
+  cleanup();
+});
+
+test("BUG-21/29: a failed test says Not sent with the provider's reason; an SMS number is checked first", async (t) => {
+  let calls = 0;
+  setup(t, {
+    getChannels: async () => ({ channels: [{ key: "twilio", name: "Twilio SMS Gateway", status: "Configured (untested)", details: {}, editable: true }] }),
+    testChannel: async () => { calls += 1; throw new Error("Twilio rejected the number"); },
+  });
+  const { default: Page } = await import("../src/modules/shared-layers/ZoikoConnectPage.jsx");
+  render(React.createElement(Page));
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Send Test Message" }));
+  fireEvent.change(screen.getByLabelText(/Recipient phone/), { target: { value: "12345" } });
+  fireEvent.click(screen.getByRole("button", { name: /Send test/ }));
+  await settle();
+  assert.equal(calls, 0);
+  assert.ok(screen.getByText(/international format/));
+  fireEvent.change(screen.getByLabelText(/Recipient phone/), { target: { value: "+14155550100" } });
+  fireEvent.click(screen.getByRole("button", { name: /Send test/ }));
+  await settle();
+  assert.equal(calls, 1);
+  assert.ok(screen.getByText("Not sent."));
+  assert.ok(screen.getByText(/Twilio rejected the number/));
+  cleanup();
+});
+
+test("BUG-23/31: Register checks every field at once and refuses a junk name", async (t) => {
+  let created = 0;
+  setup(t, { createWebhook: async () => { created += 1; return { id: 1, signing_secret: "whsec_X" }; } });
+  const { default: Page } = await import("../src/modules/shared-layers/ZoikoHubPage.jsx");
+  render(React.createElement(Page));
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Register New Webhook" }));
+  fireEvent.click(screen.getByRole("button", { name: "Register" }));
+  assert.ok(screen.getByTestId("name-error"));
+  assert.ok(screen.getByTestId("url-error"));
+  assert.ok(screen.getByText("Choose at least one event."));
+  fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "2823728#@" } });
+  fireEvent.change(screen.getByLabelText(/Endpoint URL/), { target: { value: "http://example.com/h" } });
+  fireEvent.click(screen.getByRole("button", { name: "Register" }));
+  assert.match(screen.getByTestId("name-error").textContent, /only letters, numbers/);
+  assert.match(screen.getByTestId("url-error").textContent, /https/);
+  assert.equal(created, 0);
   cleanup();
 });
 
@@ -94,7 +142,8 @@ test("Connect test dialog shows the provider result", async (t) => {
   fireEvent.click(screen.getByRole("button", { name: /Send test/ }));
   await settle();
   assert.equal(sent.key, "slack");
-  assert.ok(screen.getByText("Test message sent to Slack."));
+  assert.ok(screen.getByText("Sent."));
+  assert.ok(screen.getAllByText(/Test message sent to Slack/).length >= 1);
   cleanup();
 });
 
@@ -116,39 +165,6 @@ test("Hub lists only server-provided apps and shows the one-time secret", async 
   fireEvent.click(screen.getByRole("button", { name: "Register" }));
   await waitFor(() => screen.getByText("whsec_ABCDEF"));
   assert.ok(screen.getByText(/will not be shown again/));
-  cleanup();
-});
-
-test("Workflow shows honest empty states and Create Workspace works", async (t) => {
-  let created;
-  setup(t, { createWorkspace: async (b) => { created = b; return { id: 1 }; } });
-  const { default: Page } = await import("../src/modules/shared-layers/ZoikoWorkflowPage.jsx");
-  render(React.createElement(Page));
-  fireEvent.click(screen.getByRole("tab", { name: "Automations" }));
-  await settle();
-  assert.ok(screen.getByText(/No workspaces yet/));
-  assert.ok(screen.getByText("No workflows yet."));
-  assert.ok(screen.getByText(/No executions yet/));
-  assert.equal(screen.queryByText("Employee Onboarding Pipeline"), null);
-  assert.equal(screen.getByRole("button", { name: "Create Workflow" }).disabled, true);
-
-  fireEvent.click(screen.getByRole("button", { name: "Create Workspace" }));
-  fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "Ops" } });
-  fireEvent.click(screen.getByRole("button", { name: "Create" }));
-  await settle();
-  assert.equal(created.name, "Ops");
-  cleanup();
-});
-
-test("Workflow View Executions Log opens the real (empty) log", async (t) => {
-  setup(t);
-  const { default: Page } = await import("../src/modules/shared-layers/ZoikoWorkflowPage.jsx");
-  render(React.createElement(Page));
-  fireEvent.click(screen.getByRole("tab", { name: "Automations" }));
-  await settle();
-  fireEvent.click(screen.getByRole("button", { name: "View Executions Log" }));
-  await settle();
-  assert.ok(screen.getByText("No executions found."));
   cleanup();
 });
 

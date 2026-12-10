@@ -32,7 +32,7 @@ function fixLink(code, { subjectType, subjectId, canonicalId }) {
   if (head === "WORK_COUNTRY_UNKNOWN") return profile ? { to: profile, label: "Set the work country in Jurisdiction on the employee profile" } : null;
   if (/^(employment|worker)\./.test(field)) return profile ? { to: profile, label: "Complete the employee profile" } : null;
   if (/^(employer|entity|signatory)\./.test(field) || ENTITY_REASONS.includes(head)) return null;   // the legal entities page was removed: no screen to link to
-  if (TEMPLATE_REASONS.includes(head)) return { to: `/zoiko-hr/documents/templates/${encodeURIComponent(canonicalId)}`, label: "Open the template" };
+  if (TEMPLATE_REASONS.includes(head)) return { to: "/zoiko-hr/documents/jurisdiction-packs", label: "Check the jurisdiction packs" };
   return null;
 }
 
