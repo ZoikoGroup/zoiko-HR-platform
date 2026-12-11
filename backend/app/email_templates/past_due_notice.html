@@ -8,7 +8,7 @@
 {% block content %}
 <h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your invoice is overdue</h1>
 {{ ui.greeting(first_name if first_name != organization_name else None) }}
-<p class="t-body dm-text-body" style="{{ S.p }}">We weren't able to collect payment for <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong>'s latest invoice, so the payment is overdue. Please pay or update your payment method to avoid service restrictions.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">We weren't able to collect payment for the latest invoice for <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong>, so the payment is overdue. Please pay or update your payment method to avoid service restrictions.</p>
 {% call ui.details() %}
 {{ ui.detail_row("Invoice", subscription_number, first=True, mono=True) }}
 {{ ui.detail_row("Amount outstanding", currency ~ " " ~ overdue_amount) }}
@@ -16,7 +16,7 @@
 {{ ui.detail_row("Days overdue", days_overdue) }}
 {% endif %}
 {% endcall %}
-{{ ui.button(action_url, "Review billing status") }}
+{{ ui.button(action_url, "Pay the invoice") }}
 <p class="t-body dm-text-body" style="{{ S.p }}">If you've already paid, you can ignore this email. Questions about the charge? Just reply and we'll help.</p>
 {{ ui.signoff("The Zoiko HR Billing Team") }}
 {% endblock %}

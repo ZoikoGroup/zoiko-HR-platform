@@ -52,6 +52,9 @@ class OrgAccess:
     # When access is granted only because an evaluation is still running: its end (ISO, naive UTC). A cached decision
     # is never trusted past this moment, so an evaluation still stops access on the dot rather than up to a TTL later.
     allowed_until: Optional[str] = None
+    # Access stopped for a billing reason the organization can fix itself by paying: its admins may still
+    # sign in, but only to Billing & Plan (see billing.service.BILLING_RECOVERY_*).
+    billing_recoverable: bool = False
 
 
 def _cache_ttl() -> int:
@@ -88,6 +91,7 @@ def _compute(db: Session, org_id: int, org=None, now: Optional[datetime] = None)
     status = _status_value(org.status)
 
     block_reason = None
+    billing_recoverable = False
     if status in ("active", "approved"):
         # Delegates to the single source of truth (billing.service.evaluation_
         # access_block_reason, pure read after Part B) so the rule can never
@@ -98,6 +102,9 @@ def _compute(db: Session, org_id: int, org=None, now: Optional[datetime] = None)
         from app.modules.billing.service import evaluation_access_block_reason, get_active_evaluation
         block_reason = evaluation_access_block_reason(db, org_id)
         allowed_until = None
+        if block_reason is not None:
+            from app.modules.billing.service import billing_recovery_possible
+            billing_recoverable = billing_recovery_possible(db, org_id)
         if block_reason is None:
             active = get_active_evaluation(db, org_id)
             if active is not None and active.evaluation_ends_at is not None:
@@ -113,7 +120,19 @@ def _compute(db: Session, org_id: int, org=None, now: Optional[datetime] = None)
         rejection_reason=org.rejection_reason,
         evaluation_block_reason=block_reason,
         allowed_until=allowed_until,
+        billing_recoverable=billing_recoverable,
     )
+
+
+def billing_block_applies(decision: OrgAccess, role) -> bool:
+    """True when this user is shut out by the billing block. An organization admin whose access
+    stopped for a billing reason is let in (to Billing & Plan only); everyone else is refused."""
+    if not decision.evaluation_block_reason:
+        return False
+    from app.modules.billing.service import BILLING_RECOVERY_ROLES
+
+    role_value = getattr(role, "value", role)
+    return not (decision.billing_recoverable and role_value in BILLING_RECOVERY_ROLES)
 
 
 def _expired(decision: OrgAccess, now: Optional[datetime] = None) -> bool:

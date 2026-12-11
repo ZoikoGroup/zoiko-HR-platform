@@ -27,13 +27,14 @@ def test_extend_an_active_evaluation_and_reopen_an_ended_one(db):
         billing_service.extend_evaluation(db, ev.id, datetime.utcnow() - timedelta(days=1))
 
     billing_service.end_evaluation(db, ev.id)
-    with pytest.raises(UnauthorizedException):
-        _login(db, data)
+    from app.core import org_access
+    assert org_access.get_org_access(db, org_id).evaluation_block_reason      # ended: the admin is on Billing & Plan only
     ev, before = billing_service.extend_evaluation(db, ev.id, datetime.utcnow() + timedelta(days=7))
     assert before["status"] == "evaluation_ended" and ev.status == EvaluationStatus.ACTIVE
     sub = db.query(BillingSubscription).filter(BillingSubscription.organization_id == org_id).first()
     assert sub.status == SubscriptionStatus.EVALUATION
     assert _login(db, data)["access_token"]
+    assert not org_access.get_org_access(db, org_id).evaluation_block_reason  # reopened: full access again
 
 
 def test_an_ended_evaluation_can_be_converted_but_not_extended_after(db):

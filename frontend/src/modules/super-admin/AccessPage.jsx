@@ -315,7 +315,7 @@ export default function AccessPage() {
             <div className="divide-y divide-slate-100">
               {rows.map((org) => {
                 const avatar = getAvatar(org.name);
-                const isTrial = org.subscription_plan === "Evaluation" && org.evaluation_ends_at;
+                const isTrial = Boolean(org.evaluation_ends_at);   // same rule as Organizations: any running evaluation shows its time left
                 return (
                   <div key={org.id} className="grid grid-cols-1 lg:grid-cols-[2fr_1fr_1fr_1fr_1fr_80px] gap-3 lg:gap-4 px-6 py-4 hover:bg-slate-50/60 transition-colors items-center">
                     <div className="flex items-center gap-3">

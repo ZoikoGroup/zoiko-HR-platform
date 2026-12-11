@@ -124,7 +124,7 @@ def test_checkout_refuses_an_unpublished_plan(client, catalog):
             "/billing/checkout-session",
             json={
                 "organization_id": 1, "plan_id": draft.id, "billing_cycle": "monthly",
-                "success_url": "http://localhost/billing", "cancel_url": "http://localhost/billing",
+                "success_url": "http://localhost:5173/billing", "cancel_url": "http://localhost:5173/billing",
             },
             headers={"Idempotency-Key": "ik-unpublished-1"},
         )

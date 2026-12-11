@@ -18,6 +18,7 @@ from app.core.field_rules import raise_if_errors
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger("zoiko.billing.service")
@@ -987,7 +988,57 @@ def evaluation_access_block_reason(db: Session, organization_id: int, now: Optio
     }:
         return None
 
-    return "Your evaluation period has ended. Contact sales to continue."
+    # Say why access stopped: a paying customer whose subscription ended was told their "evaluation" ended.
+    status = subscription.status if subscription else None
+    if status == SubscriptionStatus.CANCELED:
+        return ("Your organization's Zoiko HR subscription has ended. Your data is kept: an administrator can "
+                "sign in and choose a plan under Billing & Plan to restore access.")
+    if status == SubscriptionStatus.TERMINATED:
+        return ("Your organization's Zoiko HR subscription was ended because invoices were left unpaid. Your data "
+                "is kept: an administrator can sign in and settle it under Billing & Plan to restore access.")
+    if status == SubscriptionStatus.SUSPENDED:
+        return "Access to your organization is suspended. Contact Zoiko HR support to restore it."
+    return ("Your organization's evaluation period has ended. An administrator can sign in and choose a plan "
+            "under Billing & Plan to continue.")
+
+
+# Who may still sign in when access has stopped for a billing reason, to pay
+# and restore it. Everything else stays closed to them (see BILLING_RECOVERY_PATHS).
+BILLING_RECOVERY_ROLES = frozenset({"admin"})
+
+# Requests such a user may still make: signing in/out, their own account, and
+# the self-serve billing pages (plans, subscription, checkout, invoices).
+BILLING_RECOVERY_PATHS = (
+    "/auth/",
+    "/billing/me",
+    "/billing/plans",
+    "/billing/currencies",
+    "/billing/checkout-session",
+    "/billing/invoices",
+    "/employees/me",
+    "/hr/me",
+)
+
+
+def billing_recovery_possible(db: Session, organization_id: int) -> bool:
+    """True when access stopped because of billing (evaluation over, subscription
+    ended or terminated for non-payment), which the organization can fix itself
+    by paying. A suspension is a platform decision and is not self-serve."""
+    subscription = (
+        db.query(BillingSubscription)
+        .filter(BillingSubscription.organization_id == organization_id)
+        .first()
+    )
+    return not (subscription is not None and subscription.status == SubscriptionStatus.SUSPENDED)
+
+
+def is_billing_recovery_path(path: str) -> bool:
+    path = path or ""
+    for allowed in BILLING_RECOVERY_PATHS:
+        base = allowed.rstrip("/")
+        if path == base or path.startswith(base + "/"):
+            return True
+    return False
 
 
 def upgrade_subscription(
@@ -1091,6 +1142,9 @@ def create_discount(
     effective_start: datetime = None,
     effective_end: Optional[datetime] = None,
     is_stackable: bool = False,
+    discount_type: Optional[str] = None,
+    percent_off: Optional[float] = None,
+    amount_off_cents: Optional[int] = None,
 ) -> BillingDiscount:
     if not effective_start:
         effective_start = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -1121,6 +1175,9 @@ def create_discount(
         effective_start=effective_start,
         effective_end=effective_end,
         is_stackable=is_stackable,
+        discount_type=discount_type,
+        percent_off=percent_off if discount_type == "percent" else None,
+        amount_off_cents=amount_off_cents if discount_type == "amount" else None,
     )
     db.add(discount)
     db.commit()
@@ -1133,10 +1190,9 @@ def discount_approvers(db: Session, organization_id: Optional[int] = None) -> li
     Admins of the discount's organization. The approver is stored as that person's email."""
     from app.modules.employee.models import UserRole
     q = db.query(Employee).filter(Employee.is_active == True)  # noqa: E712
-    roles = Employee.role == UserRole.SUPER_ADMIN
-    if organization_id:
-        roles = roles | ((Employee.role == UserRole.BILLING_ADMIN) & (Employee.organization_id == organization_id))
-    rows = q.filter(roles).order_by(Employee.first_name, Employee.last_name).all()
+    # Discounts reduce what Zoiko HR is paid, so only platform Super Admins approve them: never the
+    # organization's own billing admin.
+    rows = q.filter(Employee.role == UserRole.SUPER_ADMIN).order_by(Employee.first_name, Employee.last_name).all()
     out = []
     for e in rows:
         if getattr(e, "status", None) in (EmployeeStatus.ARCHIVED,) or not e.email:
@@ -1181,8 +1237,18 @@ def update_discount(db: Session, discount: BillingDiscount, changes: dict) -> Bi
     """Super Admin BUG-06: correct an existing discount. Expired ones stay as they were (read-only)."""
     if discount_is_expired(discount):
         raise BadRequestException("This discount has expired, so it is kept as it was and can't be edited.")
+    value_keys = {"discount_type", "percent_off", "amount_off_cents", "currency", "effective_start", "effective_end",
+                  "campaign_or_contract_id"}
+    if any(k in value_keys and getattr(discount, k) != v for k, v in changes.items()):
+        # A Stripe coupon's value and length can't change: the next sync makes a new one.
+        discount.stripe_coupon_id = None
     for k, v in changes.items():
         setattr(discount, k, v)
+    if discount.discount_type == "percent":
+        discount.amount_off_cents = None
+    elif discount.discount_type == "amount":
+        discount.percent_off = None
+    discount.updated_at = datetime.utcnow()
     if discount.effective_end and discount.effective_start and discount.effective_end < discount.effective_start:
         raise_if_errors({"effective_end": "The end date cannot be before the start date."})
     if not discount.is_stackable and _discount_overlap(db, discount.organization_id, discount.effective_start,
@@ -1293,11 +1359,26 @@ def list_platform_invoices(
     max_amount_cents: int | None = None,
     page: int = 1,
     limit: int = 50,
+    search: str | None = None,
+    summary: dict | None = None,
 ) -> tuple[list[dict], int]:
-    """Platform-wide invoice list across all organizations with filters and pagination."""
+    """Platform-wide invoice list across all organizations with filters and pagination.
+
+    ``search`` matches the provider invoice number or the organization's name, across every page. Pass a ``summary``
+    dict to have it filled with totals over every matching invoice, not just this page: billed / paid cents per
+    currency (amounts in different currencies are never added together) and how many are open."""
     from app.modules.hr.models import Organization
 
     q = db.query(BillingInvoice)
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        org_ids = [oid for (oid,) in db.query(Organization.id).filter(or_(Organization.organization_name.ilike(term), Organization.display_name.ilike(term))).execution_options(include_deleted=True).all()]
+        conds = [BillingInvoice.stripe_invoice_id.ilike(term)]
+        if org_ids:
+            conds.append(BillingInvoice.organization_id.in_(org_ids))
+        if search.strip().isdigit():
+            conds.append(BillingInvoice.organization_id == int(search.strip()))
+        q = q.filter(or_(*conds))
 
     if status:
         q = q.filter(BillingInvoice.status == status)
@@ -1315,6 +1396,24 @@ def list_platform_invoices(
         q = q.filter(BillingInvoice.amount_due_cents <= max_amount_cents)
 
     total = q.count()
+
+    if summary is not None:
+        filtered = q.with_entities(BillingInvoice.id).subquery()
+        rows = (
+            db.query(
+                BillingInvoice.currency,
+                func.coalesce(func.sum(BillingInvoice.amount_due_cents), 0),
+                func.coalesce(func.sum(BillingInvoice.amount_paid_cents), 0),
+            )
+            .filter(BillingInvoice.id.in_(db.query(filtered.c.id)))
+            .group_by(BillingInvoice.currency)
+            .all()
+        )
+        summary["by_currency"] = [
+            {"currency": (cur or "USD").upper(), "billed_cents": int(billed or 0), "paid_cents": int(paid or 0)}
+            for cur, billed, paid in sorted(rows, key=lambda r: (r[0] or ""))
+        ]
+        summary["open_count"] = q.filter(BillingInvoice.status == "open").count()
 
     offset = max(0, (page - 1) * limit)
     invoices = q.order_by(BillingInvoice.created_at.desc()).offset(offset).limit(limit).all()

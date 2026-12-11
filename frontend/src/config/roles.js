@@ -59,6 +59,7 @@ export const ROLE_ALLOWED_PREFIXES = {
     "/super-admin/demo-requests",
     "/super-admin/pricing-requests",
     "/super-admin/notifications",
+    "/super-admin/incidents",
     // ── Shared & platform ──
     "/dashboard",
     "/organizations",

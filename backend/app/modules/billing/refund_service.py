@@ -49,9 +49,7 @@ def _get_subscription(db: Session, organization_id: int) -> BillingSubscription:
         .first()
     )
     if not sub:
-        raise NotFoundException(
-            f"BillingSubscription not found for org {organization_id}"
-        )
+        raise NotFoundException(f"Subscription for organization {organization_id}")
     return sub
 
 
@@ -138,6 +136,10 @@ def _validate_request(
         )
     if not reason or not reason.strip():
         raise BadRequestException("Reason is required.")
+    from app.core.identity_formats import meaningful_text_problem
+    problem = meaningful_text_problem(reason, "Reason", min_len=5, max_len=1000)
+    if problem:
+        raise BadRequestException(problem)
 
     currency = "USD"
     if stripe_invoice_id:
@@ -311,6 +313,8 @@ def approve_refund(
             subscription=subscription,
             amount_cents=request.amount_cents,
             reason=request.reason,
+            currency=request.currency,
+            request_id=request.id,
         )
         request.stripe_refund_id = stripe_credit.get("invoice_id")
 
@@ -588,6 +592,8 @@ def _execute_stripe_credit(
     subscription: BillingSubscription,
     amount_cents: int,
     reason: str,
+    currency: str = "USD",
+    request_id: int | None = None,
 ) -> dict:
     """Execute credit balance adjustment via Stripe."""
     from app.modules.billing.stripe_client import stripe_enabled, create_credit_balance_adjustment
@@ -609,7 +615,10 @@ def _execute_stripe_credit(
         return create_credit_balance_adjustment(
             customer_id=customer_id,
             amount_cents=amount_cents,
+            currency=currency or "USD",
             description=reason,
+            # a retried approval must not credit twice
+            idempotency_key=f"credit-request:{request_id}" if request_id else None,
         )
     except Exception as e:
         logger.error("[refund] Stripe credit execution failed: %s", e)
@@ -623,23 +632,30 @@ def _send_refund_notification(
     request: BillingRefundRequest,
     subscription: BillingSubscription,
 ):
-    """Send email notification for refund approval/rejection."""
+    """Tell the organization's billing contacts that a refund was paid back to their card.
+
+    Goes to the same billing recipients as receipts and invoices: an organization created by the platform has
+    no `registered_email`, and keying on it silently skipped the email. Account credits are not "on their way
+    to your card", so this message is for refunds only."""
+    if request.request_type != RefundRequestType.REFUND:
+        return
     try:
+        from app.modules.billing.webhook_service import _send_to_billing_recipients
         from app.services.email_service import send_refund_email
-        organization = subscription.organization if hasattr(subscription, "organization") and subscription.organization else None
-        org_email = getattr(organization, "registered_email", None) if organization else None
-        if not org_email:
-            return
-        send_refund_email(
-            email=org_email,
-            customer_name=f"Org {request.organization_id}",
-            refund_number=f"REF-{request.id:06d}",
-            refund_date=request.processed_at.strftime("%Y-%m-%d") if request.processed_at else "",
-            amount=f"${request.amount_cents / 100:.2f}",
-            currency=request.currency,
-            reason=request.reason,
-            organization_id=request.organization_id,
-            db=db,
-        )
+
+        def _one(email, org):
+            send_refund_email(
+                email=email,
+                customer_name=org.name or "your organization",
+                refund_number=f"REF-{request.id:06d}",
+                refund_date=request.processed_at.strftime("%d %b %Y") if request.processed_at else "",
+                amount=f"{request.amount_cents / 100:,.2f}",  # the template prints the currency code itself
+                currency=(request.currency or "USD").upper(),
+                reason=request.reason,
+                organization_id=request.organization_id,
+                db=db,
+            )
+
+        _send_to_billing_recipients(db, request.organization_id, _one)
     except Exception as e:
         logger.warning("[refund] Notification failed: %s", e)

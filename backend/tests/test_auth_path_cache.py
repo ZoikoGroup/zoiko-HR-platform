@@ -55,6 +55,14 @@ def _auth(env, token=None, path="/hr/employees"):
     return get_current_user(request=SimpleNamespace(url=SimpleNamespace(path=path)), token=token or env.token, db=env.db)
 
 
+def _billing_only(env):
+    """The org's access stopped for a billing reason: its admin (env's user) reaches Billing & Plan only."""
+    with pytest.raises(ZoikoException) as e:
+        _auth(env)
+    assert e.value.status_code == 402 and "BILLING_REQUIRED" in str(e.value.__dict__)
+    assert _auth(env, path="/billing/me/subscription").email == env.email
+
+
 def _evaluation(env):
     return env.db.query(OrganizationEvaluation).filter(OrganizationEvaluation.organization_id == env.org_id).first()
 
@@ -91,21 +99,18 @@ def test_evaluation_that_ends_while_cached_blocks_on_the_dot(env, monkeypatch):
 
     monkeypatch.setattr(org_access, "datetime", _Clock)
     monkeypatch.setattr(billing_service, "datetime", _Clock)
-    with pytest.raises(UnauthorizedException):
-        _auth(env)
+    _billing_only(env)
 
 
 def test_ending_the_evaluation_takes_effect_on_the_next_request(env):
     _auth(env)                                   # cached 'allowed'
     billing_service.end_evaluation(env.db, _evaluation(env).id)   # normal write path -> commit -> invalidation
-    with pytest.raises(UnauthorizedException):
-        _auth(env)
+    _billing_only(env)
 
 
 def test_converting_takes_effect_on_the_next_request(env):
     billing_service.end_evaluation(env.db, _evaluation(env).id)
-    with pytest.raises(UnauthorizedException):
-        _auth(env)                               # cached 'blocked'
+    _billing_only(env)                           # cached 'blocked'
     sub = env.db.query(BillingSubscription).filter(BillingSubscription.organization_id == env.org_id).first()
     sub.status = SubscriptionStatus.ACTIVE
     env.db.commit()                              # invalidates
@@ -120,8 +125,7 @@ def test_bulk_expiry_job_invalidates(env, monkeypatch):
                      {"t": datetime.utcnow() - timedelta(minutes=1), "i": ev.id})
     billing_service.expire_overdue_evaluations(env.db)
     assert _evaluation(env).status == EvaluationStatus.EVALUATION_ENDED
-    with pytest.raises(UnauthorizedException):
-        _auth(env)
+    _billing_only(env)
 
 
 def test_password_change_invalidates_old_tokens_while_cached(env):

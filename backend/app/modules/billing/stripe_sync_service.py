@@ -31,9 +31,9 @@ from app.config import settings
 logger = logging.getLogger("zoiko.billing.stripe")
 
 _STRIPE_KEY_NOTE = (
-    "Stripe sync disabled: STRIPE_SECRET_KEY is empty or not a sk_ key. "
-    "Set a test-mode key (sk_test_...) to enable; live-mode sync requires "
-    "Section 17/H2 approvals."
+    "Stripe sync disabled: STRIPE_SECRET_KEY is empty or not a sk_/rk_ key. "
+    "Set a test-mode (sk_test_) or live-mode (sk_live_) key to enable."
+
 )
 
 # interval -> model field. Keyed by INTERVAL because every loop below iterates
@@ -51,7 +51,7 @@ _PRICE_ID_FIELD = {
 def stripe_enabled() -> bool:
     """True when a Stripe secret key is configured."""
     key = (settings.STRIPE_SECRET_KEY or "").strip()
-    return bool(key) and key.startswith("sk_")
+    return bool(key) and key.startswith(("sk_", "rk_"))
 
 
 def _get_stripe_client():

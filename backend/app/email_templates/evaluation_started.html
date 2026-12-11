@@ -1,7 +1,7 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
 {% set title = "Your Zoiko HR evaluation has started" %}
-{% set preheader = organization_name ~ "'s evaluation workspace is ready and runs until " ~ evaluation_end_date ~ "." %}
+{% set preheader = "The evaluation workspace for " ~ organization_name ~ " is ready and runs until " ~ evaluation_end_date ~ "." %}
 {% set badge = "Active" %}
 {% set badge_tone = "success" %}
 {% set footer_reason %}You are receiving this because you manage the Zoiko HR evaluation for {{ organization_name }}.{% endset %}

@@ -729,7 +729,8 @@ def issue_login(db: Session, employee: Employee, mfa_code: Optional[str] = None,
         # was ended (manually or expired) and no paying subscription is
         # active — catches evaluations the super admin "End"-ed directly.
         if oa.status in ("active", "approved"):
-            if oa.evaluation_block_reason:
+            # An admin may still sign in to pay (Billing & Plan only); everyone else is told why access stopped.
+            if org_access.billing_block_applies(oa, employee.role):
                 raise UnauthorizedException(oa.evaluation_block_reason)
 
     if not employee.is_active:

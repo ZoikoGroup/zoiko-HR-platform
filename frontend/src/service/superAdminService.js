@@ -74,4 +74,5 @@ export const superAdminService = {
   getCommandCenterIncidents: (params) => api.get("/super-admin/command-center/incidents", { params }),
   createCommandCenterIncident: (data) => api.post("/super-admin/command-center/incidents", data),
   resolveCommandCenterIncident: (id) => api.put(`/super-admin/command-center/incidents/${id}/resolve`),
+  setCommandCenterIncidentStatus: (id, status) => api.put(`/super-admin/command-center/incidents/${id}/status`, { status }),
 };

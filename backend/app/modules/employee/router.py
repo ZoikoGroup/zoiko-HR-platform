@@ -493,7 +493,7 @@ def refresh_token(data: RefreshRequest, db: Session = Depends(get_db)):
     if employee.organization_id:
         from app.core import org_access
         oa = org_access.get_org_access(db, employee.organization_id)
-        if oa.status in ("active", "approved") and oa.evaluation_block_reason:
+        if oa.status in ("active", "approved") and org_access.billing_block_applies(oa, employee.role):
             raise UnauthorizedException(oa.evaluation_block_reason)
 
     from app.core.security import token_predates_password_change

@@ -14,7 +14,7 @@ frontend rather than backed by an endpoint here.
 
 from datetime import date as date_cls, datetime, timedelta
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
@@ -38,7 +38,7 @@ from app.modules.super_admin.command_center_schemas import (
     LifecycleResponse,
     ServiceHealthItem, ServiceHealthUpdate,
     SecurityResponse,
-    IncidentItem, IncidentCreate,
+    IncidentItem, IncidentCreate, IncidentStatusUpdate,
 )
 
 router = APIRouter(prefix="/super-admin/command-center", tags=["Super Admin / Command Center"])
@@ -300,7 +300,7 @@ def _compute_attention(db: Session) -> list[AttentionItem]:
 # ═══════════════════════════════════════════════════════════════════════════════
 
 @router.get("/overview", response_model=OverviewResponse, summary="Command Center KPI overview")
-def command_center_overview(days: int = 30, db: Session = Depends(get_db), _=Depends(get_current_super_admin)):
+def command_center_overview(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db), _=Depends(get_current_super_admin)):
     from app.modules.billing.models import BillingPlan
 
     _seed_service_health(db)
@@ -717,11 +717,37 @@ def create_incident(
         severity = IncidentSeverity(data.severity)
     except ValueError:
         raise BadRequestException(f"Invalid severity '{data.severity}'.")
+    if data.organization_id is not None:
+        from app.modules.hr.models import Organization
+        if not db.query(Organization.id).filter(Organization.id == data.organization_id).first():
+            raise NotFoundException("Organization", data.organization_id)
     row = PlatformIncident(
         title=data.title, description=data.description, severity=severity,
         organization_id=data.organization_id, created_by=current_user.id,
     )
     db.add(row)
+    db.commit()
+    db.refresh(row)
+    return _to_incident_item(row)
+
+
+@router.put("/incidents/{incident_id}/status", response_model=IncidentItem, summary="Move an incident to open, investigating or resolved")
+def set_incident_status(
+    incident_id: int, data: IncidentStatusUpdate,
+    db: Session = Depends(get_db), current_user=Depends(get_current_super_admin),
+):
+    row = db.query(PlatformIncident).filter(PlatformIncident.id == incident_id).first()
+    if not row:
+        raise NotFoundException("Incident", incident_id)
+    before = row.status.value
+    row.status = IncidentStatus(data.status)
+    row.resolved_at = datetime.utcnow() if row.status == IncidentStatus.RESOLVED else None
+    from app.modules.super_admin.models import AuditLog, AuditAction
+    db.add(AuditLog(
+        action=AuditAction.CONFIG_CHANGE, entity_type="PlatformIncident", entity_id=row.id,
+        performed_by=current_user.id, performed_by_email=current_user.email,
+        details={"incident": row.title, "from": before, "to": data.status},
+    ))
     db.commit()
     db.refresh(row)
     return _to_incident_item(row)

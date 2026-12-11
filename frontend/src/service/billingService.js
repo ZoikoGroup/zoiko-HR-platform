@@ -33,6 +33,7 @@ export const billingService = {
   getDiscounts: (params, opts) => api.get("/billing/discounts", { params, ...opts }),
   createDiscount: (data) => api.post("/billing/discounts", data),
   updateDiscount: (id, data) => api.put(`/billing/discounts/${id}`, data),
+  deleteDiscount: (id) => api.delete(`/billing/discounts/${id}`),
   getDiscountApprovers: (orgId) => api.get("/billing/discounts/approvers", { params: orgId ? { org_id: orgId } : {} }),
 
   // ── Checkout (Stripe hosted) ─────────────────────────────────────────────

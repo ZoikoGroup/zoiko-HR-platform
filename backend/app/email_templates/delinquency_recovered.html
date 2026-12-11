@@ -8,7 +8,7 @@
 {% block content %}
 <h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Thanks — your payment is in</h1>
 {{ ui.greeting(None) }}
-<p class="t-body dm-text-body" style="{{ S.p }}">We've received the overdue payment for {{ customer_name }}'s {% if plan_name %}{{ plan_name|title }} {% endif %}subscription and lifted the restrictions. Full service restored: all standard features and entitlements{% if subscription_number %} for {{ subscription_number }}{% endif %} are back on automatically.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">We've received the overdue payment for the {% if plan_name %}{{ plan_name|title }} {% endif %}subscription for {{ customer_name }} and lifted the restrictions. Full service restored: all standard features and entitlements{% if subscription_number %} for {{ subscription_number }}{% endif %} are back on automatically.</p>
 <p class="t-body dm-text-body" style="{{ S.p }}">There's nothing else you need to do. Thank you for sorting this out — if anything still looks restricted, just reply to this email.</p>
 {{ ui.signoff("The Zoiko HR Billing Team") }}
 {% endblock %}

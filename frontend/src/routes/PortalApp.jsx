@@ -188,6 +188,7 @@ const SuperAdminOrganizationsPage = lazyRoute(() => import("../modules/super-adm
 const SuperAdminAuditLogsPage = lazyRoute(() => import("../modules/super-admin/AuditLogsPage"));
 const SuperAdminSalesRequestsPage = lazyRoute(() => import("../modules/super-admin/SalesRequestsPage"));
 const NotificationCenter = lazyRoute(() => import("../modules/super-admin/NotificationCenter"));
+const IncidentsStatusPage = lazyRoute(() => import("../modules/super-admin/IncidentsStatusPage"));
 const NotificationsPage = lazyRoute(() => import("../pages/NotificationsPage"));
 const OrganizationDetailPage = lazyRoute(() => import("../modules/super-admin/OrganizationDetailPage"));
 const SuperAdminAccessPage = lazyRoute(() => import("../modules/super-admin/AccessPage"));
@@ -460,6 +461,7 @@ const routeOverrides = {
   "/super-admin/template-controls": <Navigate to="/super-admin/dashboard" replace />,   // Super Admin BUG-20: removed
   "/super-admin/pricing-requests": <SuperAdminSalesRequestsPage />,
   "/super-admin/notifications": <NotificationCenter />,
+  "/super-admin/incidents": <IncidentsStatusPage />,
   "/shared/notifications": <NotificationsPage />,
 
   // Super Admin — Billing & Subscription

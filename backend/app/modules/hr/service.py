@@ -183,10 +183,13 @@ def refresh_access_token(db: Session, refresh_token_str: str) -> dict:
         from app.modules.billing import service as billing_service
         org = db.query(Organization).filter(Organization.id == employee.organization_id).first()
         if org and org.status in (OrganizationStatus.ACTIVE, OrganizationStatus.APPROVED):
-            if billing_service.evaluation_access_block_reason(db, employee.organization_id):
-                raise UnauthorizedException(
-                    "Your evaluation period has ended. Contact sales to continue."
-                )
+            block_reason = billing_service.evaluation_access_block_reason(db, employee.organization_id)
+            role_val = getattr(employee.role, "value", employee.role)
+            if block_reason and not (
+                role_val in billing_service.BILLING_RECOVERY_ROLES
+                and billing_service.billing_recovery_possible(db, employee.organization_id)
+            ):
+                raise UnauthorizedException(block_reason)
 
     # Re-fetch org for org_code
     from app.modules.hr.models import Organization as HrOrganization

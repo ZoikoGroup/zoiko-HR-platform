@@ -251,7 +251,7 @@ export default function BillingRefundsPage() {
             {isAdmin && (
               <button
                 onClick={openRequest}
-                className="flex items-center gap-2 rounded-full bg-[#3B82F6] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#2563EB]"
+                className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700"
               >
                 <Plus className="h-4 w-4" /> New Refund / Credit
               </button>

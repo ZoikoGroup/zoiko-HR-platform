@@ -136,6 +136,7 @@ class BillingAuditAction(str, enum.Enum):
     SUBSCRIPTION_REACTIVATED = "subscription_reactivated"
     DISCOUNT_CREATED = "discount_created"
     DISCOUNT_UPDATED = "discount_updated"
+    DISCOUNT_REMOVED = "discount_removed"
     SUBSCRIPTION_ACTIVATED = "subscription_activated"
     SUBSCRIPTION_PAST_DUE = "subscription_past_due"
     SUBSCRIPTION_DELETED = "subscription_deleted"
@@ -378,7 +379,18 @@ class BillingDiscount(Base):
     effective_start = Column(DateTime, nullable=False)
     effective_end = Column(DateTime, nullable=True)
     is_stackable = Column(Boolean, default=False, nullable=False)
+    # What it takes off: "percent" (percent_off) or "amount" (amount_off_cents, in `currency`).
+    # NULL on records made before discounts had a value: those apply to nothing.
+    discount_type = Column(String(10), nullable=True)
+    percent_off = Column(Numeric(5, 2), nullable=True)
+    amount_off_cents = Column(Integer, nullable=True)
+    # Where it is applied: the Stripe coupon made for it and the subscription it is on.
+    stripe_coupon_id = Column(String(255), nullable=True)
+    applied_subscription_id = Column(String(255), nullable=True)
+    applied_at = Column(DateTime, nullable=True)
+    apply_error = Column(Text, nullable=True)
     created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, nullable=True)
 
     organization = relationship("Organization")
 

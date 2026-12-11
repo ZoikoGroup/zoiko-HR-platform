@@ -52,6 +52,7 @@ from app.modules.billing.stripe_client import (
     ensure_customer,
     modify_subscription_price,
     retrieve_checkout_session,
+    customer_usable,
     stripe_enabled,
     verify_webhook_signature,
 )
@@ -178,7 +179,7 @@ _BILLING_PERMISSIONS = {
         "view_plans",
         "view_evaluations", "manage_evaluations", "convert_evaluations",
         "view_subscriptions", "manage_subscriptions",
-        "view_discounts", "manage_discounts",
+        # No discounts: they reduce what Zoiko HR is paid, so only Super Admins see or set them.
         "view_billing_overview", "view_audit_logs",
         "manage_workforce",
     },
@@ -191,6 +192,11 @@ _BILLING_PERMISSIONS = {
         "view_subscriptions",
     },
 }
+
+
+def discount_service_describe(discount) -> str:
+    from app.modules.billing.discount_service import describe_value
+    return describe_value(discount)
 
 
 def _check_billing_permission(role: str, action: str) -> None:
@@ -922,6 +928,7 @@ def upgrade_subscription(
     current_user=Depends(get_current_billing_owner),
 ):
     _check_org_scope(current_user, org_id)
+    _refuse_if_billed_by_stripe(db, org_id)
     subscription = service.upgrade_subscription(
         db,
         organization_id=org_id,
@@ -974,6 +981,7 @@ def downgrade_subscription(
     current_user=Depends(get_current_billing_owner),
 ):
     _check_org_scope(current_user, org_id)
+    _refuse_if_billed_by_stripe(db, org_id)
     change = plan_change_service.schedule_plan_change(
         db,
         organization_id=org_id,
@@ -1022,6 +1030,8 @@ def cancel_subscription(
     current_user=Depends(get_current_billing_owner),
 ):
     _check_org_scope(current_user, org_id)
+    # Stripe has to stop renewing too; otherwise the customer keeps being charged after a "cancel".
+    _tell_stripe_cancel(db, org_id, service.get_or_create_subscription(db, org_id), cancel=True)
     subscription = service.cancel_subscription(
         db,
         organization_id=org_id,
@@ -1104,9 +1114,12 @@ def update_discount(
         changes["approver"] = service.check_discount_approver(db, changes["approver"], discount.organization_id)
     if "currency" in changes:
         changes["currency"] = billing_currencies.check(db, changes["currency"] or "USD", keep=discount.currency)
-    for k in ("campaign_or_contract_id", "effective_start", "is_stackable"):
+    for k in ("campaign_or_contract_id", "effective_start", "is_stackable", "discount_type"):
         if k in changes and changes[k] is None:
             changes.pop(k)
+    if "amount_off" in changes:
+        amount = changes.pop("amount_off")
+        changes["amount_off_cents"] = int(round(amount * 100)) if amount is not None else None
     before = {k: (getattr(discount, k).isoformat() if hasattr(getattr(discount, k), "isoformat") else getattr(discount, k))
               for k in changes}
     discount = service.update_discount(db, discount, changes)
@@ -1118,10 +1131,42 @@ def update_discount(
         entity_type="BillingDiscount",
         entity_id=discount.id,
         before=before,
-        after={k: (getattr(discount, k).isoformat() if hasattr(getattr(discount, k), "isoformat") else getattr(discount, k))
+        after={k: (getattr(discount, k).isoformat() if hasattr(getattr(discount, k), "isoformat") else str(getattr(discount, k)))
                for k in changes},
     )
+    from app.modules.billing import discount_service
+    discount_service.sync_org_discounts(db, discount.organization_id)
+    db.refresh(discount)
     return discount
+
+
+@billing_router.delete(
+    "/discounts/{discount_id}",
+    summary="Remove a discount and take it off the organization's subscription (Super Admin only)",
+)
+def delete_discount(
+    discount_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_billing_admin),
+):
+    from app.modules.billing.models import BillingDiscount
+    from app.modules.billing import discount_service
+    role = _get_billing_role(current_user)
+    _check_billing_permission(role, "manage_discounts")
+    discount = db.query(BillingDiscount).filter(BillingDiscount.id == discount_id).first()
+    if not discount:
+        raise NotFoundException("Discount", discount_id)
+    org_id = discount.organization_id
+    before = {"campaign_or_contract_id": discount.campaign_or_contract_id,
+              "value": discount_service.describe_value(discount)}
+    db.delete(discount)
+    db.commit()
+    service.log_billing_audit(
+        db, actor=current_user, organization_id=org_id, action=BillingAuditAction.DISCOUNT_REMOVED,
+        entity_type="BillingDiscount", entity_id=discount_id, before=before, after=None,
+    )
+    discount_service.sync_org_discounts(db, org_id)
+    return {"status": "removed", "id": discount_id}
 
 
 @billing_router.post(
@@ -1137,6 +1182,9 @@ def create_discount(
     role = _get_billing_role(current_user)
     _check_billing_permission(role, "manage_discounts")
     _check_org_scope(current_user, data.organization_id)
+    from app.modules.hr.models import Organization
+    if not db.query(Organization.id).filter(Organization.id == data.organization_id).first():
+        raise NotFoundException("Organization", data.organization_id)
     from app.modules.billing import currencies as billing_currencies
     data.currency = billing_currencies.check(db, data.currency or "USD")
     data.approver = service.check_discount_approver(db, data.approver, data.organization_id)
@@ -1151,6 +1199,9 @@ def create_discount(
         effective_start=data.effective_start,
         effective_end=data.effective_end,
         is_stackable=data.is_stackable,
+        discount_type=data.discount_type,
+        percent_off=data.percent_off,
+        amount_off_cents=int(round(data.amount_off * 100)) if data.amount_off is not None else None,
     )
 
     service.log_billing_audit(
@@ -1165,8 +1216,12 @@ def create_discount(
             "campaign_or_contract_id": discount.campaign_or_contract_id,
             "approver": discount.approver,
             "is_stackable": discount.is_stackable,
+            "value": discount_service_describe(discount),
         },
     )
+    from app.modules.billing import discount_service
+    discount_service.sync_org_discounts(db, discount.organization_id)
+    db.refresh(discount)
     return discount
 
 
@@ -1222,6 +1277,26 @@ _BLOCKED_STRIPE_STATUSES = {
     SubscriptionStatus.SUSPENDED,
     SubscriptionStatus.RESTRICTED,
 }
+
+
+def _check_return_url(url: str, label: str) -> None:
+    """Stripe sends the customer to success_url / cancel_url after paying.
+    Only addresses on the app's own sites (FRONTEND_URL and the CORS origins)
+    are accepted, so a crafted request cannot send a paying customer from
+    Stripe to someone else's site."""
+    from urllib.parse import urlsplit
+
+    from app.config import settings
+
+    allowed = {
+        o.strip().rstrip("/").lower()
+        for o in [settings.FRONTEND_URL, *(settings.CORS_ORIGINS or "").split(",")]
+        if o and o.strip() and o.strip() != "*"
+    }
+    parts = urlsplit((url or "").strip())
+    origin = f"{parts.scheme}://{parts.netloc}".lower()
+    if parts.scheme not in ("http", "https") or not parts.netloc or origin not in allowed:
+        raise BadRequestException(f"The {label} address must be a page of this app.")
 
 
 def _with_session_id(success_url: str) -> str:
@@ -1330,10 +1405,20 @@ def create_checkout(
         )
 
     _check_org_scope(current_user, data.organization_id)
+    _check_return_url(data.success_url, "return")
+    _check_return_url(data.cancel_url, "cancel")
     plan = service.get_plan_by_id(db, data.plan_id)
     if not plan.is_active or not plan.is_published:
         raise BadRequestException(
             f"Plan '{plan.name or plan.code}' is not available for purchase."
+        )
+    # Only the live catalog is for sale. A repriced plan leaves its older
+    # version published (existing subscribers keep it), and buying that old
+    # plan id would charge the old rate.
+    live_version = catalog_service.get_latest_published_catalog_version(db)
+    if live_version and plan.catalog_version != live_version:
+        raise BadRequestException(
+            f"The {plan.name or plan.code} plan has new prices. Please reload the page and choose it again."
         )
     # Refuse before taking money: a plan with fewer seats than the organization uses would strand people.
     from app.modules.billing import seat_policy
@@ -1459,7 +1544,8 @@ def create_checkout(
                 new_plan=plan.name or plan_code,
                 billing_cycle=data.billing_cycle,
                 plan=plan,
-                dedupe_key=f"price-change:{stripe_subscription_id}:{plan_code}",
+                # per request: a retry of this request is deduped, a later change back to the same plan is not
+                dedupe_key=f"price-change:{stripe_subscription_id}:{plan_code}:{idempotency_key}",
                 source="in_place_price_change",
             )
             db.commit()
@@ -1478,6 +1564,12 @@ def create_checkout(
         # ── Not subscribed yet → open Stripe Checkout for a NEW subscription ──
         org = db.query(Organization).filter(Organization.id == data.organization_id).first()
         customer_id = provider_ref.stripe_customer_id if provider_ref else None
+        if customer_id and not customer_usable(customer_id):
+            # Saved under the other Stripe mode (test -> live) or deleted in
+            # Stripe: start a fresh customer instead of failing the purchase.
+            logger.warning("[checkout] org %d: Stripe customer %s not found, creating a new one",
+                           data.organization_id, customer_id)
+            customer_id = None
         if not customer_id:
             # Create the customer BEFORE Checkout so the ProviderRef exists when
             # invoice.created/invoice.paid land. Stripe does not order its
@@ -1496,10 +1588,14 @@ def create_checkout(
             _upsert_provider_ref(db, data.organization_id, stripe_customer_id=customer_id)
             db.commit()
 
+        from app.modules.billing import discount_service
+        coupon_id = discount_service.checkout_coupon(
+            db, data.organization_id, plan_code, (plan.currency or "USD"))
         result = create_checkout_session(
             price_id=price_id,
             org_id=data.organization_id,
             customer_id=customer_id,
+            coupon_id=coupon_id,
             success_url=_with_session_id(data.success_url),
             cancel_url=data.cancel_url,
             metadata={
@@ -1698,6 +1794,7 @@ def list_platform_invoices(
     max_amount_cents: Optional[int] = None,
     page: int = 1,
     limit: int = 50,
+    search: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_billing_viewer),
 ):
@@ -1707,6 +1804,9 @@ def list_platform_invoices(
             raise ForbiddenException("Cross-organization billing queries are restricted to Super Admins.")
         organization_id = user_org
 
+    page = max(1, page)
+    limit = max(1, min(limit, 200))
+    summary: dict = {}
     items, total = service.list_platform_invoices(
         db,
         status=status,
@@ -1718,12 +1818,15 @@ def list_platform_invoices(
         max_amount_cents=max_amount_cents,
         page=page,
         limit=limit,
+        search=search,
+        summary=summary,
     )
     return PlatformInvoiceListResponse(
         list=[PlatformInvoiceItem.model_validate(item) for item in items],
         total=total,
         page=page,
         limit=limit,
+        summary=summary,
     )
 
 
@@ -1796,7 +1899,12 @@ def list_webhook_events(
         if row["organization_id"]:
             org_ids.add(row["organization_id"])
         rows.append(row)
-    names = dict(db.query(Organization.id, Organization.name).filter(Organization.id.in_(org_ids)).all()) if org_ids else {}
+    # `Organization.name` is a Python property (no such column): read the real name columns.
+    names = {
+        oid: (org_name or display or None)
+        for oid, org_name, display in db.query(Organization.id, Organization.organization_name, Organization.display_name)
+        .filter(Organization.id.in_(org_ids)).all()
+    } if org_ids else {}
     for row in rows:
         row["organization_name"] = names.get(row["organization_id"])
     return rows
@@ -1817,8 +1925,8 @@ def replay_webhook(
         actor = getattr(current_user, "email", "super_admin")
         res = replay_webhook_event(db, stripe_event_id=event_id, actor=actor)
         return res
-    except ValueError as e:
-        raise NotFoundException(str(e))
+    except ValueError:
+        raise NotFoundException("Webhook event", event_id)
     except Exception as e:
         raise BadRequestException(str(e))
 
@@ -2177,7 +2285,7 @@ def reconcile_subscription(
     out.update(
         organization_name=org_name, matched=False, comparison=comparison, differences=pretty, checked_at=checked_at,
         summary=(f"Reconciliation found {len(pretty)} difference{'s' if len(pretty) != 1 else ''} between Stripe and "
-                 f"{org_name}'s billing record. Case #{case.id} was opened for review; nothing was changed automatically."),
+                 f"the billing record for {org_name}. Case #{case.id} was opened for review; nothing was changed automatically."),
     )
     return out
 
@@ -2384,6 +2492,14 @@ def refund_summary(
     return RefundSummaryResponse(**data, provider_warning=refund_service.provider_warning())
 
 
+def _with_org_name(db, request):
+    """RefundResponse carries the organization's name; the row itself only has the id."""
+    from app.modules.hr.models import Organization
+    org = db.query(Organization).filter(Organization.id == request.organization_id).first()
+    request.organization_name = (org.organization_name or org.display_name) if org else None
+    return request
+
+
 @billing_router.post(
     "/refunds/request",
     response_model=RefundResponse,
@@ -2406,6 +2522,7 @@ def request_refund(
         stripe_invoice_id=data.stripe_invoice_id,
         requested_by=current_user,  # user object so the audit row records actor id + email
     )
+    _with_org_name(db, request)
     return request
 
 
@@ -2425,6 +2542,7 @@ def approve_refund(
         request_id=request_id,
         approved_by=current_user,
     )
+    _with_org_name(db, request)
     return request
 
 
@@ -2445,6 +2563,7 @@ def reject_refund(
         rejected_by=current_user,
         rejection_reason=data.rejection_reason or "",
     )
+    _with_org_name(db, request)
     return request
 
 
@@ -2583,6 +2702,17 @@ def get_me_subscription(
     return service.to_overview_response(db, subscription, trimmed=trimmed)
 
 
+def _refuse_if_billed_by_stripe(db: Session, org_id: int) -> None:
+    """These older endpoints change only the local record. For an organization billed through Stripe that would
+    leave Stripe charging the old price (and the downgrade here applied at once), so they are for manually
+    invoiced organizations only."""
+    if stripe_enabled() and _stripe_subscription_id(db, org_id):
+        raise BadRequestException(
+            "This organization is billed through Stripe. Change its plan from Plan Changes, which schedules the "
+            "change and updates Stripe, or let the customer change it from their billing page."
+        )
+
+
 def _stripe_subscription_id(db: Session, org_id: int) -> Optional[str]:
     from app.modules.billing.models import ProviderRef
     ref = db.query(ProviderRef).filter(ProviderRef.organization_id == org_id).first()
@@ -2699,7 +2829,29 @@ def cancel_me_subscription(
         reason=data.reason,
         source="self-service",
     )
+    _email_cancellation(db, org_id, subscription, resumed=False, reason=data.reason or "")
     return service.to_overview_response(db, subscription, trimmed=False)
+
+
+def _email_cancellation(db, org_id: int, subscription, *, resumed: bool, reason: str = "") -> None:
+    """Confirm a scheduled cancellation (or its withdrawal) to the billing contacts. Never raises."""
+    try:
+        from app.modules.billing.webhook_service import _email_plan_label, _send_to_billing_recipients
+        from app.services.email_service import send_subscription_cancellation_email
+
+        when = subscription.renewal_anchor_date
+        ends_on = when.strftime("%d %b %Y") if when else "the end of your billing period"
+        plan_name = _email_plan_label(db, org_id, subscription)
+
+        def _one(email, org):
+            send_subscription_cancellation_email(
+                email=email, customer_name=org.name, plan_name=plan_name, ends_on=ends_on,
+                resumed=resumed, reason=(reason or "").strip(), organization_id=org_id, db=db,
+            )
+
+        _send_to_billing_recipients(db, org_id, _one)
+    except Exception as e:
+        logger.error("[billing] Cancellation email for org %d failed: %s", org_id, e)
 
 
 @billing_router.post(
@@ -2736,12 +2888,15 @@ def reactivate_me_subscription(
             .first()
         )
         customer_id = provider_ref.stripe_customer_id if provider_ref else None
-        valid = stripe_client.payment_method_valid(customer_id=customer_id)
+        valid = stripe_client.payment_method_valid(
+            customer_id=customer_id,
+            subscription_id=provider_ref.stripe_subscription_id if provider_ref else None,
+        )
         if not valid:
             billing_empty_card = True
             raise BadRequestException(
-                "No valid payment method on file. Please add a card via the "
-                "Stripe Billing Portal before reactivating, then retry."
+                "There is no payment card on file to keep the subscription going. "
+                "Please contact support to add a card, then try again."
             )
 
     _tell_stripe_cancel(db, org_id, subscription, cancel=False)
@@ -2764,6 +2919,7 @@ def reactivate_me_subscription(
         reason=data.reason,
         source="self-service",
     )
+    _email_cancellation(db, org_id, subscription, resumed=True)
     return MeReactivateResponse(
         organization_id=org_id,
         status=service.role_value(subscription.status),
