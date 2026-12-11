@@ -472,6 +472,7 @@ def serialize(db: Session, user, d: ChatDraft, *, with_content: bool = False) ->
         "handoff_disabled_reason": handoff_status(db, user, d)
         if d.state == S.APPROVED_FOR_HANDOFF.value and not d.handoff_reference else None,
         "editable_slots": list(registry.TYPES[d.type_id].editable_slots),
+        "country": (d.jurisdiction or {}).get("country") if isinstance(d.jurisdiction, dict) else None,
     }
     if with_content and rev:
         m = revision_manifest(rev)

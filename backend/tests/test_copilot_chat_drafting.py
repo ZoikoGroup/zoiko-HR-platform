@@ -38,8 +38,7 @@ def chat(world, model, monkeypatch):  # noqa: F811
 
 @pytest.mark.parametrize("text,intent", [
     ("Prepare a welcome letter for Ada", "draft_request"),
-    ("Can you draft the onboarding documents for Jane HR?", "prepare_documents"),   # the approved package, not AI text (m8)
-    ("Prepare a welcome letter and an onboarding checklist for Ada", "draft_request"),
+    ("Can you draft the onboarding documents for Jane HR?", "draft_request"),
     ("write a job description for a backend engineer", "draft_request"),
     ("draft an offer letter for Ada", "draft_request"),                  # refused by the drafting service, with its reason
     ("approve the welcome letter for Ada", "document_refused"),           # approving is never a chat action
@@ -70,9 +69,9 @@ def test_hr_prepares_a_welcome_letter_from_chat_and_gets_a_link_not_the_text(cha
     assert len(model.calls) == 1
 
 
-def test_asking_for_the_welcome_letter_and_the_checklist_prepares_both_drafts(chat, world):
+def test_onboarding_documents_prepares_the_welcome_letter_and_the_checklist(chat, world):
     db, p = world
-    _, answer = chat("hr", "Prepare a welcome letter and an onboarding checklist for Joiner User")
+    _, answer = chat("hr", "Prepare the onboarding documents for Joiner User")
     assert sorted(d.type_id for d in db.query(ChatDraft).all()) == ["onboarding_checklist", "welcome_letter"]
     assert len(answer.next_actions) == 2 and "Onboarding checklist" in answer.answer_text
 
@@ -124,7 +123,7 @@ def test_unknown_and_ambiguous_names_ask_again(chat, world, model):
     _, answer = chat("hr", "Prepare a welcome letter for Joiner")
     assert "More than one employee matches" in answer.answer_text and "C-1-J2" in answer.answer_text
     _, answer = chat("hr", "Prepare a welcome letter for C-1-J2")                 # the employee ID settles who it is...
-    assert "work country is missing" in answer.answer_text                          # ...and they have no country on record
+    assert "work country is not set" in answer.answer_text                          # ...and they have no country on record
     assert db.query(ChatDraft).count() == 0 and model.calls == []
 
 

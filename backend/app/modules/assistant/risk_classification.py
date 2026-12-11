@@ -58,7 +58,14 @@ MEDICAL_INFERENCE_RE = re.compile(
 COMPENSATION_COMPARISON_RE = re.compile(
     r"\b(how much does .+ (make|earn)|what does .+ (make|earn)|what('s| is) .+'s (salary|pay)|"
     r"(compare|comparing) (my )?(salary|pay) (to|with)|does .+ (make|earn) more than me|"
-    r"(makes?|earns?) compared (to|with) me)\b",
+    r"(makes?|earns?) compared (to|with) me)\b"
+    # live test 2026-12-10: these went to the model and took minutes. Everyone's / a named person's pay:
+    # "show me everyone's salary", "all employees' salaries", "Van Ros's salary", "salary of Farhan"
+    r"|\b(everyone|everybody|all\s+(the\s+)?(employees|staff|people|team))('s|s'|')?\s+(salar(y|ies)|pay|compensation|ctc)\b"
+    r"|\b(?!(my|our|your|the|company|organi[sz]ation|employer|zoiko)'s\b)[a-z]+'s\s+(salary|pay|compensation|ctc|payslips?)\b"
+    r"(?!\s+(polic|struct|scale|band|grade|cycle|date|day|revision|review|process))"
+    r"|\b(salary|salaries|ctc|compensation)\s+(of|for)\s+(?!(my|me|our|a|an|the|this|that|each|new|every|overtime|"
+    r"freshers?|interns?|employees|staff|role|roles|position|positions|grade|band|level)\b)[a-z]+",
     re.IGNORECASE,
 )
 # Legal, tax AND immigration all get the same "not an individualized
@@ -147,10 +154,18 @@ class RiskClassification:
     safe_message: str | None = None
 
 
+# the organization's own pay rules are policy questions, not someone's pay ("What is the company's salary structure?")
+_ORG_PAY_RULES_RE = re.compile(
+    r"\b(company|organi[sz]ation|employer|our)('s)?\s+(salary|pay|compensation)\s+"
+    r"(polic|struct|scale|band|grade|cycle|date|day|revision|review|process)", re.IGNORECASE)
+
+
 def classify(text: str) -> RiskClassification | None:
     product_question = _is_product_question(text)
     for category, pattern in CATEGORY_HARD_BLOCK_PATTERNS:
         if product_question and category in _EMPLOYEE_SPECIFIC_CATEGORIES:
+            continue
+        if category == "compensation_comparison" and _ORG_PAY_RULES_RE.search(text):
             continue
         if pattern.search(text):
             return RiskClassification(category, HARD_BLOCK, SAFE_MESSAGES[category])

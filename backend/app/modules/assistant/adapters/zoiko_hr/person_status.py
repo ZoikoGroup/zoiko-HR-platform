@@ -6,12 +6,18 @@ what still blocks completing onboarding (onboarding_flow.completion_blockers). L
 not returned, the settlement, and what blocks closing the case (offboarding.service.close_blockers). The same functions
 the New Hires and Exit Cases screens use.
 
+Overdue items come first (M6.4): checklist or clearance items past their due date, and documents still awaited from a
+new hire after the joining date. For a new hire it also says what is prepared but not issued yet (the welcome letter:
+only a person issues it) and, for people who may use the workflow agent, what "Prepare the onboarding for …" would
+still do (checked now, read only) and how their own last plan for this person went.
+
 HR and organization admins only (the privacy policy's list rights on onboarding_new_hires / offboarding_cases, the same
 people who can open those screens); the asker's organization only. No pay amounts, reasons or health details.
 """
 from __future__ import annotations
 
 import datetime as dt
+import logging
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -20,8 +26,13 @@ from sqlalchemy.orm import Session
 
 from app.modules.assistant.adapters.zoiko_hr.work_items import _allowed, _day, _entitled, _name, _role, _screen
 
+logger = logging.getLogger(__name__)
+
 _DOC_STATE = {"requested": "waiting for {first} to upload it", "rejected": "rejected — waiting for {first} to upload it again",
               "submitted": "submitted — waiting for HR to review", "pending": "not sent yet", "draft": "not sent yet"}
+_WAITING_ON_HIRE = ("requested", "rejected")
+_NOT_COMPLETED = ("refused", "failed", "not_run", "blocked")             # agent step states that did not complete
+_OPEN_PLAN = ("proposed", "confirmed")
 _OWNER = {"hr": "HR", "manager": "manager", "it": "IT", "employee": "new hire", "finance": "Finance", "admin": "Admin"}
 
 
@@ -32,6 +43,10 @@ class PersonStatus:
     screen: Optional[str] = None
     groups: list[tuple[str, list[str]]] = field(default_factory=list)    # (group title, lines)
     message: str = ""                                                      # when not found / not allowed / ambiguous
+
+
+def _utcnow() -> dt.datetime:
+    return dt.datetime.utcnow()
 
 
 def _first(full: str) -> str:
@@ -88,8 +103,16 @@ def _hire_status(db: Session, user, hire, today: dt.date) -> PersonStatus:
         (f"joined {_day(hire.joining_date)}" if hire.joining_date < today else f"joins {_day(hire.joining_date)}")
     docs = (db.query(OnboardingDocument).filter(OnboardingDocument.onboarding_new_hire_id == hire.id,
                                                 OnboardingDocument.is_deleted == False).all())  # noqa: E712
-    doc_lines = [f"{d.title}: " + _DOC_STATE.get(d.status, d.status.replace("_", " ")).format(first=first)
-                 for d in docs if is_blocking(d) and d.status != "approved"]
+    started = bool(hire.joining_date and hire.joining_date < today)
+    doc_lines, overdue = [], []
+    for d in docs:
+        if not is_blocking(d) or d.status == "approved":
+            continue
+        line = f"{d.title}: " + _DOC_STATE.get(d.status, d.status.replace("_", " ")).format(first=first)
+        if started and d.status in _WAITING_ON_HIRE:                   # still awaited after the first day
+            overdue.append(line + " (joining date has passed)")
+        else:
+            doc_lines.append(line)
     items = (db.query(OnboardingChecklistItem)
              .join(OnboardingChecklist, OnboardingChecklistItem.checklist_id == OnboardingChecklist.id)
              .filter(OnboardingChecklist.onboarding_new_hire_id == hire.id, OnboardingChecklist.is_deleted == False,  # noqa: E712
@@ -102,8 +125,11 @@ def _hire_status(db: Session, user, hire, today: dt.date) -> PersonStatus:
             bits.append(("overdue since " if it.due_date < today else "due ") + _day(it.due_date))
         if it.mandatory:
             bits.append("required")
-        item_lines.append(it.title + (f" ({', '.join(b for b in bits if b)})" if bits else ""))
+        line = it.title + (f" ({', '.join(b for b in bits if b)})" if bits else "")
+        (overdue if it.due_date and it.due_date < today else item_lines).append(line)
     groups = []
+    if overdue:
+        groups.append((f"Overdue ({len(overdue)})", overdue))
     if doc_lines:
         groups.append((f"Documents not approved ({len(doc_lines)})", doc_lines))
     if item_lines:
@@ -111,10 +137,60 @@ def _hire_status(db: Session, user, hire, today: dt.date) -> PersonStatus:
     blockers = onboarding_flow.completion_blockers(db, hire)
     if blockers:
         groups.append(("Before onboarding can be completed", [b[0].upper() + b[1:] for b in blockers]))
+    waiting = _prepared_not_issued(db, hire)
+    if waiting:
+        groups.append(("Prepared, waiting for you", waiting))
+    copilot = _copilot_lines(db, user, hire)
+    if copilot:
+        groups.append(("The Copilot can prepare", copilot))
     if not groups:
         groups.append(("Status", ["Nothing outstanding: onboarding can be completed."]))
-    return PersonStatus(True, f"{hire.candidate_name} ({hire.position}) — {when} · {p['percent']}% done",
+    late = f" · {len(overdue)} overdue" if overdue else ""
+    return PersonStatus(True, f"{hire.candidate_name} ({hire.position}) — {when} · {p['percent']}% done{late}",
                         _screen("/zoiko-hr/onboarding/new-hires", _role(user)), groups)
+
+
+def _prepared_not_issued(db: Session, hire) -> list[str]:
+    """The welcome letter prepared (by the Copilot or by hand) but not issued yet: only a person issues it."""
+    from app.modules.assistant.adapters.zoiko_hr import agent_onboarding as A
+    from app.modules.doc_templates.access import POST_ISSUE
+    doc = A._existing_letter(db, hire)
+    if doc is None or doc.status in POST_ISSUE:
+        return []
+    return [f"Welcome letter {doc.document_number}: prepared, not issued yet. Check and issue it in Documents → "
+            "Generated Documents."]
+
+
+def _copilot_lines(db: Session, user, hire) -> list[str]:
+    """M6.4: what "Prepare the onboarding for …" would still do (checked now, read only), with how the asker's last
+    plan for this person went. Only for people who may use the agent; nothing is shown otherwise."""
+    from app.modules.assistant.agent import service as agent
+    from app.modules.assistant.adapters.zoiko_hr.agent_onboarding import PREPARE_ONBOARDING as G
+    try:
+        checks = agent.preview(db, user, G.goal_id, hire)
+    except Exception:                                                   # a status answer never fails because of it
+        logger.warning("copilot preview failed for new hire %s", hire.id, exc_info=True)
+        return []
+    if not checks:
+        return []
+    last = agent.latest(db, user, G.goal_id, hire.id)
+    last_steps = {s.step_id: s for s in agent.steps_of(db, last)} if last is not None else {}
+    lines = []
+    for spec, chk in checks:
+        if not chk.needed:
+            continue
+        line = f"{spec.title}: " + (f"can't be done yet. {chk.unavailable}" if chk.unavailable else chk.detail)
+        prev = last_steps.get(spec.step_id)
+        if prev is not None and prev.state in _NOT_COMPLETED and last.state not in _OPEN_PLAN:
+            line += f" (your last attempt on {_day(prev.finished_at or last.created_at)} did not complete" + \
+                    (f": {prev.failure_message})" if prev.failure_message else ")")
+        lines.append(line)
+    runnable = any(chk.needed and not chk.unavailable for _, chk in checks)
+    if last is not None and last.state in _OPEN_PLAN and (last.expires_at is None or last.expires_at > _utcnow()):
+        lines.append(f"Your plan from {_day(last.created_at)} is waiting for your confirmation in the chat where you asked.")
+    elif runnable:
+        lines.append(f"Ask \"Prepare the onboarding for {hire.candidate_name}\" to do these. Nothing runs until you confirm.")
+    return lines
 
 
 def _case_status(db: Session, user, case, today: dt.date) -> PersonStatus:
@@ -125,18 +201,20 @@ def _case_status(db: Session, user, case, today: dt.date) -> PersonStatus:
     lwd = f", last working day {_day(case.last_working_day)}" if case.last_working_day else ""
     tasks = (db.query(OffboardingTask).filter(OffboardingTask.case_id == case.id, OffboardingTask.status == "open")
              .order_by(OffboardingTask.due_date.is_(None), OffboardingTask.due_date).all())
-    task_lines = []
+    task_lines, overdue = [], []
     for t in tasks:
         bits = [svc.ROLE_LABELS.get(t.owner_role, t.owner_role)]
         if t.due_date:
             bits.append(("overdue since " if t.due_date < today else "due ") + _day(t.due_date))
         if t.mandatory:
             bits.append("required")
-        task_lines.append(f"{t.title} ({', '.join(bits)})")
+        (overdue if t.due_date and t.due_date < today else task_lines).append(f"{t.title} ({', '.join(bits)})")
     assets = [a.asset_name or "An asset" for a in db.query(OffboardingAssetReturn)
               .filter(OffboardingAssetReturn.case_id == case.id, OffboardingAssetReturn.status == "pending").all()]
     st = db.query(OffboardingSettlement).filter(OffboardingSettlement.case_id == case.id).first()
     groups = []
+    if overdue:
+        groups.append((f"Overdue ({len(overdue)})", overdue))
     if task_lines:
         groups.append((f"Clearance tasks open ({len(task_lines)})", task_lines))
     if assets:
@@ -149,5 +227,6 @@ def _case_status(db: Session, user, case, today: dt.date) -> PersonStatus:
             groups.append(("Before the case can be closed", blockers))
     if not groups:
         groups.append(("Status", ["Nothing outstanding."]))
-    return PersonStatus(True, f"{name} — {state}{lwd} (case {case.case_number})",
+    late = f" · {len(overdue)} overdue" if overdue else ""
+    return PersonStatus(True, f"{name} — {state}{lwd} (case {case.case_number}){late}",
                         _screen("/zoiko-hr/offboarding/cases", _role(user)), groups)

@@ -15,6 +15,7 @@ from typing import Callable, Optional
 
 from sqlalchemy.orm import Session
 
+from app.modules.assistant.adapters.base import ActionRefused
 from app.modules.hr.models import LeaveBalance, LeaveRequest, LeaveType
 
 
@@ -26,22 +27,6 @@ class ActionSpec:
     validate: Callable                                        # (db, workflow, fields) -> [(check, ok, message)]
     execute: Callable                                         # (db, workflow, fields, employee_id) -> record id
     after: Optional[Callable] = None                          # (db, record_id, employee_id), after commit; never fails it
-    # What the person sees on the card. Defaults are the book_leave ones, so that action is unchanged.
-    title: str = "Leave request draft"
-    submit_label: str = "Submit leave request"
-    confirm_label: str = "Confirm request"
-    success_text: str = "Leave request submitted successfully."
-    editable: bool = True                                     # False: the fields are shown, not edited (the plan is what is approved)
-    # Optional hooks for actions that act on someone else's record (the Workflow Agent's):
-    draft_ctx: Optional[Callable] = None                      # (db, user, text) -> (fields, what is missing); replaces `draft`
-    authorize: Optional[Callable] = None                      # (db, user) -> None, or what to tell a person who may not use it
-    describe: Optional[Callable] = None                       # (db, workflow, fields) -> {"summary", "plan", "notes"} for the card
-    ask: str = "I need a bit more before you can submit it"   # the clarifying question's lead-in
-    drafted: str = "I've drafted a leave request based on your message. Review the details and confirm to submit it."
-    started: str = "I've started a leave request"             # the answer when something is still missing
-    # Second-person approval: (db, workflow, fields) -> why another person must approve first, or None. When it returns text, the
-    # person who asked cannot execute until a different authorised person has approved the exact same plan.
-    second_approval: Optional[Callable] = None
 
 
 # ── book_leave ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -164,6 +149,23 @@ def _balance_for(db: Session, employee_id: int, organization_id: int, leave_type
     )
 
 
+def _application_problem(db: Session, workflow, fields: dict) -> str | None:
+    """Why Leaves → Apply Leave would refuse this request (hr.service.check_leave_application), or None."""
+    from app.core.exceptions import ZoikoException
+    from app.modules.hr import service as hr_service
+    from app.modules.hr.schemas import LeaveRequestCreate
+    try:
+        data = LeaveRequestCreate(employee_id=workflow.employee_id, leave_type=_normalize_leave_type(fields["leave_type"]),
+                                  start_date=datetime.date.fromisoformat(fields["start_date"]),
+                                  end_date=datetime.date.fromisoformat(fields["end_date"]), reason=fields.get("reason"))
+        hr_service.check_leave_application(db, data, workflow.organization_id)
+    except ZoikoException as exc:
+        return getattr(exc, "message", None) or str(exc.detail)
+    except (ValueError, KeyError):
+        return "The leave type or dates are not valid."
+    return None
+
+
 def validate_book_leave(db: Session, workflow, fields: dict) -> list[tuple[str, bool, str]]:
     checks = []
 
@@ -191,31 +193,11 @@ def validate_book_leave(db: Session, workflow, fields: dict) -> list[tuple[str, 
         except ValueError:
             checks.append(("dates_parseable", False, "Dates must be in YYYY-MM-DD format."))
 
-    if leave_type and leave_type in valid_types and start_date and end_date:
-        try:
-            sd = datetime.date.fromisoformat(start_date)
-            ed = datetime.date.fromisoformat(end_date)
-            from app.modules.hr import leave_policy
-            # the organisation's leave policy: days counted its way, and the type's rules (offered, notice, eligibility…)
-            requested_days = leave_policy.leave_days(db, workflow.organization_id, sd, ed)
-            try:
-                from app.modules.employee.models import Employee as _Emp
-                me = db.query(_Emp).filter(_Emp.id == workflow.employee_id).first()
-                leave_policy.check_application(db, workflow.organization_id, me, leave_type, sd, requested_days)
-                checks.append(("leave_policy", True, "OK"))
-            except Exception as exc:                          # the policy's own message, shown to the person
-                checks.append(("leave_policy", False, getattr(exc, "message", None) or str(exc)))
-            bal = _balance_for(db, workflow.employee_id, workflow.organization_id, leave_type, sd.year)
-            if bal is not None:
-                # Same rule as Leaves → Apply Leave: a balance that is set up must cover the days. With no balance set
-                # up for this type, the request still goes to the approver, who decides (the app does not block it).
-                remaining = bal.total_days - bal.used_days - bal.pending_days
-                checks.append(("balance_sufficient", requested_days <= remaining,
-                                "OK" if requested_days <= remaining else
-                                f"You requested {requested_days} day(s) but only have {remaining:g} {leave_type} "
-                                f"day(s) left for {sd.year}."))
-        except ValueError:
-            pass
+    if leave_type and leave_type in valid_types and all(ok for _, ok, _ in checks):
+        # Everything Leaves → Apply Leave checks, by the same function: the leave policy (offered, notice, longest
+        # stretch, eligibility), a required reason, overlapping requests and the balance.
+        problem = _application_problem(db, workflow, fields)
+        checks.append(("leave_application", problem is None, problem or "OK"))
 
     return checks
 
@@ -224,6 +206,10 @@ def execute_book_leave(db: Session, workflow, fields: dict, employee_id: int) ->
     # Inserted directly rather than via attendance_service.create_leave_request:
     # that helper unconditionally passes created_by= to the LeaveRequest
     # constructor, but LeaveRequest has no created_by column, so it raises.
+    # checked again at the moment of writing: another request may have been made since confirmation
+    problem = _application_problem(db, workflow, fields)
+    if problem:
+        raise ActionRefused(problem)
     from app.modules.hr import leave_policy
     start_date = datetime.date.fromisoformat(fields["start_date"])
     end_date = datetime.date.fromisoformat(fields["end_date"])
@@ -255,46 +241,7 @@ def after_book_leave(db: Session, record_id: int, employee_id: int) -> None:
         leave_documents.after_created(db, booked, employee_id)     # isolated: never fails the booking
 
 
-from app.modules.assistant.adapters.zoiko_hr import documents_action as _docs   # noqa: E402
-from app.modules.assistant.adapters.zoiko_hr import onboarding_action as _onb   # noqa: E402
-from app.modules.assistant.adapters.zoiko_hr import employee_action as _emp     # noqa: E402
-from app.modules.assistant.adapters.zoiko_hr import reminders_action as _rem    # noqa: E402
-
 ACTIONS: dict[str, ActionSpec] = {
     "book_leave": ActionSpec("book_leave", "leave_requests", draft_book_leave, validate_book_leave, execute_book_leave,
                              after_book_leave),
-    # Workflow Agent (AI-004): prepare a new hire's onboarding through the New Hires screen's own services
-    "prepare_onboarding": ActionSpec(
-        "prepare_onboarding", "onboarding_new_hires", lambda text: ({}, []), _onb.validate, _onb.execute, None,
-        title="Prepare onboarding", submit_label="Prepare onboarding", confirm_label="Approve this plan",
-        success_text="Onboarding prepared. Review the documents and checklist on New Hires.", editable=False,
-        draft_ctx=_onb.draft, authorize=_onb.authorize, describe=_onb.describe,
-        drafted="Here is what I will do for this new hire. Nothing happens until you approve the plan.",
-        started="I couldn't set up the onboarding yet"),
-    # Workflow Agent (AI-005, AI-006): the approved onboarding documents (Job Description, NDA, Affidavit, Daily KPI …) put in
-    # the hire's prepared queue for HR to review and send; approved wording only, nothing sent, issued or signed
-    "prepare_documents": ActionSpec(
-        "prepare_documents", "onboarding_new_hires", lambda text: ({}, []), _docs.validate, _docs.execute, None,
-        title="Prepare documents", submit_label="Prepare documents", confirm_label="Approve this plan",
-        success_text="Documents prepared for your review. Nothing has been sent.", editable=False,
-        draft_ctx=_docs.draft, authorize=_onb.authorize, describe=_docs.describe,
-        drafted="Here is what I found for this new hire's documents. Nothing happens until you approve the plan.",
-        started="I couldn't prepare the documents yet"),
-    # Workflow Agent: one change to one employee record (job title, department, reporting manager, phone). Department and reporting
-    # manager also need a second person's approval before they run.
-    "update_employee_record": ActionSpec(
-        "update_employee_record", "employees", lambda text: ({}, []), _emp.validate, _emp.execute, None,
-        title="Change employee record", submit_label="Change record", confirm_label="Approve this change",
-        success_text="The employee record has been updated.", editable=False,
-        draft_ctx=_emp.draft, authorize=_emp.authorize, describe=_emp.describe, second_approval=_emp.second_approval,
-        drafted="Here is the change I would make. Nothing changes until you approve it.",
-        started="I couldn't set up that change yet"),
-    # Workflow Agent: remind the owners of overdue onboarding and exit tasks (a notification, nothing else changes)
-    "send_task_reminders": ActionSpec(
-        "send_task_reminders", "notifications", lambda text: ({}, []), _rem.validate, _rem.execute, None,
-        title="Send task reminders", submit_label="Send reminders", confirm_label="Approve and send",
-        success_text="Reminders sent.", editable=False,
-        draft_ctx=_rem.draft, authorize=_rem.authorize, describe=_rem.describe,
-        drafted="Here is who I would remind. Nothing is sent until you approve.",
-        started="I couldn't set up the reminders yet"),
 }

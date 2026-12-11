@@ -26,6 +26,17 @@
   {
    "section": "ORGANIZATION ADMIN",
    "path": [
+    "Legal Entities"
+   ],
+   "href": "/organization-admin/legal-entities",
+   "roles": [
+    "admin"
+   ],
+   "about": "The employer company named on documents. Use the details exactly as registered. · Legal entities & signatories · The employer companies documents are issued by, and the people authorised to approve and sign for them. · Revoke signing authority · Country of registration · Choose a country · Add address line · All document families · Choose \"All\" or one or more families of documents this person may approve and sign. · You cannot appoint yourself: another organization admin must do that. · Title shown on documents · Highest risk level · Leave empty for no end date. · Add legal entity · There is no active default legal entity. Documents cannot be generated until one is set."
+  },
+  {
+   "section": "ORGANIZATION ADMIN",
+   "path": [
     "Payroll Guidance"
    ],
    "href": "/organization-admin/payroll-guidance",
@@ -172,7 +183,36 @@
     "hr_admin",
     "admin"
    ],
-   "about": "AI-assisted draft preview · Edit the text · Revisions (oldest first) · First drafts of low-risk HR documents, reviewed and approved by people before anything is issued. · Drafting is off · Names, job title and dates come from the employee record, never from the AI. · 0 && draft.content && ( · Saving creates a new revision. Any review or approval of the earlier revision no longer counts. · Save as new revision · Submit for review · Hand off to Generated documents · Check every fact against the record and the wording against policy before approving. · Approve for handoff · Offers, contracts, pay letters, warnings, dismissals and similar documents are not drafted by the Copilot."
+   "about": "AI-assisted draft preview · Edit the text · Revisions (oldest first) · First drafts of low-risk HR documents, reviewed and approved by people before anything is issued. · Drafting is off · Names, job title and dates come from the employee record, never from the AI. · Add your employing legal entity first (Recruitment → Offer Management → Set up offer letters). · An organization admin can release these from the platform's starter wording. Ask one to open this draft and choose \"Set up onboarding documents\". · Release onboarding documents · 0 && draft.content && ( · Saving creates a new revision. Any review or approval of the earlier revision no longer counts. · Save as new revision"
+  },
+  {
+   "section": "PRODUCTS",
+   "path": [
+    "Zoiko HR",
+    "Documents",
+    "Generated Documents"
+   ],
+   "href": "/zoiko-hr/documents/generated",
+   "roles": [
+    "manager",
+    "hr_admin",
+    "admin"
+   ],
+   "about": "Documents produced from templates: review, approve, issue and track them. · The requester will see your comment. · This creates a new draft that replaces this document once issued. The original stays on record. · Place on legal hold · Nothing can be changed, cancelled or deleted while the hold is in place. · Create drafts of one template for many employees. Drafts are not issued: review and issue them afterwards. · Release legal hold · Download original (unsigned) · Employees (up to 200) · Bulk generation results · Drafts still need approval and issuing from this page. · Employee and employer sign · The template was withdrawn: cancel this draft and generate again."
+  },
+  {
+   "section": "PRODUCTS",
+   "path": [
+    "Zoiko HR",
+    "Documents",
+    "Jurisdiction Packs"
+   ],
+   "href": "/zoiko-hr/documents/jurisdiction-packs",
+   "roles": [
+    "hr_admin",
+    "admin"
+   ],
+   "about": "Return pack to draft · The legal basis for using templates in each country your organization employs people in. · Only an organization admin who did not create this pack can activate it. · Submit for review · Return to draft · An organization pack goes from · Your organization's packs · Maintained by Zoiko legal counsel. Read-only. · Research seed only — not activated · This pack is a research seed and has not been activated by platform counsel. It cannot be used to create documents. · Templates in this pack cannot be used to create documents while it is suspended. · A retired pack can never be used again. Its templates and clauses stop being available."
   },
   {
    "section": "PRODUCTS",
@@ -1804,7 +1844,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Assistant Knowledge Admin · Author and publish the seven knowledge categories the HR assistant retrieves answers from — Policy, FAQs, SOPs, Compliance, Handbook, Guide and Forms — and control its kill switches. · Visible on zoikohr.com · Suspend (reversible — publish again to reactivate) · Edit title / type / tier · Add new version · Visible on zoikohr.com (public, unauthenticated assistant) · AI assistant usage today · New knowledge source · Permanently delete this draft source? This cannot be undone. · Could not change the control. Please try again. · Disable AI answers · Disable actions (bookings) · Disable voice (overrides the two voice options) · Allow speech input (on-device only)"
+   "about": "Assistant Knowledge Admin · Author and publish the seven knowledge categories the HR assistant retrieves answers from — Policy, FAQs, SOPs, Compliance, Handbook, Guide and Forms — and control its kill switches. · Visible on zoikohr.com · Suspend (reversible — publish again to reactivate) · Edit title / type / tier · Add new version · Visible on zoikohr.com (public, unauthenticated assistant) · AI assistant usage today · New knowledge source · Permanently delete this draft source? This cannot be undone. · Could not change the control. Please try again. · Disable AI answers · Disable actions (bookings and workflow steps) · Disable voice (overrides the two voice options)"
   },
   {
    "section": "USER MANAGEMENT",

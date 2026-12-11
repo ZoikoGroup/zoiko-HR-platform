@@ -432,28 +432,27 @@ def _issue_action_token(db: Session, email: str, organization_id, purpose) -> tu
     return raw_token, expires_at
 
 
-def _action_link(purpose, raw_token: str) -> str:
+def _app_address() -> str:
+    """Where emailed links open: the Zoiko HR app (FRONTEND_URL), or the production app when it is unset or points at
+    another product. The pages there reach the API through the app's own configured address."""
     from app.config import settings
+    from app.services.link_settings import is_other_product_host
+    frontend = (settings.FRONTEND_URL or "").strip().rstrip("/")
+    if not frontend or is_other_product_host(frontend):
+        from app.services.email_service import PRODUCTION_APP_URL
+        frontend = PRODUCTION_APP_URL           # a mistyped site address must not send people to another product
+    return frontend
 
+
+def _action_link(purpose, raw_token: str) -> str:
+    """The link in a verify / reset / invitation email. All three open the app's own page. None depends on API_BASE_URL,
+    which defaults to localhost and made emailed links dead on a server where nobody had set it (reset links: fixed
+    earlier; invitation links: live report 2026-12-11, "Set up your account" opened http://localhost:8000)."""
     if purpose == SecurityActionPurpose.VERIFY_EMAIL:
-        from app.services.link_settings import is_other_product_host
-        frontend = (settings.FRONTEND_URL or "").strip().rstrip("/")
-        if not frontend or is_other_product_host(frontend):
-            from app.services.email_service import PRODUCTION_APP_URL
-            frontend = PRODUCTION_APP_URL
-        return f"{frontend}/verify-email?token={raw_token}"
-    if purpose != SecurityActionPurpose.INVITE:
-        # A reset link opens the app's own "Choose a new password" page, which reaches the API through the app's configured
-        # address. It no longer depends on API_BASE_URL (which defaults to localhost and made emailed links dead on a server
-        # where nobody had set it).
-        from app.services.link_settings import is_other_product_host
-        frontend = (settings.FRONTEND_URL or "").strip().rstrip("/")
-        if not frontend or is_other_product_host(frontend):
-            from app.services.email_service import PRODUCTION_APP_URL
-            frontend = PRODUCTION_APP_URL           # a mistyped site address must not send people to another product
-        return f"{frontend}/reset-password?token={raw_token}"
-    base = (settings.API_BASE_URL or "http://localhost:8000").rstrip("/")
-    return f"{base}/auth/accept-invite?token={raw_token}"
+        return f"{_app_address()}/verify-email?token={raw_token}"
+    if purpose == SecurityActionPurpose.INVITE:
+        return f"{_app_address()}/accept-invite?token={raw_token}"
+    return f"{_app_address()}/reset-password?token={raw_token}"
 
 
 def _consume_action_token(db: Session, raw_token: str, purpose) -> Optional[dict]:

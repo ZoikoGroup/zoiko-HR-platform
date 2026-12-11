@@ -31,8 +31,8 @@ const draft = (over = {}) => ({
   preview_html: `<article>${LABEL}</article>`, ...over,
 });
 
-async function renderPage(t, { caps, drafts = [], one, me = { id: 1 }, url = "/" }) {
-  const calls = { decide: [], handoff: [], get: [] };
+async function renderPage(t, { caps, drafts = [], one, me = { id: 1 }, url = "/", setup = null }) {
+  const calls = { decide: [], handoff: [], get: [], setup: [] };
   t.mock.module("../src/service/copilotDraftsService.js", {
     exports: {
       getDraftingCapabilities: async () => caps,
@@ -48,6 +48,10 @@ async function renderPage(t, { caps, drafts = [], one, me = { id: 1 }, url = "/"
       draftErrorText: (e) => (e?.code === "NO_TEMPLATE_FOR_TYPE" ? "There is no document template for this type" : "error"),
       handoffReasonText: (code) => (code === "NO_TEMPLATE_FOR_TYPE" ? "There is no document template for this type" : "error"),
       failureText: () => "failed",
+      ONBOARDING_SETUP_TYPES: ["welcome_letter", "onboarding_checklist"],
+      ONBOARDING_SETUP_REASONS: ["NO_ACTIVE_VARIANT", "NO_ACTIVE_PACK"],
+      getOnboardingSetup: async (country) => { calls.setup.push(["get", country]); return setup; },
+      runOnboardingSetup: async (body) => { calls.setup.push(["run", body]); return setup; },
     },
   });
   t.mock.module("../src/context/AuthContext.jsx", { exports: { useAuth: () => ({ user: me }) } });
@@ -62,6 +66,19 @@ const ON = { enabled: true, reason: null, label: LABEL, types: [{ type_id: "hr_c
 test("drafting off for the organization says so and shows no form", async (t) => {
   await renderPage(t, { caps: { enabled: false, reason: "DRAFTING_NOT_ENABLED", label: LABEL, types: [] } });
   assert.ok(screen.getByText(/has not turned on AI-assisted drafting/));
+  assert.equal(screen.queryByText("Prepare draft"), null);
+  cleanup();
+});
+
+test("drafting not released on the server says so, not a generic message", async (t) => {
+  await renderPage(t, { caps: { enabled: false, reason: "DRAFTING_NOT_RELEASED", label: LABEL, types: [] } });
+  assert.ok(screen.getByText(/not been released on this server/));
+  cleanup();
+});
+
+test("drafting switched off says so, with where it is switched back on", async (t) => {
+  await renderPage(t, { caps: { enabled: false, reason: "DRAFTING_SWITCHED_OFF", label: LABEL, types: [] } });
+  assert.ok(screen.getByText(/has been switched off/));
   assert.equal(screen.queryByText("Prepare draft"), null);
   cleanup();
 });
@@ -105,6 +122,15 @@ test("a missing-facts refusal names the missing record fields", async () => {
   assert.equal(draftErrorText({ code: "MISSING_FACTS" }), "Some required details are missing from the employee record.");
 });
 
+test("a jurisdiction refusal says exactly what to fix and where", async () => {
+  const { draftErrorText } = await import("../src/service/copilotDraftsService.js");
+  const both = draftErrorText({ code: "JURISDICTION_UNRESOLVED", fields: ["entity_country", "work_country"] });
+  assert.match(both, /legal entity has no country\. Add it in Organization Admin → Legal Entities \(an organization admin does this\)\./);
+  assert.match(both, /work country is not set\. Set it in User Management → Edit user → Work location & employer\. .*Then try again\.$/);
+  assert.match(draftErrorText({ code: "JURISDICTION_UNRESOLVED", fields: ["cross_border"] }), /different country from their work country/);
+  assert.match(draftErrorText({ code: "JURISDICTION_UNRESOLVED" }), /missing or does not match/);
+});
+
 test("an engine reason for a disabled handoff is explained, never 'Something went wrong'", async () => {
   const { handoffReasonText } = await import("../src/service/copilotDraftsService.js");
   assert.match(handoffReasonText("NO_ACTIVE_VARIANT"), /not released for this employee's country/);
@@ -117,5 +143,42 @@ test("a link from the Copilot chat (?draft=5) opens that draft", async (t) => {
   const calls = await renderPage(t, { caps: ON, drafts: [d], one: d, me: { id: 1 }, url: "/zoiko-hr/documents/ai-drafts?draft=5" });
   await waitForCondition(() => screen.queryByRole("note") !== null);
   assert.deepEqual(calls.get, [5]);
+  cleanup();
+});
+
+test("an approved welcome letter blocked by an unreleased template offers the one-step setup to an org admin", async (t) => {
+  const d = draft({ type_id: "welcome_letter", title: "Welcome letter", state: "approved_for_handoff", requester_id: 2,
+                    subject_employee_id: 7, country: "IN", handoff_disabled_reason: "NO_ACTIVE_VARIANT" });
+  const setup = { country: "IN", can_attest: true, attester_name: "Avery Admin", entity: { id: 1, legal_name: "Org Ltd" },
+                  attestation_text: "We have reviewed this template for use in IN and accept responsibility for its content.",
+                  templates: [{ canonical_id: "HR-ONB-007", title: "Employment commencement confirmation", state: "ready_from_starter" }] };
+  const calls = await renderPage(t, { caps: ON, drafts: [d], one: d, me: { id: 1 }, setup });
+  fireEvent.click(screen.getByText("Welcome letter", { selector: "span" }).closest("button"));
+  await waitForCondition(() => screen.queryByText("Set up onboarding documents for IN") !== null);
+  fireEvent.click(screen.getByText("Set up onboarding documents for IN"));
+  await waitForCondition(() => screen.queryByText("Release onboarding documents") !== null);
+  assert.ok(screen.getByText(/Ready to release/));
+  const button = screen.getByText("Release onboarding documents").closest("button");
+  assert.equal(button.disabled, true, "needs the attestation and the typed name");
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.change(screen.getByRole("textbox", { name: /Type your full name/ }), { target: { value: "Avery Admin" } });
+  fireEvent.click(button);
+  await waitForCondition(() => calls.setup.some(([k]) => k === "run"));
+  assert.deepEqual(calls.setup, [["get", "IN"], ["run", { country: "IN", attestation_accepted: true, signed_name: "Avery Admin" }]]);
+  await waitForCondition(() => calls.get.length >= 2);
+  cleanup();
+});
+
+test("an HR admin is told an organization admin releases the onboarding documents", async (t) => {
+  const d = draft({ type_id: "onboarding_checklist", title: "Onboarding checklist", state: "approved_for_handoff", requester_id: 2,
+                    country: "GB", handoff_disabled_reason: "NO_ACTIVE_PACK" });
+  const setup = { country: "GB", can_attest: false, attester_name: "Harper People", entity: { id: 1, legal_name: "Org Ltd" },
+                  attestation_text: "x", templates: [] };
+  await renderPage(t, { caps: ON, drafts: [d], one: d, setup });
+  fireEvent.click(screen.getByText("Onboarding checklist", { selector: "span" }).closest("button"));
+  await waitForCondition(() => screen.queryByText("Set up onboarding documents for GB") !== null);
+  fireEvent.click(screen.getByText("Set up onboarding documents for GB"));
+  await waitForCondition(() => screen.queryByText(/An organization admin can release these/) !== null);
+  assert.equal(screen.queryByText("Release onboarding documents"), null);
   cleanup();
 });

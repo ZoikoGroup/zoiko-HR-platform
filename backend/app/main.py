@@ -479,6 +479,7 @@ document_flow_routers = _safe_import(lambda: [
     __import__("app.modules.hr.recruitment_documents", fromlist=["x"]).router,
     __import__("app.modules.hr.recruitment_insights", fromlist=["x"]).router,     # KPIs and panels of the Recruitment screens
     __import__("app.modules.hr.offer_letter_setup", fromlist=["x"]).router,      # one-step offer letter setup per work country
+    __import__("app.modules.hr.onboarding_letter_setup", fromlist=["x"]).router, # one-step onboarding document setup (HR-ONB-007/-004)
     __import__("app.modules.hr.offer_letter_template", fromlist=["x"]).router,   # the organisation's own offer letter (Settings)
     __import__("app.modules.hr.workforce_documents", fromlist=["x"]).router,
     __import__("app.modules.hr.onboarding_documents", fromlist=["x"]).router,

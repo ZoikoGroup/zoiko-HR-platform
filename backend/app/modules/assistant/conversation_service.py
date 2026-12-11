@@ -78,8 +78,9 @@ def delete_conversation(db: Session, organization_id: int, employee_id: int, con
 # Intents answered from the database or fixed text, never the model (M1-10: not limited by the daily token budget).
 _NO_MODEL_INTENTS = frozenset({
     "leave_balance", "leave_status", "attendance_status", "my_profile", "holidays", "handoff_request",
-    "org_headcount", "employee_roster", "department_directory", "book_leave", "prepare_onboarding", "prepare_documents", "update_employee_record", "send_task_reminders", "list_query",
+    "org_headcount", "employee_roster", "department_directory", "book_leave",
     "document_refused", "document_actions", "template_explain", "next_actions", "person_status",
+    "agent_plan",                        # M6: the plan is built by code from the record, never by the model
 })
 
 
@@ -155,9 +156,6 @@ def create_and_process_turn(db: Session, conversation: ChatConversation, employe
     intent = orchestration_service.classify_intent(text)
     if intent == "book_leave":
         return action_service.start_book_leave_workflow(db, turn, employee)
-    if intent in ("prepare_onboarding", "prepare_documents", "update_employee_record", "send_task_reminders"):
-        turn.intent = intent
-        return action_service.start_workflow(db, turn, employee, intent)
 
     return orchestration_service.process_turn(db, turn, employee, subject=subject)
 
