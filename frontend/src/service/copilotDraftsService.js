@@ -63,7 +63,7 @@ const MESSAGES = {
 // Why the document workflow cannot take an approved draft yet (draft.handoff_disabled_reason): the draft's own codes above,
 // or the document engine's preflight reason. Unknown engine codes still say where to look, never "Something went wrong".
 const HANDOFF_REASONS = {
-  NO_ACTIVE_VARIANT: "The document template for this letter is not released for this employee's country yet. Release it in the document templates, then reopen this draft.",
+  NO_ACTIVE_VARIANT: `The document template for this letter is not released for this employee's country yet. An organization admin can release it with "Set up onboarding documents" below.`,
   NO_ACTIVE_PACK: "Documents are not set up for this employee's work country yet.",
   NO_EMPLOYER_ENTITY: "No employing legal entity is set up for this employee.",
   EMPLOYER_ENTITY_INCOMPLETE: "The employing legal entity is missing details the template needs.",
