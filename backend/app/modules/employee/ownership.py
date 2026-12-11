@@ -19,6 +19,9 @@ from app.core.exceptions import ForbiddenException, NotFoundException
 from app.modules.employee.models import Employee, EmployeeStatus, UserRole
 
 ADMIN_ROLES = frozenset({UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_ADMIN})
+# HR Admin BUG-4: courses, programs and assessments are for employees (managers included) — never for HR Admin,
+# organisation admin or billing logins.
+LEARNER_ROLES = frozenset({UserRole.EMPLOYEE, UserRole.MANAGER})
 
 # A person can still be handed an asset, a course or a trip while they work here, are on leave, are about to start
 # (pending: equipment is issued during onboarding) or must reset their password. Leavers and locked-out accounts cannot.

@@ -461,11 +461,15 @@ export default function DesignationList() {
       }
     >
       {/* Feedback Toast / Banner */}
+      {/* HR Admin BUG-1: the message lives inside the page content — top-right, just below the header banner —
+          never over the banner or its "Live · Updated" badge. The zero-height sticky rail keeps it from pushing the
+          page down and keeps it in view (below the top bar) while the list is scrolled. */}
       {notice && (
+        <div className="pointer-events-none sticky top-20 z-30 flex h-0 justify-end overflow-visible" data-testid="designation-toast-rail">
         <div
           role={notice.type === "error" ? "alert" : "status"}
           data-testid="designation-toast"
-          className={`fixed right-4 top-20 z-[120] flex w-[min(26rem,calc(100vw-2rem))] items-start justify-between gap-3 rounded-2xl border px-4 py-3 text-sm shadow-lg transition-all ${
+          className={`pointer-events-auto flex w-[min(26rem,100%)] items-start justify-between gap-3 rounded-2xl border px-4 py-3 text-sm shadow-lg transition-all ${
             notice.type === "error"
               ? "bg-rose-50 border-rose-200 text-rose-800"
               : "bg-emerald-50 border-emerald-200 text-emerald-800"
@@ -487,6 +491,7 @@ export default function DesignationList() {
           >
             <X size={16} />
           </button>
+        </div>
         </div>
       )}
 

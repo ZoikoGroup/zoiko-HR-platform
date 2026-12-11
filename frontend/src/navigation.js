@@ -341,7 +341,6 @@ const employeeWorkspace = {
         { label: "Attendance",  href: "/employee/ess/attendance", icon: Clock },
         { label: "Time Requests", href: "/employee/ess/time-requests", icon: Clock },
         { label: "My Performance", href: "/employee/performance", icon: Target },
-        { label: "Offboarding Tasks", href: "/employee/ess/offboarding-tasks", icon: ClipboardCheck, featureKey: "hr.lifecycle.offboarding" },
         { label: "Settings",    href: "/employee/ess/settings",   icon: SlidersHorizontal },
       ],
     },
@@ -349,6 +348,10 @@ const employeeWorkspace = {
     // ── My Exit: one entry; its sections (Resign, Exit Status, Exit Tasks, Exit Interview, Exit Documents) are tabs
     // inside the page that appear as they become relevant
     { label: "My Exit", href: "/employee/ess/exit", icon: LogOut, featureKey: "hr.lifecycle.offboarding" },
+
+    // ── Clearance Tasks (BUG-59): its own section, so clearance work HR assigns to someone (a colleague's exit, or their
+    // own) is found straight away instead of inside ESS
+    { label: "Clearance Tasks", href: "/employee/ess/offboarding-tasks", icon: ClipboardCheck, featureKey: "hr.lifecycle.offboarding" },
 
     // ── Learning ───────────────────────────────────────────────────────────
     {

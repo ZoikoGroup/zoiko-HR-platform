@@ -256,32 +256,7 @@ async def request_logging_middleware(request: Request, call_next):
 
 
 _cors_origins = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()]
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=_cors_origins,
-    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
-    allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    # Idempotency-Key: sent by billingService/checkoutService/assistantService
-    # on mutating requests (Stripe checkout, plan changes, workflow execution).
-    # Missing it here made the CORS preflight for those calls fail with a
-    # literal 400 ("Disallowed CORS headers") — the browser then blocks the
-    # real request before it's ever sent, which is what made the "Pay &
-    # Upgrade via Stripe" button silently do nothing.
-    # X-Confirmation-Id / X-Confirmation-Token: sent by superAdminService.deleteOrganization
-    # on the hard-delete DELETE call (two-step confirmation, Prompt 5). Missing them here
-    # made the CORS preflight fail, so the browser blocked the real DELETE before it was
-    # ever sent — the super-admin "delete organization" button silently did nothing.
-    # If-Match: sent by copilotDraftsService on every AI-draft change (submit, edit, approve, cancel, hand off). Missing it
-    # here made the preflight fail and the browser reported "Failed to fetch".
-    allow_headers=["Authorization", "Content-Type", "Accept", "Idempotency-Key", "If-Match", "X-Confirmation-Id", "X-Confirmation-Token"],
-    # Content-Disposition isn't on the CORS response-header safelist, so
-    # without this, frontend `fetch()` calls against /hr/documents/{id}/file
-    # (frontend and backend run on different origins/ports) can never read
-    # the real filename off the response — every document view/download
-    # silently falls back to a generic "document-{id}" name.
-    expose_headers=["Content-Disposition", "ETag", "X-Query-Count", "X-DB-Time", "X-Pool-Checkouts"],
-)
+# CORSMiddleware is added last (outermost) — see below the other middleware.
 
 app.state.limiter = limiter
 app.add_middleware(SlowAPIMiddleware)
@@ -397,6 +372,37 @@ app.add_middleware(_read_cache.RequestReadCacheMiddleware)
 if _QUERY_STATS:
     # Outermost layer, so every query of the request (entitlement checks included) is counted. Dev only.
     app.add_middleware(_query_stats.QueryStatsMiddleware)
+
+# Employee BUG-7: CORS must be the OUTERMOST layer. Starlette runs the middleware added last first, so when CORS was added
+# early, a reply produced by an outer layer (a plan refusal from EntitlementMiddleware, the privacy boundary, a 429 from
+# the rate limiter) carried no Access-Control-Allow-Origin header: the browser hid it and the page showed "Failed to
+# fetch" instead of the real reason. Added here, every reply — refusals included — reaches the page readably.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins,
+    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    # Idempotency-Key: sent by billingService/checkoutService/assistantService
+    # on mutating requests (Stripe checkout, plan changes, workflow execution).
+    # Missing it here made the CORS preflight for those calls fail with a
+    # literal 400 ("Disallowed CORS headers") — the browser then blocks the
+    # real request before it's ever sent, which is what made the "Pay &
+    # Upgrade via Stripe" button silently do nothing.
+    # X-Confirmation-Id / X-Confirmation-Token: sent by superAdminService.deleteOrganization
+    # on the hard-delete DELETE call (two-step confirmation, Prompt 5). Missing them here
+    # made the CORS preflight fail, so the browser blocked the real DELETE before it was
+    # ever sent — the super-admin "delete organization" button silently did nothing.
+    # If-Match: sent by copilotDraftsService on every AI-draft change (submit, edit, approve, cancel, hand off). Missing it
+    # here made the preflight fail and the browser reported "Failed to fetch".
+    allow_headers=["Authorization", "Content-Type", "Accept", "Idempotency-Key", "If-Match", "X-Confirmation-Id", "X-Confirmation-Token"],
+    # Content-Disposition isn't on the CORS response-header safelist, so
+    # without this, frontend `fetch()` calls against /hr/documents/{id}/file
+    # (frontend and backend run on different origins/ports) can never read
+    # the real filename off the response — every document view/download
+    # silently falls back to a generic "document-{id}" name.
+    expose_headers=["Content-Disposition", "ETag", "X-Query-Count", "X-DB-Time", "X-Pool-Checkouts"],
+)
 
 if settings.ENFORCE_ENTITLEMENTS:
     try:

@@ -120,6 +120,15 @@ export async function apiRequest(path, { method = "GET", body, headers = {}, aut
     ...(credentials ? { credentials } : {}),
   }).catch((e) => {
     if (e?.name === "TimeoutError") throw createApiError("The server took too long to respond. Please try again.", 0);
+    // Employee BUG-7: a request the browser could not complete surfaced as the bare "Failed to fetch". Say what happened
+    // instead; a caller's own cancel (AbortError) passes through unchanged.
+    if (e?.name === "TypeError" || /Failed to fetch|NetworkError|Load failed/i.test(e?.message || "")) {
+      throw createApiError(
+        method === "GET"
+          ? "We couldn't reach Zoiko HR. Check your connection and try again."
+          : "We couldn't reach Zoiko HR, so nothing was saved. Check your connection and try again.",
+        0, { network: true });
+    }
     throw e;
   });
 

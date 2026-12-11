@@ -67,7 +67,7 @@ EVENTS = {
     "offboarding.resignation_approved": ("offboarding", "Resignation accepted", "Your resignation has been accepted. Your last working day is {date}."),
     "offboarding.resignation_rejected": ("offboarding", "Resignation not accepted", "Your resignation was not accepted. Open My Exit to see why."),
     "offboarding.exit_started": ("offboarding", "Your exit details", "Your exit details are in My Exit. Your last working day is {date}."),
-    "offboarding.tasks_assigned": ("offboarding", "Offboarding tasks assigned", "You have new offboarding tasks to complete."),
+    "offboarding.tasks_assigned": ("offboarding", "Clearance tasks assigned", "You have new clearance tasks. Open Clearance Tasks to see and complete them."),
     "offboarding.task_overdue": ("offboarding", "Offboarding task overdue", "“{title}” is overdue."),
     "offboarding.interview_requested": ("offboarding", "Exit interview", "Please complete your exit interview in My Exit."),
     "offboarding.document_issued": ("offboarding", "Exit document issued", "“{title}” is ready in My Exit."),
