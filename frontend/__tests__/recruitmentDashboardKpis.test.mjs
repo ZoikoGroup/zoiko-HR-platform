@@ -30,7 +30,7 @@ function mockServices(t) {
     createRequisition: ok, updateRequisition: ok, deleteRequisition: ok, approveRequisition: ok, rejectRequisition: ok,
     submitRequisition: ok, holdRequisition: ok, resumeRequisition: ok, closeRequisition: ok,
     getCandidates: async () => ({ items: structuredClone(CANDS), total: CANDS.length }), getCandidateById: ok, createCandidate: ok,
-    updateCandidate: ok, deleteCandidate: ok, updateCandidateStatus: ok, parseCV: ok,
+    updateCandidate: ok, deleteCandidate: ok, updateCandidateStatus: ok, parseCV: ok, uploadCandidateResume: async () => ({}), getCandidateResumeFile: async () => new Blob([]),
     getDepartments: async () => ({ data: [] }), getRegions: async () => ({ countries: [], currencies: [] }),
     getBusinessFormats: async () => ({ countries: {}, default: null }), lookupBusiness: ok,
   } });

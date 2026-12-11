@@ -53,3 +53,20 @@ test("BUG-27/31: the leave form offers the organisation's types, Emergency inclu
   assert.match(legend.textContent, /Emergency/);
   assert.ok(legend.querySelector("span[style]"));
 });
+
+test("Employee BUG-2: with 8 types configured the form still offers all 14 the admin calendar shows; switched-off ones are left out", async (t) => {
+  t.mock.module("react-router-dom", { exports: { useNavigate: () => () => {} } });
+  t.mock.module("../src/service/employee.js", { exports: { createLeaveRequest: async () => ({}) } });
+  t.mock.module("../src/service/hrService.js", { exports: {
+    getLeaveTypeConfigs: async () => ["annual", "sick", "casual", "unpaid", "maternity", "paternity", "bereavement", "work_from_home"]
+      .map((code) => ({ code, name: code, is_active: true })).concat([{ code: "study", name: "Study Leave", is_active: false }]),
+  } });
+  const { default: Form } = await import(`../src/pages/Peoples/Employees/Leaves/Employee_ApplyLeaveForm.jsx?t=${Math.random()}`);
+  render(h(Form));
+  await settle();
+  const options = [...document.querySelectorAll("#al-type option")].map((o) => o.textContent);
+  for (const label of ["Earned Leave", "Emergency Leave", "Comp Off", "Sabbatical Leave", "Other", "Work From Home"]) {
+    assert.ok(options.includes(label), `${label} is offered`);
+  }
+  assert.ok(!options.includes("Study Leave"), "a type HR switched off is not offered");
+});

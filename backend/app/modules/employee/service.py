@@ -1264,7 +1264,48 @@ def _person_snapshot(db: Session, user: Employee) -> dict:
     return snap
 
 
-def _check_person_fields(data, previous: Optional[dict] = None, extra_errors: Optional[dict] = None) -> None:
+EARLIEST_JOINING_YEAR = 1950        # HR Admin BUG-8/9: no one joined in 1000 or 1800
+JOINING_YEARS_AHEAD = 1             # an offer may start next year, not in 3000
+
+
+def _employment_problems(data, stored_joining=None, stored=None) -> dict:
+    """{field: message} for dates and amounts the text rules do not cover: a believable joining date, a confirmation
+    date on or after joining (and within the same limits), and no negative pay. The same rules as the Add Employee forms."""
+    from datetime import date as _date
+    problems = {}
+    today = _date.today()
+    latest = _date(today.year + JOINING_YEARS_AHEAD, 12, 31)
+
+    def _in_range(value, label):
+        if value is None:
+            return None
+        if value.year < EARLIEST_JOINING_YEAR:
+            return f"{label} cannot be before {EARLIEST_JOINING_YEAR}."
+        if value > latest:
+            return f"{label} cannot be after {latest.strftime('%d %b %Y')}."
+        return None
+
+    stored = stored or {}
+    # an edit re-checks only what it changes, so an old record can still be saved
+    changed = lambda f: getattr(data, f, None) != stored.get(f)
+    joining = getattr(data, "date_of_joining", None) if changed("date_of_joining") else None
+    confirmation = getattr(data, "confirmation_date", None) if changed("confirmation_date") else None
+    if (msg := _in_range(joining, "Joining date")):
+        problems["date_of_joining"] = msg
+    if (msg := _in_range(confirmation, "Confirmation date")):
+        problems["confirmation_date"] = msg
+    start = joining or stored_joining
+    if confirmation and start and "confirmation_date" not in problems and confirmation < start:
+        problems["confirmation_date"] = "Confirmation date cannot be before the joining date."
+    for field, label in (("basic_salary", "Basic salary"), ("ctc", "CTC")):
+        value = getattr(data, field, None)
+        if value is not None and changed(field) and value < 0:
+            problems[field] = f"{label} cannot be negative."
+    return problems
+
+
+def _check_person_fields(data, previous: Optional[dict] = None, extra_errors: Optional[dict] = None,
+                         stored_joining=None, stored_employment: Optional[dict] = None) -> None:
     """Runs the shared field rules (app/core/field_rules.py) over a create / update request, writes the cleaned values back
     (trimmed names, E.164 phone, canonical country, upper-case IDs) and answers 422 with one message per field (together
     with any `extra_errors` the caller found, so the person sees every problem at once)."""
@@ -1272,7 +1313,7 @@ def _check_person_fields(data, previous: Optional[dict] = None, extra_errors: Op
     values = {k: v for k, v in data.model_dump(exclude_unset=previous is not None).items()
               if k in field_rules.EMPLOYEE_FIELDS and v not in (None, "")}
     cleaned, errors = field_rules.validate_record(values, field_rules.EMPLOYEE_FIELDS, previous=previous, check_mail_domain=True)
-    field_rules.raise_if_errors({**(extra_errors or {}), **errors})
+    field_rules.raise_if_errors({**(extra_errors or {}), **_employment_problems(data, stored_joining, stored_employment), **errors})
     for field, value in cleaned.items():
         setattr(data, field, value)
 
@@ -2972,7 +3013,10 @@ def update_employee(
     employee = get_employee_by_id(db, employee_id, organization_id)
     org_id = employee.organization_id
     # only changed values are re-checked (legacy-safe); `extra_errors` (e.g. the self-service checks) are reported with them
-    _check_person_fields(data, previous=_person_snapshot(db, employee), extra_errors=extra_errors)
+    _check_person_fields(data, previous=_person_snapshot(db, employee), extra_errors=extra_errors,
+                         stored_joining=employee.date_of_joining,
+                         stored_employment={f: getattr(employee, f, None)
+                                            for f in ("date_of_joining", "confirmation_date", "basic_salary", "ctc")})
     try:
         if data.department_id:
             dept_query = db.query(Department).filter(Department.id == data.department_id)

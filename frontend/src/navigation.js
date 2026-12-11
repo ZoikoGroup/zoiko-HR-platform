@@ -468,7 +468,8 @@ const organizationAdminDashboard = {
     // organization admins change them)
     { label: "Legal Entities", href: "/organization-admin/legal-entities", icon: Landmark, excludeRoles: [ROLES.HR_ADMIN] },
     { label: "Payroll Guidance", href: "/organization-admin/payroll-guidance", icon: BookOpen, badge: "Payroll" },
-    { label: "Billing & Plan", href: "/organization-admin/billing-and-plan", icon: CreditCard },
+    // billing and the subscription are the organization admin's, not HR's (HR Admin BUG-4)
+    { label: "Billing & Plan", href: "/organization-admin/billing-and-plan", icon: CreditCard, excludeRoles: [ROLES.HR_ADMIN] },
     // approving platform support access is the organization admin's call (the API refuses HR admins)
     { label: "Support Access", href: "/organization-admin/support-access", icon: KeyRound, excludeRoles: [ROLES.HR_ADMIN] },
   ],

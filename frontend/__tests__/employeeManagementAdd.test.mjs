@@ -39,12 +39,12 @@ test("the Add Employee form has no password box and saving without one is not re
   const type = (placeholder, value) => fireEvent.change(document.querySelector(`input[placeholder="${placeholder}"]`) || document.querySelector("form input"), { target: { value } });
   const inputs = [...document.querySelectorAll("form input")];
   const byLabel = (label) => { const l = [...document.querySelectorAll("form label")].find((x) => x.textContent.trim().startsWith(label)); return l?.parentElement.querySelector("input,select,textarea"); };
-  fireEvent.change(byLabel("First Name"), { target: { value: "Aarav" } });
-  fireEvent.change(byLabel("Last Name"), { target: { value: "Sharma" } });
-  fireEvent.change(byLabel("Email (Login)"), { target: { value: "aarav@gmail.com" } });
-  fireEvent.change(byLabel("Job Title"), { target: { value: "Engineer" } });
-  fireEvent.change(byLabel("Joining Date"), { target: { value: "2026-10-01" } });
-  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  fireEvent.change(byLabel("First name"), { target: { value: "Aarav" } });
+  fireEvent.change(byLabel("Last name"), { target: { value: "Sharma" } });
+  fireEvent.change(byLabel("Email (login)"), { target: { value: "aarav@gmail.com" } });
+  fireEvent.change(byLabel("Job title"), { target: { value: "Engineer" } });
+  fireEvent.change(byLabel("Joining date"), { target: { value: "2026-10-01" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create employee" }));
   await settle();
   assert.equal(calls.length, 1, "it was sent");
   assert.equal("password" in calls[0], false);

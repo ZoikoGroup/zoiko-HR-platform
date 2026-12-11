@@ -276,3 +276,21 @@ def test_one_days_detail_shows_breaks_and_history(api, shift, clock_at):
     api.as_("emp2")                                                # someone else sees only their own (empty) day
     other = api.get("/hr/me/attendance/days/2026-11-18").json()
     assert other["record_id"] is None and other["history"] == []
+
+
+def test_employee_bug1_my_shift_has_its_own_light_request(api, shift, clock_at):
+    """Employee BUG-1: the ESS shift panel loads from /hr/me/attendance/shift, separately from today's totals."""
+    api.as_("emp")
+    body = api.get("/hr/me/attendance/shift").json()
+    assert body["date"] == "2026-11-18"
+    assert body["shift"]["name"] == "General"
+    assert (body["shift"]["start"], body["shift"]["end"]) == ("09:00", "18:00")
+    assert "working_days" in body["shift"]
+    assert isinstance(body["organization_working_days"], list) and body["organization_working_days"]
+
+
+def test_employee_bug1_no_shift_still_answers_with_the_organization_week(api, clock_at):
+    api.as_("emp")
+    body = api.get("/hr/me/attendance/shift").json()
+    assert body["shift"] is None
+    assert body["organization_working_days"]

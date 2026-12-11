@@ -234,7 +234,11 @@ export default function UserManagementPage() {
   const [actionError, setError] = useState(null);
   const [hiddenListError, setHiddenListError] = useState(0);
   const [search, setSearch] = useState("");
-  const [roleFilter, setRoleFilter] = useState("");
+  // HR Admin BUG-5: My Organization's "HR administrators" card opens this list filtered (?role=hr_admin)
+  const [roleFilter, setRoleFilter] = useState(() => {
+    const wanted = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "").get("role") || "";
+    return /^[a-z_]{2,40}$/.test(wanted) ? wanted : "";
+  });
   const [statusFilter, setStatusFilter] = useState("");
   const [selectedOrg, setSelectedOrg] = useState(null); // super admin: users are listed one organization at a time
   const [orgBusyId, setOrgBusyId] = useState(null);
@@ -740,6 +744,9 @@ export default function UserManagementPage() {
                     className="bg-gray-50 border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 focus:bg-white appearance-none pr-9 transition-all cursor-pointer"
                   >
                     <option value="">All Roles</option>
+                    {roleFilter && !ROLE_OPTIONS.some((r) => r.value === roleFilter) && (
+                      <option value={roleFilter}>{ROLE_LABELS[roleFilter] || roleFilter}</option>
+                    )}
                     {ROLE_OPTIONS.map((r) => (
                       <option key={r.value} value={r.value}>{r.label}</option>
                     ))}

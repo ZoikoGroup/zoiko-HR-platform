@@ -18,10 +18,20 @@ async function gate(t, entitlements) {
 }
 
 test("a plan without the feature sees an upgrade notice, not the page", async (t) => {
+  localStorage.setItem("zoiko_user", JSON.stringify({ role: "admin" }));
+  t.after(() => localStorage.removeItem("zoiko_user"));
   await gate(t, async () => ({ states: { "hr.performance.cycles": "NOT_ENTITLED" } }));
   assert.equal(screen.queryByText("THE PAGE"), null);
   assert.match(screen.getByTestId("plan-gate").textContent, /Performance management is part of the Advanced plan/);
   assert.equal(screen.getByRole("link", { name: /See plans and upgrade/ }).getAttribute("href"), "/organization-admin/billing-and-plan");
+});
+
+test("HR Admin BUG-4: an HR admin is told to ask their organization admin, with no billing link", async (t) => {
+  localStorage.setItem("zoiko_user", JSON.stringify({ role: "hr_admin" }));
+  t.after(() => localStorage.removeItem("zoiko_user"));
+  await gate(t, async () => ({ states: { "hr.performance.cycles": "NOT_ENTITLED" } }));
+  assert.equal(screen.queryByRole("link", { name: /See plans and upgrade/ }), null);
+  assert.match(screen.getByTestId("plan-gate").textContent, /Ask your organization admin to upgrade/);
 });
 
 test("a plan with the feature (or an evaluation) sees the page", async (t) => {

@@ -11,7 +11,7 @@ import { dayOffset, errorText, formatClockTime, formatMinutes, LEGEND, STATUS } 
 import NextDayHint from "../../../../modules/zoiko-hr/attendance/components/NextDayHint";
 import ShiftNoticeBanner from "../../../../modules/zoiko-hr/attendance/components/ShiftNoticeBanner";
 import {
-  useEndBreak, useMyAttendanceMonth, useMyAttendanceToday, usePunchIn, usePunchOut, useStartBreak,
+  useEndBreak, useMyAttendanceMonth, useMyAttendanceToday, useMyShift, usePunchIn, usePunchOut, useStartBreak,
 } from "../../../../modules/zoiko-hr/attendance/hooks/useMyAttendance";
 import { formatDate } from "../../../../utils/dateTime";
 import { kpiTheme, KPI_CARD, KPI_LABEL, KPI_VALUE, KPI_HINT, KPI_GLOW } from "../../../../components/ui/kpiTheme";
@@ -67,6 +67,7 @@ function ErrorLine({ message, onRetry }) {
  */
 export default function EmployeeEssAttendance() {
   const today = useMyAttendanceToday();
+  const myShift = useMyShift();
   const [month, setMonth] = useState(null);                     // null = the current month (server decides, by time zone)
   const monthQ = useMyAttendanceMonth(month);
   const data = monthQ.data;
@@ -159,11 +160,20 @@ export default function EmployeeEssAttendance() {
             )}
           </div>
           <div className="min-h-[13rem]">
-            {today.data ? (
-              <ShiftInfoCard shift={today.data.shift} timezone={today.data.timezone} requiredMinutes={today.data.required_minutes}
-                nextChange={today.data.next_shift_change} />
-            ) : today.isError ? (
-              <p className={`${card} h-full p-5 text-sm text-slate-500`}>Your shift could not be loaded.</p>
+            {myShift.data || today.data ? (
+              <ShiftInfoCard shift={(myShift.data || today.data).shift} timezone={(myShift.data || today.data).timezone}
+                requiredMinutes={(myShift.data || today.data).required_minutes}
+                nextChange={(myShift.data || today.data).next_shift_change}
+                organizationDays={myShift.data?.organization_working_days} />
+            ) : myShift.isError && !today.isLoading ? (
+              <div className={`${card} flex h-full flex-col gap-2 p-5 text-sm text-slate-600`} role="alert">
+                <p className="font-semibold text-slate-800">Your shift could not be loaded.</p>
+                <p className="text-xs">{myShift.error?.message || "Please try again."}</p>
+                <button type="button" onClick={() => myShift.refetch()}
+                  className="self-start inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                  <RotateCcw size={12} aria-hidden="true" /> Retry
+                </button>
+              </div>
             ) : (
               <div className="h-full min-h-[13rem] motion-safe:animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800" aria-label="Loading your shift" />
             )}

@@ -17,7 +17,8 @@ import { getHrDashboardStats, getHrEmployees, getDepartments, getAttendanceDashb
 import { getOrganizationDetails } from "../../service/orgAdminService";
 import { createEmployee, getDesignations } from "../../service/employee";
 import { pick, employeeName, employeeInitials } from "../../utils/fieldAccess";
-import { validateAddEmployee, addEmployeePayload, serverAddEmployeeErrors } from "../../utils/addEmployeeForm";
+import { validateAddEmployee, addEmployeePayload, serverAddEmployeeErrors, joiningDateLimits } from "../../utils/addEmployeeForm";
+import NewDepartmentDialog from "../../components/NewDepartmentDialog";
 import { resolveEmployeeDisplayStatus } from "../../utils/employeeStatus";
 import { ROLES } from "../../config/roles";
 import { getStoredUser } from "../../service/api";
@@ -132,17 +133,20 @@ const toOptions = (items, idKeys, labelKeys) =>
     })
     .filter((o) => o.value != null && o.label);
 
-function Field({ label, required, error, children }) {
+function Field({ label, required, error, hint, children }) {
   return (
     <div>
       <label className="block text-sm font-bold text-gray-700 mb-1.5">
         {label}{required && <span className="text-red-500"> *</span>}
       </label>
       {children}
-      {error && <p className="text-red-500 text-xs font-bold mt-1.5">{error}</p>}
+      {error ? <p className="text-red-500 text-xs font-bold mt-1.5">{error}</p>
+        : hint ? <p className="text-gray-400 text-xs mt-1.5">{hint}</p> : null}
     </div>
   );
 }
+
+const NEW_DEPARTMENT = "__new__";
 
 // the dashboard's colour constants → the shared KPI tones
 const TONE_BY_COLOR = { [BLUE]: "blue", [EMERALD]: "green", [RED]: "red", [NAVY]: "violet" };
@@ -297,6 +301,24 @@ export default function HrDashBoard() {
     setFormErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
   };
 
+  // HR Admin BUG-8: a field is checked as soon as you leave it (and its partner: basic salary ↔ CTC)
+  const PARTNER = { basic_salary: "ctc", ctc: "basic_salary" };
+  const checkField = (key) => () => {
+    const all = validateAddEmployee(form);
+    setFormErrors((prev) => {
+      const next = { ...prev, [key]: all[key] };
+      const other = PARTNER[key];
+      if (other && (String(form[other] ?? "").trim() || prev[other])) next[other] = all[other];
+      return next;
+    });
+  };
+  const [creatingDept, setCreatingDept] = useState(false);
+  const [extraDepartments, setExtraDepartments] = useState([]);
+  const pickDepartment = (e) => {
+    if (e.target.value === NEW_DEPARTMENT) { setCreatingDept(true); return; }
+    updateForm("department_id")(e);
+  };
+
   const handleAddSubmit = async (e) => {
     e.preventDefault();
     if (saving) return;
@@ -337,10 +359,11 @@ export default function HrDashBoard() {
   const healthScore = totalEmployees != null && activeEmployees != null && totalEmployees > 0
     ? Math.round((activeEmployees / totalEmployees) * 100) : null;
 
-  const departmentOptions = useMemo(
-    () => toOptions(departments, ["id", "department_id"], ["name", "department_name", "department"]),
-    [departments]
-  );
+  const departmentOptions = useMemo(() => {
+    const opts = toOptions(departments, ["id", "department_id"], ["name", "department_name", "department"]);
+    for (const d of extraDepartments) if (!opts.some((o) => String(o.value) === String(d.id))) opts.push({ value: d.id, label: d.name });
+    return opts;
+  }, [departments, extraDepartments]);
 
   const designationOptions = useMemo(
     () => toOptions(designations, ["id", "designation_id"], ["name", "designation_name", "designation"]),
@@ -899,12 +922,15 @@ export default function HrDashBoard() {
       {addOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 backdrop-blur-sm p-4" onClick={() => setAddOpen(false)}>
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]" onClick={(e) => e.stopPropagation()}>
-            <div className="bg-gradient-to-r from-blue-600 to-blue-700 px-6 py-5 flex justify-between items-center">
-              <div>
-                <h2 className="text-lg font-bold text-white">Add Employee</h2>
-                <p className="text-xs text-blue-100 mt-0.5">Creates a directory record and a portal login. A temporary password is generated and e-mailed; no password is needed here.</p>
+            <div className="flex items-center justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-slate-50 to-blue-50/70 px-6 py-4">
+              <div className="flex items-center gap-3">
+                <span className="grid h-10 w-10 place-items-center rounded-xl bg-blue-600 text-white shadow-sm"><Users className="h-5 w-5" aria-hidden="true" /></span>
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900">Add employee</h2>
+                  <p className="text-xs text-slate-500">They get a portal login by email. Fields marked <span className="text-red-500">*</span> are required.</p>
+                </div>
               </div>
-              <button onClick={() => setAddOpen(false)} className="text-blue-200 hover:text-white transition-colors cursor-pointer" aria-label="Close"><X className="w-5 h-5" /></button>
+              <button onClick={() => setAddOpen(false)} className="rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-slate-700 transition-colors cursor-pointer" aria-label="Close"><X className="w-5 h-5" /></button>
             </div>
 
             <div className="p-6 overflow-y-auto">
@@ -915,36 +941,37 @@ export default function HrDashBoard() {
 
                 <div className="grid grid-cols-2 gap-4">
                   <Field label="First Name" required error={formErrors.first_name}>
-                    <input type="text" value={form.first_name} onChange={updateForm("first_name")} placeholder="e.g. Aarav"
+                    <input type="text" value={form.first_name} onChange={updateForm("first_name")} onBlur={checkField("first_name")} placeholder="e.g. Aarav"
                       className={fieldClass(!!formErrors.first_name)} />
                   </Field>
                   <Field label="Last Name" required error={formErrors.last_name}>
-                    <input type="text" value={form.last_name} onChange={updateForm("last_name")} placeholder="e.g. Sharma"
+                    <input type="text" value={form.last_name} onChange={updateForm("last_name")} onBlur={checkField("last_name")} placeholder="e.g. Sharma"
                       className={fieldClass(!!formErrors.last_name)} />
                   </Field>
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">
                   <Field label="Email" required error={formErrors.email}>
-                    <input type="email" value={form.email} onChange={updateForm("email")} placeholder="name@company.com"
+                    <input type="email" value={form.email} onChange={updateForm("email")} onBlur={checkField("email")} placeholder="name@company.com"
                       className={fieldClass(!!formErrors.email)} />
                   </Field>
                   <Field label="Phone" error={formErrors.phone}>
-                    <input type="tel" value={form.phone} onChange={updateForm("phone")} placeholder="Optional, e.g. +91 9876543210"
+                    <input type="tel" value={form.phone} onChange={updateForm("phone")} onBlur={checkField("phone")} placeholder="Optional, e.g. +91 9876543210"
                       className={fieldClass(!!formErrors.phone)} />
                   </Field>
                 </div>
 
                 <Field label="Job Title" required error={formErrors.job_title}>
-                  <input type="text" value={form.job_title} onChange={updateForm("job_title")} placeholder="e.g. Software Engineer"
+                  <input type="text" value={form.job_title} onChange={updateForm("job_title")} onBlur={checkField("job_title")} placeholder="e.g. Software Engineer"
                     className={fieldClass(!!formErrors.job_title)} />
                 </Field>
 
                 <div className="grid grid-cols-2 gap-4">
                   <Field label="Department">
-                    <select value={form.department_id} onChange={updateForm("department_id")} className={fieldClass(false)}>
+                    <select value={form.department_id} onChange={pickDepartment} className={fieldClass(false)} aria-label="Department">
                       <option value="">Select department</option>
                       {departmentOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                      <option value={NEW_DEPARTMENT}>+ Add a new department…</option>
                     </select>
                   </Field>
                   <Field label="Designation">
@@ -963,14 +990,14 @@ export default function HrDashBoard() {
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   <Field label="Date of Joining" required error={formErrors.date_of_joining}>
-                    <input type="date" value={form.date_of_joining} onChange={updateForm("date_of_joining")} className={fieldClass(!!formErrors.date_of_joining)} />
+                    <input type="date" {...joiningDateLimits()} value={form.date_of_joining} onChange={updateForm("date_of_joining")} onBlur={checkField("date_of_joining")} className={fieldClass(!!formErrors.date_of_joining)} />
                   </Field>
-                  <Field label="Basic Salary" error={formErrors.basic_salary}>
-                    <input type="number" min="0" step="0.01" value={form.basic_salary} onChange={updateForm("basic_salary")} placeholder="0.00"
+                  <Field label="Basic Salary (per month)" error={formErrors.basic_salary}>
+                    <input type="number" min="0" step="0.01" value={form.basic_salary} onChange={updateForm("basic_salary")} onBlur={checkField("basic_salary")} placeholder="e.g. 25000"
                       className={fieldClass(!!formErrors.basic_salary)} />
                   </Field>
-                  <Field label="CTC" error={formErrors.ctc}>
-                    <input type="number" min="0" step="0.01" value={form.ctc} onChange={updateForm("ctc")} placeholder="0.00"
+                  <Field label="CTC (per year)" error={formErrors.ctc} hint="Total yearly cost to company">
+                    <input type="number" min="0" step="0.01" value={form.ctc} onChange={updateForm("ctc")} onBlur={checkField("ctc")} placeholder="e.g. 360000"
                       className={fieldClass(!!formErrors.ctc)} />
                   </Field>
                 </div>
@@ -990,6 +1017,18 @@ export default function HrDashBoard() {
             </div>
           </div>
         </div>
+      )}
+
+      {addOpen && creatingDept && (
+        <NewDepartmentDialog departments={departments} subtitle="It is added to your organization's departments and chosen for this employee."
+          onClose={() => setCreatingDept(false)}
+          onUseExisting={(d) => { setCreatingDept(false); setForm((p) => ({ ...p, department_id: String(d.id) })); }}
+          onCreated={(d) => {
+            setExtraDepartments((prev) => [...prev, d]);
+            setForm((p) => ({ ...p, department_id: String(d.id) }));
+            setCreatingDept(false);
+            qc.invalidateQueries({ queryKey: keys.hr.dashboard() });
+          }} />
       )}
 
       {reportsOpen && (

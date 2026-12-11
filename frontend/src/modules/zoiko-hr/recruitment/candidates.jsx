@@ -1,8 +1,8 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { NavLink, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Users, Plus, Search, AlertCircle, Mail, Phone, MapPin, Calendar, Briefcase, ExternalLink, ArrowLeft, ChevronLeft, ChevronRight, Edit2, Eye, Trash2, Clock, User, UserPlus, X, Upload, CloudUpload, Sparkles, FileText, Loader2, CheckCircle2 } from "lucide-react";
 import { Avatar, Card, KpiCard, KpiGrid, PersonCell, PrimaryButton, RecruitmentLayout, SecondaryButton, StatusPill, th, useInsights } from "./ui";
-import { getCandidates, getCandidateById, createCandidate, updateCandidate, deleteCandidate, updateCandidateStatus, getRequisitions, parseCV } from "../../../service/hrService";
+import { getCandidates, getCandidateById, createCandidate, updateCandidate, deleteCandidate, updateCandidateStatus, getRequisitions, parseCV, uploadCandidateResume, getCandidateResumeFile } from "../../../service/hrService";
 import { formatDate as formatDateUtil } from "../../../utils/dateTime";
 import { validateCandidateForm, serverFieldErrors, candidatePayload, placeFromLocation } from "../../../utils/candidateForm";
 import { CountrySelect, RegionSelect, guessCountry, useRegions } from "../../../components/RemunerationFields";
@@ -10,7 +10,8 @@ import { useBusinessFormats } from "../../../components/BusinessLookupFields";
 import PhoneField from "../../../components/PhoneField";
 import EmailSuggestion from "../../../components/EmailSuggestion";
 import { experienceText, sourceLabel, shown, candidateCsv, candidateTimeline } from "../../../utils/candidateDisplay";
-import { bulkRejectCandidates, getCandidateDocumentsStatus, sendCandidatePrivacyNotice } from "../../../service/recruitmentDocumentsService";
+import { bulkRejectCandidates } from "../../../service/recruitmentDocumentsService";
+import { getStoredUser } from "../../../service/api";
 
 const CANDIDATE_STATUS_FILTERS = ["active", "applied", "screening", "interview", "offer", "hired", "rejected"];
 
@@ -156,8 +157,10 @@ export default function Candidates() {
   const panelRef = useRef(null);
   const returnFocusRef = useRef(null);
   const initialFormRef = useRef("");
-  const [privacyStatus, setPrivacyStatus] = useState(null);
-  const [privacyBusy, setPrivacyBusy] = useState(false);
+  const [cvFile, setCvFile] = useState(null);          // the imported CV, saved as the resume once the candidate exists
+  const [resumeBusy, setResumeBusy] = useState("");    // "view" | "download" | "upload" while working
+  const [resumeMsg, setResumeMsg] = useState("");
+  const resumeInputRef = useRef(null);
   const [selectedCandidateIds, setSelectedCandidateIds] = useState([]);
   const [bulkNotes, setBulkNotes] = useState("");
   const [bulkPreview, setBulkPreview] = useState(null);
@@ -169,8 +172,6 @@ export default function Candidates() {
     setLoading(true);
     setError(null);
     if (id) {
-      // the privacy-notice status is secondary: the profile shows without waiting for it
-      getCandidateDocumentsStatus(id).then(setPrivacyStatus, () => setPrivacyStatus(null));
       Promise.all([
         getCandidateById(id),
         getRequisitions({ per_page: 100 }).catch(() => ({ items: [] })),
@@ -207,13 +208,17 @@ export default function Candidates() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listSignature]);
 
-  const filtered = candidates.filter((c) => {
-    if (search && !c.name?.toLowerCase().includes(search.toLowerCase()) && !c.email?.toLowerCase().includes(search.toLowerCase()) && !c.position?.toLowerCase().includes(search.toLowerCase())) return false;
-    if (statusFilter === "active" ? ["hired", "rejected"].includes(c.status) : statusFilter && c.status !== statusFilter) return false;
-    if (sourceFilter && c.source !== sourceFilter) return false;
-    if (requisitionFilter && String(c.requisition_id) !== String(requisitionFilter)) return false;
-    return true;
-  });
+  // filtered once per change of the list or a filter, not on every render (typing in the form re-renders the page)
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return candidates.filter((c) => {
+      if (q && !(c.name || "").toLowerCase().includes(q) && !(c.email || "").toLowerCase().includes(q) && !(c.position || "").toLowerCase().includes(q)) return false;
+      if (statusFilter === "active" ? ["hired", "rejected"].includes(c.status) : statusFilter && c.status !== statusFilter) return false;
+      if (sourceFilter && c.source !== sourceFilter) return false;
+      if (requisitionFilter && String(c.requisition_id) !== String(requisitionFilter)) return false;
+      return true;
+    });
+  }, [candidates, search, statusFilter, sourceFilter, requisitionFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -247,12 +252,12 @@ export default function Candidates() {
   };
 
   const openCreate = () => {
-    setCvError(""); setCvFileName("");
+    setCvError(""); setCvFileName(""); setCvFile(null);
     openPanel(null, { ...EMPTY_FORM });
   };
 
   const openEdit = (c) => {
-    setCvError(""); setCvFileName("");
+    setCvError(""); setCvFileName(""); setCvFile(null);
     // an older candidate saved with a free-text location is split into city / state / country for the form
     const place = c.country || c.region || c.city ? { country: c.country || "", region: c.region || "", city: c.city || "" } : splitPlace(c.location);
     openPanel(c, { name: c.name || "", email: c.email || "", phone: c.phone || "", position: c.position || "", status: c.status || "applied", source: c.source || "referral", location: c.location || "", ...place, experience: c.experience ?? "", resume_link: c.resume_link || "", notes: c.notes || "", requisition_id: c.requisition_id ? String(c.requisition_id) : "" });
@@ -312,6 +317,7 @@ export default function Candidates() {
     setCvParsing(true);
     setCvError("");
     setCvFileName(file.name);
+    setCvFile(file);
     try {
       const parsed = await parseCV(file);
       if (fresh) {
@@ -402,13 +408,23 @@ export default function Candidates() {
     setSaving(true);
     try {
       const payload = candidatePayload(form);
+      let uploadWarning = "";
       if (editItem) {
         await updateCandidate(editItem.id, payload);
+        if (cvFile) {
+          try { await uploadCandidateResume(editItem.id, cvFile); }
+          catch (err) { uploadWarning = `Changes saved, but the CV file could not be saved: ${err?.message || "please upload it from the profile."}`; }
+        }
       } else {
-        await createCandidate(payload);
+        const created = await createCandidate(payload);
+        // the imported CV is kept as the candidate's resume; a failed upload never loses the new candidate
+        if (cvFile && created?.id) {
+          try { await uploadCandidateResume(created.id, cvFile); }
+          catch (err) { uploadWarning = `Candidate added, but the CV file could not be saved: ${err?.message || "please upload it from the profile."}`; }
+        }
       }
       closePanel();
-      setNotice("");
+      setNotice(uploadWarning);
       load();
     } catch (err) {
       // the server's refusal is shown next to the field it is about; anything else stays in the dialog
@@ -483,18 +499,45 @@ export default function Candidates() {
     }
   };
 
-  const resendPrivacyNotice = async (candId) => {
-    setPrivacyBusy(true);
-    setNotice("");
+  // BUG-12: the CV file kept with the candidate — open it, download it, or upload one when none is stored
+  const openResume = async (download) => {
+    if (!candidate || resumeBusy) return;
+    setResumeBusy(download ? "download" : "view");
+    setResumeMsg("");
+    const win = download ? null : window.open("", "_blank");
     try {
-      await sendCandidatePrivacyNotice(candId);
-      const updated = await getCandidateDocumentsStatus(candId);
-      setPrivacyStatus(updated);
-      setNotice("Privacy notice issued to the candidate.");
+      const blob = await getCandidateResumeFile(candidate.id, { download });
+      const url = URL.createObjectURL(blob);
+      if (download) {
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = candidate.resume_file_name || `cv-${candidate.id}`;
+        document.body.appendChild(a); a.click(); a.remove();
+      } else if (win) win.location.href = url;
+      else window.open(url, "_blank");
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (err) {
-      setNotice(err?.message || "Privacy notice could not be issued.");
+      if (win) win.close();
+      setResumeMsg(err?.message || "The CV could not be opened.");
     } finally {
-      setPrivacyBusy(false);
+      setResumeBusy("");
+    }
+  };
+  const uploadResume = async (file) => {
+    if (!file || !candidate) return;
+    if (!CV_ACCEPT_RE.test(file.name || "")) { setResumeMsg(CV_TYPE_MESSAGE); return; }
+    if (file.size > CV_MAX_BYTES) { setResumeMsg("This CV is larger than 10 MB. Upload a smaller file."); return; }
+    setResumeBusy("upload");
+    setResumeMsg("");
+    try {
+      const updated = await uploadCandidateResume(candidate.id, file);
+      setCandidate((c) => ({ ...c, ...(updated || {}), resume_file_name: updated?.resume_file_name || file.name, resume_file_size: updated?.resume_file_size ?? file.size }));
+      setResumeMsg("CV saved to the candidate's profile.");
+    } catch (err) {
+      setResumeMsg(err?.message || "The CV could not be uploaded. Please try again.");
+    } finally {
+      setResumeBusy("");
+      if (resumeInputRef.current) resumeInputRef.current.value = "";
     }
   };
 
@@ -562,6 +605,9 @@ export default function Candidates() {
     .sort((a, b) => Number(isLinkable(b)) - Number(isLinkable(a)));
   const linkableCount = reqOptions.filter(isLinkable).length;
   const REQ_STATUS_NOTE = { draft: "draft – submit for approval first", pending: "awaiting approval", on_hold: "on hold" };
+  // HR Admin BUG-11: say why a requisition is greyed out, and (for those who may approve) link straight to approving it
+  const waitingRequisitions = reqOptions.filter((r) => r.status === "pending" || r.status === "draft");
+  const canApproveRequisitions = ["admin", "hr_admin", "super_admin"].includes(String(getStoredUser()?.role || "").toLowerCase());
 
   const modalJsx = showModal ? (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -665,6 +711,19 @@ export default function Candidates() {
                     ))}
                   </select>
                 </Field>
+                {waitingRequisitions.length > 0 && (
+                  <div role="note" data-testid="req-awaiting-approval" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+                    {waitingRequisitions.slice(0, 3).map((r) => (
+                      <p key={r.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span>“{r.title}” is {REQ_STATUS_NOTE[r.status] || String(r.status).replace(/_/g, " ")}, so it can't be linked yet.</span>
+                        {canApproveRequisitions ? (
+                          <NavLink to={`/zoiko-hr/recruitment/job-requisitions?status=${encodeURIComponent(r.status)}&approve=${encodeURIComponent(r.id)}`}
+                            className="font-semibold text-amber-900 underline underline-offset-2 hover:text-amber-700">Go to approve</NavLink>
+                        ) : <span className="font-medium">Ask HR to approve it.</span>}
+                      </p>
+                    ))}
+                  </div>
+                )}
                 {selectedRequisition ? (
                   <div className="flex items-center gap-3 rounded-xl border border-blue-100 bg-blue-50/60 px-3 py-2.5">
                     <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white text-blue-600 ring-1 ring-blue-100"><Briefcase className="h-4 w-4" /></span>
@@ -827,7 +886,7 @@ export default function Candidates() {
                 { icon: Briefcase, label: "Experience", value: experienceText(candidate.experience, "Not provided") },
                 { icon: ExternalLink, label: "Source", value: sourceLabel(candidate.source, "Not provided") },
                 { icon: Calendar, label: "Applied", value: formatDate(candidate.applied_at || candidate.created_at) },
-                { icon: ExternalLink, label: "Resume", value: candidate.resume_link ? <a href={candidate.resume_link} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline break-all">View resume</a> : "Not provided" },
+                { icon: ExternalLink, label: "Resume link", value: candidate.resume_link ? <a href={candidate.resume_link} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline break-all">Open link</a> : "Not provided" },
               ].map(({ icon: Icon, label, value }) => (
                 <div key={label} className="flex items-start gap-2 text-gray-700">
                   <Icon className="w-4 h-4 text-gray-400 mt-0.5 shrink-0" />
@@ -852,22 +911,28 @@ export default function Candidates() {
               {candidate.status === "hired" && <p className="mt-2 text-xs text-gray-400">Hired{candidate.hired_at ? ` on ${formatDate(candidate.hired_at)}` : ""}. Onboarding has started; the stage can no longer change.</p>}
               <p className="mt-2 text-xs text-gray-400">Moving to Screening or Rejected emails the candidate. Scheduling an interview moves them to Interview; sending an offer moves them to Offer.</p>
             </div>
-            <div className="mt-5 rounded-xl border border-gray-200 bg-gray-50 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-semibold text-gray-900">Candidate privacy notice</h3>
-                  {privacyStatus?.privacy_notice_sent_at
-                    ? <p className="mt-1 text-xs text-green-700">Issued {formatDate(privacyStatus.privacy_notice_sent_at)}</p>
-                    : <p className="mt-1 text-xs text-gray-500">No issued privacy notice is recorded.</p>}
+            <div className="mt-5 rounded-xl border border-gray-200 bg-gray-50 p-4" data-testid="candidate-resume">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-gray-900">Resume / CV</h3>
+                  {candidate.resume_file_name
+                    ? <p className="mt-1 truncate text-xs text-gray-600" title={candidate.resume_file_name}>{candidate.resume_file_name}{candidate.resume_file_size ? ` · ${Math.max(1, Math.round(candidate.resume_file_size / 1024))} KB` : ""}</p>
+                    : <p className="mt-1 text-xs text-gray-500">No CV file is stored for this candidate. Upload the CV (PDF, Word, RTF, ODT or text) to keep it with the profile.</p>}
                 </div>
-                <button type="button" onClick={() => resendPrivacyNotice(candidate.id)} disabled={privacyBusy} className="rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50">
-                  {privacyBusy ? "Issuing…" : "Issue / resend notice"}
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  {candidate.resume_file_name && (
+                    <>
+                      <button type="button" onClick={() => openResume(false)} disabled={!!resumeBusy} className="rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50">{resumeBusy === "view" ? "Opening…" : "View"}</button>
+                      <button type="button" onClick={() => openResume(true)} disabled={!!resumeBusy} className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50">{resumeBusy === "download" ? "Downloading…" : "Download"}</button>
+                    </>
+                  )}
+                  <button type="button" onClick={() => resumeInputRef.current?.click()} disabled={!!resumeBusy} className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+                    {resumeBusy === "upload" ? "Uploading…" : candidate.resume_file_name ? "Replace CV" : "Upload CV"}
+                  </button>
+                  <input ref={resumeInputRef} type="file" accept=".pdf,.doc,.docx,.rtf,.odt,.txt" className="hidden" aria-label="Upload CV file" onChange={(e) => uploadResume(e.target.files?.[0])} />
+                </div>
               </div>
-              {privacyStatus?.privacy_notice_blocked && <p className="mt-2 text-xs text-amber-700">Notice not available: {(privacyStatus.privacy_notice_blocked.reasons || []).join(", ") || privacyStatus.privacy_notice_blocked.outcome}</p>}
-              {(privacyStatus?.documents || []).filter((doc) => doc.canonical_id === "HR-HIR-004").map((doc) => (
-                <p key={doc.id} className="mt-2 text-xs text-gray-500">Document status: {doc.status?.replace(/_/g, " ")}{doc.document_number ? ` · ${doc.document_number}` : ""}</p>
-              ))}
+              {resumeMsg && <p role="status" className="mt-2 text-xs text-gray-700">{resumeMsg}</p>}
             </div>
             <div className="flex flex-wrap gap-2 mt-4">
               <button onClick={() => openEdit(candidate)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-600 border border-blue-200 rounded-lg hover:bg-blue-50"><Edit2 className="w-3.5 h-3.5" /> Edit</button>
@@ -1028,7 +1093,7 @@ export default function Candidates() {
                   </td>
                   <td className="whitespace-nowrap px-1 py-3 sm:px-3">
                     <div className="flex justify-end gap-1">
-                      {/* View details opens the candidate's profile (which also shows and re-issues the privacy notice) */}
+                      {/* View details opens the candidate's profile */}
                       <button type="button" title="View details" aria-label={`View details of ${c.name}`} onClick={(e) => { e.stopPropagation(); navigate(`/zoiko-hr/recruitment/candidates/${c.id}`); }} className="p-1.5 text-gray-400 hover:text-blue-600">
                         <Eye className="h-4 w-4" />
                       </button>

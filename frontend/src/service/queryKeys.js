@@ -114,6 +114,7 @@ export const keys = {
     me: {
       all: ["attendance", "me"],
       today: () => ["attendance", "me", "today"],
+      shift: () => ["attendance", "me", "shift"],
       month: (month) => ["attendance", "me", "month", month || "current"],
       day: (date) => ["attendance", "me", "day", date],
     },

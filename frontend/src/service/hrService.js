@@ -103,6 +103,23 @@ export async function parseCV(file) {
 export const getCandidateById = (id) => api.get(`/hr/recruitment/candidates/${id}`);
 export const createCandidate = (payload) => api.post("/hr/recruitment/candidates", payload);
 export const updateCandidate = (id, payload) => api.put(`/hr/recruitment/candidates/${id}`, payload);
+// The candidate's stored CV file (BUG-12): upload replaces it; the file itself is fetched with the bearer token.
+export function uploadCandidateResume(id, file) {
+  const fd = new FormData();
+  fd.append("file", file);
+  return api.post(`/hr/recruitment/candidates/${id}/resume`, fd, { timeoutMs: 120000 });
+}
+export async function getCandidateResumeFile(id, { download = false } = {}) {
+  const res = await fetch(`${API_BASE_URL}/hr/recruitment/candidates/${id}/resume${download ? "?download=1" : ""}`, {
+    headers: { Authorization: `Bearer ${getAccessToken()}` },
+  });
+  if (!res.ok) {
+    let detail = null;
+    try { detail = (await res.json())?.detail; } catch { /* not JSON */ }
+    throw new Error((typeof detail === "string" && detail) || "The CV could not be opened. Please try again.");
+  }
+  return res.blob();
+}
 export const deleteCandidate = (id) => api.delete(`/hr/recruitment/candidates/${id}`);
 export const updateCandidateStatus = (id, payload) => api.put(`/hr/recruitment/candidates/${id}/status`, payload);
 
