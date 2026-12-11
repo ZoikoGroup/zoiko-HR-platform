@@ -14,6 +14,8 @@ frontend rather than backed by an endpoint here.
 
 from datetime import date as date_cls, datetime, timedelta
 
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -300,7 +302,7 @@ def _compute_attention(db: Session) -> list[AttentionItem]:
 # ═══════════════════════════════════════════════════════════════════════════════
 
 @router.get("/overview", response_model=OverviewResponse, summary="Command Center KPI overview")
-def command_center_overview(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db), _=Depends(get_current_super_admin)):
+def command_center_overview(days: Annotated[int, Query(ge=1, le=365)] = 30, db: Session = Depends(get_db), _=Depends(get_current_super_admin)):
     from app.modules.billing.models import BillingPlan
 
     _seed_service_health(db)

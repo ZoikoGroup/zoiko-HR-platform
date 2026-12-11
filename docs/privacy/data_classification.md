@@ -109,7 +109,7 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 - **PERSONAL_CONFIDENTIAL**: `notes`
 
 ## `billing_discounts` (default PLATFORM_META; most sensitive column rank 0)
-- **PLATFORM_META**: `id`, `organization_id`, `campaign_or_contract_id`, `approver`, `package_eligibility`, `currency`, `effective_start`, `effective_end`, `is_stackable`, `created_at`
+- **PLATFORM_META**: `id`, `organization_id`, `campaign_or_contract_id`, `approver`, `package_eligibility`, `currency`, `effective_start`, `effective_end`, `is_stackable`, `discount_type`, `percent_off`, `amount_off_cents`, `stripe_coupon_id`, `applied_subscription_id`, `applied_at`, `apply_error`, `created_at`, `updated_at`
 
 ## `billing_entitlement_snapshots` (default PLATFORM_META; most sensitive column rank 0)
 - **PLATFORM_META**: `id`, `organization_id`, `package`, `add_ons`, `contract_overrides`, `catalog_version`, `computed_at`

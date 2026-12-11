@@ -1,7 +1,7 @@
 """billing: discounts carry a real value (percent or amount) and the Stripe coupon that applies it
 
-Revision ID: b4d6f8a0c2e5
-Revises: a3c5e7f9b1d4
+Revision ID: c7e9a1b3d5f7
+Revises: b4d6f8a0c2e5
 Create Date: 2026-12-11
 
 A discount record used to hold only a campaign id, approver and dates: nothing reduced what the customer paid.
@@ -13,8 +13,8 @@ Re-runnable: a column that already exists (a fresh database built from the model
 import sqlalchemy as sa
 from alembic import op
 
-revision = "b4d6f8a0c2e5"
-down_revision = "a3c5e7f9b1d4"
+revision = "c7e9a1b3d5f7"
+down_revision = "b4d6f8a0c2e5"
 branch_labels = None
 depends_on = None
 
