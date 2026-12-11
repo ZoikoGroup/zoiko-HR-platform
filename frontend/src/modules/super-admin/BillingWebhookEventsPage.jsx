@@ -124,6 +124,19 @@ export default function BillingWebhookEventsPage() {
         description="Messages Stripe sends when something happens to a payment or subscription. Each one updates the matching organization's billing here."
       />
 
+      {/* BUG-15: what this page is, in plain words */}
+      <details className="group rounded-2xl border border-blue-100 bg-blue-50/60 px-4 py-3 text-sm text-slate-700" open data-testid="webhook-help">
+        <summary className="cursor-pointer list-none font-semibold text-blue-900">
+          How to read this page <span className="font-normal text-blue-700 group-open:hidden">(show)</span>
+        </summary>
+        <ul className="mt-2 grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
+          <li><b className="text-slate-900">Event</b> — something Stripe told us about, e.g. "Checkout completed" when an organization pays for a plan.</li>
+          <li><b className="text-emerald-700">Processed</b> — the organization's plan, invoices and payments here were updated from it. Nothing to do.</li>
+          <li><b className="text-red-700">Failed</b> — we could not apply it, so that organization's billing may be out of date. Hover the badge for why.</li>
+          <li><b className="text-slate-900">Inspect</b> shows exactly what Stripe sent. <b className="text-slate-900">Replay</b> applies it again — safe to repeat; nothing is charged twice.</li>
+        </ul>
+      </details>
+
       {error && (
         <div className="rounded-3xl border border-red-200 bg-red-50 p-4 text-red-700 text-sm flex items-center gap-3">
           <AlertTriangle className="h-5 w-5 shrink-0" />
@@ -205,18 +218,17 @@ export default function BillingWebhookEventsPage() {
         ) : (
           <>
             {/* BUG-14/15: fixed columns, readable names, short IDs, one-line dates; no sideways scrolling on a laptop. */}
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] table-fixed text-left border-collapse">
-                <colgroup>
-                  <col className="w-[30%]" /><col className="w-[20%]" /><col className="w-[12%]" /><col className="w-[13%]" /><col className="w-[25%]" />
-                </colgroup>
+            {/* The table fits its card: no minimum width, so no sideways scrollbar. Below laptop width the "Received" column
+                folds under the event name instead of squeezing the others. */}
+            <div>
+              <table className="w-full table-fixed text-left border-collapse" data-testid="webhook-table">
                 <thead>
                   <tr className="border-b border-slate-100 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    <th className="py-3 px-4">Event</th>
-                    <th className="py-3 px-4">Organization</th>
-                    <th className="py-3 px-4" title="Processed: the platform applied it. Failed: it could not be applied; replay it after fixing the cause.">Status</th>
-                    <th className="py-3 px-4">Received</th>
-                    <th className="py-3 px-4 text-right">Actions</th>
+                    <th className="py-3 px-4 w-[34%] lg:w-[30%]">Event</th>
+                    <th className="py-3 px-4 w-[24%] lg:w-[20%]">Organization</th>
+                    <th className="py-3 px-4 w-[16%] lg:w-[12%]" title="Processed: the platform applied it. Failed: it could not be applied; replay it after fixing the cause.">Status</th>
+                    <th className="hidden lg:table-cell py-3 px-4 lg:w-[15%]">Received</th>
+                    <th className="py-3 px-4 w-[26%] lg:w-[23%] text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -229,6 +241,9 @@ export default function BillingWebhookEventsPage() {
                         <span className="mt-0.5 flex items-center text-[11px] text-slate-400">
                           <span className="font-mono" title={ev.stripe_event_id}>{shortId(ev.stripe_event_id)}</span>
                           <CopyId id={ev.stripe_event_id} />
+                        </span>
+                        <span className="mt-0.5 block text-[11px] text-slate-400 whitespace-nowrap lg:hidden">
+                          {ev.created_at ? `Received ${formatDateTime(ev.created_at)}` : ""}
                         </span>
                       </td>
                       <td className="py-3.5 px-4">
@@ -250,11 +265,11 @@ export default function BillingWebhookEventsPage() {
                           </span>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 text-xs text-slate-500 whitespace-nowrap" title={ev.processed_at ? `Processed ${formatDateTime(ev.processed_at)}` : undefined}>
+                      <td className="hidden lg:table-cell py-3.5 px-4 text-xs text-slate-500 whitespace-nowrap" title={ev.processed_at ? `Processed ${formatDateTime(ev.processed_at)}` : undefined}>
                         {ev.created_at ? formatDateTime(ev.created_at) : "—"}
                       </td>
                       <td className="py-3.5 px-4">
-                        <div className="flex items-center justify-end gap-2">
+                        <div className="flex flex-wrap items-center justify-end gap-2">
                           <button type="button" onClick={() => setSelectedEvent(ev)} title="See everything Stripe sent for this event"
                             className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors">
                             <Eye size={13} /> Inspect

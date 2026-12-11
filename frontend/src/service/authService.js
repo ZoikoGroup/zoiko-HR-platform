@@ -265,8 +265,3 @@ export async function changePassword({ currentPassword, newPassword }) {
   }
 }
 
-// ── Two-factor sign-in for one's own account (Security Settings) ──
-export async function getMyMfa() { return await api.get("/auth/me/mfa"); }
-export async function startMyMfa() { return await api.post("/auth/me/mfa/start", {}); }
-export async function confirmMyMfa(code) { return await api.post("/auth/me/mfa/confirm", { code }); }
-export async function disableMyMfa(code) { return await api.post("/auth/me/mfa/disable", { code }); }

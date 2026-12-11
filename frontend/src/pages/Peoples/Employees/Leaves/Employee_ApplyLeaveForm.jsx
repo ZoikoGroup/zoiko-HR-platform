@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   FileText,
@@ -13,6 +13,8 @@ import {
   Loader2
 } from 'lucide-react';
 import { createLeaveRequest } from '../../../../service/employee';
+import { getLeaveTypeConfigs } from '../../../../service/hrService';
+import { LEAVE_TYPE_LABELS, leaveTypeColor, leaveTypeKey } from '../../../../utils/leaveTypeUtils';
 
 // Blue-and-white form styling (bug 26: the page used to be a fixed dark theme)
 const box = (bad) =>
@@ -26,16 +28,25 @@ const ERR = "text-xs text-red-600 mt-1";
 export default function ApplyLeaveForm() {
   const navigate = useNavigate();
 
-  const leaveTypes = [
-    "Annual Leave",
-    "Sick Leave",
-    "Casual Leave",
-    "Unpaid Leave",
-    "Maternity Leave",
-    "Paternity Leave",
-    "Bereavement Leave",
-    "Work From Home",
-  ];
+  // BUG-27/31: the list is the organisation's own active leave types (Leave Type settings), so every type HR has set up
+  // — Emergency, Earned, Study … — can be requested. With none configured, every type the platform supports is offered.
+  // Each type keeps the colour the admin Leave Calendar uses, shown in the legend below the field.
+  const ALL_TYPES = Object.keys(LEAVE_TYPE_LABELS).filter((k) => k !== 'other');
+  const [typeKeys, setTypeKeys] = useState(ALL_TYPES);
+  useEffect(() => {
+    let alive = true;
+    getLeaveTypeConfigs()
+      .then((res) => {
+        const rows = Array.isArray(res) ? res : res?.items || res?.data || [];
+        const keys = [...new Set(rows.filter((r) => r && r.is_active !== false)
+          .map((r) => leaveTypeKey(r.code || r.name))
+          .filter((k) => LEAVE_TYPE_LABELS[k] && k !== 'other'))];
+        if (alive && keys.length) setTypeKeys(keys);
+      })
+      .catch(() => { /* keep every supported type */ });
+    return () => { alive = false; };
+  }, []);
+  const leaveTypes = typeKeys.map((k) => LEAVE_TYPE_LABELS[k]);
 
   const EMPTY = { leave_type: '', start_date: '', end_date: '', reason: '', handover_note: '',
     parental_type: '', expected_date: '', pay_option: '', kit_days_interest: false, relationship: '', travel_needed: false, message: '' };
@@ -174,6 +185,14 @@ export default function ApplyLeaveForm() {
                   {leaveTypes.map((t) => <option key={t} value={t}>{t}</option>)}
                 </select>
                 {errors.leave_type && <p className={ERR}>{errors.leave_type}</p>}
+                <ul aria-label="Leave type colours" data-testid="leave-type-legend" className="flex flex-wrap gap-x-3 gap-y-1.5 pt-1">
+                  {leaveTypes.map((t) => (
+                    <li key={t} className={`inline-flex items-center gap-1.5 text-[11px] ${formData.leave_type === t ? 'font-semibold text-slate-900' : 'text-slate-500'}`}>
+                      <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: leaveTypeColor(t) }} />
+                      {t.replace(/ Leave$/, '')}
+                    </li>
+                  ))}
+                </ul>
               </div>
 
               {/* DATES */}

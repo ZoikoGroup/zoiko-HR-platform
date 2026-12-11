@@ -471,10 +471,10 @@ def _approve(db: Session, case: OffboardingCase, actor: Employee, body: dict) ->
                button_url_path="/employee/ess/exit/status", button_label="Open My Exit")
     for pid in assignees:
         mine = [t for t in created if t.assignee_id == pid]
-        _email(db, org, db.get(Employee, pid), heading="Offboarding tasks assigned to you",
+        _email(db, org, db.get(Employee, pid), heading="Clearance tasks assigned to you",
                intro=f"{name_of(emp)} is leaving on {_fmt(case.last_working_day)}. These clearance tasks are yours.",
                rows=[(t.title, f"Due {_fmt(t.due_date)}") for t in mine],
-               button_url_path="/employee/ess/offboarding-tasks", button_label="Open my offboarding tasks")
+               button_url_path="/employee/ess/offboarding-tasks", button_label="Open my clearance tasks")
     if case.last_working_day and case.last_working_day < today():
         finalize_exit(db, case, actor)
 

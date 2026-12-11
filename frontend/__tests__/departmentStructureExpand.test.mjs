@@ -28,12 +28,11 @@ const dept = (id, name, parent_id = null) => ({ id, name, code: name.slice(0, 3)
 const shown = () => [...document.querySelectorAll('[data-testid="dept-node"]')].map((n) => n.dataset.name);
 const btn = (name) => screen.getByRole("button", { name: new RegExp(`^${name}$`) });
 
-test("with no sub-units both buttons are off and say why", async (t) => {
+test("with no sub-units the buttons are not offered and the bar says why", async (t) => {
   await page(t, [dept(1, "Marketing"), dept(2, "Management")]);
-  assert.equal(btn("Expand All").disabled, true);
-  assert.equal(btn("Collapse All").disabled, true);
-  assert.match(btn("Expand All").title, /No sub-units yet/);
-  assert.equal(screen.getByTestId("branch-count").textContent, "No sub-units yet");
+  assert.equal(screen.queryByRole("button", { name: /^Expand All$/ }), null);
+  assert.equal(screen.queryByRole("button", { name: /^Collapse All$/ }), null);
+  assert.match(screen.getByTestId("branch-count").textContent, /No sub-units yet/);
 });
 
 test("Collapse All closes every branch and a refresh does not re-open it; Expand All opens them all", async (t) => {

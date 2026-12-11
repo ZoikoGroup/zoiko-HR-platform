@@ -81,3 +81,22 @@ def test_a_course_cannot_be_assigned_to_someone_leaving(world):
     assert course.status_code in (200, 201), course.text
     r = world.post("a_admin", f"/hr/learning/courses/{course.json()['id']}/assign", json={"employee_ids": [leaving.id]})
     assert r.status_code == 409 and "leaving the organization" in r.text
+
+
+def test_hr_admin_bug2_shift_pickers_still_offer_someone_serving_notice(world):
+    """HR Admin BUG-2: someone whose resignation is approved still works their notice and needs a shift, so the shift
+    and roster pickers (include_serving_notice) offer them; whoever has already left stays out."""
+    leaving, gone = _leave(world, "a_emp1"), _left(world, "a_manager")
+    params = {"per_page": 100, "include_all_roles": True, "include_serving_notice": True}
+    names = _names(world.get("a_admin", "/hr/employees", params=params))
+    assert _full(leaving) in names
+    assert _full(gone) not in names
+    # a search by first name finds them (the ticket typed "van")
+    first = leaving.first_name[:3]
+    assert _full(leaving) in _names(world.get("a_admin", "/hr/employees", params={**params, "search": first}))
+
+
+def test_hr_admin_bug4_learner_list_has_no_admin_logins(world):
+    names = _names(world.get("a_admin", "/hr/employees", params={"per_page": 100, "learners_only": True}))
+    assert _full(world.u["a_admin"]) not in names
+    assert _full(world.u["a_emp1"]) in names

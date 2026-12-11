@@ -93,29 +93,12 @@ async function loadSecurity(t, svc) {
   await settle();
 }
 
-test("BUG-77: turning on 2FA shows a key, needs a code, and a server error never shows field names", async (t) => {
-  const codes = [];
-  await loadSecurity(t, {
-    getMyMfa: async () => ({ enabled: false }),
-    startMyMfa: async () => ({ secret: "JBSWY3DPEHPK3PXP", otpauth_uri: "otpauth://totp/x" }),
-    confirmMyMfa: async (c) => { codes.push(c); if (c === "000000") throw new Error("isTwoFAEnabled: Extra inputs are not permitted"); return { enabled: true }; },
-    disableMyMfa: async () => ({ enabled: false }),
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Turn on two-factor authentication" }));
-  await settle();
-  assert.match(screen.getByLabelText("Authenticator key").textContent, /JBSWY3DPEHPK3PXP/);
-  fireEvent.change(document.getElementById("twofa-code"), { target: { value: "000000" } });
-  fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
-  await settle();
-  const err = screen.getByTestId("twofa-error");
-  assert.match(err.textContent, /Unable to update two-factor authentication. Please try again./);
-  assert.doesNotMatch(err.textContent, /isTwoFAEnabled|Extra inputs/);
-  fireEvent.change(document.getElementById("twofa-code"), { target: { value: "123456" } });
-  fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
-  await settle();
-  assert.deepEqual(codes, ["000000", "123456"]);
-  assert.match(document.body.textContent, /Two-factor authentication enabled successfully/);
-  assert.ok(screen.getByRole("button", { name: "Turn off two-factor authentication" }));
+test("Employee BUG-6: Security Settings has no two-factor section any more", async (t) => {
+  await loadSecurity(t, {});
+  assert.equal(screen.queryByText(/Two-Factor Authentication/i), null);
+  assert.equal(screen.queryByRole("button", { name: /two-factor/i }), null);
+  assert.ok(screen.getByRole("button", { name: /Update Password/ }));
+  cleanup();
 });
 
 test("BUG-78: Mark done ticks the task at once, then saves; a refused save puts it back", async (t) => {

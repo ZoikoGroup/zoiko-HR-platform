@@ -277,6 +277,68 @@ def _format_token_datetime(dt: datetime) -> str:
     return dt.strftime("%b %d, %Y at %I:%M %p")
 
 
+# Employee BUG-5: security emails state the time in the reader's own zone ("Dec 10, 2026 at 03:20 PM Kolkata time
+# (UTC+05:30)"), not UTC — a UTC time reads as "hours ago" and looks like someone else changed the password.
+_COUNTRY_ZONES = {
+    "india": "Asia/Kolkata", "in": "Asia/Kolkata", "ind": "Asia/Kolkata",
+    "united kingdom": "Europe/London", "uk": "Europe/London", "gb": "Europe/London", "gbr": "Europe/London",
+    "united arab emirates": "Asia/Dubai", "uae": "Asia/Dubai", "ae": "Asia/Dubai", "are": "Asia/Dubai",
+    "singapore": "Asia/Singapore", "sg": "Asia/Singapore", "sgp": "Asia/Singapore",
+    "australia": "Australia/Sydney", "au": "Australia/Sydney", "aus": "Australia/Sydney",
+    "germany": "Europe/Berlin", "de": "Europe/Berlin", "deu": "Europe/Berlin",
+    "united states": "America/New_York", "usa": "America/New_York", "us": "America/New_York",
+    "canada": "America/Toronto", "ca": "America/Toronto", "can": "America/Toronto",
+}
+
+
+def _person_zone(db: Session, employee) -> str:
+    """The IANA zone to show someone a time in: their own, else their organisation's, else its country's, else UTC."""
+    from zoneinfo import ZoneInfo
+
+    def ok(z):
+        if not z:
+            return None
+        try:
+            ZoneInfo(z)
+            return z
+        except Exception:
+            return None
+
+    zone = ok(getattr(employee, "timezone", None))
+    org_id = getattr(employee, "organization_id", None)
+    if not zone and org_id:
+        try:
+            from app.modules.hr.org_config_service import get_config_value
+            zone = ok(get_config_value(db, org_id, "timezone"))
+        except Exception:
+            zone = None
+        if not zone:
+            from app.modules.hr.models import Organization
+            org = db.query(Organization).filter(Organization.id == org_id).first()
+            if org is not None:
+                stored = ok(getattr(org, "timezone", None))
+                zone = stored if stored and stored not in ("UTC", "Etc/UTC") else None
+                if not zone:
+                    zone = _COUNTRY_ZONES.get(str(getattr(org, "country", "") or "").strip().lower())
+    return zone or "UTC"
+
+
+def _local_event_time(db: Session, employee, when_utc: Optional[datetime] = None) -> tuple:
+    """(time text, zone text) for an email: ("Dec 10, 2026 at 03:20 PM", "Kolkata time (UTC+05:30)")."""
+    from datetime import timezone as _tz
+    from zoneinfo import ZoneInfo
+    when_utc = when_utc or datetime.utcnow()
+    zone = _person_zone(db, employee)
+    local = when_utc.replace(tzinfo=_tz.utc).astimezone(ZoneInfo(zone))
+    if zone in ("UTC", "Etc/UTC"):
+        return _format_token_datetime(local), "UTC"
+    minutes = int(local.utcoffset().total_seconds() // 60)
+    sign = "-" if minutes < 0 else "+"
+    h, m = divmod(abs(minutes), 60)
+    city = zone.split("/")[-1].replace("_", " ")
+    return _format_token_datetime(local), f"{city} time (UTC{sign}{h:02d}:{m:02d})"
+
+
 def _org_workspace_name(db: Session, organization_id) -> str:
     if not organization_id:
         return ""
@@ -491,8 +553,8 @@ def complete_action_token(db: Session, raw_token: str, purpose, new_password: st
         "send_org_admin_password_changed_email",
         email=employee.email,
         first_name=employee.first_name or _full_name(employee),
-        event_time_local=_format_token_datetime(datetime.utcnow()),
-        timezone=TOKEN_TIMEZONE,
+        event_time_local=_local_event_time(db, employee)[0],
+        timezone=_local_event_time(db, employee)[1],
         organization_id=employee.organization_id,
     )
     return {"message": "Password set successfully. You can now sign in."}
@@ -701,13 +763,7 @@ def issue_login(db: Session, employee: Employee, mfa_code: Optional[str] = None,
             db.commit()                                              # the used time step is recorded before any token is handed out
         access_ttl = timedelta(minutes=max(int(_s.PLATFORM_IDLE_TIMEOUT_MINUTES), 1))
         refresh_ttl = timedelta(hours=max(int(_s.PLATFORM_SESSION_MAX_HOURS), 1))
-    elif getattr(employee, "mfa_enabled", False) and not mfa_verified_at:
-        # Employee QA BUG-77: anyone who turned on the authenticator app in Security Settings is asked for its code here
-        from app.core.privacy import mfa
-        mfa_at = mfa.gate_platform_sign_in(employee, mfa_code)
-        if mfa_at:
-            claims["mfa_at"] = mfa_at
-            db.commit()
+    # Employee BUG-6: two-factor sign-in for organisation accounts was removed; only platform accounts (above) use one.
 
     token = create_access_token(data=claims, expires_delta=access_ttl)
 
@@ -1121,8 +1177,8 @@ def change_password(
             "send_org_admin_password_changed_email",
             email=employee.email,
             first_name=employee.first_name or _full_name(employee),
-            event_time_local=_format_token_datetime(datetime.utcnow()),
-            timezone=TOKEN_TIMEZONE,
+            event_time_local=_local_event_time(db, employee)[0],
+            timezone=_local_event_time(db, employee)[1],
             organization_id=employee.organization_id,
             db=db,
         )
@@ -2800,8 +2856,11 @@ def get_all_employees(
     organization_id: Optional[int] = None,
     visible_roles: Optional[list] = None,
     selectable_only: bool = False,
+    include_serving_notice: bool = False,
 ) -> dict:
-    """selectable_only: leave out offboarded people (left, or exit approved), as every picker must."""
+    """selectable_only: leave out offboarded people (left, or exit approved), as every picker must.
+    include_serving_notice (HR Admin BUG-2): keep people whose exit is approved but who still work their notice — shift
+    and roster pickers, since they still need a shift. People who have left stay out."""
     per_page = min(per_page, 100)
     query = db.query(Employee)
 
@@ -2811,7 +2870,10 @@ def get_all_employees(
     if visible_roles:
         query = query.filter(Employee.role.in_(visible_roles))
 
-    if selectable_only:
+    if selectable_only and include_serving_notice:
+        from app.modules.employee.ownership import WORKING_STATUSES
+        query = query.filter(Employee.status.in_(list(WORKING_STATUSES)))
+    elif selectable_only:
         from app.modules.employee.ownership import selectable_employee_criteria
         query = query.filter(*selectable_employee_criteria(db, organization_id))
 

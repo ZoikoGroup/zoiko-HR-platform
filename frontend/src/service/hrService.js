@@ -469,7 +469,7 @@ export const removeProgramParticipant = (programId, assignmentId) =>
 
 /** People of the organization matching a name, email or code, for the Learning pickers (any role). */
 export const searchLearningPeople = (search, perPage = 20) =>
-  api.get("/hr/employees", { params: { search: search || undefined, per_page: perPage, include_all_roles: true } });
+  api.get("/hr/employees", { params: { search: search || undefined, per_page: perPage, learners_only: true } });  // HR Admin BUG-4: no admin logins
 
 
 

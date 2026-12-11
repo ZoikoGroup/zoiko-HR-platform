@@ -1518,7 +1518,7 @@ function LetterReadiness({ readiness, onSetup }) {
       {setupHelps && (
         <button type="button" onClick={() => onSetup(readiness.work_country || "")}
           className="mt-3 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700">
-          <ShieldCheck className="h-4 w-4" /> Set up offer letters{readiness.work_country ? ` for ${readiness.work_country}` : ""}
+          <ShieldCheck className="h-4 w-4" /> Set up your offer letter in Recruitment Settings
         </button>
       )}
     </div>

@@ -363,16 +363,22 @@ export default function DepartmentStructure() {
               )}
             </div>
 
+            {/* BUG-39: Expand All / Collapse All only appear when there is a branch to open or close. With every department at
+                the top level they had nothing to do, so the bar says that instead of offering two buttons that look broken. */}
+            {branchIds.length === 0 ? (
+              <span className="text-[11px] font-medium text-gray-500" data-testid="branch-count">
+                No sub-units yet — give a department a parent to build branches.
+              </span>
+            ) : (
             <div className="flex items-center gap-2">
               <span className="hidden text-[11px] font-medium text-gray-500 sm:inline" data-testid="branch-count">
-                {branchIds.length ? `${openBranches} of ${branchIds.length} branch${branchIds.length === 1 ? "" : "es"} open` : "No sub-units yet"}
+                {`${openBranches} of ${branchIds.length} branch${branchIds.length === 1 ? "" : "es"} open`}
               </span>
               <button
                 type="button"
                 onClick={handleExpandAll}
-                disabled={!branchIds.length || openBranches === branchIds.length}
-                title={!branchIds.length ? "No sub-units yet: every department is at the top level. Give a department a parent to build branches."
-                  : openBranches === branchIds.length ? "Every branch is open" : "Open every branch"}
+                disabled={openBranches === branchIds.length}
+                title={openBranches === branchIds.length ? "Every branch is open" : "Open every branch"}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-600 hover:bg-gray-50 transition-colors disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
               >
                 <Maximize2 size={13} />
@@ -381,15 +387,15 @@ export default function DepartmentStructure() {
               <button
                 type="button"
                 onClick={handleCollapseAll}
-                disabled={!branchIds.length || openBranches === 0}
-                title={!branchIds.length ? "No sub-units yet: every department is at the top level. Give a department a parent to build branches."
-                  : openBranches === 0 ? "Every branch is closed" : "Close every branch"}
+                disabled={openBranches === 0}
+                title={openBranches === 0 ? "Every branch is closed" : "Close every branch"}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-600 hover:bg-gray-50 transition-colors disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
               >
                 <Minimize2 size={13} />
                 <span>Collapse All</span>
               </button>
             </div>
+            )}
           </div>
 
           {/* Tree Body */}

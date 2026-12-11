@@ -179,10 +179,25 @@ ENROLLED_ALREADY_MESSAGE = "This person is already enrolled in this course."
 COURSE_CLOSED_MESSAGE = "This course is not open for enrollment."
 
 
+def check_learner(employee) -> None:
+    """HR Admin BUG-4: a course, training program or assessment goes to an employee (or manager) — never to an HR Admin
+    or organisation login. Raises a readable 400 naming the person."""
+    from app.modules.employee.ownership import LEARNER_ROLES
+    from app.modules.employee.models import UserRole
+    role = getattr(employee, "role", None)
+    try:
+        role = UserRole(getattr(role, "value", role)) if role is not None else UserRole.EMPLOYEE
+    except ValueError:
+        role = None
+    if role not in LEARNER_ROLES:
+        who = getattr(employee, "full_name", None) or getattr(employee, "email", None) or "This person"
+        raise BadRequestException(f"{who} has an admin login. Courses and assessments are assigned to employees only.")
+
+
 def create_enrollment(db: Session, data: EnrollmentCreate, organization_id: Optional[int] = None,
                       self_service: bool = False) -> LearningEnrollment:
     course = get_course_by_id(db, data.course_id, organization_id)                 # a course of this organization
-    get_org_employee_or_404(db, organization_id, data.employee_id)                # someone working in this organization
+    check_learner(get_org_employee_or_404(db, organization_id, data.employee_id))  # an employee of this organization
     if self_service and course.status != "active":
         raise BadRequestException(COURSE_CLOSED_MESSAGE)                         # a learner joins only courses they can see
     if db.query(LearningEnrollment.id).filter(LearningEnrollment.course_id == course.id,
@@ -1297,7 +1312,7 @@ PROGRAM_FULL_MESSAGE = "This program is full: it has reached its maximum number 
 
 def assign_program(db: Session, data: ProgramAssignmentCreate, organization_id: Optional[int] = None) -> LearningTrainingProgramAssignment:
     program = _program_row(db, data.program_id, organization_id)
-    get_org_employee_or_404(db, program.organization_id, data.employee_id)      # same organization as the program (audit L3)
+    check_learner(get_org_employee_or_404(db, program.organization_id, data.employee_id))  # same org (audit L3); employees only
     taken = db.query(LearningTrainingProgramAssignment).filter(LearningTrainingProgramAssignment.program_id == program.id)
     if taken.filter(LearningTrainingProgramAssignment.employee_id == data.employee_id).first():
         raise ZoikoException(status_code=409, error_code="ALREADY_EXISTS", message=PARTICIPANT_EXISTS_MESSAGE)
@@ -1350,6 +1365,8 @@ def assign_course(db: Session, course_id: int, employee_ids: list[int], organiza
         raise BadRequestException("Only an active course can be assigned. Set the course to Active first.")
     ids = list(dict.fromkeys(int(i) for i in employee_ids))
     people = {i: get_org_employee_or_404(db, organization_id, i) for i in ids}      # 404 for anyone outside the organisation
+    for person in people.values():
+        check_learner(person)                                                       # HR Admin BUG-4: employees only
     programs = (db.query(LearningTrainingProgram)
                   .filter(LearningTrainingProgram.organization_id == organization_id,
                           LearningTrainingProgram.course_id == course.id,

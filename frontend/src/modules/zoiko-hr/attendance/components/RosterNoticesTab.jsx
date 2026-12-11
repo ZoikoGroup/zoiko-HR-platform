@@ -67,7 +67,7 @@ export default function RosterTools({ onToast }) {
               onChange={(e) => set("weekdays", e.target.checked ? [...form.weekdays, i].sort() : form.weekdays.filter((x) => x !== i))} />{d}</label>
           ))}
         </fieldset>
-        <div className="mt-2"><EmployeePicker value={form.employees} onChange={(v) => set("employees", v)} idPrefix="roster-emp" /></div>
+        <div className="mt-2"><EmployeePicker value={form.employees} onChange={(v) => set("employees", v)} idPrefix="roster-emp" params={{ include_serving_notice: true, include_all_roles: true }} /></div>
         {preview && (
           <div role="status" className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-2 text-sm">
             {preview.recipients} {preview.recipients === 1 ? "person" : "people"}; {preview.blocked ? `${preview.blocked} cannot receive a notice yet:` : "everyone can receive a notice."}
@@ -81,7 +81,7 @@ export default function RosterTools({ onToast }) {
       </section>
       <section className="rounded-2xl border border-slate-200 bg-white p-4" aria-label="Change shifts">
         <h2 className="mb-2 text-base font-semibold">Change someone's shifts</h2>
-        <EmployeePicker value={change.employees} onChange={(v) => setChange((c) => ({ ...c, employees: v }))} idPrefix="change-emp" max={1} />
+        <EmployeePicker value={change.employees} onChange={(v) => setChange((c) => ({ ...c, employees: v }))} idPrefix="change-emp" max={1} params={{ include_serving_notice: true, include_all_roles: true }} />
         <div className="mt-2 grid gap-2">
           <label className="text-sm">New shift<select value={change.new_shift_id} onChange={(e) => setChange((c) => ({ ...c, new_shift_id: e.target.value }))} className={inputCls}>
             <option value="">Choose…</option>{shifts.map((s) => <option key={s.id} value={s.id}>{s.name} ({formatClockTime(s.start_time)}–{formatClockTime(s.end_time)})</option>)}</select></label>
