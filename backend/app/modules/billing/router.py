@@ -1894,17 +1894,22 @@ def list_webhook_events(
                     amount = obj[key]
                     break
         row = WebhookEventListResponse.model_validate(ev).model_dump()
+        currency = obj.get("currency") if isinstance(obj, dict) else None
         row.update(organization_id=org_id if isinstance(org_id, int) else None, amount_cents=amount,
-                   currency=(obj.get("currency") or "").upper() or None if isinstance(obj, dict) else None)
+                   currency=currency.upper() if isinstance(currency, str) and currency else None)
         if row["organization_id"]:
             org_ids.add(row["organization_id"])
         rows.append(row)
     # `Organization.name` is a Python property (no such column): read the real name columns.
-    names = {
-        oid: (org_name or display or None)
-        for oid, org_name, display in db.query(Organization.id, Organization.organization_name, Organization.display_name)
-        .filter(Organization.id.in_(org_ids)).all()
-    } if org_ids else {}
+    try:
+        names = {
+            oid: (org_name or display or None)
+            for oid, org_name, display in db.query(Organization.id, Organization.organization_name, Organization.display_name)
+            .filter(Organization.id.in_(org_ids)).all()
+        } if org_ids else {}
+    except Exception:  # noqa: BLE001 - names are a convenience: the list still loads without them
+        db.rollback()
+        names = {}
     for row in rows:
         row["organization_name"] = names.get(row["organization_id"])
     return rows
@@ -2690,6 +2695,9 @@ def get_me_subscription(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_billing_viewer),
 ):
+    # HR Admin BUG-4: Billing & Plan belongs to the Organization Admin (and Super Admin); HR Admins no longer open it.
+    if _get_billing_role(current_user) == "hr_admin":
+        raise ForbiddenException("Billing & Plan is managed by your organization admin.")
     org_id = _me_org_id(current_user)
     subscription = service.get_or_create_subscription(db, org_id)
     # Section 19: Organization Admin ("admin") is an org decision-maker and
@@ -2981,6 +2989,7 @@ def me_schedule_downgrade(
 
 @billing_router.get("/me/pending-plan-change", summary="The downgrade scheduled for the end of this period, if any")
 def me_pending_plan_change(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    _me_billing_actor(current_user)
     org_id = _me_org_id(current_user)
     pending = plan_change_service.get_pending_changes(db, org_id)
     return {"pending": _change_payload(pending[0]) if pending else None}
@@ -3068,6 +3077,7 @@ def me_quotation_invoice(
     from app.modules.billing.models import BillingQuotation
     from app.modules.hr.models import Organization
 
+    _me_billing_actor(current_user)
     org_id = _me_org_id(current_user)
     quotation = (
         db.query(BillingQuotation)

@@ -119,6 +119,7 @@ def _shift_payload(shift, day: date, tz) -> Optional[dict]:
     return {"id": shift.shift_id, "name": shift.name, "start": "%02d:%02d" % shift.start, "end": "%02d:%02d" % shift.end,
             "grace_minutes": shift.grace_minutes, "break_minutes": shift.break_minutes,
             "standard_minutes": shift.standard_minutes, "crosses_midnight": shift.crosses_midnight,
+            "working_days": list(shift.working_days) if shift.working_days else None,
             "expected_end": clock.iso_utc(clock.to_utc(shift.end_on(day), tz))}
 
 
@@ -180,6 +181,29 @@ def _pending_shift_notice(db: Session, employee) -> Optional[dict]:
     return {"notice_id": notice.id, "kind": notice.kind, "start_date": notice.start_date.isoformat(),
             "document": {"id": doc.id, "title": doc.title, "document_number": doc.document_number,
                          "due_by": clock.iso_utc(doc.due_by), "needs_declaration": False, "needs_otp": False}}
+
+
+def my_shift(db: Session, employee, now: Optional[datetime] = None) -> dict:
+    """Just the person's shift (ESS Attendance shift panel): today's shift with its timing and work days, the days the
+    organization works when the shift sets none, and the next scheduled change. A few small queries, no attendance
+    record, so the panel shows even when the rest of the page is slow."""
+    now = now or clock.utcnow()
+    tz, pol = tz_of(db, employee), policy_mod.get_policy(db, employee.organization_id)
+    day = clock.work_date_for(now, tz)
+    shift = policy_mod.shift_for(db, employee.organization_id, employee.id, day, pol)
+    change = policy_mod.next_shift_change(db, employee.organization_id, employee.id, day, pol)
+    return {
+        "date": day.isoformat(),
+        "timezone": getattr(tz, "key", str(tz)),
+        "shift": _shift_payload(shift, day, tz),
+        "organization_working_days": list(pol.working_days),
+        "required_minutes": shift.standard_minutes if shift else pol.standard_minutes,
+        "next_shift_change": None if change is None else {
+            "date": change[0].isoformat(),
+            "shift": None if change[1] is None else {"name": change[1].name, "start": "%02d:%02d" % change[1].start,
+                                                      "end": "%02d:%02d" % change[1].end,
+                                                      "crosses_midnight": change[1].crosses_midnight}},
+    }
 
 
 def today(db: Session, employee, now: Optional[datetime] = None) -> dict:

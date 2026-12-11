@@ -52,7 +52,6 @@
    ],
    "href": "/organization-admin/billing-and-plan",
    "roles": [
-    "hr_admin",
     "admin"
    ],
    "about": "Undo the cancellation: the plan keeps renewing as before. · Thank you, we have your request · Your reference is · Where you'll hear from us · I agree that Zoiko HR may contact me about this request. · Your plan changes to · This downgrade can't be scheduled until the items below are resolved. · Choose a plan to restore access · Your plan, payments and subscription in one place. · View-only for your role · Your payment went through at Stripe, but we have not been able to confirm it on your plan yet. · Check payment again · Choose your plan · Pick a plan and billing cycle. Payment is taken on the secure Stripe checkout. · Payments are processed by Stripe. Card details never reach our servers."
@@ -88,7 +87,7 @@
    "roles": [
     "hr_admin"
    ],
-   "about": "Organization profile, workforce and account details. · Company identity and primary contact information. · Location & regional settings · The region and formats used for your organization. · Organization details are unavailable · Organization details could not be loaded. · Code not set · People operations access · Maximum organization users · State or province · Remove the logo? · Powered by Zoiko HR · Upload the logo as a PNG, JPG or WebP image. · Logo saved. Emails and new documents show it from now on. · Logo removed. Emails show your organisation's name on its own. · Payment Overdue — Recovery in Progress · Payment Overdue — Expansion Restricted · Payment Overdue — Services Restricted"
+   "about": "Organization profile, workforce and account details. · Company identity and primary contact information. · Location & regional settings · The region and formats used for your organization. · Organization details are unavailable · Organization details could not be loaded. · Code not set · Current workforce · view all · Currently active · view list · People operations access · view · Maximum organization users · manage users · State or province · Remove the logo? · Powered by Zoiko HR · Upload the logo as a PNG, JPG or WebP image. · Logo saved. Emails and new documents show it from now on. · Logo removed. Emails show your organisation's name on its own. · Payment Overdue — Recovery in Progress"
   },
   {
    "section": "HR ADMIN",
@@ -113,7 +112,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Directory, headcount and employee exports · Department-wise headcount and cost analysis · Job title distribution and grade mix · Leave utilisation and trends · Daily attendance, overtime and shift efficiency · Pipeline health and open requisitions · Headcount planning and succession insights · Headcount by Department · Employee count per department · Attendance by Department · Attendance records per department · Present vs absent across recent days · Employees mapped per shift · Requests by status · Goals, reviews and appraisals · Cycle volume and outstanding work · Feedback, appraisals and ratings in the current cycle · Org Health Score · Employee count by department"
+   "about": "Directory, headcount and employee exports · Department-wise headcount and cost analysis · Job title distribution and grade mix · Leave utilisation and trends · Daily attendance, overtime and shift efficiency · Pipeline health and open requisitions · Headcount planning and succession insights · Headcount by Department · Employee count per department · Attendance by Department · Attendance records per department · Present vs absent across recent days · Employees mapped per shift · Requests by status · Goals, reviews and appraisals · Cycle volume and outstanding work · Feedback, appraisals and ratings in the current cycle"
   },
   {
    "section": "PRODUCTS",
@@ -620,7 +619,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "How the recruiting team reaches the candidate. · The role they applied for and where they came from. · Background that helps the hiring team shortlist. · Visible to the recruiting team only. · Manage applicant pool · Applicant details and activity · Review, screen, and move applicants through every hiring stage. · Import from CV · View in Onboarding → · Email bounced – check the address · Candidate privacy notice · Optional reviewed note for final-stage offer rejections · Active (not hired or rejected) · Review bulk rejection · Review the server preflight results before confirming these candidate status changes."
+   "about": "How the recruiting team reaches the candidate. · The role they applied for and where they came from. · Background that helps the hiring team shortlist. · Visible to the recruiting team only. · Manage applicant pool · Applicant details and activity · Review, screen, and move applicants through every hiring stage. · Import from CV · Go to approve · Ask HR to approve it. · View in Onboarding → · Email bounced – check the address · Optional reviewed note for final-stage offer rejections · Active (not hired or rejected) · Review bulk rejection · Review the server preflight results before confirming these candidate status changes."
   },
   {
    "section": "PRODUCTS",
@@ -924,7 +923,7 @@
    "roles": [
     "manager"
    ],
-   "about": "Manage employee directory and records. · Password Reset Successful · Temporary password generated. Share it with the employee. · Upload an Excel (.xlsx, .xls) or CSV file with employee records. Columns are auto-mapped by header name. · Click to select or drag & drop a file · Skipped / Failed · Download Error Report · Deactivate this employee? They will be marked as terminated. · Reset password for this employee? A new temporary password will be generated. · Add New Employee · Date of Joining · Date of Birth · Template download failed: · Choose an Excel or CSV file"
+   "about": "Manage employee directory and records. · Password Reset Successful · Temporary password generated. Share it with the employee. · Upload an Excel (.xlsx, .xls) or CSV file with employee records. Columns are auto-mapped by header name. · Click to select or drag & drop a file · Skipped / Failed · Download Error Report · Deactivate this employee? They will be marked as terminated. · Reset password for this employee? A new temporary password will be generated. · Add new employee · On or after the joining date · Basic salary (per month) · CTC (per year) · Date of Joining · Date of Birth · Template download failed: · Choose an Excel or CSV file"
   },
   {
    "section": "PRODUCTS",

@@ -28,24 +28,23 @@ const ERR = "text-xs text-red-600 mt-1";
 export default function ApplyLeaveForm() {
   const navigate = useNavigate();
 
-  // BUG-27/31: the list is the organisation's own active leave types (Leave Type settings), so every type HR has set up
-  // — Emergency, Earned, Study … — can be requested. With none configured, every type the platform supports is offered.
-  // Each type keeps the colour the admin Leave Calendar uses, shown in the legend below the field.
-  const ALL_TYPES = Object.keys(LEAVE_TYPE_LABELS).filter((k) => k !== 'other');
+  // Employee BUG-2: the list is every leave type the admin Leave Calendar shows (all the types the platform supports), minus
+  // any HR has switched off in Leave Type settings, so Emergency, Earned, Study, Comp Off, Sabbatical and Other can all
+  // be requested. Each type keeps the colour the admin Leave Calendar uses, shown in the legend below the field.
+  const ALL_TYPES = Object.keys(LEAVE_TYPE_LABELS);
   const [typeKeys, setTypeKeys] = useState(ALL_TYPES);
   useEffect(() => {
     let alive = true;
     getLeaveTypeConfigs()
       .then((res) => {
         const rows = Array.isArray(res) ? res : res?.items || res?.data || [];
-        const keys = [...new Set(rows.filter((r) => r && r.is_active !== false)
-          .map((r) => leaveTypeKey(r.code || r.name))
-          .filter((k) => LEAVE_TYPE_LABELS[k] && k !== 'other'))];
+        const off = new Set(rows.filter((r) => r && r.is_active === false).map((r) => leaveTypeKey(r.code || r.name)));
+        const keys = ALL_TYPES.filter((k) => !off.has(k));
         if (alive && keys.length) setTypeKeys(keys);
       })
       .catch(() => { /* keep every supported type */ });
     return () => { alive = false; };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const leaveTypes = typeKeys.map((k) => LEAVE_TYPE_LABELS[k]);
 
   const EMPTY = { leave_type: '', start_date: '', end_date: '', reason: '', handover_note: '',

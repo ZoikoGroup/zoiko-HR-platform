@@ -6,7 +6,8 @@
  * admin decision.
  */
 import React from "react";
-import { getEntitlementDenialCopy } from "../utils/entitlementCopy";
+import { getEntitlementDenialCopy, canOpenBilling, ASK_ADMIN_TO_UPGRADE } from "../utils/entitlementCopy";
+import { getStoredUser } from "../service/api";
 
 export function EntitlementDenied({
   featureKey,
@@ -18,8 +19,9 @@ export function EntitlementDenied({
   upgradeHref,
 }) {
   const copy = getEntitlementDenialCopy(reasonCode, state);
+  const mayOpenBilling = canOpenBilling(getStoredUser()?.role);
   const showUpgrade =
-    copy.ctaLabel && (upgradeHref !== undefined ? upgradeHref : true);
+    mayOpenBilling && copy.ctaLabel && (upgradeHref !== undefined ? upgradeHref : true);
 
   return (
     <div
@@ -65,6 +67,9 @@ export function EntitlementDenied({
             {copy.ctaLabel}
           </a>
         )
+      )}
+      {!error && !mayOpenBilling && copy.ctaLabel && (
+        <p style={{ margin: "14px 0 0", fontSize: 13, fontWeight: 600, color: "#374151" }}>{ASK_ADMIN_TO_UPGRADE}</p>
       )}
       <p style={{ margin: "14px 0 0", fontSize: 12, color: "#9CA3AF" }}>
         Feature: {featureKey}

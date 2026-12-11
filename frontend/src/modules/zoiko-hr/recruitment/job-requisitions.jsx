@@ -12,6 +12,8 @@ import {
   holdRequisition, resumeRequisition, closeRequisition, getCandidates,
 } from "../../../service/hrService";
 import { fieldProblem } from "../../../utils/fieldRules";
+import NewDepartmentDialog, { departmentCodeFor } from "../../../components/NewDepartmentDialog";
+export { departmentCodeFor };
 import { notifyDepartmentsUpdated } from "../departments/DepartmentLayout";
 import { formatDate as formatDateUtil } from "../../../utils/dateTime";
 import { getRequisitionAuthorization } from "../../../service/recruitmentDocumentsService";
@@ -89,7 +91,7 @@ function allowed(r) {
 
 /** "…" row menu, rendered fixed on <body> so the table's horizontal scroll container doesn't clip it. BUG-8: it is measured
  *  once drawn and opens upward when there is not enough room below, so every item (Close, Delete…) is on screen. */
-function RowMenu({ requisition, busy, onView, items }) {
+function RowMenu({ requisition, busy, onView, items, spotlight }) {
   const [pos, setPos] = useState(null);
   const btn = useRef(null);
   const menu = useRef(null);
@@ -124,7 +126,8 @@ function RowMenu({ requisition, busy, onView, items }) {
     <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
       {busy && <Loader2 className="h-4 w-4 animate-spin text-gray-400" />}
       <button ref={btn} type="button" aria-haspopup="menu" aria-expanded={!!pos} aria-label={`Actions for ${requisition.title}`} onClick={toggle}
-        className="rounded-lg border border-gray-200 bg-white p-1.5 text-gray-500 hover:bg-gray-50 hover:text-gray-800">
+        className={`rounded-lg border bg-white p-1.5 text-gray-500 hover:bg-gray-50 hover:text-gray-800 ${spotlight ? "animate-pulse border-amber-400 ring-2 ring-amber-300 text-amber-700" : "border-gray-200"}`}
+        title={spotlight ? "Approve is in this menu" : undefined}>
         <MoreHorizontal className="h-4 w-4" />
       </button>
       {pos && createPortal(
@@ -508,132 +511,6 @@ function ManagerPicker({ value, onChange, people, loading, error, describedBy })
 /** The value of the "+ Create new department" choice in the Department dropdown (BUG-1). */
 const CREATE_DEPARTMENT = "__create_department__";
 
-/** A short department code from its name: initials of up to 4 words, or the first 4 letters of one word; made unique. */
-export function departmentCodeFor(name, taken = []) {
-  const words = String(name || "").toUpperCase().replace(/[^A-Z0-9 ]+/g, " ").trim().split(/\s+/).filter(Boolean);
-  let base = words.length > 1 ? words.slice(0, 4).map((w) => w[0]).join("") : (words[0] || "").slice(0, 4);
-  if (base.length < 2) base = (base + "DEPT").slice(0, 4);
-  const used = new Set(taken.map((c) => String(c || "").toUpperCase()));
-  if (!used.has(base)) return base;
-  for (let n = 2; n < 1000; n += 1) if (!used.has(`${base}${n}`)) return `${base}${n}`;
-  return base;
-}
-
-/**
- * BUG-1: add a department without leaving the requisition. Name (same rule as the Departments page) and a code, filled
- * in from the name and editable. A name the organization already has is not created twice: "Use it" picks the existing one.
- * Escape and Tab stay inside this dialog (the requisition panel behind keeps its own handlers for when it is closed).
- */
-function NewDepartmentDialog({ departments, onCreated, onUseExisting, onClose }) {
-  const [name, setName] = useState("");
-  const [code, setCode] = useState("");
-  const [codeTouched, setCodeTouched] = useState(false);
-  const [errors, setErrors] = useState({});
-  const [banner, setBanner] = useState("");
-  const [saving, setSaving] = useState(false);
-  const box = useRef(null);
-  const taken = (departments || []).map((d) => d.code).filter(Boolean);
-  const existing = name.trim() ? findDepartment(departments || [], name) : null;
-  const shownCode = codeTouched ? code : departmentCodeFor(name, taken);
-
-  useEffect(() => {
-    const t = setTimeout(() => document.getElementById("new-dept-name")?.focus(), 30);
-    const onKey = (e) => {
-      if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); if (!saving) onClose(); return; }
-      if (e.key !== "Tab" || !box.current) return;
-      e.stopImmediatePropagation();
-      const nodes = [...box.current.querySelectorAll("button:not([disabled]), input:not([disabled])")];
-      if (!nodes.length) return;
-      const first = nodes[0];
-      const last = nodes[nodes.length - 1];
-      if (!box.current.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
-      else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => { clearTimeout(t); document.removeEventListener("keydown", onKey, true); };
-  }, [onClose, saving]);
-
-  const check = () => {
-    const e = {};
-    const nameProblem = name.trim() ? fieldProblem("org_unit", name) : "Enter the department's name.";
-    if (nameProblem) e.name = nameProblem;
-    else if (name.trim().length < 2) e.name = "Enter at least 2 characters.";
-    const c = shownCode.trim();
-    if (!c) e.code = "Enter a short code, e.g. ENG.";
-    else if (!/^[A-Z0-9][A-Z0-9_-]{1,19}$/.test(c)) e.code = "Use 2–20 letters or digits (- and _ allowed).";
-    else if (taken.some((t) => String(t).toUpperCase() === c)) e.code = "Another department already uses this code.";
-    return e;
-  };
-
-  const save = async (ev) => {
-    ev?.preventDefault?.();
-    if (existing) return;
-    const e = check();
-    setErrors(e);
-    setBanner("");
-    if (Object.keys(e).length) { document.getElementById(e.name ? "new-dept-name" : "new-dept-code")?.focus(); return; }
-    setSaving(true);
-    try {
-      const { createDepartment } = await import("../../../service/hrService");   // lazily, like getDepartments
-      const res = await createDepartment({ name: name.trim().replace(/\s+/g, " "), code: shownCode.trim() });
-      const d = res?.data?.data ?? res?.data ?? res ?? {};
-      notifyDepartmentsUpdated(d);
-      onCreated({ id: d.id, name: d.name || name.trim(), code: d.code || shownCode.trim() });
-    } catch (err) {
-      const fieldErrs = {};
-      for (const v of Array.isArray(err?.validation) ? err.validation : []) {
-        const f = [...(v?.loc || [])].reverse().find((p) => p === "name" || p === "code");
-        if (f && !fieldErrs[f]) fieldErrs[f] = String(v.msg || "").replace(/^Value error,\s*/i, "");
-      }
-      if (Object.keys(fieldErrs).length) setErrors(fieldErrs);
-      else if (/already exists/i.test(err?.message || "")) setBanner(`A department with this ${/code/i.test(err.message) ? "code" : "name"} already exists.`);
-      else if (err?.status === 403) setBanner("Only an organization admin can add departments. Ask one to add it, then pick it here.");
-      else setBanner(err?.message || "The department could not be created. Try again.");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-900/40 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !saving) onClose(); }}>
-      <form ref={box} role="dialog" aria-modal="true" aria-labelledby="new-dept-title" onSubmit={save} noValidate
-        className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 id="new-dept-title" className="text-base font-semibold text-gray-900">Create new department</h2>
-            <p className="mt-0.5 text-xs text-gray-600">It is added to your organization's departments and chosen for this requisition.</p>
-          </div>
-          <button type="button" onClick={onClose} disabled={saving} aria-label="Close" className="rounded-lg p-1 text-gray-500 hover:bg-gray-100"><X className="h-4 w-4" /></button>
-        </div>
-        {banner && <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{banner}</p>}
-        <div className="mt-4 space-y-3">
-          <Field id="new-dept-name" label="Department name" required error={errors.name}>
-            <input id="new-dept-name" value={name} maxLength={100} autoComplete="off" placeholder="e.g. Design"
-              onChange={(e) => { setName(e.target.value); setErrors(({ name: _n, ...rest }) => rest); }}
-              aria-invalid={!!errors.name} aria-describedby={errors.name ? "new-dept-name-error" : undefined} className={inputCls(errors.name)} />
-          </Field>
-          {existing && (
-            <div role="status" className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-              <span>“{existing.name}” already exists.</span>
-              <button type="button" onClick={() => onUseExisting(existing)} className="font-semibold text-amber-900 underline">Use it</button>
-            </div>
-          )}
-          <Field id="new-dept-code" label="Code" required error={errors.code} hint="A short code, filled in from the name. You can change it.">
-            <input id="new-dept-code" value={shownCode} maxLength={20} autoComplete="off"
-              onChange={(e) => { setCodeTouched(true); setCode(e.target.value.toUpperCase().replace(/\s+/g, "")); setErrors(({ code: _c, ...rest }) => rest); }}
-              aria-invalid={!!errors.code} className={inputCls(errors.code)} />
-          </Field>
-        </div>
-        <div className="mt-5 flex justify-end gap-2">
-          <SecondaryButton type="button" onClick={onClose} disabled={saving}>Cancel</SecondaryButton>
-          <PrimaryButton type="submit" disabled={saving || !!existing} icon={saving ? Loader2 : Plus}>{saving ? "Creating…" : "Create department"}</PrimaryButton>
-        </div>
-      </form>
-    </div>
-  );
-}
-
 function RequisitionFormPanel({ editItem, people, peopleLoading, departments, locations, currencies, defaultCurrency, onClose, onSubmit, onDepartmentCreated }) {
   const [creatingDept, setCreatingDept] = useState(false);
   const initial = useMemo(() => {
@@ -994,6 +871,9 @@ export default function JobRequisitions() {
   const [pageSize, setPageSize] = useState(10);
   const [selected, setSelected] = useState(() => new Set());
   const [detailId, setDetailId] = useState(null);
+  // HR Admin BUG-11: Add Candidate's "Go to approve" opens this page with ?approve=<id>: that requisition is brought into
+  // view and highlighted, and its ⋯ menu (where Approve is) pulses for a few seconds.
+  const [spotlightId, setSpotlightId] = useState(() => searchParams.get("approve") || null);
 
   const [showModal, setShowModal] = useState(false);
   const [editItem, setEditItem] = useState(null);
@@ -1088,20 +968,34 @@ export default function JobRequisitions() {
     .sort((a, b) => Object.keys(PRIORITY).indexOf(a) - Object.keys(PRIORITY).indexOf(b))
     .map((v) => ({ value: v, label: PRIORITY[v]?.label || humanize(v) }));
 
-  const filteredReqs = requisitions.filter((r) => {
+  // memoised: the list is filtered once per change, and the spotlight effect below no longer restarts on every render
+  const filteredReqs = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (q && !r.title?.toLowerCase().includes(q) && !r.department?.toLowerCase().includes(q) && !reqCode(r).toLowerCase().includes(q)) return false;
-    if (statusFilter && r.status !== statusFilter) return false;
-    if (deptFilter && String(r.department || "").trim().toLowerCase() !== deptFilter.trim().toLowerCase()) return false;
-    if (locFilter && r.location !== locFilter) return false;
-    if (managerFilter && String(r.hiring_manager_id ?? "") !== managerFilter) return false;
-    if (priorityFilter && (r.priority || "medium") !== priorityFilter) return false;
-    return true;
-  });
+    const dept = deptFilter.trim().toLowerCase();
+    return requisitions.filter((r) => {
+      if (q && !r.title?.toLowerCase().includes(q) && !r.department?.toLowerCase().includes(q) && !reqCode(r).toLowerCase().includes(q)) return false;
+      if (statusFilter && r.status !== statusFilter) return false;
+      if (dept && String(r.department || "").trim().toLowerCase() !== dept) return false;
+      if (locFilter && r.location !== locFilter) return false;
+      if (managerFilter && String(r.hiring_manager_id ?? "") !== managerFilter) return false;
+      if (priorityFilter && (r.priority || "medium") !== priorityFilter) return false;
+      return true;
+    });
+  }, [requisitions, search, statusFilter, deptFilter, locFilter, managerFilter, priorityFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredReqs.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const paged = filteredReqs.slice((safePage - 1) * pageSize, safePage * pageSize);
+  useEffect(() => {
+    if (!spotlightId) return undefined;
+    const at = filteredReqs.findIndex((r) => String(r.id) === String(spotlightId));
+    if (at < 0) return undefined;
+    const wantedPage = Math.floor(at / pageSize) + 1;
+    if (wantedPage !== safePage) { setPage(wantedPage); return undefined; }
+    const show = setTimeout(() => document.querySelector(`[data-req-row="${spotlightId}"]`)?.scrollIntoView?.({ block: "center", behavior: "smooth" }), 60);
+    const done = setTimeout(() => setSpotlightId(null), 8000);
+    return () => { clearTimeout(show); clearTimeout(done); };
+  }, [spotlightId, filteredReqs, pageSize, safePage]);
   const detail = requisitions.find((r) => r.id === detailId) || null;
   const f = (setter) => (v) => { setter(v); setPage(1); };
 
@@ -1310,9 +1204,9 @@ export default function JobRequisitions() {
                 const age = ageDays(r.created_at);
                 const active = detailId === r.id;
                 return (
-                  <tr key={r.id} onClick={() => setDetailId(r.id)} tabIndex={0} aria-selected={active}
+                  <tr key={r.id} data-req-row={r.id} onClick={() => setDetailId(r.id)} tabIndex={0} aria-selected={active}
                     onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) setDetailId(r.id); }}
-                    className={`cursor-pointer focus:outline-none focus-visible:bg-blue-50/60 ${active ? "bg-blue-50/60" : "hover:bg-gray-50"}`}>
+                    className={`cursor-pointer focus:outline-none focus-visible:bg-blue-50/60 ${String(spotlightId) === String(r.id) ? "bg-amber-50 outline outline-2 outline-amber-300" : active ? "bg-blue-50/60" : "hover:bg-gray-50"}`}>
                     <td className={`${td} hidden sm:table-cell`} onClick={(e) => e.stopPropagation()}>
                       <input type="checkbox" aria-label={`Select ${r.title}`} checked={selected.has(r.id)} onChange={() => toggleOne(r.id)} className="h-4 w-4 rounded border-gray-300" />
                     </td>
@@ -1349,7 +1243,8 @@ export default function JobRequisitions() {
                       </p>
                     </td>
                     <td className={td}>
-                      <RowMenu requisition={r} busy={busyId === r.id} onView={() => setDetailId(r.id)} items={menuItems(r)} />
+                      <RowMenu requisition={r} busy={busyId === r.id} onView={() => setDetailId(r.id)} items={menuItems(r)}
+                        spotlight={String(spotlightId) === String(r.id) && allowed(r).approve} />
                     </td>
                   </tr>
                 );

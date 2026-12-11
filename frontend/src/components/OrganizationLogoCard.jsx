@@ -114,8 +114,9 @@ export default function OrganizationLogoCard({ organizationName, className = "" 
             {confirming && (
               <span role="group" aria-label="Confirm removing the logo" className="inline-flex flex-wrap items-center gap-2 text-sm">
                 <span className="text-slate-600">Remove the logo?</span>
-                <button type="button" onClick={remove} disabled={busy} className="rounded-lg bg-rose-600 px-3 py-1.5 font-semibold text-white hover:bg-rose-700 disabled:opacity-50">Remove</button>
-                <button type="button" onClick={() => setConfirming(false)} disabled={busy} className="rounded-lg px-3 py-1.5 font-medium text-slate-600 hover:bg-slate-100">Keep it</button>
+                {/* HR Admin BUG-7: both choices are real buttons, the same size and shape as "Replace logo" */}
+                <button type="button" onClick={remove} disabled={busy} className="inline-flex cursor-pointer items-center rounded-xl bg-rose-600 px-3.5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-rose-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:cursor-not-allowed disabled:opacity-50">Remove</button>
+                <button type="button" onClick={() => setConfirming(false)} disabled={busy} className="inline-flex cursor-pointer items-center rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:border-slate-400 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:opacity-50">Keep it</button>
               </span>
             )}
           </div>

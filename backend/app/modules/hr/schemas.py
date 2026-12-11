@@ -906,7 +906,10 @@ class LeaveRequestCreate(BaseModel):
                 "earned leave": "earned",
                 "comp off": "comp_off",
                 "comp-off": "comp_off",
+                "compensatory off": "comp_off",
+                "compensatory leave": "comp_off",
                 "sabbatical leave": "sabbatical",
+                "other leave": "other",
                 "work from home": "work_from_home",
             }
             return mapping.get(v.strip().lower(), v)
@@ -4521,6 +4524,8 @@ class CandidateResponse(BaseModel):
     city: Optional[str] = None
     experience: Optional[int]
     resume_link: Optional[str]
+    resume_file_name: Optional[str] = None        # the stored CV (BUG-12); the file is served by /candidates/{id}/resume
+    resume_file_size: Optional[int] = None
     applied_at: Optional[datetime]
     notes: Optional[str]
     onboarding_new_hire_id: Optional[int] = None

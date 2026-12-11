@@ -1,5 +1,6 @@
 import OrganizationLogoCard from "../../components/OrganizationLogoCard";
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   Building2,
   CalendarDays,
@@ -58,8 +59,9 @@ function Field({ icon: Icon, label, value, href }) {
   );
 }
 
-function SummaryCard({ icon: Icon, label, value, detail, tone }) {
-  return <KpiBox tone={tone || "blue"} icon={Icon} label={label} value={value ?? "—"} hint={detail} />;
+// HR Admin BUG-5: each card opens the list behind its number (KpiBox adds the pointer, hover lift and focus ring).
+function SummaryCard({ icon: Icon, label, value, detail, tone, to }) {
+  return <KpiBox tone={tone || "blue"} icon={Icon} label={label} value={value ?? "—"} hint={detail} to={to} linkAs={to ? Link : undefined} title={to ? `Open ${label.toLowerCase()}` : undefined} />;
 }
 
 function Section({ title, description, children }) {
@@ -130,10 +132,10 @@ export default function HrAdminOrganizationPage() {
           </section>
 
           <section aria-label="Organization summary" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <SummaryCard icon={Users} label="Total employees" value={organization.total_employees?.toLocaleString() ?? "—"} detail="Current workforce" tone="blue" />
-            <SummaryCard icon={Users} label="Active employees" value={organization.active_employees?.toLocaleString() ?? "—"} detail="Currently active" tone="teal" />
-            <SummaryCard icon={ShieldCheck} label="HR administrators" value={organization.hr_admins?.toLocaleString() ?? "—"} detail="People operations access" tone="violet" />
-            <SummaryCard icon={HardDrive} label="User capacity" value={organization.max_users != null ? organization.max_users.toLocaleString() : "Unlimited"} detail="Maximum organization users" tone="amber" />
+            <SummaryCard icon={Users} label="Total employees" value={organization.total_employees?.toLocaleString() ?? "—"} detail="Current workforce · view all" tone="blue" to="/hr-admin/employees" />
+            <SummaryCard icon={Users} label="Active employees" value={organization.active_employees?.toLocaleString() ?? "—"} detail="Currently active · view list" tone="teal" to="/hr-admin/employees?status=active" />
+            <SummaryCard icon={ShieldCheck} label="HR administrators" value={organization.hr_admins?.toLocaleString() ?? "—"} detail="People operations access · view" tone="violet" to="/settings/user-management?role=hr_admin" />
+            <SummaryCard icon={HardDrive} label="User capacity" value={organization.max_users != null ? organization.max_users.toLocaleString() : "Unlimited"} detail="Maximum organization users · manage users" tone="amber" to="/settings/user-management" />
           </section>
 
           {/* the logo at the top of every email and on offer documents (QA bug 15) */}

@@ -140,8 +140,7 @@ export const ROLE_ALLOWED_PREFIXES = {
     "/hr-admin/settings",
     "/hr-admin/assistant-knowledge",
     "/hr-admin/assistant-handoffs",
-    "/organization-admin/billing-and-plan",
-    "/organization-admin/pay-invoice",
+    // HR Admin BUG-4: billing and the subscription are the organization admin's (and Super Admin's), not HR's
     "/organization-admin/support-access",
     // documents issued to them and documents waiting for them as an authorised signatory (doc_templates)
     "/employee/documents/company",
@@ -249,7 +248,10 @@ export const ROLE_ALLOWED_PREFIXES = {
 // Route prefixes blocked for specific roles (checked before ROLE_ALLOWED_PREFIXES)
 export const ROLE_DISALLOWED_PREFIXES = {
   [ROLES.ADMIN]: ["/zoiko-hr/ess", "/zoiko-hr/employee-management"],
-  [ROLES.HR_ADMIN]: ["/zoiko-hr/employee-management"],
+  // HR Admin BUG-4: Billing & Plan is the Organization Admin's (and Super Admin's), so it is closed even by URL.
+  // HR Admin BUG-6: the Employees module's tabs and employee profiles live under /zoiko-hr/employee-management, so it is
+  // open to HR admins (their sidebar still hides the duplicate Employee Management group via excludeRoles).
+  [ROLES.HR_ADMIN]: ["/organization-admin/billing-and-plan", "/organization-admin/pay-invoice"],
   // HR-only areas the API refuses a manager: hidden from the menu and the router instead of opening onto errors.
   // (A manager's own onboarding tasks are on their dashboard, not under /zoiko-hr/onboarding.)
   [ROLES.MANAGER]: [

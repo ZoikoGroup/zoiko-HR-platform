@@ -30,6 +30,11 @@ def my_today(db: Session = Depends(get_db), user=Depends(get_current_user)):
     return punch_service.today(db, user)
 
 
+@router.get("/shift", summary="My shift: name, timing, work days and the next scheduled change")
+def my_shift(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return punch_service.my_shift(db, user)
+
+
 @router.post("/punch-in", summary="Punch in")
 @limiter.limit(PUNCH_RATE)
 def punch_in(request: Request, db: Session = Depends(get_db), user=Depends(get_current_user),

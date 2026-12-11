@@ -65,14 +65,21 @@ export default function BillingWebhookEventsPage() {
     return () => clearTimeout(t);
   }, [successMsg]);
 
+  // Super Admin BUG-3: a refresh keeps the list on screen, says when it last loaded, and a failure says so plainly
+  // (the list it already had stays) instead of emptying the page.
+  const [loadedAt, setLoadedAt] = useState(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const loadData = useCallback(async (currentLimit) => {
     setLoading(true);
     setError(null);
     try {
       const data = await billingService.listWebhookEvents(currentLimit);
       setEvents(Array.isArray(data) ? data : []);
+      setLoadedAt(new Date());
+      setLoadFailed(false);
     } catch (e) {
-      setError(e.message || "Failed to load webhook events");
+      setLoadFailed(true);
+      setError(`Couldn't refresh the webhook events: ${e.message || "please try again."}`);
     } finally {
       setLoading(false);
     }
@@ -165,9 +172,13 @@ export default function BillingWebhookEventsPage() {
               disabled={loading}
               className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors disabled:opacity-50"
               title="Refresh"
+              aria-label="Refresh webhook events"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             </button>
+            <span className="text-[11px] font-normal text-slate-400" aria-live="polite">
+              {loading ? "Refreshing…" : loadedAt ? `Updated ${loadedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
+            </span>
           </div>
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
@@ -213,7 +224,19 @@ export default function BillingWebhookEventsPage() {
         ) : filteredEvents.length === 0 ? (
           <div className="text-center py-12 text-slate-400">
             <Webhook className="h-10 w-10 mx-auto mb-3 opacity-40" />
-            No matching webhook events recorded
+            {loadFailed && events.length === 0 ? (
+              <>
+                <p className="font-medium text-slate-600">The events could not be loaded.</p>
+                <button type="button" onClick={() => loadData(limit)} className="mt-2 text-sm font-semibold text-[#3B82F6] hover:underline">Try again</button>
+              </>
+            ) : events.length === 0 ? (
+              <>
+                <p className="font-medium text-slate-600">No webhook events yet.</p>
+                <p className="mt-1 text-xs">Stripe sends one each time a payment, invoice or subscription changes. They appear here as they arrive.</p>
+              </>
+            ) : (
+              <p>No events match this filter or search.</p>
+            )}
           </div>
         ) : (
           <>
