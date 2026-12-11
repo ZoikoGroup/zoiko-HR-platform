@@ -53,7 +53,7 @@ test("A2 the temporary-password 'Set a new password' screen has an eye on every 
 });
 
 test("A3 Reset password: New and Confirm each have their own eye", async (t) => {
-  t.mock.module("../src/service/authService.js", { exports: { resetPasswordWithToken: async () => ({}) } });
+  t.mock.module("../src/service/authService.js", { exports: { resetPasswordWithToken: async () => ({}), acceptInviteWithToken: async () => ({}) } });
   t.mock.module("../src/landing/LandingHeader.jsx", { exports: { default: () => React.createElement("header") } });
   t.mock.module("../src/landing/Footer.jsx", { exports: { default: () => React.createElement("footer") } });
   const { default: Page } = await import(`../src/pages/auth/ResetPasswordPage.jsx?t=${Math.random()}`);

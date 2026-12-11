@@ -241,6 +241,11 @@ export async function resetPasswordWithToken({ token, password }) {
   return await api.post("/auth/reset-password", { token, password }, { auth: false });
 }
 
+// The emailed "Set up your account" invitation (POST /auth/accept-invite): the person chooses their first password.
+export async function acceptInviteWithToken({ token, password }) {
+  return await api.post("/auth/accept-invite", { token, password }, { auth: false });
+}
+
 export async function forgotMyPassword() {
   return await api.post("/auth/me/forgot-password", {});
 }

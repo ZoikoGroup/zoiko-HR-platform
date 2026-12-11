@@ -374,12 +374,17 @@ def test_reset_link_opens_the_apps_own_page_not_the_api_address(monkeypatch):
     assert url == "https://app.example.com/reset-password?token=tok123"
 
 
-def test_an_invitation_link_still_goes_through_the_api_address(monkeypatch):
+def test_an_invitation_link_opens_the_apps_own_page_not_the_api_address(monkeypatch):
+    """Live report 2026-12-11: the "Set up your account" link opened http://localhost:8000 (API_BASE_URL was never set)."""
     from app.config import settings
     from app.modules.employee import service
 
-    monkeypatch.setattr(settings, "API_BASE_URL", "https://api.example.com/")
-    assert service._action_link(service.SecurityActionPurpose.INVITE, "tok9") == "https://api.example.com/auth/accept-invite?token=tok9"
+    monkeypatch.setattr(settings, "FRONTEND_URL", "https://app.example.com/")
+    monkeypatch.setattr(settings, "API_BASE_URL", "http://localhost:8000")          # the default nobody changed: the link must not use it
+    assert service._action_link(service.SecurityActionPurpose.INVITE, "tok9") == "https://app.example.com/accept-invite?token=tok9"
+    monkeypatch.setattr(settings, "FRONTEND_URL", "")                               # unset: the production app, never localhost
+    from app.services.email_service import PRODUCTION_APP_URL
+    assert service._action_link(service.SecurityActionPurpose.INVITE, "tok9") == f"{PRODUCTION_APP_URL}/accept-invite?token=tok9"
 
 
 def test_the_temporary_password_message_names_someone_with_no_name_by_email(world):
