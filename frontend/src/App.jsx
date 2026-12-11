@@ -59,6 +59,7 @@ export default function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/accept-invite" element={<ResetPasswordPage mode="invite" />} />
         <Route path="/onboarding-portal/:token" element={<OnboardingPortalPage />} />
         <Route path="/exit-documents/:token" element={<ExitDocumentsPage />} />
         {/* Candidate e-signature (single-use link) and public document verification: no app shell, no sign-in. */}
