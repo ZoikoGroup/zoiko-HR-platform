@@ -126,7 +126,7 @@ test("a jurisdiction refusal says exactly what to fix and where", async () => {
   const { draftErrorText } = await import("../src/service/copilotDraftsService.js");
   const both = draftErrorText({ code: "JURISDICTION_UNRESOLVED", fields: ["entity_country", "work_country"] });
   assert.match(both, /legal entity has no country\. Add it in Organization Admin → Legal Entities \(an organization admin does this\)\./);
-  assert.match(both, /work country is not set\. Set it in User Management → Edit user → Work location & employer\. .*Then try again\.$/);
+  assert.match(both, /work country is not set\. Set it in User Management → open the employee \(View for organization admins, Edit for HR\) → Work location & employer → Edit\. .*Then try again\.$/);
   assert.match(draftErrorText({ code: "JURISDICTION_UNRESOLVED", fields: ["cross_border"] }), /different country from their work country/);
   assert.match(draftErrorText({ code: "JURISDICTION_UNRESOLVED" }), /missing or does not match/);
 });

@@ -107,7 +107,7 @@ const FACT_LABELS = {
 };
 
 // Which part of the employer / work-country record is wrong (backend draft_facts.JURISDICTION_PROBLEMS), and where to fix it.
-const RECORD = "User Management → Edit user → Work location & employer";
+const RECORD = "User Management → open the employee (View for organization admins, Edit for HR) → Work location & employer → Edit";
 const ENTITIES = "Organization Admin → Legal Entities (an organization admin does this)";
 const JURISDICTION_TEXT = {
   no_employing_entity: `No employing legal entity is set for this employee, and your organization has no active default one. Add one in ${ENTITIES}, or choose it in ${RECORD}.`,
