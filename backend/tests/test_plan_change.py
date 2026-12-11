@@ -511,7 +511,7 @@ class TestRefundApproval:
         _create_org(db)
         _create_subscription(db)
         _paid(db)
-        req = request_refund(db, 1, 5000, "Test", requested_by="owner@test.com")
+        req = request_refund(db, 1, 5000, "Duplicate charge", requested_by="owner@test.com")
         approved = approve_refund(db, req.id, approved_by="ops@test.com")
         assert approved.status == RefundRequestStatus.APPROVED_AND_PROCESSED
         assert approved.approved_by == "ops@test.com"
@@ -520,7 +520,7 @@ class TestRefundApproval:
         _create_org(db)
         _create_subscription(db)
         _paid(db)
-        req = request_refund(db, 1, 5000, "Test", requested_by="owner@test.com")
+        req = request_refund(db, 1, 5000, "Duplicate charge", requested_by="owner@test.com")
         with pytest.raises(ForbiddenException):
             approve_refund(db, req.id, approved_by="owner@test.com")
 
@@ -528,7 +528,7 @@ class TestRefundApproval:
         _create_org(db)
         _create_subscription(db)
         _paid(db)
-        req = request_refund(db, 1, 5000, "Test", requested_by="owner@test.com")
+        req = request_refund(db, 1, 5000, "Duplicate charge", requested_by="owner@test.com")
         req.status = RefundRequestStatus.APPROVED_AND_PROCESSED
         db.commit()
         with pytest.raises(BadRequestException):
@@ -538,7 +538,7 @@ class TestRefundApproval:
         _create_org(db)
         _create_subscription(db)
         _paid(db)
-        req = request_refund(db, 1, 5000, "Test", requested_by="owner@test.com")
+        req = request_refund(db, 1, 5000, "Duplicate charge", requested_by="owner@test.com")
         rejected = reject_refund(db, req.id, rejected_by="ops@test.com", rejection_reason="Insufficient docs")
         assert rejected.status == RefundRequestStatus.REJECTED
         assert rejected.rejection_reason == "Insufficient docs"
@@ -547,7 +547,7 @@ class TestRefundApproval:
         _create_org(db)
         _create_subscription(db)
         _paid(db)
-        req = request_refund(db, 1, 5000, "Test", requested_by="owner@test.com")
+        req = request_refund(db, 1, 5000, "Duplicate charge", requested_by="owner@test.com")
         req.status = RefundRequestStatus.REJECTED
         db.commit()
         with pytest.raises(BadRequestException):

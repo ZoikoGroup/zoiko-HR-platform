@@ -55,7 +55,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Undo the cancellation: the plan keeps renewing as before. · Thank you, we have your request · Your reference is · Where you'll hear from us · I agree that Zoiko HR may contact me about this request. · Your plan changes to · This downgrade can't be scheduled until the items below are resolved. · Your plan, payments and subscription in one place. · View-only for your role · Your payment went through at Stripe, but we have not been able to confirm it on your plan yet. · Check payment again · Choose your plan · Pick a plan and billing cycle. Payment is taken on the secure Stripe checkout. · Payments are processed by Stripe. Card details never reach our servers."
+   "about": "Undo the cancellation: the plan keeps renewing as before. · Thank you, we have your request · Your reference is · Where you'll hear from us · I agree that Zoiko HR may contact me about this request. · Your plan changes to · This downgrade can't be scheduled until the items below are resolved. · Choose a plan to restore access · Your plan, payments and subscription in one place. · View-only for your role · Your payment went through at Stripe, but we have not been able to confirm it on your plan yet. · Check payment again · Choose your plan · Pick a plan and billing cycle. Payment is taken on the secure Stripe checkout. · Payments are processed by Stripe. Card details never reach our servers."
   },
   {
    "section": "ORGANIZATION ADMIN",
@@ -1832,7 +1832,7 @@
    "roles": [
     "hr_admin"
    ],
-   "about": "Runs one organization: its people, settings and billing. · Creates the organization and its first administrator, and starts an evaluation. · Email is unavailable - set a temporary password instead · Email a reset link (recommended) · The user gets a single-use link valid for 60 minutes and chooses their own password. · Set a temporary password · Shown to you once. The user must change it at next sign-in. · Either way, the user's current sessions are signed out and the action is audit-logged. · Use Add Organization to create the first one. · Could not create the organization. · Confirm that this person should get full platform access · Activate Employee Account"
+   "about": "Runs one organization: its people, settings and billing. · Email is unavailable - set a temporary password instead · Email a reset link (recommended) · The user gets a single-use link valid for 60 minutes and chooses their own password. · Set a temporary password · Shown to you once. The user must change it at next sign-in. · Either way, the user's current sessions are signed out and the action is audit-logged. · Use Add Organization to create the first one. · Confirm that this person should get full platform access · Activate Employee Account · Employee account activated. The login details were emailed. · Could not suspend the organization. · Could not reactivate the organization."
   },
   {
    "section": "USER MANAGEMENT",

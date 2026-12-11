@@ -106,3 +106,21 @@ def test_only_super_admin_can_create(client, role):
     client.box["user"] = _person(client.db, role, f"{role.value}@example.com")
     assert client.post("/super-admin/organizations", json=BODY).status_code == 403
     assert client.db.query(Organization).count() == 0
+
+
+def test_super_admin_manual_qa_create_runs_the_registration_field_rules(client):
+    """Manual QA (2026-12-11): the Super Admin form accepted '12345' as an organization, '9999' as a person, 'Mars/Base' as a
+    time zone, 'abc' as a phone and 'Narnia' as a country. Each is now refused under its own field, and nothing is written."""
+    r = client.post("/super-admin/organizations", json={
+        "organization": "12345", "admin_name": "9999", "admin_email": "qa@example.com",
+        "timezone": "Mars/Base", "phone": "abc", "country": "Narnia", "industry": "Space piracy"})
+    assert r.status_code == 422
+    fields = {e["loc"][-1] for e in r.json()["detail"]}
+    assert {"organization", "admin_name", "timezone", "country", "industry"} <= fields
+    assert client.db.query(Organization).count() == 0
+
+    ok = client.post("/super-admin/organizations", json={
+        **BODY, "country": "India", "timezone": "Asia/Kolkata", "phone": "+91 98765 43210", "industry": "Software"})
+    assert ok.status_code == 201, ok.text
+    org = client.db.query(Organization).one()
+    assert org.timezone == "Asia/Kolkata"

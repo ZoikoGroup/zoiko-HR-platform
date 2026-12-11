@@ -30,9 +30,9 @@ _RETRY_DELAY_BASE = 0.5  # seconds, exponential backoff
 
 
 def stripe_enabled() -> bool:
-    """True only when a Stripe TEST-MODE secret key is configured."""
+    """True when a Stripe secret or restricted key (test or live) is configured."""
     key = (settings.STRIPE_SECRET_KEY or "").strip()
-    return bool(key) and key.startswith("sk_")
+    return bool(key) and key.startswith(("sk_", "rk_"))
 
 
 def get_stripe():
@@ -178,6 +178,7 @@ def create_checkout_session(
     client_reference_id: Optional[str] = None,
     quantity: int = 1,
     idempotency_key: Optional[str] = None,
+    coupon_id: Optional[str] = None,
 ) -> dict:
     """Create a Stripe Checkout Session. Returns dict with session ID + URL.
 
@@ -205,6 +206,9 @@ def create_checkout_session(
         # Allowed only when no customer is attached; needed so invoices raised
         # during checkout carry an address even before the customer is known.
         params["customer_email"] = customer_email
+    if coupon_id:
+        # The organization's discount, so the first payment is already reduced.
+        params["discounts"] = [{"coupon": coupon_id}]
     if subscription_metadata:
         params["subscription_data"] = {
             "metadata": {"organization_id": str(org_id), **subscription_metadata},
@@ -256,6 +260,24 @@ def ensure_customer(
         logger.error("[stripe] Customer creation failed for org %d: %s", org_id, e)
         raise RuntimeError(f"Stripe customer creation failed: {e}") from e
     return customer.id
+
+
+def customer_usable(customer_id: Optional[str]) -> bool:
+    """False when Stripe has no such customer under the configured key (an id
+    saved in test mode, read with live keys) or the customer was deleted.
+    Any other error (network, permissions) counts as usable, so a Stripe blip
+    never makes checkout create a second customer for the organization."""
+    if not customer_id:
+        return False
+    stripe = get_stripe()
+    try:
+        customer = stripe.Customer.retrieve(customer_id)
+    except Exception as e:
+        if getattr(e, "code", None) == "resource_missing" or "No such customer" in str(e):
+            return False
+        logger.warning("[stripe] could not check customer %s: %s", customer_id, e)
+        return True
+    return not _g(customer, "deleted", False)
 
 
 def retrieve_checkout_session(checkout_session_id: str) -> dict:
@@ -555,13 +577,22 @@ def cancel_and_refund_duplicate_subscription(duplicate_subscription_id: str) -> 
     latest = getattr(sub, "latest_invoice", None)
     latest_id = latest if isinstance(latest, str) or latest is None else latest.id
     payment_intent = payment_intent_for_invoice(latest_id) if latest_id else None
-    stripe.Subscription.cancel(duplicate_subscription_id)
+    # Safe to run again (a redelivered or replayed event): skip what is done.
+    if (getattr(sub, "status", None) or _g(sub, "status")) != "canceled":
+        stripe.Subscription.cancel(duplicate_subscription_id)
     refund_id = None
+    amount = 0
+    currency = None
     if payment_intent:
-        refund = stripe.Refund.create(payment_intent=payment_intent, reason="duplicate",
-                                      idempotency_key=f"duplicate_{duplicate_subscription_id}")
-        refund_id = refund.id
-    return {"cancelled": duplicate_subscription_id, "refund_id": refund_id}
+        earlier = stripe.Refund.list(payment_intent=payment_intent, limit=1).data
+        refund = earlier[0] if earlier else stripe.Refund.create(
+            payment_intent=payment_intent, reason="duplicate",
+            idempotency_key=f"duplicate_{duplicate_subscription_id}")
+        refund_id = _g(refund, "id")
+        amount = int(_g(refund, "amount", 0) or 0)
+        currency = (_g(refund, "currency") or "usd").upper()
+    return {"cancelled": duplicate_subscription_id, "refund_id": refund_id,
+            "amount_cents": amount, "currency": currency}
 
 
 def create_refund(
@@ -600,29 +631,30 @@ def create_credit_balance_adjustment(
     amount_cents: int,
     currency: str = "usd",
     description: str = "",
+    idempotency_key: Optional[str] = None,
 ) -> dict:
-    """Apply a credit balance to a Stripe customer (stores as negative invoice
-    balance). Used for credit-note style operations where refund is not needed."""
+    """Credit a Stripe customer's balance; Stripe takes it off their next invoices automatically.
+
+    Uses a customer balance transaction (a negative amount is a credit). The previous version built a negative
+    `send_invoice` invoice, which Stripe refuses without a due date, so every credit failed."""
     stripe = get_stripe()
     err_cls = _stripe_error_cls(stripe)
     try:
-        inv = stripe.Invoice.create(
-            customer=customer_id,
-            auto_advance=False,
-            collection_method="send_invoice",
+        kwargs = {"idempotency_key": idempotency_key} if idempotency_key else {}
+        txn = stripe.Customer.create_balance_transaction(
+            customer_id,
+            amount=-abs(int(amount_cents)),
+            currency=(currency or "usd").lower(),
+            description=(description or "Platform credit adjustment")[:350],
+            **kwargs,
         )
-        stripe.InvoiceItem.create(
-            customer=customer_id,
-            invoice=inv.id,
-            amount=(-amount_cents),
-            currency=currency,
-            description=description or "Platform credit adjustment",
-        )
-        finalized = stripe.Invoice.finalize_invoice(inv.id)
         return {
-            "invoice_id": finalized.id,
-            "amount": finalized.amount_due,
-            "status": finalized.status,
+            # kept under "invoice_id" for the callers that store the provider reference
+            "invoice_id": txn.id,
+            "balance_transaction_id": txn.id,
+            "amount": txn.amount,
+            "ending_balance": _g(txn, "ending_balance"),
+            "status": "applied",
         }
     except err_cls as e:
         logger.error("[stripe] Credit adjustment failed for customer %s: %s", customer_id, e)
@@ -675,7 +707,7 @@ def retrieve_upcoming_invoice(
 
 # ── Payment-method validity (Prompt 6 self-serve reactivate) ───────────────
 
-def payment_method_valid(*, customer_id: Optional[str] = None) -> bool:
+def payment_method_valid(*, customer_id: Optional[str] = None, subscription_id: Optional[str] = None) -> bool:
     """Return True when the customer has a chargeable default payment method on
     file. Used by /billing/me/reactivate so a canceled subscription is not
     resurrected without a card that can be charged (Section 13 H2).
@@ -703,7 +735,16 @@ def payment_method_valid(*, customer_id: Optional[str] = None) -> bool:
             and getattr(customer.invoice_settings, "default_payment_method", None)
         )
         default_source = getattr(customer, "default_source", None)
-        return bool(def_pm or default_source)
+        if def_pm or default_source:
+            return True
+        # Stripe Checkout saves the card on the subscription, not as the customer's default, so a customer who
+        # paid through Checkout has no customer-level default at all.
+        if subscription_id:
+            sub = stripe.Subscription.retrieve(subscription_id)
+            if _g(sub, "default_payment_method") or _g(sub, "default_source"):
+                return True
+        cards = stripe.PaymentMethod.list(customer=customer_id, type="card", limit=1)
+        return bool(_g(cards, "data"))
     except Exception as e:
         logger.error("[stripe] payment_method_valid failed for %s: %s", customer_id, e)
         return False

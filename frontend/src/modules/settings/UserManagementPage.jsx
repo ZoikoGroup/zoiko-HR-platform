@@ -3,6 +3,7 @@ import { resolveEmployeeDisplayStatus } from "../../utils/employeeStatus";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { keys } from "../../service/queryKeys";
+import CreateOrganizationDialog from "../../components/superAdmin/CreateOrganizationDialog";
 import { useNavigate } from "react-router-dom";
 import {
   getUsers, createUser, updateUser, deactivateUser,
@@ -191,86 +192,6 @@ function OrganizationPicker({ organizations, loading, busyId, onOpen, onSuspend,
           })}
         </div>
       )}
-    </div>
-  );
-}
-
-const EMPTY_ORG = { organization: "", admin_name: "", admin_email: "", plan_code: "core", billing_cycle: "monthly", industry: "", country: "" };
-
-function CreateOrganizationDialog({ onClose, onCreated }) {
-  const [form, setForm] = useState(EMPTY_ORG);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
-  const input = "w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500";
-
-  async function submit(e) {
-    e.preventDefault();
-    if (pending) return;
-    setPending(true);
-    setError("");
-    try {
-      const body = { ...form };
-      ["industry", "country"].forEach((k) => { if (!body[k].trim()) delete body[k]; });
-      onCreated(await superAdminService.createOrganization(body));
-    } catch (err) {
-      setError(err.message || "Could not create the organization.");
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Create organization"
-      onClick={() => { if (!pending) onClose(); }}>
-      <form onSubmit={submit} className="bg-white rounded-2xl shadow-2xl w-full max-w-lg mx-4 p-6 max-h-[92vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-lg font-bold text-gray-900">Create organization</h2>
-        <p className="text-xs text-gray-500 mt-0.5">Creates the organization and its first administrator, and starts an evaluation.</p>
-        {error && <div className="mt-3 px-3 py-2 bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl" role="alert">{error}</div>}
-        <fieldset disabled={pending} className="mt-4 space-y-3">
-          <label className="block text-sm font-semibold text-gray-700">Organization name <span className="text-red-500">*</span>
-            <input className={`${input} mt-1 font-normal`} required maxLength={200} value={form.organization} onChange={set("organization")} placeholder="Acme Ltd" />
-          </label>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block text-sm font-semibold text-gray-700">Admin name <span className="text-red-500">*</span>
-              <input className={`${input} mt-1 font-normal`} required maxLength={200} value={form.admin_name} onChange={set("admin_name")} placeholder="Jane Smith" />
-            </label>
-            <label className="block text-sm font-semibold text-gray-700">Admin email <span className="text-red-500">*</span>
-              <input className={`${input} mt-1 font-normal`} required type="email" value={form.admin_email} onChange={set("admin_email")} placeholder="jane@acme.com" />
-            </label>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block text-sm font-semibold text-gray-700">Plan
-              <select className={`${input} mt-1 font-normal`} value={form.plan_code} onChange={set("plan_code")}>
-                <option value="core">Core</option>
-                <option value="advanced">Advanced</option>
-              </select>
-            </label>
-            <label className="block text-sm font-semibold text-gray-700">Billing cycle
-              <select className={`${input} mt-1 font-normal`} value={form.billing_cycle} onChange={set("billing_cycle")}>
-                <option value="monthly">Monthly</option>
-                <option value="annual">Annual</option>
-              </select>
-            </label>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block text-sm font-semibold text-gray-700">Industry
-              <input className={`${input} mt-1 font-normal`} maxLength={100} value={form.industry} onChange={set("industry")} />
-            </label>
-            <label className="block text-sm font-semibold text-gray-700">Country
-              <input className={`${input} mt-1 font-normal`} maxLength={100} value={form.country} onChange={set("country")} />
-            </label>
-          </div>
-        </fieldset>
-        <div className="flex justify-end gap-3 mt-5">
-          <button type="button" onClick={onClose} disabled={pending}
-            className="px-4 py-2 text-sm font-semibold text-gray-700 bg-white border border-gray-200 rounded-xl hover:bg-gray-50 disabled:opacity-50">Cancel</button>
-          <button type="submit" disabled={pending}
-            className="px-5 py-2 text-sm font-semibold text-white bg-blue-600 rounded-xl hover:bg-blue-700 disabled:opacity-50">
-            {pending ? "Creating…" : "Create organization"}
-          </button>
-        </div>
-      </form>
     </div>
   );
 }
@@ -572,11 +493,8 @@ export default function UserManagementPage() {
     await fetchUsers();
   };
 
+  // The dialog shows the one-time password itself; here the lists just catch up.
   const handleOrganizationCreated = async (res) => {
-    setShowCreateOrg(false);
-    setShowPassword(false);
-    setCopied(false);
-    setCreatedPassword(res.temporary_password || null);
     setToast({ message: res.message || `Organization "${res.organization_name}" was created.`, type: "success" });
     refreshOrganizations();
     await fetchUsers();

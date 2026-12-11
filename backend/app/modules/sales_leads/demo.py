@@ -16,7 +16,7 @@ from app.core.exceptions import NotFoundException
 from app.core.rate_limiter import limiter
 from app.database import get_db
 from app.modules.sales_leads.models import DemoRequest
-from app.modules.sales_leads.schema import COMPANY_SIZES, PRODUCT_LABELS  # noqa: F401  (shared choices)
+from app.modules.sales_leads.schema import COMPANY_SIZES, PRODUCT_LABELS, lead_text_problem  # noqa: F401  (shared choices)
 from app.modules.sales_leads.service import sales_recipients
 from app.services import email_service
 
@@ -54,11 +54,11 @@ class DemoRequestIn(BaseModel):
 
     @field_validator("full_name", "company", "country")
     @classmethod
-    def _required(cls, v):
-        v = _clean(v)
-        if len(v) < 2:
-            raise ValueError("This field is required.")
-        return v
+    def _required(cls, v, info):
+        problem = lead_text_problem(info.field_name, v)
+        if problem:
+            raise ValueError(problem)
+        return _clean(v)
 
     @field_validator("job_title", "message", "timezone", mode="before")
     @classmethod

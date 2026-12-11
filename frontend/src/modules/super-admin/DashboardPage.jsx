@@ -114,7 +114,7 @@ export default function SuperAdminDashboardPage() {
               <Download className="w-4 h-4" /> Export
             </button>
             <button
-              onClick={() => navigate("/super-admin/organizations")}
+              onClick={() => navigate("/super-admin/organizations?create=1")}
               className="h-10 flex items-center gap-1.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold shadow-lg shadow-blue-600/30 transition"
             >
               <Plus className="w-4 h-4" /> Create Organization
@@ -159,7 +159,7 @@ export default function SuperAdminDashboardPage() {
         </div>
 
         {/* KPI tiles */}
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4 [&>div]:min-w-0">
+        <div className="grid grid-cols-2 md:grid-cols-3 min-[1700px]:grid-cols-6 gap-4 [&>div]:min-w-0">
           <StatTile
             icon={Building2} iconGradient="from-blue-500 to-indigo-500" title="Active Organizations"
             valueDisplay={loading ? "—" : overview?.active_organizations?.value ?? 0}

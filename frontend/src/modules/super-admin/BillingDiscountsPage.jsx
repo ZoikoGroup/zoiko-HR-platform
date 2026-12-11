@@ -3,7 +3,7 @@ import PageHeader from "../../components/PageHeader";
 import OrgPicker from "../../components/OrgPicker";
 import {
   AlertTriangle, CreditCard, Plus, Save, X, Loader2, RefreshCw,
-  CheckCircle, Building2, Search, Clock, ChevronDown, Pencil, Lock,
+  CheckCircle, Building2, Search, Clock, ChevronDown, Pencil, Lock, Trash2,
 } from "lucide-react";
 import CurrencyPicker from "../../components/billing/CurrencyPicker";
 import { billingService } from "../../service/billingService";
@@ -37,6 +37,31 @@ const BLANK_FORM = {
   effective_start: "",
   effective_end: "",
   is_stackable: false,
+  discount_type: "percent",
+  value: "",
+};
+
+// What a discount takes off: same rules as the server (more than 0, two decimals; a percent at most 100).
+export function discountValueProblem(type, raw) {
+  const t = String(raw ?? "").trim();
+  if (type !== "percent" && type !== "amount") return "Choose what the discount takes off: a percent or a fixed amount.";
+  if (!t) return type === "percent" ? "Enter the percent to take off." : "Enter the amount to take off each invoice.";
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return "Use a number with up to 2 decimals.";
+  const n = Number(t);
+  if (!(n > 0)) return "The value must be more than 0.";
+  if (type === "percent" && n > 100) return "The percent can be at most 100.";
+  if (type === "amount" && n > 1000000) return "The amount can be at most 1,000,000.";
+  return "";
+}
+
+// The status the server works out from Stripe: Scheduled, Applied, Waiting, Expired, Failed, No value.
+const STATUS_STYLE = {
+  Applied: ["bg-emerald-50 text-emerald-700 border-emerald-100", "On the organization's subscription"],
+  Waiting: ["bg-amber-50 text-amber-700 border-amber-100", "Applies once the organization has an active subscription that matches"],
+  Scheduled: ["bg-blue-50 text-blue-700 border-blue-100", "Starts on its start date"],
+  Expired: ["bg-red-50 text-red-500 border-red-100", "Past its end date"],
+  Failed: ["bg-red-50 text-red-700 border-red-200", "Stripe refused it; it is retried every day"],
+  "No value": ["bg-slate-50 text-slate-500 border-slate-200", "Made before discounts had a value: edit it to set one"],
 };
 
 // Super Admin BUG-06: same rule as the server: a real reference of letters/digits and simple separators.
@@ -119,7 +144,7 @@ export default function BillingDiscountsPage() {
 
   const set = (key, val) => setForm(f => ({ ...f, [key]: val }));
 
-  // Who may approve: active Super Admins plus the chosen organization's Billing Admins.
+  // Who may approve: active Super Admins.
   useEffect(() => {
     if (!creating) return undefined;
     let alive = true;
@@ -152,6 +177,8 @@ export default function BillingDiscountsPage() {
       effective_start: toLocalInput(d.effective_start),
       effective_end: toLocalInput(d.effective_end),
       is_stackable: !!d.is_stackable,
+      discount_type: d.discount_type || "percent",
+      value: d.discount_type === "amount" ? (d.amount_off ?? "") : (d.percent_off ?? ""),
     });
     if (orgs.length === 0) loadOrgs();
   };
@@ -176,7 +203,12 @@ export default function BillingDiscountsPage() {
       return;
     }
     if (!approverValid) {
-      setFormError("Choose the approver from the list: an active Super Admin or a Billing Admin of this organization.");
+      setFormError("Choose the approver from the list of active Super Admins.");
+      return;
+    }
+    const valueProblem = discountValueProblem(form.discount_type, form.value);
+    if (valueProblem) {
+      setFormError(valueProblem);
       return;
     }
     if (!form.effective_start) {
@@ -195,6 +227,9 @@ export default function BillingDiscountsPage() {
       effective_start: new Date(form.effective_start).toISOString(),
       effective_end: form.effective_end ? new Date(form.effective_end).toISOString() : null,
       is_stackable: form.is_stackable,
+      discount_type: form.discount_type,
+      percent_off: form.discount_type === "percent" ? Number(form.value) : null,
+      amount_off: form.discount_type === "amount" ? Number(form.value) : null,
     };
     setSaving(true);
     try {
@@ -206,6 +241,23 @@ export default function BillingDiscountsPage() {
       setFormError(e.message || (editing ? "Failed to save the discount." : "Failed to create discount."));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const [removing, setRemoving] = useState(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
+  const [removeError, setRemoveError] = useState(null);
+  const confirmRemove = async () => {
+    setRemoveBusy(true);
+    setRemoveError(null);
+    try {
+      await billingService.deleteDiscount(removing.id);
+      setRemoving(null);
+      loadDiscounts();
+    } catch (e) {
+      setRemoveError(e.message || "Could not remove the discount.");
+    } finally {
+      setRemoveBusy(false);
     }
   };
 
@@ -270,6 +322,7 @@ export default function BillingDiscountsPage() {
                 <tr className="border-b border-slate-100 text-xs font-semibold uppercase tracking-wider text-slate-400 bg-slate-50/50">
                   <th className="py-3.5 px-5">Campaign / Contract</th>
                   <th className="py-3.5 px-5">Organization</th>
+                  <th className="py-3.5 px-5">Takes off</th>
                   <th className="py-3.5 px-5">Approver</th>
                   <th className="py-3.5 px-5">Package</th>
                   <th className="py-3.5 px-5">Currency</th>
@@ -301,6 +354,7 @@ export default function BillingDiscountsPage() {
                           </div>
                         </div>
                       </td>
+                      <td className="py-4 px-5 font-semibold text-slate-800 whitespace-nowrap">{d.value_label || "No value set"}</td>
                       <td className="py-4 px-5 text-slate-600">{d.approver}</td>
                       <td className="py-4 px-5">
                         {d.package_eligibility
@@ -326,15 +380,21 @@ export default function BillingDiscountsPage() {
                         </span>
                       </td>
                       <td className="py-4 px-5">
-                        {expired ? (
-                          <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold bg-red-50 text-red-500 border border-red-100">
-                            <Clock className="h-2.5 w-2.5" /> Expired
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold bg-emerald-50 text-emerald-600 border border-emerald-100">
-                            <CheckCircle className="h-2.5 w-2.5" /> Active
-                          </span>
-                        )}
+                        {(() => {
+                          const st = d.status || (expired ? "Expired" : "Waiting");
+                          const [cls, hint] = STATUS_STYLE[st] || STATUS_STYLE.Waiting;
+                          return (
+                            <>
+                              <span title={hint} className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold border ${cls}`}>
+                                {st === "Expired" ? <Clock className="h-2.5 w-2.5" /> : st === "Applied" ? <CheckCircle className="h-2.5 w-2.5" /> : null} {st}
+                              </span>
+                              <span className="mt-1 block text-[11px] text-slate-400 max-w-[180px]">{hint}</span>
+                              {d.apply_error && (
+                                <span className="mt-1 block text-[11px] text-red-600 max-w-[220px] break-words" title={d.apply_error}>{d.apply_error}</span>
+                              )}
+                            </>
+                          );
+                        })()}
                       </td>
                       <td className="py-4 px-5 text-right whitespace-nowrap">
                         {expired ? (
@@ -347,6 +407,10 @@ export default function BillingDiscountsPage() {
                             <Pencil className="h-3.5 w-3.5" /> Edit
                           </button>
                         )}
+                        <button type="button" onClick={() => { setRemoveError(null); setRemoving(d); }} aria-label={`Remove discount ${d.campaign_or_contract_id}`}
+                          className="ml-2 inline-flex items-center gap-1.5 rounded-lg border border-red-100 bg-white px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 transition">
+                          <Trash2 className="h-3.5 w-3.5" /> Remove
+                        </button>
                       </td>
                     </tr>
                   );
@@ -433,8 +497,42 @@ export default function BillingDiscountsPage() {
                   </p>
                 )}
                 {!approversLoading && approvers.length === 0 && (
-                  <p className="mt-1 text-xs text-red-600">No active Super Admin or Billing Admin can approve this discount.</p>
+                  <p className="mt-1 text-xs text-red-600">No active Super Admin can approve this discount.</p>
                 )}
+              </div>
+
+              <div>
+                <FieldLabel required>Takes off</FieldLabel>
+                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3">
+                  <select
+                    aria-label="Discount type"
+                    value={form.discount_type}
+                    onChange={e => set("discount_type", e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white py-2.5 px-4 text-sm text-slate-800 outline-none focus:border-[#FF7A00] focus:ring-2 focus:ring-[#FF7A00]/20 transition"
+                  >
+                    <option value="percent">A percent of each invoice</option>
+                    <option value="amount">A fixed amount per invoice</option>
+                  </select>
+                  <div className="relative">
+                    <InputField
+                      aria-label={form.discount_type === "percent" ? "Percent off" : "Amount off"}
+                      inputMode="decimal"
+                      value={form.value}
+                      onChange={e => set("value", e.target.value)}
+                      placeholder={form.discount_type === "percent" ? "e.g. 10" : "e.g. 50.00"}
+                    />
+                    <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">
+                      {form.discount_type === "percent" ? "%" : form.currency}
+                    </span>
+                  </div>
+                </div>
+                {form.value !== "" && discountValueProblem(form.discount_type, form.value) && (
+                  <p className="mt-1 text-xs text-red-600">{discountValueProblem(form.discount_type, form.value)}</p>
+                )}
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Applied to the organization's Stripe subscription from the start date until the end date.
+                  {form.discount_type === "amount" ? " A fixed amount only applies when the subscription is billed in this currency." : ""}
+                </p>
               </div>
 
               <div>
@@ -504,6 +602,27 @@ export default function BillingDiscountsPage() {
               >
                 {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                 {editing ? "Save Changes" : "Create Discount"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {removing && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-label="Remove discount">
+          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-slate-200 p-6 space-y-4">
+            <h3 className="text-base font-bold text-slate-800">Remove discount "{removing.campaign_or_contract_id}"?</h3>
+            <p className="text-sm text-slate-600">
+              It comes off {orgMap[removing.organization_id] || `organization #${removing.organization_id}`}'s subscription,
+              so the next invoice is charged in full. Invoices already paid are not changed.
+            </p>
+            {removeError && <p className="text-sm text-red-600">{removeError}</p>}
+            <div className="flex justify-end gap-3">
+              <button onClick={() => setRemoving(null)} disabled={removeBusy}
+                className="px-4 py-2 rounded-full border border-slate-200 text-sm text-slate-600 hover:bg-slate-100 font-medium transition">Cancel</button>
+              <button onClick={confirmRemove} disabled={removeBusy}
+                className="flex items-center gap-2 px-5 py-2 rounded-full bg-red-600 text-white text-sm font-semibold hover:bg-red-700 disabled:opacity-60 transition">
+                {removeBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />} Remove
               </button>
             </div>
           </div>

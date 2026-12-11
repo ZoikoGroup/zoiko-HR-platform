@@ -1,4 +1,4 @@
-import { organizationIdOf } from "../../service/api";
+import { organizationIdOf, BILLING_REQUIRED_KEY } from "../../service/api";
 import React, { useState, useEffect, useCallback } from "react";
 import { BillingSkeleton } from "../../components/OrgAdminSkeleton";
 import { useSearchParams } from "react-router-dom";
@@ -394,6 +394,10 @@ export default function OrgAdminBillingPlanPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [sub, setSub] = useState(null);
+  // Set when the rest of the app sent this admin here because access stopped for a billing reason.
+  const [billingRequired, setBillingRequired] = useState(() => {
+    try { return sessionStorage.getItem(BILLING_REQUIRED_KEY) || ""; } catch { return ""; }
+  });
   const [ent, setEnt] = useState(null);
   const [plans, setPlans] = useState([]);
   const [billingCycle, setBillingCycle] = useState("monthly");
@@ -449,6 +453,11 @@ export default function OrgAdminBillingPlanPage() {
         if (seq !== loadSeq.current) return;
         hasPlan.current = true;
         setSub(subRes);
+        if (["active", "trialing"].includes(String(subRes?.status || "").toLowerCase())) {
+          // paid again: the rest of the app is open, so stop saying otherwise
+          try { sessionStorage.removeItem(BILLING_REQUIRED_KEY); } catch { /* ignore */ }
+          setBillingRequired("");
+        }
         setEnt(entRes);
         setPlans(offeredPlans(plansRes?.list));
       })
@@ -722,6 +731,14 @@ export default function OrgAdminBillingPlanPage() {
         <div role="status" className="fixed top-4 left-4 z-50 rounded-xl px-4 py-3 text-[12.5px] font-semibold shadow-lg flex items-center gap-2"
           style={{ background: BLUE, color: "#fff" }}>
           <Loader2 className="w-4 h-4 animate-spin" /> Confirming payment with Stripe...
+        </div>
+      ) : null}
+
+      {billingRequired && !["active", "trialing", "past_due", "restricted"].includes(String(sub?.status || "").toLowerCase()) ? (
+        <div role="alert" className="rounded-2xl border border-amber-300 bg-amber-50 px-5 py-4 text-[13px] text-amber-900">
+          <p className="font-bold">Choose a plan to restore access</p>
+          <p className="mt-1">{billingRequired}</p>
+          <p className="mt-1">Until a plan is active, Billing &amp; Plan is the only page available. Your data is kept.</p>
         </div>
       ) : null}
 

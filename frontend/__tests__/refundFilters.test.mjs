@@ -46,5 +46,9 @@ test("dialog validation messages", () => {
   assert.match(validateRefundForm({ amountDollars: "5", reason: "x", orgId: null }), /organization/i);
   assert.match(validateRefundForm({ amountDollars: "0", reason: "x", orgId: 1 }), /greater than zero/);
   assert.match(validateRefundForm({ amountDollars: "5", reason: "  ", orgId: 1 }), /reason/i);
-  assert.equal(validateRefundForm({ amountDollars: "5", reason: "ok", orgId: 1 }), null);
+  assert.equal(validateRefundForm({ amountDollars: "5", reason: "Duplicate charge", orgId: 1 }), null);
+  // the reason must read as words, like the server's rule
+  assert.match(validateRefundForm({ amountDollars: "5", reason: "$$$$$", orgId: 1 }), /valid reason/i);
+  assert.match(validateRefundForm({ amountDollars: "5", reason: "ok", orgId: 1 }), /at least 5/);
+  assert.match(validateRefundForm({ amountDollars: "2000000", reason: "Duplicate charge", orgId: 1 }), /maximum/);
 });

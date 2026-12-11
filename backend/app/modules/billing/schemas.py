@@ -124,6 +124,25 @@ def _check_catalog_version(v):
     return text
 
 
+def _check_price(v):
+    """A plan price: blank (contract priced / not set) or a positive amount with at most two decimals."""
+    if v is None:
+        return v
+    try:
+        value = float(v)
+    except (TypeError, ValueError):
+        raise ValueError("Enter the price as a number, for example 12 or 12.50.")
+    if value != value or value in (float("inf"), float("-inf")):
+        raise ValueError("Enter the price as a number, for example 12 or 12.50.")
+    if value <= 0:
+        raise ValueError("The price must be greater than zero. Leave it blank for a contract-priced plan.")
+    if value > 1_000_000:
+        raise ValueError("The price can be at most 1,000,000.")
+    if round(value, 2) != value:
+        raise ValueError("Use at most two decimal places.")
+    return value
+
+
 def _check_plan_name(v):
     if v is None:
         return v
@@ -153,6 +172,11 @@ class PlanCreateRequest(BaseModel):
     currency: Optional[str] = "USD"
     description: Optional[str] = None
 
+    @field_validator("monthly_price", "annual_price", mode="before")
+    @classmethod
+    def _v_price(cls, v):
+        return _check_price(v)
+
     @field_validator("catalog_version", mode="before")
     @classmethod
     def _v_version(cls, v):
@@ -174,6 +198,11 @@ class PlanUpdateRequest(BaseModel):
     annual_price: Optional[float] = None
     currency: Optional[str] = None
     description: Optional[str] = None
+
+    @field_validator("monthly_price", "annual_price", mode="before")
+    @classmethod
+    def _v_price(cls, v):
+        return _check_price(v)
 
     @field_validator("catalog_version", mode="before")
     @classmethod
@@ -441,6 +470,26 @@ def _check_dates(start, end):
         raise ValueError("The end date cannot be before the start date.")
 
 
+DISCOUNT_TYPES = ("percent", "amount")
+MAX_DISCOUNT_AMOUNT = 1_000_000
+
+
+def _check_discount_value(discount_type, percent_off, amount_off):
+    """A discount takes off either a percent (0.01-100, two decimals) or a fixed amount per invoice."""
+    if discount_type not in DISCOUNT_TYPES:
+        raise ValueError("Choose what the discount takes off: a percent or a fixed amount.")
+    if discount_type == "percent":
+        if percent_off is None:
+            raise ValueError("Enter the percent to take off.")
+        if not (0 < float(percent_off) <= 100) or round(float(percent_off), 2) != float(percent_off):
+            raise ValueError("The percent must be more than 0 and at most 100, with up to 2 decimals.")
+    else:
+        if amount_off is None:
+            raise ValueError("Enter the amount to take off each invoice.")
+        if not (0 < float(amount_off) <= MAX_DISCOUNT_AMOUNT) or round(float(amount_off), 2) != float(amount_off):
+            raise ValueError("The amount must be more than 0 and at most 1,000,000, with up to 2 decimals.")
+
+
 class DiscountCreateRequest(BaseModel):
     organization_id: int
     campaign_or_contract_id: str
@@ -451,6 +500,10 @@ class DiscountCreateRequest(BaseModel):
     effective_start: datetime
     effective_end: Optional[datetime] = None
     is_stackable: bool = False
+    # What it takes off (required): "percent" with percent_off, or "amount" with amount_off (in `currency`).
+    discount_type: Optional[str] = None
+    percent_off: Optional[float] = None
+    amount_off: Optional[float] = None
 
     @field_validator("campaign_or_contract_id")
     @classmethod
@@ -470,6 +523,7 @@ class DiscountCreateRequest(BaseModel):
     @model_validator(mode="after")
     def _dates(self):
         _check_dates(self.effective_start, self.effective_end)
+        _check_discount_value(self.discount_type, self.percent_off, self.amount_off)
         return self
 
 
@@ -482,11 +536,20 @@ class DiscountUpdateRequest(BaseModel):
     effective_start: Optional[datetime] = None
     effective_end: Optional[datetime] = None
     is_stackable: Optional[bool] = None
+    discount_type: Optional[str] = None
+    percent_off: Optional[float] = None
+    amount_off: Optional[float] = None
 
     @field_validator("campaign_or_contract_id")
     @classmethod
     def _campaign(cls, v):
         return None if v is None else _check_campaign_id(v)
+
+    @model_validator(mode="after")
+    def _value(self):
+        if self.discount_type is not None:
+            _check_discount_value(self.discount_type, self.percent_off, self.amount_off)
+        return self
 
     @field_validator("package_eligibility")
     @classmethod
@@ -516,8 +579,31 @@ class DiscountResponse(BaseModel):
     effective_end: Optional[datetime] = None
     is_stackable: bool
     created_at: Optional[datetime] = None
+    discount_type: Optional[str] = None
+    percent_off: Optional[float] = None
+    amount_off: Optional[float] = None
+    value_label: str = "No value set"          # "20% off", "USD 50.00 off each invoice"
+    status: str = "No value"                   # Scheduled / Applied / Waiting / Expired / No value / Failed
+    applied_subscription_id: Optional[str] = None
+    applied_at: Optional[datetime] = None
+    apply_error: Optional[str] = None
 
     model_config = {"from_attributes": True}
+
+    @model_validator(mode="before")
+    @classmethod
+    def _derived(cls, obj):
+        if isinstance(obj, dict):
+            return obj
+        from app.modules.billing.discount_service import describe_value, status_of
+
+        data = {k: getattr(obj, k, None) for k in cls.model_fields if hasattr(obj, k)}
+        cents = getattr(obj, "amount_off_cents", None)
+        data["amount_off"] = cents / 100 if cents else None
+        data["percent_off"] = float(obj.percent_off) if getattr(obj, "percent_off", None) is not None else None
+        data["value_label"] = describe_value(obj)
+        data["status"] = status_of(obj)
+        return data
 
 
 class DiscountListResponse(BaseModel):
@@ -623,11 +709,24 @@ class PlatformInvoiceItem(BillingInvoiceResponse):
     organization_name: Optional[str] = None
 
 
+class InvoiceCurrencyTotal(BaseModel):
+    currency: str
+    billed_cents: int = 0
+    paid_cents: int = 0
+
+
+class InvoiceSummary(BaseModel):
+    """Totals over every invoice matching the filters (not just the page shown)."""
+    by_currency: List[InvoiceCurrencyTotal] = []
+    open_count: int = 0
+
+
 class PlatformInvoiceListResponse(BaseModel):
     list: List[PlatformInvoiceItem]
     total: int
     page: int = 1
     limit: int = 50
+    summary: InvoiceSummary = InvoiceSummary()
 
 
 class InvoiceListResponse(BaseModel):

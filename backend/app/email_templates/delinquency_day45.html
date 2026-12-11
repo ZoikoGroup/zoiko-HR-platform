@@ -8,14 +8,14 @@
 {% block content %}
 <h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your subscription has been terminated</h1>
 {{ ui.greeting(None) }}
-<p class="t-body dm-text-body" style="{{ S.p }}">The payment for {{ customer_name }}'s {% if plan_name %}{{ plan_name|title }} {% endif %}subscription has now been unpaid for <strong class="dm-text-strong" style="{{ S.strong }}">{{ days_overdue }} days</strong>. As set out in our earlier notices, the subscription is terminated and normal service has ended.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">The payment for the {% if plan_name %}{{ plan_name|title }} {% endif %}subscription for {{ customer_name }} has now been unpaid for <strong class="dm-text-strong" style="{{ S.strong }}">{{ days_overdue }} days</strong>. As set out in our earlier notices, the subscription is terminated and normal service has ended.</p>
 {% call ui.details() %}
 {{ ui.detail_row("Amount overdue", currency ~ " " ~ overdue_amount, first=True) }}
 {% if subscription_number %}{{ ui.detail_row("Subscription", subscription_number, mono=True) }}{% endif %}
 {% if retention_window_days %}{{ ui.detail_row("Data kept for", retention_window_days ~ " days") }}{% endif %}
 {% endcall %}
 {% call ui.notice("What happens to your data", "danger") %}Nothing is deleted straight away. A controlled export, closure and deletion process starts now, and your data is retained for a retrieval window{% if retention_window_days %} of {{ retention_window_days }} days{% endif %} so you can carry out approved exports, billing and privacy or legal-hold actions. No immediate destructive purge takes place.{% endcall %}
-<p class="t-body dm-text-body" style="{{ S.p }}">Please export anything you need to keep before the retrieval window ends. If you'd like to settle the balance and talk about restoring service, reply to this email and we'll help.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">Please export anything you need to keep before the retrieval window ends. To restore service, an administrator can still sign in to Zoiko HR and choose a plan under Billing &amp; Plan. The unpaid invoice can still be paid from the link in our earlier overdue notice. If you'd rather talk it through, reply to this email and we'll help.</p>
 {{ ui.button(export_url, "Start data export") }}
 {{ ui.signoff("The Zoiko HR Billing Team", closing="Kind regards") }}
 {% endblock %}

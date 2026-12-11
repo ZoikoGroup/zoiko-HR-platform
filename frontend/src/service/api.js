@@ -71,6 +71,24 @@ function notifySessionInvalid(reason) {
   }
 }
 
+// The organization's access stopped for a billing reason (evaluation over, subscription ended) and this admin may only
+// use Billing & Plan to restore it. Any other page's request answers 402 BILLING_REQUIRED: go to Billing & Plan once,
+// and keep the reason so the page can say why.
+export const BILLING_REQUIRED_CODE = "BILLING_REQUIRED";
+export const BILLING_REQUIRED_KEY = "zoiko_billing_required";
+export const BILLING_PAGE_PATH = "/organization-admin/billing-and-plan";
+
+function sendToBilling(reason) {
+  try {
+    if (reason) sessionStorage.setItem(BILLING_REQUIRED_KEY, reason);
+    if (typeof window !== "undefined" && window.location && window.location.pathname !== BILLING_PAGE_PATH) {
+      window.location.assign(BILLING_PAGE_PATH);
+    }
+  } catch {
+    /* no window (tests) */
+  }
+}
+
 function createApiError(message, status, extra = {}) {
   const error = new Error(message || `Request failed with status ${status}`);
   error.status = status;
@@ -180,6 +198,7 @@ export async function apiRequest(path, { method = "GET", body, headers = {}, aut
     } catch {
       detail = res.statusText;
     }
+    if (res.status === 402 && extra.code === BILLING_REQUIRED_CODE) sendToBilling(detail);
     throw createApiError(detail, res.status, extra);
   }
 

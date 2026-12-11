@@ -22,7 +22,7 @@ mock.module("../src/service/superAdminService.js", { exports: { superAdminServic
 } } });
 mock.module("../src/service/billingService.js", { exports: { billingService: new Proxy({}, { get: () => async () => ({}) }) } });
 mock.module("../src/context/AuthContext.jsx", { exports: { useAuth: () => ({ user: { id: 1 }, role: "super_admin", isAuthenticated: true }) } });
-mock.module("react-router-dom", { exports: { useNavigate: () => () => {}, useParams: () => ({}), Link: ({ to, children }) => h("a", { href: to }, children) } });
+mock.module("react-router-dom", { exports: { useNavigate: () => () => {}, useParams: () => ({}), useSearchParams: () => [new URLSearchParams(), () => {}], Link: ({ to, children }) => h("a", { href: to }, children) } });
 const { default: Page } = await import("../src/modules/super-admin/OrganizationsPage.jsx");
 
 test("coming back within 30 s shows the organizations at once and makes no new request", async () => {

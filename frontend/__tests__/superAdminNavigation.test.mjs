@@ -58,6 +58,7 @@ const EXPECTED_GROUPS = [
     title: "PLATFORM ADMINISTRATION",
     items: [
       { label: "Notifications", href: "/super-admin/notifications" },
+      { label: "Incidents & Status", href: "/super-admin/incidents" },
       { label: "Demo Requests", href: "/super-admin/demo-requests" },
       { label: "Pricing Requests", href: "/super-admin/pricing-requests" },
     ],

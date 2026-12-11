@@ -55,6 +55,19 @@ CURRENCY_NAMES: dict[str, str] = {
     "VND": "Vietnamese Dong", "KRW": "South Korean Won", "TWD": "Taiwan Dollar", "BRL": "Brazilian Real", "MXN": "Mexican Peso",
     "ARS": "Argentine Peso", "CLP": "Chilean Peso", "COP": "Colombian Peso", "PEN": "Peruvian Sol", "RUB": "Russian Ruble",
     "UAH": "Ukrainian Hryvnia", "MAD": "Moroccan Dirham",
+    # the rest of the currencies the country list uses (English names, as Intl.DisplayNames gives them)
+    "AFN": "Afghan Afghani", "ALL": "Albanian Lek", "AMD": "Armenian Dram", "AOA": "Angolan Kwanza",
+    "AZN": "Azerbaijani Manat", "BAM": "Bosnia-Herzegovina Convertible Mark", "BND": "Brunei Dollar", "BOB": "Bolivian Boliviano",
+    "BTN": "Bhutanese Ngultrum", "BWP": "Botswanan Pula", "BYN": "Belarusian Ruble", "CRC": "Costa Rican Col\u00c3\u00b3n",
+    "DOP": "Dominican Peso", "DZD": "Algerian Dinar", "ETB": "Ethiopian Birr", "FJD": "Fijian Dollar",
+    "GEL": "Georgian Lari", "GTQ": "Guatemalan Quetzal", "HNL": "Honduran Lempira", "IQD": "Iraqi Dinar",
+    "ISK": "Icelandic Kr\u00c3\u00b3na", "JMD": "Jamaican Dollar", "JOD": "Jordanian Dinar", "KHR": "Cambodian Riel",
+    "KZT": "Kazakhstani Tenge", "LAK": "Laotian Kip", "LBP": "Lebanese Pound", "MDL": "Moldovan Leu",
+    "MKD": "Macedonian Denar", "MMK": "Myanmar Kyat", "MNT": "Mongolian Tugrik", "MUR": "Mauritian Rupee",
+    "MVR": "Maldivian Rufiyaa", "MZN": "Mozambican Metical", "NAD": "Namibian Dollar", "PAB": "Panamanian Balboa",
+    "PYG": "Paraguayan Guarani", "RSD": "Serbian Dinar", "RWF": "Rwandan Franc", "TND": "Tunisian Dinar",
+    "TTD": "Trinidad & Tobago Dollar", "TZS": "Tanzanian Shilling", "UGX": "Ugandan Shilling", "UYU": "Uruguayan Peso",
+    "UZS": "Uzbekistani Som", "VES": "Venezuelan Bol\u00c3\u00advar", "XOF": "West African CFA Franc", "ZMW": "Zambian Kwacha",
 }
 
 _BY_CODE = {c: (c, n, cur) for c, n, cur in COUNTRIES}

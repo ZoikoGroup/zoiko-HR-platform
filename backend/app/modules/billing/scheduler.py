@@ -86,6 +86,23 @@ def _execute_evaluation_expiry_job():
         logger.error("[scheduler] Evaluation expiry job failed: %s", e)
 
 
+def _execute_discount_sync_job():
+    """Job function: put each organization's current discounts on its Stripe subscription, so a discount that
+    starts or ends today reaches the next invoice."""
+    try:
+        from app.database import SessionLocal
+        from app.modules.billing import discount_service
+
+        db = SessionLocal()
+        try:
+            result = discount_service.sync_all(db)
+            logger.info("[scheduler] Discount sync: %s", result)
+        finally:
+            db.close()
+    except Exception as e:
+        logger.error("[scheduler] Discount sync job failed: %s", e)
+
+
 def _execute_evaluation_reminder_job():
     """Job function: send 7-day/2-day reminder emails exactly once per
     evaluation (Section 8.1). Runs after evaluation-expiry (02:10) so an
@@ -185,6 +202,15 @@ def _ensure_scheduler():
         CronTrigger(hour=2, minute=5),
         id="delinquency_walk",
         name="Advance delinquency timeline and dispatch notices",
+        replace_existing=True,
+        misfire_grace_time=3600,
+    )
+
+    _scheduler.add_job(
+        privacy_ctx.scheduled(_execute_discount_sync_job, reason="scheduled job: visits every organization"),
+        CronTrigger(hour=2, minute=25),
+        id="discount_sync",
+        name="Apply organization discounts to Stripe subscriptions",
         replace_existing=True,
         misfire_grace_time=3600,
     )

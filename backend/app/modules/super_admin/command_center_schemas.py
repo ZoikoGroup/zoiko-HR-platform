@@ -1,7 +1,7 @@
 from datetime import date, datetime
-from typing import List, Optional
+from typing import List, Optional, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 
 # ── Overview / KPIs ──────────────────────────────────────────────────────────
@@ -103,10 +103,27 @@ class ServiceHealthItem(BaseModel):
 
 
 class ServiceHealthUpdate(BaseModel):
-    status: str
-    availability_pct: Optional[float] = None
-    latency_p95_ms: Optional[int] = None
-    notes: Optional[str] = None
+    status: Literal["healthy", "warning", "down"]
+    availability_pct: Optional[float] = Field(None, ge=0, le=100)
+    latency_p95_ms: Optional[int] = Field(None, ge=0, le=600000)
+    notes: Optional[str] = Field(None, max_length=500)
+
+    @field_validator("availability_pct")
+    @classmethod
+    def _pct(cls, v):
+        if v is not None and round(v, 3) != v:
+            raise ValueError("Availability can have up to 3 decimals.")
+        return v
+
+    @field_validator("notes", mode="before")
+    @classmethod
+    def _notes(cls, v):
+        v = " ".join(v.split()) if isinstance(v, str) else v
+        return v or None
+
+
+class IncidentStatusUpdate(BaseModel):
+    status: Literal["open", "investigating", "resolved"]
 
 
 # ── Security & Privileged Access ─────────────────────────────────────────────
@@ -134,7 +151,16 @@ class IncidentItem(BaseModel):
 
 
 class IncidentCreate(BaseModel):
-    title: str
-    description: Optional[str] = None
+    title: str = Field(..., max_length=200)
+    description: Optional[str] = Field(None, max_length=5000)
     severity: str = "medium"
     organization_id: Optional[int] = None
+
+    @field_validator("title")
+    @classmethod
+    def _title(cls, v):
+        from app.core.identity_formats import meaningful_text_problem
+        problem = meaningful_text_problem(v, "Title", min_len=3, max_len=200)
+        if problem:
+            raise ValueError(problem)
+        return " ".join(v.split())

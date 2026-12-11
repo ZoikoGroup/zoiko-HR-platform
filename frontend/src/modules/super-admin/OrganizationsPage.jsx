@@ -5,7 +5,8 @@ import { RefreshBar } from "../../components/LoadingSkeletons";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { keys } from "../../service/queryKeys";
 import DeleteOrganizationDialog from "../../components/DeleteOrganizationDialog";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import CreateOrganizationDialog from "../../components/superAdmin/CreateOrganizationDialog";
 import {
   Search, Eye, ShieldCheck, History, CheckCircle2, XCircle,
   ChevronDown, Building2, Filter, Plus, SlidersHorizontal,
@@ -17,6 +18,13 @@ import { formatDate } from "../../utils/dateTime";
 
 export default function SuperAdminOrganizationsPage() {
   const navigate = useNavigate();
+  // ?create=1 (the Command Center's Create Organization) opens the form straight away
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [creating, setCreating] = useState(() => searchParams.get("create") === "1");
+  const closeCreate = () => {
+    setCreating(false);
+    if (searchParams.get("create")) { const next = new URLSearchParams(searchParams); next.delete("create"); setSearchParams(next, { replace: true }); }
+  };
   const [page, setPage] = useState(1);
   const [pageSize] = useState(20);
   const [searchTerm, setSearchTerm] = useState("");
@@ -261,7 +269,7 @@ export default function SuperAdminOrganizationsPage() {
             </p>
           </div>
 
-          <button onClick={() => navigate("/register")} title="Register a new organization" className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl shadow-sm hover:shadow-md transition-all active:scale-[0.98]">
+          <button type="button" onClick={() => setCreating(true)} className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl shadow-sm hover:shadow-md transition-all active:scale-[0.98]">
             <Plus className="w-4 h-4" />
             Add Organization
           </button>
@@ -745,8 +753,9 @@ export default function SuperAdminOrganizationsPage() {
       )}
 
       {/* Delete Organization (shared with the detail page and User Management) */}
+      {creating && <CreateOrganizationDialog onClose={closeCreate} onCreated={() => loadOrgs()} />}
       {deleteOrg && (
-        <DeleteOrganizationDialog org={deleteOrg} onClose={() => setDeleteOrg(null)} onDeleted={handleOrgDeleted} />
+      <DeleteOrganizationDialog org={deleteOrg} onClose={() => setDeleteOrg(null)} onDeleted={handleOrgDeleted} />
       )}
 
       {/* Reject Reason Modal */}

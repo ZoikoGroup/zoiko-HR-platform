@@ -1,0 +1,50 @@
+{% extends "_layouts/base.html" %}
+{% import "_layouts/_components.html" as ui with context %}
+{% if ended %}
+{% set title = "Your Zoiko HR subscription has ended" %}
+{% set preheader = "The subscription for " ~ organization_name ~ " has ended. Your data is kept." %}
+{% set badge = "Subscription ended" %}
+{% set badge_tone = "warning" %}
+{% elif resumed %}
+{% set title = "Your " ~ plan_name ~ " subscription will keep renewing" %}
+{% set preheader = "The subscription for " ~ organization_name ~ " is no longer set to end." %}
+{% set badge = "Subscription resumed" %}
+{% set badge_tone = "success" %}
+{% else %}
+{% set title = "Your subscription ends on " ~ ends_on %}
+{% set preheader = organization_name ~ " keeps full access until " ~ ends_on ~ ". You can change your mind before then." %}
+{% set badge = "Cancellation scheduled" %}
+{% set badge_tone = "warning" %}
+{% endif %}
+{% set footer_reason %}You are receiving this email because you are a billing contact for {{ organization_name }} on Zoiko HR.{% endset %}
+{% block content %}
+{% if ended %}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your subscription has ended</h1>
+{{ ui.greeting(first_name if first_name != organization_name else None) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">The {{ plan_name }} subscription for <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong> ended{% if ends_on %} on {{ ends_on }}{% endif %}, so your team can no longer sign in and you won't be charged again.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">Everything your team created is kept. To pick up where you left off, reply to this email and we'll restart your subscription.</p>
+{% elif resumed %}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your subscription will keep renewing</h1>
+{{ ui.greeting(first_name if first_name != organization_name else None) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">The cancellation for <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong> is withdrawn. Your {{ plan_name }} plan stays active and renews as usual{% if ends_on %} on {{ ends_on }}{% endif %}.</p>
+{% call ui.details() %}
+{{ ui.detail_row("Plan", plan_name, first=True) }}
+{% if ends_on %}{{ ui.detail_row("Next renewal", ends_on) }}{% endif %}
+{% endcall %}
+{{ ui.button(action_url, "Review subscription") }}
+<p class="t-body dm-text-body" style="{{ S.p }}">Thanks for staying with Zoiko HR. If you have any questions about your plan or billing, just reply to this email.</p>
+{% else %}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your subscription ends on {{ ends_on }}</h1>
+{{ ui.greeting(first_name if first_name != organization_name else None) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">We've scheduled the cancellation of the {{ plan_name }} plan for <strong class="dm-text-strong" style="{{ S.strong }}">{{ organization_name }}</strong>. Nothing changes until {{ ends_on }}: your team keeps full access and you won't be charged again.</p>
+{% call ui.details() %}
+{{ ui.detail_row("Plan", plan_name, first=True) }}
+{{ ui.detail_row("Access ends", ends_on) }}
+{% if reason %}{{ ui.detail_row("Reason given", reason) }}{% endif %}
+{% endcall %}
+<p class="t-body dm-text-body" style="{{ S.p }}">Changed your mind? Resume the subscription from your billing page any time before {{ ends_on }} and nothing will be interrupted.</p>
+{{ ui.button(action_url, "Open billing") }}
+<p class="t-body dm-text-body" style="{{ S.p }}">If you have any questions, or want to tell us what we could do better, just reply to this email.</p>
+{% endif %}
+{{ ui.signoff("The Zoiko HR Billing Team") }}
+{% endblock %}

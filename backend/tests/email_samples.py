@@ -166,6 +166,15 @@ SENDER_SAMPLES = [
         email="billing@acme.test", customer_name="Acme Corp", previous_plan_name="Core",
         new_plan_name="Advanced", billing_cycle="Annual", effective_date="2026-09-25",
         amount="4800.00", organization_id=42)),
+    ("send_subscription_cancellation_email", dict(
+        email="billing@acme.test", customer_name="Acme Corp", plan_name="Advanced",
+        ends_on="25 Oct 2026", reason="Moving to a group-wide HR system", organization_id=42)),
+    ("send_subscription_cancellation_email", dict(
+        email="billing@acme.test", customer_name="Acme Corp", plan_name="Advanced",
+        ends_on="25 Oct 2026", resumed=True, organization_id=42)),
+    ("send_subscription_cancellation_email", dict(
+        email="billing@acme.test", customer_name="Acme Corp", plan_name="Advanced",
+        ends_on="25 Sep 2026", ended=True, organization_id=42)),
     ("send_refund_email", dict(
         email="billing@acme.test", customer_name="Acme Corp", refund_number="RF-0009",
         refund_date="2026-09-25", amount="120.00", organization_id=42)),

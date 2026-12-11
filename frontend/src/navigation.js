@@ -4,6 +4,7 @@ import {
   BadgeCheck,
   BarChart3,
   Bell,
+  Siren,
   BookOpen,
   Briefcase,
   Building2,
@@ -151,6 +152,7 @@ const superAdminPlatformAdministration = {
   title: "PLATFORM ADMINISTRATION",
   items: [
     { label: "Notifications", href: "/super-admin/notifications", icon: Bell },
+    { label: "Incidents & Status", href: "/super-admin/incidents", icon: Siren },
     { label: "Demo Requests", href: "/super-admin/demo-requests", icon: CalendarDays },
     { label: "Pricing Requests", href: "/super-admin/pricing-requests", icon: Tag },
   ],

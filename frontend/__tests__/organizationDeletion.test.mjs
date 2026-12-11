@@ -54,7 +54,7 @@ function register(t) {
   t.mock.module("../src/service/billingService.js", { exports: { billingService: new Proxy({}, { get: () => async () => ({}) }) } });
   t.mock.module("../src/context/AuthContext.jsx", { exports: { useAuth: () => auth } });
   t.mock.module("react-router-dom", {
-    exports: { useNavigate: () => () => {}, useParams: () => ({ orgId: "4" }), Link: ({ to, children }) => React.createElement("a", { href: to }, children) },
+    exports: { useNavigate: () => () => {}, useParams: () => ({ orgId: "4" }), useSearchParams: () => [new URLSearchParams(), () => {}], Link: ({ to, children }) => React.createElement("a", { href: to }, children) },
   });
 }
 

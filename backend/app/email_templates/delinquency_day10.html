@@ -8,7 +8,7 @@
 {% block content %}
 <h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your payment is overdue</h1>
 {{ ui.greeting(None) }}
-<p class="t-body dm-text-body" style="{{ S.p }}">We haven't been able to collect the payment for {{ customer_name }}'s {% if plan_name %}{{ plan_name|title }} {% endif %}subscription, and it's now <strong class="dm-text-strong" style="{{ S.strong }}">{{ days_overdue }} days overdue</strong>.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">We haven't been able to collect the payment for the {% if plan_name %}{{ plan_name|title }} {% endif %}subscription for {{ customer_name }}, and it's now <strong class="dm-text-strong" style="{{ S.strong }}">{{ days_overdue }} days overdue</strong>.</p>
 {% call ui.details() %}
 {{ ui.detail_row("Amount overdue", currency ~ " " ~ overdue_amount, first=True) }}
 {% if subscription_number %}{{ ui.detail_row("Subscription", subscription_number, mono=True) }}{% endif %}

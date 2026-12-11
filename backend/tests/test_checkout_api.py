@@ -190,8 +190,8 @@ class TestCreateCheckout:
                 "plan_id": new.id,
                 "organization_id": fx.org.id,
                 "billing_cycle": "monthly",
-                "success_url": "http://localhost/billing",
-                "cancel_url": "http://localhost/billing",
+                "success_url": "http://localhost:5173/billing",
+                "cancel_url": "http://localhost:5173/billing",
             })
 
         assert r.status_code == 200, r.text
@@ -222,7 +222,7 @@ class TestCreateCheckout:
         with _STRIPE_ON, _NO_DRIFT, patch("app.modules.billing.router.modify_subscription_price") as modify:
             r = _post_checkout(client, {
                 "plan_id": lower.id, "organization_id": fx.org.id, "billing_cycle": "monthly",
-                "success_url": "http://localhost/billing", "cancel_url": "http://localhost/billing",
+                "success_url": "http://localhost:5173/billing", "cancel_url": "http://localhost:5173/billing",
             })
         assert r.status_code == 400
         assert "downgrade" in str(r.json()).lower()
@@ -247,8 +247,8 @@ class TestCreateCheckout:
                 "plan_id": plan.id,
                 "organization_id": fx.org.id,
                 "billing_cycle": "monthly",
-                "success_url": "http://localhost/billing",
-                "cancel_url": "http://localhost/billing",
+                "success_url": "http://localhost:5173/billing",
+                "cancel_url": "http://localhost:5173/billing",
             })
 
         assert r.status_code == 200, r.text
@@ -274,8 +274,8 @@ class TestCreateCheckout:
                 "plan_id": new.id,
                 "organization_id": fx.org.id,
                 "billing_cycle": "monthly",
-                "success_url": "http://localhost/billing",
-                "cancel_url": "http://localhost/billing",
+                "success_url": "http://localhost:5173/billing",
+                "cancel_url": "http://localhost:5173/billing",
             })
 
         assert r.status_code == 400, r.text
@@ -306,8 +306,8 @@ class TestCreateCheckout:
                 "plan_id": plan.id,
                 "organization_id": fx.org.id,
                 "billing_cycle": "monthly",
-                "success_url": "http://localhost/organization-admin/billing-and-plan?payment=success",
-                "cancel_url": "http://localhost/organization-admin/billing-and-plan?payment=cancelled",
+                "success_url": "http://localhost:5173/organization-admin/billing-and-plan?payment=success",
+                "cancel_url": "http://localhost:5173/organization-admin/billing-and-plan?payment=cancelled",
             })
 
         assert r.status_code == 200, r.text
@@ -338,8 +338,8 @@ class TestCreateCheckout:
                 "plan_id": plan.id,
                 "organization_id": fx2.org.id,
                 "billing_cycle": "monthly",
-                "success_url": "http://localhost/billing",
-                "cancel_url": "http://localhost/billing",
+                "success_url": "http://localhost:5173/billing",
+                "cancel_url": "http://localhost:5173/billing",
             })
 
         assert r.status_code in (401, 403), r.text
@@ -487,15 +487,15 @@ class TestConfirmCheckout:
 
 class TestSessionIdOnRedirect:
     def test_placeholder_appended_to_query(self):
-        out = _with_session_id("http://localhost/billing?payment=success")
-        assert out == "http://localhost/billing?payment=success&session_id={CHECKOUT_SESSION_ID}"
+        out = _with_session_id("http://localhost:5173/billing?payment=success")
+        assert out == "http://localhost:5173/billing?payment=success&session_id={CHECKOUT_SESSION_ID}"
 
     def test_placeholder_appended_with_path_only(self):
-        out = _with_session_id("http://localhost/billing")
-        assert out == "http://localhost/billing?session_id={CHECKOUT_SESSION_ID}"
+        out = _with_session_id("http://localhost:5173/billing")
+        assert out == "http://localhost:5173/billing?session_id={CHECKOUT_SESSION_ID}"
 
     def test_not_duplicated_when_already_present(self):
-        url = "http://localhost/billing?session_id={CHECKOUT_SESSION_ID}"
+        url = "http://localhost:5173/billing?session_id={CHECKOUT_SESSION_ID}"
         assert _with_session_id(url) == url
 
 
@@ -542,3 +542,92 @@ class TestPaymentShowsInCurrentPlan:
         for path in ("/billing/me/subscription", "/billing/me/entitlements", "/billing/organizations/3/overview", "/billing/subscriptions/3"):
             assert _should_cache_path(path) is False, path
         assert _should_cache_path("/hr/leaves") is True
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Live-Stripe readiness (2026-12-11)
+# ═══════════════════════════════════════════════════════════════════════════
+
+class TestLiveReadiness:
+    def _checkout(self, client, fx, plan):
+        return _post_checkout(client, {
+            "plan_id": plan.id,
+            "organization_id": fx.org.id,
+            "billing_cycle": "monthly",
+            "success_url": "http://localhost:5173/billing",
+            "cancel_url": "http://localhost:5173/billing",
+        })
+
+    def test_a_plan_from_an_older_catalog_cannot_be_bought_at_its_old_price(self, db, client):
+        """After a reprice the old catalog stays published for existing subscribers; buying its plan id
+        would charge the old rate."""
+        from datetime import datetime, timedelta
+
+        fx = tenants.evaluation_tenant(db)
+        old = _create_plan(db, code=PlanCode.CORE, name="Core", monthly=12.0)
+        old.published_at = datetime.utcnow() - timedelta(days=1)
+        new = _create_plan(db, code=PlanCode.CORE, name="Core", monthly=14.0)
+        new.catalog_version = "ZHR-COM-BILL-001-v2"
+        db.commit()
+        _as(client, "owner@z", fx.org.id, role="super_admin")
+
+        with _STRIPE_ON, _NO_DRIFT, patch("app.modules.billing.router.create_checkout_session") as create_session:
+            r = self._checkout(client, fx, old)
+        assert r.status_code == 400
+        assert "new prices" in r.json()["detail"]
+        create_session.assert_not_called()
+
+    def test_a_customer_saved_under_the_other_stripe_mode_is_replaced(self, db, client):
+        """Switching test keys for live keys: the stored test customer does not exist in live mode."""
+        fx = tenants.evaluation_tenant(db)
+        plan = _create_plan(db, code=PlanCode.CORE, name="Core")
+        db.add(ProviderRef(organization_id=fx.org.id, stripe_customer_id="cus_from_test_mode"))
+        db.commit()
+        _as(client, "owner@z", fx.org.id, role="super_admin")
+
+        with _STRIPE_ON, _NO_DRIFT, patch(
+            "app.modules.billing.router.customer_usable", return_value=False,
+        ), patch(
+            "app.modules.billing.router.ensure_customer", return_value="cus_live_new",
+        ) as ensure_customer, patch(
+            "app.modules.billing.router.create_checkout_session",
+            return_value={"checkout_session_id": "cs_1", "checkout_url": "https://checkout.stripe.com/c/pay/cs_1",
+                          "status": "open", "payment_status": "unpaid"},
+        ) as create_session:
+            r = self._checkout(client, fx, plan)
+
+        assert r.status_code == 200, r.text
+        ensure_customer.assert_called_once()
+        assert create_session.call_args.kwargs["customer_id"] == "cus_live_new"
+        assert db.query(ProviderRef).filter_by(organization_id=fx.org.id).one().stripe_customer_id == "cus_live_new"
+
+    def test_a_usable_customer_is_kept(self, db, client):
+        fx = tenants.evaluation_tenant(db)
+        plan = _create_plan(db, code=PlanCode.CORE, name="Core")
+        db.add(ProviderRef(organization_id=fx.org.id, stripe_customer_id="cus_ok"))
+        db.commit()
+        _as(client, "owner@z", fx.org.id, role="super_admin")
+        with _STRIPE_ON, _NO_DRIFT, patch(
+            "app.modules.billing.router.customer_usable", return_value=True,
+        ), patch("app.modules.billing.router.ensure_customer") as ensure_customer, patch(
+            "app.modules.billing.router.create_checkout_session",
+            return_value={"checkout_session_id": "cs_2", "checkout_url": "https://checkout.stripe.com/c/pay/cs_2",
+                          "status": "open", "payment_status": "unpaid"},
+        ) as create_session:
+            r = self._checkout(client, fx, plan)
+        assert r.status_code == 200, r.text
+        ensure_customer.assert_not_called()
+        assert create_session.call_args.kwargs["customer_id"] == "cus_ok"
+
+    @pytest.mark.parametrize("url", [
+        "https://evil.example.com/billing", "javascript:alert(1)", "//evil.example.com/x", "",
+    ])
+    def test_stripe_only_returns_the_customer_to_this_app(self, db, client, url):
+        fx = tenants.evaluation_tenant(db)
+        plan = _create_plan(db, code=PlanCode.CORE, name="Core")
+        _as(client, "owner@z", fx.org.id, role="super_admin")
+        with _STRIPE_ON, _NO_DRIFT, patch("app.modules.billing.router.create_checkout_session") as create_session:
+            r = _post_checkout(client, {"plan_id": plan.id, "organization_id": fx.org.id, "billing_cycle": "monthly",
+                                        "success_url": url, "cancel_url": "http://localhost:5173/billing"})
+        assert r.status_code == 400
+        create_session.assert_not_called()

@@ -21,6 +21,33 @@ def _clean(value: Optional[str]) -> str:
     return re.sub(r"\s+", " ", (value or "")).strip()
 
 
+# A person's name, company or country must read as one: "99", "@@@" or "aaaa" are refused.
+_PERSON = re.compile(r"^[^\W\d_][^\W\d_ .'\-]*(?:[ .'\-]+[^\W\d_]+)*\.?$")
+_COUNTRY = re.compile(r"^[^\W\d_](?:[^\W\d_]|[ .'\-()&,])*$")
+
+
+def lead_text_problem(field: str, value: str) -> Optional[str]:
+    """The plain-language problem with a full name, company or country on a public request, or None."""
+    v = _clean(value)
+    if len(v) < 2:
+        return "This field is required."
+    letters = [c for c in v if c.isalpha()]
+    if field == "full_name":
+        if not _PERSON.match(v):
+            return "Enter your name using letters (spaces, apostrophes, dots and hyphens are fine)."
+        if len(letters) < 2 or len(set(c.lower() for c in letters)) < 2:
+            return "Enter your real name."
+    elif field == "country":
+        if not _COUNTRY.match(v) or len(letters) < 2:
+            return "Enter the country using letters."
+    else:  # company: letters with digits and & . , - ' ( ) / + are fine ("3M", "H&M", "Acme 2.0")
+        if not re.match(r"^[\w &.,'()/+\-]+$", v) or not letters:
+            return "Enter your company name (it needs at least one letter)."
+        if len(set(c.lower() for c in v if c.isalnum())) < 2:
+            return "Enter your real company name."
+    return None
+
+
 class PricingRequestIn(BaseModel):
     full_name: str = Field(..., max_length=150)
     work_email: str = Field(..., max_length=255)
@@ -40,10 +67,10 @@ class PricingRequestIn(BaseModel):
     @field_validator("full_name", "company", "country")
     @classmethod
     def _required_text(cls, v, info):
-        v = _clean(v)
-        if len(v) < 2:
-            raise ValueError("This field is required.")
-        return v
+        problem = lead_text_problem(info.field_name, v)
+        if problem:
+            raise ValueError(problem)
+        return _clean(v)
 
     @field_validator("job_title", "message", mode="before")
     @classmethod
