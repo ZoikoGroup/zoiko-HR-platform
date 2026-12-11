@@ -74,8 +74,9 @@ COMPOSITE_INTENTS = ("next_actions", "person_status")
 # intents whose tool authorizes itself with a stricter, dedicated policy on every call: "prepare a welcome letter for Ada"
 # goes through drafting.service.create (kill switch, release flag, organization opt-in, HR role, Category B/C refusal,
 # jurisdiction, verified facts, limits) exactly like the AI Drafts page; the chat adds no rights of its own
-# "prepare the onboarding for Jane" goes through agent.service (action kill switch, release flag, organization opt-in, HR
-# role, the requester's own organization) and runs nothing until the HR person confirms each step
+# "prepare the onboarding for Jane" / "coordinate the offboarding for Sam" go through agent.service (action kill switch,
+# release flag, organization opt-in, HR role, the requester's own organization; offboarding also the plan's offboarding
+# feature and an approved exit) and run nothing until the HR person confirms each step
 DELEGATED_INTENTS = ("draft_request", "agent_plan")
 
 

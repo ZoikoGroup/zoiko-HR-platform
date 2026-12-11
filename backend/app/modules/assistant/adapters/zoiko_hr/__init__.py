@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from app.modules.assistant.adapters.zoiko_hr import actions as _actions
+from app.modules.assistant.adapters.zoiko_hr import agent_offboarding as _agent_offboarding
 from app.modules.assistant.adapters.zoiko_hr import agent_onboarding as _agent_onboarding
 from app.modules.assistant.adapters.zoiko_hr import person_status as _person_status
 from app.modules.assistant.adapters.zoiko_hr import work_items as _work_items
@@ -10,7 +11,8 @@ from app.modules.assistant.adapters.zoiko_hr import work_items as _work_items
 class ZoikoHrAdapter:
     name = "zoiko_hr"
     actions = _actions.ACTIONS              # workflow_type -> ActionSpec, run by assistant/action_service.py
-    agent_goals = _agent_onboarding.GOALS   # goal_id -> agent.registry.GoalSpec, run by assistant/agent/service.py
+    # goal_id -> agent.registry.GoalSpec, run by assistant/agent/service.py
+    agent_goals = {**_agent_onboarding.GOALS, **_agent_offboarding.GOALS}
 
     def work_items(self, db, user, page_route=None):
         return _work_items.collect(db, user, page_route)
@@ -20,6 +22,11 @@ class ZoikoHrAdapter:
 
     def find_new_hire(self, db, organization_id, name):
         return _agent_onboarding.find(db, organization_id, name)
+
+    def find_agent_subject(self, db, goal_id, organization_id, name):
+        """(subject id, None) or (None, what to say) for an agent goal's subject named in the chat."""
+        finder = {"prepare_onboarding": _agent_onboarding.find, "coordinate_offboarding": _agent_offboarding.find}[goal_id]
+        return finder(db, organization_id, name)
 
 
 ADAPTER = ZoikoHrAdapter()

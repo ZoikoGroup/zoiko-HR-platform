@@ -1,6 +1,6 @@
 # M7 Offboarding coordination and HR reports: plan (for approval before coding)
 
-Status: **draft for approval, 2026-12-11.** Nothing is built yet.
+Status: **approved 2026-12-11** (all five recommendations in §6 accepted). M7.1 done.
 
 Source requirements: "ZOIKOHR AI Copilot" Phase 3 (onboarding *and offboarding* coordination; notifications) and
 Phase 4 (HR analytics and recommendations), §3B (offboarding, HR reporting and analytics) and §3D (overdue tasks,
@@ -119,7 +119,7 @@ It is read only, with the same rights as the existing sections.
 
 About **7 working days**. Each part is committed separately on `ravi-changes`; push only when told.
 
-## 6. Decisions needed (recommendation first)
+## 6. Decisions (approved 2026-12-11, recommendation first)
 
 1. **Experience letter step.** *Recommended:* the agent prepares a D9 **draft** only. A real hand-off is not possible
    until HR/Legal supply the HR-POST-001 template, and the offboarding module's own "issue" would issue at once, which
@@ -141,3 +141,18 @@ About **7 working days**. Each part is committed separately on `ravi-changes`; p
 - The four Zoiko documents named in §3C (Job Description, NDA, Affidavit of Employment Exclusivity, Daily KPI). The
   Job Description template is blocked pending counsel sign-off, and there are no templates for the other three.
   HR/Legal must supply wording first; this is tracked separately.
+
+## 8. Progress
+
+- **M7.1 done.** `adapters/zoiko_hr/agent_offboarding.py`, goal `coordinate_offboarding`, registered beside the
+  onboarding goal (no new tables, no migration). Only an approved or exited case of the requester's own organization,
+  with the plan's offboarding feature; a case waiting for a decision is refused with "the Copilot does not decide
+  exits". Steps: update the asset return list (`sync_assets`); remind owners of overdue clearance tasks (outward, at
+  most once a day per task, the nightly job's notification; tasks with no owner are named, not chased); send the exit
+  interview when it was not sent (outward; declined, started or answered interviews are left alone); after the last
+  day, e-mail a fresh link for issued documents whose link is missing or expired (outward); an experience letter as a
+  D9 draft only (never issued; not needed when one is issued or a live draft exists). The plan's new `notes` list what
+  needs a person: unowned tasks, access still active, settlement status, and what blocks closing. Chat: "Coordinate the
+  offboarding for Sam", "Wrap up Sam's exit", "Handle the exit process for Sam"; "my exit", "how do I…" and exit
+  interview or exit document questions do not reach the agent. The plan panel links each done step to its screen.
+  Tests: `backend/tests/doc_templates/test_dt_agent_offboarding.py` (9).
