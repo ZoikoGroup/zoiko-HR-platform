@@ -228,7 +228,8 @@ def _generate_temp_password(length: int = 12) -> str:
     return ''.join(secrets.choice(chars) for _ in range(length))
 
 
-def _send_welcome_email(db: Session, employee, temporary_password: str) -> None:
+def _send_welcome_email(db: Session, employee, temporary_password: str, set_password_url: Optional[str] = None,
+                        set_password_expires: Optional[str] = None) -> None:
     """Best-effort welcome email on employee creation — never blocks the action."""
     try:
         from app.services.email_service import send_employee_welcome_email
@@ -245,6 +246,8 @@ def _send_welcome_email(db: Session, employee, temporary_password: str) -> None:
             temporary_password=temporary_password,
             organization_id=employee.organization_id,
             db=db,
+            set_password_url=set_password_url,
+            set_password_expires=set_password_expires,
         )
     except Exception as e:
         logger.warning(f"[email] Failed to send welcome email to {employee.email}: {e}")
@@ -4282,7 +4285,12 @@ def update_onboarding_document(db: Session, document_id: int, data, organization
         from app.modules.hr import onboarding_flow, onboarding_package_forms
         if package_mode == "COMPLETE" and doc.category:   # an online form goes back to the new hire with their answers kept
             onboarding_package_forms.returned(db, doc.new_hire, doc.category, doc.rejection_reason)
-        onboarding_flow.notify_document_request(db, doc.new_hire, [{"title": doc.title, "note": f"Rejected: {doc.rejection_reason}"}])
+        online = package_mode == "COMPLETE" and bool(doc.category)
+        reason = doc.rejection_reason
+        note = (("Returned for a correction: " if online else "Please send a new copy: ") + reason) if reason else \
+            ("Returned for a correction" if online else "Please send a new copy")
+        onboarding_flow.notify_document_request(db, doc.new_hire, [{"title": doc.title, "note": note,
+                                                                    "action": "correct" if online else "upload"}])
     _sync_document_checklist(db, doc.new_hire)
     return _onboarding_doc_to_dict(doc)
 

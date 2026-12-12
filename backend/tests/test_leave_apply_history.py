@@ -130,6 +130,8 @@ def test_overlapping_requests_are_refused_but_back_to_back_ones_are_fine(env):
 def test_more_days_than_the_balance_is_refused_and_a_rejected_request_frees_the_dates(env):
     from app.modules.hr.models import LeaveBalance, LeaveType
     t = date.today()
+    if (t + timedelta(days=10)).year != (t + timedelta(days=20)).year:
+        t = date(t.year + 1, 1, 2)      # every date below must fall in the balance's year (late December would cross into the next)
     env.db.add(LeaveBalance(employee_id=env.emp.id, organization_id=1, leave_type=LeaveType.SICK, total_days=2, used_days=0, pending_days=0, year=(t + timedelta(days=10)).year))
     env.db.commit()
     assert "only 2 day(s) are left" in _msg(apply(env, "sick", t + timedelta(days=10), t + timedelta(days=12)))

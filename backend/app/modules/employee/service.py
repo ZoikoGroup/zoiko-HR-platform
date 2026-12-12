@@ -1620,8 +1620,20 @@ def activate_organization_user(
     db.refresh(user)
 
     if first_activation:
+        # The temporary password is never shown to anyone: the welcome e-mail carries a single-use "Set your password" link
+        # (an invitation link, valid TOKEN_TTL_HOURS), so the new employee chooses their own and can sign in straight away.
         from app.modules.hr.service import _send_welcome_email
-        _send_welcome_email(db, user, temp_password)
+        set_password_url = expires_local = None
+        try:
+            raw_token, expires_at = _issue_action_token(db, user.email, user.organization_id, SecurityActionPurpose.INVITE)
+            db.commit()
+            set_password_url = _action_link(SecurityActionPurpose.INVITE, raw_token)
+            when, zone = _local_event_time(db, user, expires_at)
+            expires_local = f"{when} {zone}"
+        except Exception:
+            db.rollback()
+            logger.exception("could not create the set-password link for %s", user.id)
+        _send_welcome_email(db, user, temp_password, set_password_url=set_password_url, set_password_expires=expires_local)
     elif user.role == UserRole.ADMIN:
         _notify_email(
             "send_org_admin_account_activated_email",

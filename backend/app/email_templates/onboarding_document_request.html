@@ -2,8 +2,12 @@
 {% import "_layouts/_components.html" as ui with context %}
 {% set _n = documents|length %}
 {% set _what = ("a document" if _n == 1 else _n ~ " documents") %}
+{# what the new hire does with them: e-sign, upload, or a mix (a request without actions is an upload request) #}
+{% set _acts = documents|map(attribute="action")|map("default", "upload")|list %}
+{% set _mode = ("sign" if (_acts|reject("equalto", "sign")|list|length == 0) else ("upload" if (_acts|reject("equalto", "upload")|list|length == 0) else ("correct" if (_acts|reject("equalto", "correct")|list|length == 0) else "mixed"))) %}
+{% set _how = {"sign": "Sign them", "upload": "Upload them", "correct": "Correct them", "mixed": "Complete them"}[_mode] %}
 {% set title = ("A reminder about your onboarding documents" if is_reminder else "We need " ~ _what ~ " from you") %}
-{% set preheader = organization_name ~ (" is still waiting for " if is_reminder else " needs ") ~ _what ~ " from you" ~ (" before " ~ joining_date_display if joining_date_display else "") ~ ". Upload them in your secure portal." %}
+{% set preheader = organization_name ~ (" is still waiting for " if is_reminder else " needs ") ~ _what ~ " from you" ~ (" before " ~ joining_date_display if joining_date_display else "") ~ ". " ~ _how ~ " in your secure portal." %}
 {% set badge = "Reminder: documents needed" if is_reminder else "Documents needed" %}
 {% set badge_tone = "warning" %}
 {% set footer_reason %}You are receiving this because you are joining {{ organization_name }}.{% endset %}
@@ -18,8 +22,19 @@
 {% call ui.details() %}
 {% for d in documents %}{{ ui.detail_row(d.title, d.note, first=loop.first) }}{% endfor %}
 {% endcall %}
+{% if _mode == "sign" %}
+{% call ui.next_steps("How to sign them") %}Open your secure pre-onboarding portal with the button below and sign each document there; it only takes a minute, and we'll e-mail you a code to confirm your signature. If anything's unclear, just reply to this email and we'll help.{% endcall %}
+{{ ui.button(portal_url, "Sign documents") }}
+{% elif _mode == "correct" %}
+{% call ui.next_steps("How to correct " ~ ("it" if _n == 1 else "them")) %}Open your secure pre-onboarding portal with the button below, change what the note asks for (everything else you entered is kept) and submit {{ "it" if _n == 1 else "them" }} again. If anything's unclear, just reply to this email and we'll help.{% endcall %}
+{{ ui.button(portal_url, "Correct my details") }}
+{% elif _mode == "mixed" %}
+{% call ui.next_steps("How to complete them") %}Open your secure pre-onboarding portal with the button below and do what the note next to each document says: sign it, upload it or confirm you've read it. Please don't send documents by email. If anything's unclear, just reply to this email and we'll help.{% endcall %}
+{{ ui.button(portal_url, "Open my portal") }}
+{% else %}
 {% call ui.next_steps("How to send them") %}Upload them in your secure pre-onboarding portal using the button below. Please don't send documents by email. If anything's unclear, just reply to this email and we'll help.{% endcall %}
 {{ ui.button(portal_url, "Upload documents") }}
+{% endif %}
 {{ ui.link_fallback(portal_url) }}
 {{ ui.signoff() }}
 {% endblock %}

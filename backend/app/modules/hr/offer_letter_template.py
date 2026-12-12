@@ -48,7 +48,7 @@ FIELD_GROUPS = [
     ("Offer", ["employment.position_title", "employment.start_date", "employment.pay_summary", "offer.pay_amount",
                "offer.currency", "offer.pay_period_label", "employment.employment_type_label", "employment.work_location",
                "offer.work_arrangement_label", "employment.department", "employment.manager_name", "offer.probation_months",
-               "offer.hours_per_week", "offer.internship_end_date", "offer.contract_end_date", "offer.benefits_summary",
+               "offer.notice_period_days", "offer.hours_per_week", "offer.internship_end_date", "offer.contract_end_date", "offer.benefits_summary",
                "offer.reference", "offer.response_deadline"]),
     ("Letter", ["document.date", "document.number"]),
     ("Company", ["employer.legal_name", "employer.trading_name", "employer.registered_address", "employer.signatory_name",
@@ -255,6 +255,7 @@ _LABEL_FIELDS = [
     (("department", "team", "division"), "employment.department"),
     (("employment type", "type of employment", "contract type"), "employment.employment_type_label"),
     (("probation",), "offer.probation_months"),
+    (("notice",), "offer.notice_period_days"),
     (("hours",), "offer.hours_per_week"),
     (("benefit",), "offer.benefits_summary"),
     (("recruiter", "hr contact", "hr name", "hr manager", "contact person"), "employer.hr_contact_name"),
@@ -899,6 +900,28 @@ class MappingBody(BaseModel):
 @router.get("", summary="The organisation's own offer letter: in use, draft, the fields it can be filled with")
 def get_template(db: Session = Depends(get_db), user=Depends(get_current_user)):
     return view(db, user)
+
+
+# the offer form's own details that a letter can print (BUG-17): the form asks for each one the organisation's letter uses
+OFFER_FORM_FIELDS = ("offer.hours_per_week", "offer.probation_months", "offer.notice_period_days",
+                     "employment.employment_type_label", "offer.benefits_summary", "offer.work_arrangement_label",
+                     "offer.contract_end_date", "offer.internship_end_date")
+
+
+@router.get("/offer-fields", summary="Which of the offer form's details the organisation's own offer letter prints")
+def offer_form_fields(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    printed = set()
+    in_use = False
+    for cid in LETTER_IDS:
+        try:
+            got = printed_fields(db, user.organization_id, cid)
+        except Exception:
+            logger.warning("offer letter fields could not be read for %s", cid, exc_info=True)
+            got = None
+        if got is not None:
+            in_use = True
+            printed |= set(got)
+    return {"letter_in_use": in_use, "printed": [k for k in OFFER_FORM_FIELDS if k in printed]}
 
 
 @router.post("/upload", summary="Upload a sample offer letter (.docx or PDF); its details are found and suggested as fields")

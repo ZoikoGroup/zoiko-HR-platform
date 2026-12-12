@@ -1750,10 +1750,13 @@ def send_employee_welcome_email(
     workspace_name: str = None,
     organization_id=None,
     db=None,
+    set_password_url: str = None,
+    set_password_expires: str = None,
 ) -> bool:
     if not workspace_name:
         workspace_name = _get_org_branding(organization_id, db=db).get("company_name") or ""
     return send_approval_email(email, "welcome.html", {
+        "set_password_url": set_password_url, "set_password_expires": set_password_expires,
         "subject": f"Welcome to {{{{company_name}}}}: your Zoiko HR account is ready",
         "employee_name": employee_name,
         "first_name": first_name or employee_name,

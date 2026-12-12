@@ -56,9 +56,9 @@ test("switching to the US brings EIN, ZIP code and the US states, and checks the
   assert.equal(h.value.entity_region, "", "an Indian state does not carry over to the US");
   assert.ok(screen.getByText("EIN", { selector: "label" }) && screen.getByText("ZIP code"));
   assert.ok((await optionTexts(screen.getByRole("button", { name: "State" }))).includes("California"));
-  fireEvent.change(screen.getByPlaceholderText("12-3456789"), { target: { value: "123" } });
+  fireEvent.change(screen.getByPlaceholderText("e.g. 12-3456789"), { target: { value: "123" } });
   assert.match(document.body.textContent, /doesn't look like a valid EIN/);
-  fireEvent.change(screen.getByPlaceholderText("12-3456789"), { target: { value: "12-3456789" } });
+  fireEvent.change(screen.getByPlaceholderText("e.g. 12-3456789"), { target: { value: "12-3456789" } });
   assert.doesNotMatch(document.body.textContent, /doesn't look like a valid EIN/);
   fireEvent.change(screen.getByPlaceholderText("94105"), { target: { value: "941" } });
   assert.match(document.body.textContent, /Enter a valid ZIP code/);

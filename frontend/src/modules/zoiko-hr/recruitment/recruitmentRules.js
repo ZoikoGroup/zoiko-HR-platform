@@ -122,7 +122,28 @@ export const DEADLINE_AFTER_START_MESSAGE = "The response deadline must be on or
 
 /** New / edit offer (BUG-18…23). Returns { field: message }. BUG-15: start date and response deadline are today or later
  *  (a date already saved on the offer may stay), and the deadline is not after the start date. */
-export function validateOfferForm(form, { today = localToday(), kept = {} } = {}) {
+// BUG-17: the working terms an offer letter prints. `letterFields` lists the ones the organisation's own letter prints:
+// those must be filled in before the offer is saved, so the letter can be sent without a "missing details" stop later.
+export const OFFER_TERM_FIELDS = {
+  hours_per_week: { key: "offer.hours_per_week", label: "hours per week" },
+  probation_months: { key: "offer.probation_months", label: "probation (months)" },
+  notice_period_days: { key: "offer.notice_period_days", label: "notice period (days)" },
+};
+function termProblem(name, raw, required) {
+  const v = raw == null ? "" : String(raw).trim();
+  if (v === "") return required ? `Your offer letter prints the ${OFFER_TERM_FIELDS[name].label}. Enter it here.` : "";
+  const n = Number(v);
+  if (name === "hours_per_week") {
+    if (Number.isNaN(n) || n <= 0 || n > 80) return "Enter the hours per week, more than 0 and at most 80.";
+    if (Math.round(n * 100) !== n * 100) return "Use at most 2 decimal places.";
+    return "";
+  }
+  const max = name === "probation_months" ? 36 : 365;
+  if (!Number.isInteger(n) || n < 0 || n > max) return `Enter a whole number from 0 to ${max}.`;
+  return "";
+}
+
+export function validateOfferForm(form, { today = localToday(), kept = {}, letterFields = [] } = {}) {
   const e = {};
   const start = String(form.joining_date || "").slice(0, 10);
   const deadline = String(form.response_deadline || "").slice(0, 10);
@@ -141,6 +162,7 @@ export function validateOfferForm(form, { today = localToday(), kept = {} } = {}
     else if (n <= 0 && ["salary", "stipend"].includes(form.pay?.remuneration_type)) e.salary = PAY_AMOUNT_MESSAGE;
   }
   if (form.employment_type !== "internship") put("equity", equityProblem(form.equity));
+  for (const [name, { key }] of Object.entries(OFFER_TERM_FIELDS)) put(name, termProblem(name, form[name], letterFields.includes(key)));
   return e;
 }
 

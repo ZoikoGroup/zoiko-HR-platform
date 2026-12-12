@@ -265,6 +265,15 @@ def add_file(db, actor, s: DocsSetupSession, data: bytes, filename: str, label: 
         raise HTTPException(409, "Files can be added before the analysis starts or while you review it.")
     if not valid_label(label):
         raise HTTPException(422, "Choose what the file is from the list.")
+    # the same file twice is kept once; a file with the same name as one already here replaces it (a corrected copy), so a
+    # setup never turns one document into two templates
+    name_now = re.sub(r"[^\w .()-]+", "_", (filename or "document").strip())[:200] or "document"
+    digest = hashlib.sha256(data or b"").hexdigest()
+    for old in _files(db, s):
+        if old.sha256 == digest:
+            return old
+        if old.filename.casefold() == name_now.casefold():
+            delete_file(db, actor, s, old.id)
     files = _files(db, s)
     if len(files) >= MAX_FILES:
         raise HTTPException(422, f"Upload at most {MAX_FILES} files.")
@@ -855,6 +864,69 @@ def profile_key(target: str, key: str) -> str:
     return f"{profile_slug(slug, 'employee' if target == 'engagement_profile' else 'role')}.{field}"
 
 
+# a role id that says nothing about the job: "[Role]", "<role-slug>", "Position" … (BUG-18)
+_GENERIC_ROLE = re.compile(r"^(?:role|roles|role-slug|role-title|job|job-role|job-title|position|designation|title|post)(?:-\d+)?$")
+
+
+def role_title_from_slug(slug: str) -> str:
+    """A readable title from a role id ("ui-developer" → "UI Developer"), or "" when the id is generic ("role")."""
+    slug = str(slug or "").strip().lower()
+    if not slug or _GENERIC_ROLE.match(slug):
+        return ""
+    words = [w for w in slug.split("-") if w]
+    if not words or all(w.isdigit() for w in words):
+        return ""
+    short = {"ui", "ux", "qa", "hr", "it", "ai", "ml", "seo", "ceo", "cto", "cfo", "coo", "vp", "sde", "api"}
+    return " ".join(w.upper() if w in short else w.capitalize() for w in words)
+
+
+def check_role_title(value) -> tuple[str, str]:
+    """(clean title, problem) for a title typed on the review page."""
+    t = " ".join(str(value or "").split())
+    if len(t) < 2:
+        return "", "Type a title of at least 2 characters."
+    if len(t) > 200:
+        return "", "Keep the title under 200 characters."
+    if not re.search(r"[A-Za-z]", t):
+        return "", "The title must contain letters, e.g. Software Tester."
+    return t, ""
+
+
+def roles_needing_title(db, s) -> list[dict]:
+    """New role profiles this setup would create without a title (BUG-18): one entry per role, with what it would hold and the
+    documents it came from, so the review page can ask for the title instead of failing on Apply."""
+    roles: dict = {}
+    names = {f.id: f.filename for f in _files(db, s)}
+    for p in _decided(db, s):
+        if p.target != "role_profile" or "." not in str(p.target_key or ""):
+            continue
+        slug, field = profile_key(p.target, p.target_key).split(".", 1)
+        r = roles.setdefault(slug, {"title": "", "fields": [], "files": []})
+        if field == "title":
+            t, _problem = check_role_title(p.final_value)
+            r["title"] = r["title"] or t
+        elif field not in r["fields"]:
+            r["fields"].append(field)
+        for src in p.sources or []:
+            name = (src or {}).get("filename") or names.get((src or {}).get("file_id"))
+            if isinstance(name, str) and name and name not in r["files"]:
+                r["files"].append(name)
+    if not roles:
+        return []
+    from app.modules.hr import onboarding_profiles as PR
+    existing = {r.get("slug") for r in PR.role_profiles(db, s.organization_id)}
+    out = []
+    for slug, r in roles.items():
+        if slug in existing or r["title"] or role_title_from_slug(slug):
+            continue
+        labels = {"about": "About the role", "required_skills": "Required skills", "offer_responsibilities": "Responsibilities",
+                  "responsibility_groups": "Responsibilities"}
+        out.append({"slug": slug, "fields": [labels.get(f, f.replace("_", " ").capitalize()) for f in r["fields"]],
+                    "files": r["files"],
+                    "name": f"the role from {r['files'][0]}" if r["files"] else "a role read from your documents"})
+    return out
+
+
 def _known_form_label(label: str) -> bool:
     from app.modules.doc_templates import starters
     s = starters.latest(None, "HR-ONB-001") or {}
@@ -1413,8 +1485,58 @@ def _account_fallbacks(db, s: DocsSetupSession, items: list[dict]) -> None:
                       "confidence": 0.5, "origin": "rules", "source": src})
 
 
+def readable_label(target: str, key: str, label: Optional[str]) -> str:
+    """What the admin reads for a proposed setting: the AI returns bare keys ("address_line1"), so a company detail takes its
+    Company Profile name ("Address line 1") whenever the label is missing or is just the key."""
+    if label and label != key and not re.fullmatch(r"[a-z0-9_.]+", label):
+        return label
+    if target == "company_profile":
+        from app.modules.hr import company_profile as CP
+        spec = CP.FIELDS.get(key)
+        if spec:
+            return spec[1]
+    words = (key or "").split(".")[-1].replace("_", " ").strip()
+    return (words[:1].upper() + words[1:]) if words else (label or key)
+
+
+def _tidy_company_items(items: list[dict]) -> list[dict]:
+    """A country read as a name ("INDIA", "United Kingdom") becomes its 2-letter code, and an address line that runs on into
+    the city, state, postcode and country found alongside it ("4th Floor, Tech Park, Bengaluru, Karnataka 560103, India") is
+    cut back to the street part, so a printed address never repeats them."""
+    from app.core import regions
+    seen = {k: {_norm(it["value"]) for it in items if it.get("target") == "company_profile" and it.get("target_key") == k
+                and isinstance(it.get("value"), str)} for k in ("city", "state", "postal_code", "country")}
+
+    def tail_part(part: str) -> bool:
+        p = _norm(part).strip(" .")
+        if not p:
+            return True
+        if regions.country_code_strict(p):
+            return True
+        if re.fullmatch(r"[a-z .'-]*\d{3}\s?\d{3}|\d{4,6}|[a-z]{1,2}\d[a-z\d]?\s*\d[a-z]{2}", p):
+            return True                                        # "karnataka 560103", "560103", "ls1 1aa"
+        return any(p in vals for vals in seen.values())
+
+    out = []
+    for it in items:
+        key, value = it.get("target_key"), it.get("value")
+        if it.get("target") == "company_profile" and isinstance(value, str):
+            if key in ("country", "jurisdiction_country"):
+                code = regions.country_code_strict(value)
+                if code:
+                    it = {**it, "value": code.upper()}
+            elif key == "address_line1":
+                parts = [x.strip() for x in value.strip().rstrip(".").split(",")]
+                while len(parts) > 1 and tail_part(parts[-1]):
+                    parts.pop()
+                it = {**it, "value": ", ".join(parts)}
+        out.append(it)
+    return out
+
+
 def _store_proposals(db, s: DocsSetupSession, items: list[dict]) -> None:
     """Merge identical proposals (more sources), validate, record current values, group conflicts."""
+    items = _tidy_company_items(items)
     cache: dict = {}
     merged: dict = {}
     for it in items:
@@ -1459,7 +1581,7 @@ def _store_proposals(db, s: DocsSetupSession, items: list[dict]) -> None:
             else:
                 decision = "accepted"
             db.add(DocsSetupProposal(session_id=s.id, organization_id=s.organization_id, target=target, target_key=key,
-                                     label=m.get("label") or key, proposed_value=clean, current_value=current,
+                                     label=readable_label(target, key, m.get("label")), proposed_value=clean, current_value=current,
                                      confidence=round(min(conf, 0.99), 2), sources=m["sources"][:10], conflict_group=conflict,
                                      problem=problem, origin=m["origin"], decision=decision,
                                      final_value=clean if decision == "accepted" else None,
@@ -1469,7 +1591,7 @@ def _store_proposals(db, s: DocsSetupSession, items: list[dict]) -> None:
 
 # ── step 3: review ───────────────────────────────────────────────────────────────────────────────────────────────────
 def ser_proposal(p: DocsSetupProposal, files: dict) -> dict:
-    return {"id": p.id, "target": p.target, "target_key": p.target_key, "label": p.label, "group": GROUPS.get(p.target, p.target),
+    return {"id": p.id, "target": p.target, "target_key": p.target_key, "label": readable_label(p.target, p.target_key, p.label), "group": GROUPS.get(p.target, p.target),
             "area": "Legal & policy defaults" if p.target == "company_profile" and p.target_key in LEGAL_KEYS else GROUPS.get(p.target),
             "proposed_value": p.proposed_value, "current_value": p.current_value, "confidence": p.confidence,
             "sources": [{**src, "filename": files.get(src.get("file_id"))} for src in p.sources or []],
@@ -1566,9 +1688,13 @@ SAMPLE_PATTERNS = (
 # Blanks a template leaves for each hire ("Job title: [Title]", "Dear [Candidate Name]", "Notice period: [Number] days"): what
 # each one is comes from the blank and the words just before it. (label pattern, blank pattern, field); first match wins.
 _BLANK_RULES = [
+    # "[Signatory Title]" / "[Signatory Designation]" is the title, never the name (checked first: "signatory" matches both)
+    (r"", r"signatory('s)? (title|designation|position|role)|(title|designation) of (the )?signatory", "employer.signatory_title"),
+    (r"designation of signatory|signatory title", r".*", "employer.signatory_title"),
     (r"for the company|on behalf of|authori[sz]ed signatory|signed by|issued by", r".*", "employer.signatory_name"),
     (r"", r"authori[sz]ed signatory|signatory( name)?|hr manager name|issuer", "employer.signatory_name"),
-    (r"designation of signatory|signatory title", r".*", "employer.signatory_title"),
+    # "[Notice Period]" / "[Notice]" on its own: the notice wording ("30 days' written notice")
+    (r"", r"^(employee('s)? )?notice( period)?$|^period of notice$", "employment.notice_text"),
     # the company's own details left blank in a template ("[Registered Office Address]", "[Website]", "[Company Name]")
     (r"", r"registered (office )?address|office address|company('s)? address|employer('s)? address|^company address$", "company.address_inline"),
     (r"registered office|office (is )?at|principal place of business", r"address", "company.address_inline"),
@@ -1683,6 +1809,15 @@ def blank_placeholders(chunks: list[dict]) -> list[dict]:
                     re.match(r"\s*(working |calendar )?days?", text[m.end():]):
                 after = re.match(r"\s*(working |calendar )?days?", text[m.end():]).group(0)
                 ph = {"text": m.group(0) + after, "before": label, "key": "employment.leave_entitlement"}
+            elif re.fullmatch(r"(employee('s)? )?notice( period)?|period of notice", low_inner) and \
+                    re.match(r"\s*(calendar |working |business )?days?(\s+of)?(\s+(prior|advance))?(\s+written)?(\s+notice)?", text[m.end():], re.I) \
+                    and re.match(r"\s*(calendar |working |business )?days?", text[m.end():], re.I):
+                # "giving [Notice Period] days of written notice": the whole phrase becomes "30 days' written notice"
+                after = re.match(r"\s*(calendar |working |business )?days?(\s+of)?(\s+(prior|advance))?(\s+written)?(\s+notice)?",
+                                 text[m.end():], re.I).group(0)
+                if not re.search(r"notice\s*$", after, re.I):
+                    after = re.match(r"\s*(calendar |working |business )?days?", text[m.end():], re.I).group(0)
+                ph = {"text": m.group(0) + after, "before": label, "key": "employment.notice_text"}
             elif re.search(r"notice", low_label) and re.match(r"(number|no\.?|x+|n)$", low_inner) and \
                     re.match(r"\s*(calendar |working |business )?days?", text[m.end():]):
                 after = re.match(r"\s*(calendar |working |business )?days?", text[m.end():]).group(0)
@@ -2315,8 +2450,9 @@ def summary(db, s: DocsSetupSession) -> dict:
             "form_fields": sum(1 for p in decided if p.target == "form_field"),
             "categories": sum(1 for p in decided if p.target == "request_category"),
             "unresolved_conflicts": unresolved_conflicts(db, s),
+            "roles_needing_title": roles_needing_title(db, s) if s.status != "applied" else [],
             "pending": sum(1 for p in _proposals(db, s) if p.decision == "pending"),
-            "changes": [{"area": GROUPS.get(p.target, p.target), "label": p.label, "target": p.target, "key": p.target_key,
+            "changes": [{"area": GROUPS.get(p.target, p.target), "label": readable_label(p.target, p.target_key, p.label), "target": p.target, "key": p.target_key,
                          "value": p.final_value} for p in decided],
             "templates": [{"file": f.filename, **(f.mapping or {})} for f in drafts],
             "package": package_after(db, s),
@@ -2360,7 +2496,7 @@ def snapshot(db, organization_id: int) -> dict:
                                OrgDocumentRequestCategory.organization_id == organization_id)]}
 
 
-def apply(db, actor, s: DocsSetupSession, idempotency_key: Optional[str]) -> dict:
+def apply(db, actor, s: DocsSetupSession, idempotency_key: Optional[str], role_titles: Optional[dict] = None) -> dict:
     """Everything accepted, in one transaction. Applying twice is harmless (the same session returns its first result)."""
     from app.modules.doc_templates import access
     access.require_hr(actor)
@@ -2373,6 +2509,33 @@ def apply(db, actor, s: DocsSetupSession, idempotency_key: Optional[str]) -> dic
     conflicts = unresolved_conflicts(db, s)
     if conflicts:
         raise HTTPException(409, {"code": "CONFLICTS", "message": "Choose a value for every conflict first.", "conflicts": conflicts})
+    # BUG-18: titles typed on the review page for roles read without one are kept as accepted changes of this setup
+    if role_titles:
+        waiting = {r["slug"] for r in roles_needing_title(db, s)}
+        bad = {}
+        for slug, value in (role_titles or {}).items():
+            slug = str(slug)
+            if slug not in waiting:
+                continue
+            title, problem = check_role_title(value)
+            if problem:
+                bad[slug] = problem
+                continue
+            db.add(DocsSetupProposal(session_id=s.id, organization_id=s.organization_id, target="role_profile",
+                                     target_key=f"{slug}.title", label="Role title", proposed_value=title, final_value=title,
+                                     confidence=1.0, sources=[], origin="manual", decision="accepted", decided_by=actor.id,
+                                     decided_at=datetime.utcnow()))
+        db.commit()
+        if bad:
+            raise HTTPException(422, {"code": "ROLE_TITLE_INVALID", "message": next(iter(bad.values())), "errors": bad,
+                                      "roles": roles_needing_title(db, s)})
+    untitled = roles_needing_title(db, s)
+    if untitled:
+        first = untitled[0]["name"]
+        raise HTTPException(409, {"code": "ROLE_TITLE_REQUIRED", "roles": untitled,
+                                  "message": (f"Nothing was changed yet: {first} needs a title. Type it below and apply again."
+                                              if len(untitled) == 1 else
+                                              f"Nothing was changed yet: {len(untitled)} roles need a title. Type them below and apply again.")})
     from app.modules.hr import onboarding_package_org as ORG_
     for f in _files(db, s):
         m = _confirmed(f)
@@ -2461,7 +2624,12 @@ def _apply_settings(db, actor, s, created) -> None:
             if not any(p.get("default") and not p.get("builtin") for p in PR.engagement_profiles(db, s.organization_id)):
                 data["default"] = True
         _save_profile(PR.save_engagement, db, actor, slug, data, "Engagement profile")
+    existing_roles = {r.get("slug") for r in PR.role_profiles(db, s.organization_id)}
     for slug, data in roles.items():
+        if slug not in existing_roles and not check_role_title(data.get("title"))[0]:
+            derived = role_title_from_slug(slug)          # BUG-18: "ui-developer" becomes "UI Developer"
+            if derived:
+                data = {**data, "title": derived}
         _save_profile(PR.save_role, db, actor, slug, data, "Role profile")
     offer = {p.target_key: p.final_value for p in decided if p.target == "offer_setting"}
     if offer:
@@ -2485,11 +2653,13 @@ def _save_profile(save, db, actor, slug, data, kind: str) -> None:
         save(db, actor, slug, data)
     except HTTPException as e:
         detail = e.detail if isinstance(e.detail, dict) else {"message": str(e.detail)}
-        name = (data or {}).get("name") or (data or {}).get("title") or slug
-        problems = "; ".join(f"{k}: {v}" for k, v in (detail.get("errors") or {}).items())
-        raise HTTPException(e.status_code, {**detail, "message": f"{kind} “{name}” could not be saved: {detail.get('message') or problems}"
-                                            + (f" ({problems})" if problems and detail.get("message") else "")
-                                            + " Change it in step 3, Review settings, or untick it there."})
+        name = (data or {}).get("name") or (data or {}).get("title") or role_title_from_slug(slug) or slug
+        labels = {"title": "title", "name": "name", "about": "description", "required_skills": "required skills"}
+        problems = "; ".join(f"the {labels.get(k, k.replace('_', ' '))} {str(v).rstrip('.').lower()}"
+                             for k, v in (detail.get("errors") or {}).items() if not detail.get("message"))
+        reason = (detail.get("message") or problems or "a value was refused").rstrip(".")
+        raise HTTPException(e.status_code, {**detail, "message": f"{kind} “{name}” could not be saved: {reason}. "
+                                            "Go back to Review settings to change it, or untick it there."})
 
 
 def _attach_word_master(db, f: DocsSetupFile, v, m: dict) -> None:

@@ -2715,6 +2715,14 @@ class OnboardingNewHireResponse(BaseModel):
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
+    @field_validator("profile_details", mode="before")
+    @classmethod
+    def _hide_bookkeeping(cls, v):
+        # "_" keys are the server's own records (signing tokens, token hashes, file locations, checksums): kept on the server
+        if isinstance(v, dict):
+            return {k: val for k, val in v.items() if not str(k).startswith("_")}
+        return v
+
     model_config = {"from_attributes": True}
 
 class OnboardingPreboardingTaskCreate(BaseModel):
@@ -4758,6 +4766,7 @@ class _OfferPayFields(BaseModel):
     internship_end_date: Optional[date] = None
     fixed_term_reason: Optional[str] = Field(None, max_length=300)
     probation_months: Optional[int] = Field(None, ge=0, le=36)
+    notice_period_days: Optional[int] = Field(None, ge=0, le=365)
     response_deadline: Optional[date] = None
     conditions: Optional[list[OfferCondition]] = Field(None, max_length=20)
     benefits_summary: Optional[str] = Field(None, max_length=2000)
@@ -4861,6 +4870,7 @@ class OfferResponse(BaseModel):
     internship_end_date: Optional[date] = None
     fixed_term_reason: Optional[str] = None
     probation_months: Optional[int] = None
+    notice_period_days: Optional[int] = None
     response_deadline: Optional[date] = None
     conditions: Optional[list] = None
     benefits_summary: Optional[str] = None

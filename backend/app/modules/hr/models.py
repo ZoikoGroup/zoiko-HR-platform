@@ -1490,6 +1490,7 @@ class RecruitmentOffer(Base):
     internship_end_date = Column(Date, nullable=True)
     fixed_term_reason   = Column(String(300), nullable=True)
     probation_months    = Column(Integer, nullable=True)
+    notice_period_days  = Column(Integer, nullable=True)       # BUG-17: notice either side gives, printed on the letter
     response_deadline   = Column(Date, nullable=True)
     conditions          = Column(JSON, nullable=True)            # [{type, description, due_by, status}]
     benefits_summary    = Column(Text, nullable=True)

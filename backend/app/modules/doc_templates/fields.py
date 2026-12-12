@@ -167,6 +167,38 @@ def _registration_label(ctx):
     return business_ids.id_type(e.country, e.registration_type).get("label") or e.registration_type
 
 
+def _company_profile(ctx) -> dict:
+    """The organisation's Company Profile as stored (Settings › Company Profile, also what Setup with AI fills in), read-only.
+    The employer's details fall back to it when no legal entity or authorised signatory is set up, so an organisation that
+    keeps its details only there still gets complete letters."""
+    def load():
+        org_id = getattr(ctx.organization, "id", None)
+        if not org_id or ctx.db is None:
+            return {}
+        try:
+            from app.modules.hr import company_profile as CP
+            return CP._load(CP._row(ctx.db, org_id)) or {}
+        except Exception:
+            return {}
+    return ctx.cached(("company_profile",), load)
+
+
+def _profile_value(ctx, key):
+    value = _company_profile(ctx).get(key)
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _profile_address(ctx):
+    profile = _company_profile(ctx)
+    if not profile:
+        return None
+    try:
+        from app.modules.hr import company_profile as CP
+        return ", ".join(CP.address_parts(profile)) or None
+    except Exception:
+        return None
+
+
 def _signatory_employee(ctx):
     s = ctx.signatory
     if s is None:
@@ -276,20 +308,24 @@ SAMPLE_DATE = date(2026, 11, 2)
 register("org.display_name", "Organization name", "text", L.PERSONAL_BASIC,
          lambda c: _attr(c.organization, "display_name", "organization_name"), "Example Organisation")
 register("org.logo", "Organization logo", "image", L.PERSONAL_BASIC, lambda c: _attr(c.organization, "logo_url"), None)
-register("employer.legal_name", "Employer legal name", "text", L.PERSONAL_BASIC, lambda c: _attr(c.entity, "legal_name"),
+register("employer.legal_name", "Employer legal name", "text", L.PERSONAL_BASIC,
+         lambda c: _attr(c.entity, "legal_name") or _profile_value(c, "legal_name"),
          "Example Employer Ltd")
 register("employer.trading_name", "Employer trading name", "text", L.PERSONAL_BASIC, lambda c: _attr(c.entity, "trading_name"),
          "Example")
-register("employer.registered_address", "Employer registered address", "text", L.PERSONAL_BASIC, _entity_address,
+register("employer.registered_address", "Employer registered address", "text", L.PERSONAL_BASIC,
+         lambda c: _entity_address(c) or _profile_address(c),
          "1 Sample Street, Sample City, 00000, United Kingdom")
 register("employer.registration_label", "Employer registration type", "text", L.PERSONAL_BASIC, _registration_label,
          "Company number")
 register("employer.registration_number", "Employer registration number", "text", L.PERSONAL_BASIC,
          lambda c: _attr(c.entity, "registration_number"), "00000000")
 register("employer.signatory_name", "Authorised signatory name", "text", L.PERSONAL_BASIC,
-         lambda c: _full_name(_signatory_employee(c)), "Sam Signatory")
+         lambda c: _full_name(_signatory_employee(c)) if c.signatory is not None else _profile_value(c, "signatory_name"),
+         "Sam Signatory")
 register("employer.signatory_title", "Authorised signatory title", "text", L.PERSONAL_BASIC,
-         lambda c: _attr(c.signatory, "signatory_title"), "Head of People")
+         lambda c: _attr(c.signatory, "signatory_title") if c.signatory is not None else _profile_value(c, "signatory_title"),
+         "Head of People")
 register("employer.hr_contact_name", "HR contact name", "text", L.PERSONAL_BASIC, lambda c: _full_name(c.requester), "Harper Contact")
 register("employer.hr_contact_email", "HR contact e-mail", "text", L.PERSONAL_BASIC,
          lambda c: _attr(c.requester, "work_email", "email"), "hr@example.com")

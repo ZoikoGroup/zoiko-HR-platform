@@ -749,8 +749,11 @@ def build_values(db, hire: OnboardingNewHire, cfg: dict, *, secure_link: Optiona
     if values.get("employment.base_pay") and values.get("employment.pay_frequency"):
         values["employment.pay_terms"] = f"{values['employment.base_pay']}, paid {values['employment.pay_frequency']}"
     values.update(_v2_values(db, hire, cfg, offer, values))
-    # probation in an organisation's own template: HR's entry for this hire, else the engagement profile's
+    # probation in an organisation's own template: HR's entry for this hire, else what the offer said, else the engagement
+    # profile's (an accepted offer's probation must not be asked for again)
+    offer_probation = getattr(offer, "probation_months", None) if offer is not None else None
     values["employment.probation_months"] = (hire_inputs(hire).get("employment.probation_months")
+                                             or (str(offer_probation) if offer_probation is not None else None)
                                              or values.get("engagement.assessment_months") or None)
     months = str(values["employment.probation_months"] or "").strip()
     values["employment.probation_period"] = (f"{months} month{'' if months == '1' else 's'}" if months.isdigit() and int(months)
@@ -1199,7 +1202,10 @@ def _v2_values(db, hire, cfg: dict, offer, v1: dict) -> dict:
         "engagement.leave_rule": eng.get("leave_rule") or None,
         "engagement.workspace_requirements": _list(eng.get("workspace_requirements")),
         "employment.start_date_long": F.format_date_long(start, fmt) or None,
-        "employment.notice_text": _employee_notice_text(profile, eng),
+        # the notice written on this hire's offer is what they agreed to; the Company Profile's rules are the default
+        "employment.notice_text": (F.notice_text(getattr(offer, "notice_period_days", None), "calendar_days")
+                                   if offer is not None and getattr(offer, "notice_period_days", None) is not None
+                                   else _employee_notice_text(profile, eng)),
         "employment.employer_notice_text": F.notice_text(profile.get("employer_notice_value"),
                                                          profile.get("employer_notice_unit")) or None,
         "employment.pay_amount": amount,
@@ -2155,7 +2161,9 @@ def _notify(db, hire, issued: list[dict], url: str) -> bool:
     note = {"SIGN": "E-signature required", "ACKNOWLEDGE": "Please acknowledge receipt", "COMPLETE": "Complete and upload",
             "VOLUNTARY": "Optional – voluntary", "INFO": "For information"}
     try:
-        return bool(onboarding_flow.notify_document_request(db, hire, [{"title": i["title"], "note": note[i["mode"]]} for i in issued]))
+        action = {"SIGN": "sign", "ACKNOWLEDGE": "acknowledge", "COMPLETE": "upload", "VOLUNTARY": "upload", "INFO": "read"}
+        return bool(onboarding_flow.notify_document_request(
+            db, hire, [{"title": i["title"], "note": note[i["mode"]], "action": action.get(i["mode"], "upload")} for i in issued]))
     except Exception:
         logger.exception("offer package e-mail failed for new hire %s", hire.id)
         return False
