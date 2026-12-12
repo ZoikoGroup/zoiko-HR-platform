@@ -22,9 +22,27 @@ const COUNTRY_DEPENDENT = ["postal_code", "region", "mobile_phone"];    // re-ch
 const fieldCls = (bad) => `w-full min-h-10 border rounded-xl px-3.5 py-2 text-sm bg-slate-50/40 focus:bg-white focus:ring-2 disabled:bg-slate-50 disabled:text-slate-500 transition outline-none ${
   bad ? "border-rose-300 focus:border-rose-500 focus:ring-rose-100" : "border-slate-200 focus:border-blue-500 focus:ring-blue-100"}`;
 
+// A date of birth is a real past date of someone old enough to work (the server's onboarding_documents._date_problem).
+const MIN_WORKING_AGE = 14;
+const isoToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+export function birthDateProblem(value) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+  if (!m) return "Enter a valid date.";
+  const today = isoToday();
+  if (text.slice(0, 10) >= today) return "Your date of birth can't be today or in the future.";
+  const [ty, tm, td] = today.split("-").map(Number);
+  const age = ty - Number(m[1]) - ((tm < Number(m[2]) || (tm === Number(m[2]) && td < Number(m[3]))) ? 1 : 0);
+  if (age < MIN_WORKING_AGE) return `Check your date of birth: you need to be at least ${MIN_WORKING_AGE} years old.`;
+  if (age > 100) return "Check your date of birth: it is more than 100 years ago.";
+  return "";
+}
+
 /** The rule's message for one field ("" when fine, blank or a kept masked value). */
 function problemFor(form, field, values, keepMasked) {
   const value = values[field.key];
+  if (field.key === "date_of_birth") return birthDateProblem(value);
   if (!field.rule || keepMasked || value === undefined || value === null || String(value).trim() === "") return "";
   const country = ADDRESS_RULES.has(field.rule) ? (values.country || form.work_country) : form.work_country;
   return fieldProblem(field.rule, value, { country });
@@ -233,6 +251,7 @@ export default function PortalStructuredForms({ token, onChanged }) {
     const upper = field.rule === "bank_routing";
     return (
       <input {...common} type={type} value={value} placeholder={kept ? savedMask(field.key, form.values) : ""}
+        max={field.key === "date_of_birth" ? isoToday() : undefined}
         autoComplete="off" onChange={(e) => set(upper ? e.target.value.toUpperCase() : e.target.value)}
         className={`${common.className}${upper ? " uppercase" : ""}`} />
     );

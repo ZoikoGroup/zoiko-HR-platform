@@ -53,8 +53,12 @@ FIELD_RULES = {
     "account_holder": "person_full_name", "bank_name": "bank_name", "account_number": "bank_account",
     "routing_code": "bank_routing", "tax_identifier": "tax_id_person", "social_security_number": "social_payroll_ref",
     **{f"contact{n}_{part}": rule for n in (1, 2, 3)
-       for part, rule in (("name", "person_full_name"), ("phone", "phone"), ("alt_phone", "phone"), ("email", "email"))},
+       for part, rule in (("name", "person_full_name"), ("relationship", "person_name"), ("phone", "phone"),
+                          ("alt_phone", "phone"), ("email", "email"))},
 }
+# a date of birth is a real past date of someone old enough to work (not in the future, not over 100 years ago)
+BIRTH_DATE_KEYS = {"date_of_birth"}
+MIN_WORKING_AGE = 14
 FIELD_INPUTS = {"country": "country", "nationality": "country", "region": "region", "mobile_phone": "phone",
                 "preferred_language": "language", "personal_email": "email",
                 **{f"contact{n}_{part}": kind for n in (1, 2, 3) for part, kind in (("phone", "phone"), ("alt_phone", "phone"),
@@ -135,6 +139,11 @@ def field_problems(fields: list[dict], values: dict, *, work_country: Optional[s
     for f in fields:
         rule, key = f.get("rule"), f["key"]
         value = values.get(key)
+        if f.get("type") == "date" and value is not None and str(value).strip():
+            problem = _date_problem(key, str(value).strip())
+            if problem:
+                errors[key] = problem
+                continue
         if not rule or value is None or not str(value).strip():
             continue
         country = form_country if rule in ADDRESS_COUNTRY_RULES else work_country
@@ -148,6 +157,23 @@ def field_problems(fields: list[dict], values: dict, *, work_country: Optional[s
         except field_rules.FieldRuleError as e:
             errors[key] = str(e)
     return cleaned, errors
+
+
+def _date_problem(key: str, value: str) -> Optional[str]:
+    try:
+        when = date.fromisoformat(value[:10])
+    except ValueError:
+        return "Enter a valid date."
+    if key in BIRTH_DATE_KEYS:
+        today = date.today()
+        if when >= today:
+            return "Your date of birth can't be today or in the future."
+        age = today.year - when.year - ((today.month, today.day) < (when.month, when.day))
+        if age < MIN_WORKING_AGE:
+            return f"Check your date of birth: you need to be at least {MIN_WORKING_AGE} years old."
+        if age > 100:
+            return "Check your date of birth: it is more than 100 years ago."
+    return None
 
 
 def _raise_invalid(errors: dict) -> None:

@@ -678,7 +678,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Your offer letter, candidate privacy, data retention and how offer letters are approved. · Your offer letter · Offer letter setup · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Candidate privacy and retention controls · Recruitment privacy settings · Manage candidate privacy contacts, retention, and recruitment data practices. · Privacy contact email · Candidate data retention (months) · Talent pool opt-in URL · CV parsing is used to extract candidate details · Issue a confirmation when offer conditions are cleared · Offer letters without approval · All changes saved."
+   "about": "Your offer letter, candidate privacy, data retention and how offer letters are approved. · Your offer letter · Offer letter setup · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Candidate privacy and retention controls · Recruitment privacy settings · Manage candidate privacy contacts, retention, and recruitment data practices. · Only your organization admin can change these settings. Ask them if something here needs updating. · Privacy contact email · Candidate data retention (months) · Talent pool opt-in URL · CV parsing is used to extract candidate details"
   },
   {
    "section": "PRODUCTS",

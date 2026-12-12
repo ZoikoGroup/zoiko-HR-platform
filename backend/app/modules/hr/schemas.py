@@ -2715,6 +2715,14 @@ class OnboardingNewHireResponse(BaseModel):
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
+    @field_validator("profile_details", mode="before")
+    @classmethod
+    def _hide_bookkeeping(cls, v):
+        # "_" keys are the server's own records (signing tokens, token hashes, file locations, checksums): kept on the server
+        if isinstance(v, dict):
+            return {k: val for k, val in v.items() if not str(k).startswith("_")}
+        return v
+
     model_config = {"from_attributes": True}
 
 class OnboardingPreboardingTaskCreate(BaseModel):

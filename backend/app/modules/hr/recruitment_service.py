@@ -835,6 +835,11 @@ def _interview_when(interview) -> str:
 def create_interview(db: Session, data: InterviewCreate, organization_id: Optional[int] = None) -> RecruitmentInterview:
     safe = data.model_dump(exclude_unset=True)
     send = safe.pop("notify", True)
+    if not safe.get("timezone") and safe.get("start_time"):
+        # a time without a zone means nothing to a candidate elsewhere: the organization's zone, as the form defaults to
+        from app.modules.hr.models import Organization
+        org = db.get(Organization, organization_id) if organization_id else None
+        safe["timezone"] = (getattr(org, "timezone", None) or None) if org is not None else None
     _check_interview_not_past(db, organization_id, safe.get("interview_date"), safe.get("start_time"), safe.get("timezone"))
     _check_interview_links(db, safe, organization_id)
     interview = RecruitmentInterview(**safe)

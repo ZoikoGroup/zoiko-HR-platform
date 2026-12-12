@@ -57,6 +57,14 @@ PRIVACY_SETTINGS = {
 OFFER_WAIVER_REASON = "Organization setting: offer letters without approval"
 
 
+def _cannot_approve_message(offer) -> str:
+    """Plain words for an offer that is past approval ("A approved offer cannot be approved" read badly)."""
+    status = getattr(offer.status, "value", str(offer.status or "")).replace("_", " ")
+    if status == "approved":
+        return "This offer is already approved. You can generate and send its letter."
+    return f"This offer is {status}, so it can no longer be approved."
+
+
 def offer_letters_without_approval(db, organization_id: int) -> bool:
     """On unless the organization switched it off (since 2026-10-22): saving an offer generates its letter."""
     value = privacy_setting(db, organization_id, "offer_letters_without_approval")
@@ -312,7 +320,7 @@ def _has_released_offer_variant(db, organization_id: int, offer: RecruitmentOffe
 def approve_offer(db, actor, offer: RecruitmentOffer, comment: Optional[str]) -> RecruitmentOffer:
     access.require_hr(actor)
     if offer.status not in (OfferStatus.DRAFT, OfferStatus.PENDING, OfferStatus.COUNTERED):
-        raise HTTPException(409, f"A {offer.status.value} offer cannot be approved.")
+        raise HTTPException(409, _cannot_approve_message(offer))
     if offer.created_by and offer.created_by == actor.id:
         raise HTTPException(403, {"code": "SEPARATION_OF_DUTIES", "message": "Someone other than the person who prepared the offer must approve it."})
     if offer.salary is None:
@@ -595,6 +603,13 @@ def offer_letter_readiness(db, actor, offer: RecruitmentOffer) -> dict:
         step("wording", "Offer letter wording", True,
              f"Your organization's own letter “{own.get('name') or own.get('filename')}” is used, filled from this offer."
              if own else "The standard offer letter is used. Set up your own in Recruitment › Settings.")
+    if own and not own_letter.required_missing(db, org, cid):
+        # the organisation's own letter is made from its design and the Company Profile: the standard letter's legal entity,
+        # signatory, pack, released template and clauses are not needed, so they never show as things to set up
+        for st in steps:
+            if st["key"] in ("entity", "signatory", "pack", "template", "clauses") and not st["ok"]:
+                st.update(ok=True, fix=None, automatic=False, preview_only=False,
+                          detail="Not needed: your own offer letter is used, with the details from your Company Profile.")
     waived = offer_letters_without_approval(db, org)
     if waived:
         pending_auto_approval = offer.status != OfferStatus.APPROVED and not offer.issued_at
@@ -612,7 +627,9 @@ def offer_letter_readiness(db, actor, offer: RecruitmentOffer) -> dict:
 
     final = None
     auto_pending = any(s.get("automatic") for s in steps)
-    if all(s["ok"] for s in steps if s["key"] != "approval") and cid and offer.candidate_id and not auto_pending:
+    own_in_use = bool(own) and not own_letter.required_missing(db, org, cid)
+    if all(s["ok"] for s in steps if s["key"] != "approval") and cid and offer.candidate_id and not auto_pending \
+            and not own_in_use:                       # the own letter is not made by the standard engine (no entity needed)
         r = preflight.run_preflight(db, organization_id=org, actor=actor, canonical_id=cid, subject_type="candidate",
                                     subject_id=offer.candidate_id, source_ref=_ref("recruitment_offer", offer.id),
                                     organization=actor.organization, waive_approval=OFFER_WAIVER_REASON if waived else None)
@@ -868,7 +885,7 @@ def _approve_offer_for_sending(db, actor, offer: RecruitmentOffer) -> bool:
         db.commit()
         return True
     if offer.status not in (OfferStatus.DRAFT, OfferStatus.PENDING, OfferStatus.COUNTERED):
-        raise HTTPException(409, f"A {offer.status.value} offer cannot be approved for sending.")
+        raise HTTPException(409, _cannot_approve_message(offer))
     if offer.salary is None:
         raise HTTPException(400, "Add the remuneration amount before sending the offer.")
     offer.status, offer.approved_by, offer.approved_at = OfferStatus.APPROVED, actor.id, datetime.utcnow()
@@ -1537,7 +1554,8 @@ def _offer_view(db, offer) -> dict:
 @router.get("/privacy-settings")
 def get_privacy_settings(db: Session = Depends(get_db), user=Depends(get_current_user)):
     access.require_hr(user)
-    return privacy_settings(db, user.organization_id)
+    # Only an organization admin may change these commitments; the page shows them read-only to everyone else.
+    return {**privacy_settings(db, user.organization_id), "can_edit": access.role_of(user) == "admin"}
 
 
 @router.put("/privacy-settings")

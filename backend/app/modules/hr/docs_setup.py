@@ -265,6 +265,15 @@ def add_file(db, actor, s: DocsSetupSession, data: bytes, filename: str, label: 
         raise HTTPException(409, "Files can be added before the analysis starts or while you review it.")
     if not valid_label(label):
         raise HTTPException(422, "Choose what the file is from the list.")
+    # the same file twice is kept once; a file with the same name as one already here replaces it (a corrected copy), so a
+    # setup never turns one document into two templates
+    name_now = re.sub(r"[^\w .()-]+", "_", (filename or "document").strip())[:200] or "document"
+    digest = hashlib.sha256(data or b"").hexdigest()
+    for old in _files(db, s):
+        if old.sha256 == digest:
+            return old
+        if old.filename.casefold() == name_now.casefold():
+            delete_file(db, actor, s, old.id)
     files = _files(db, s)
     if len(files) >= MAX_FILES:
         raise HTTPException(422, f"Upload at most {MAX_FILES} files.")
@@ -1476,8 +1485,58 @@ def _account_fallbacks(db, s: DocsSetupSession, items: list[dict]) -> None:
                       "confidence": 0.5, "origin": "rules", "source": src})
 
 
+def readable_label(target: str, key: str, label: Optional[str]) -> str:
+    """What the admin reads for a proposed setting: the AI returns bare keys ("address_line1"), so a company detail takes its
+    Company Profile name ("Address line 1") whenever the label is missing or is just the key."""
+    if label and label != key and not re.fullmatch(r"[a-z0-9_.]+", label):
+        return label
+    if target == "company_profile":
+        from app.modules.hr import company_profile as CP
+        spec = CP.FIELDS.get(key)
+        if spec:
+            return spec[1]
+    words = (key or "").split(".")[-1].replace("_", " ").strip()
+    return (words[:1].upper() + words[1:]) if words else (label or key)
+
+
+def _tidy_company_items(items: list[dict]) -> list[dict]:
+    """A country read as a name ("INDIA", "United Kingdom") becomes its 2-letter code, and an address line that runs on into
+    the city, state, postcode and country found alongside it ("4th Floor, Tech Park, Bengaluru, Karnataka 560103, India") is
+    cut back to the street part, so a printed address never repeats them."""
+    from app.core import regions
+    seen = {k: {_norm(it["value"]) for it in items if it.get("target") == "company_profile" and it.get("target_key") == k
+                and isinstance(it.get("value"), str)} for k in ("city", "state", "postal_code", "country")}
+
+    def tail_part(part: str) -> bool:
+        p = _norm(part).strip(" .")
+        if not p:
+            return True
+        if regions.country_code_strict(p):
+            return True
+        if re.fullmatch(r"[a-z .'-]*\d{3}\s?\d{3}|\d{4,6}|[a-z]{1,2}\d[a-z\d]?\s*\d[a-z]{2}", p):
+            return True                                        # "karnataka 560103", "560103", "ls1 1aa"
+        return any(p in vals for vals in seen.values())
+
+    out = []
+    for it in items:
+        key, value = it.get("target_key"), it.get("value")
+        if it.get("target") == "company_profile" and isinstance(value, str):
+            if key in ("country", "jurisdiction_country"):
+                code = regions.country_code_strict(value)
+                if code:
+                    it = {**it, "value": code.upper()}
+            elif key == "address_line1":
+                parts = [x.strip() for x in value.strip().rstrip(".").split(",")]
+                while len(parts) > 1 and tail_part(parts[-1]):
+                    parts.pop()
+                it = {**it, "value": ", ".join(parts)}
+        out.append(it)
+    return out
+
+
 def _store_proposals(db, s: DocsSetupSession, items: list[dict]) -> None:
     """Merge identical proposals (more sources), validate, record current values, group conflicts."""
+    items = _tidy_company_items(items)
     cache: dict = {}
     merged: dict = {}
     for it in items:
@@ -1522,7 +1581,7 @@ def _store_proposals(db, s: DocsSetupSession, items: list[dict]) -> None:
             else:
                 decision = "accepted"
             db.add(DocsSetupProposal(session_id=s.id, organization_id=s.organization_id, target=target, target_key=key,
-                                     label=m.get("label") or key, proposed_value=clean, current_value=current,
+                                     label=readable_label(target, key, m.get("label")), proposed_value=clean, current_value=current,
                                      confidence=round(min(conf, 0.99), 2), sources=m["sources"][:10], conflict_group=conflict,
                                      problem=problem, origin=m["origin"], decision=decision,
                                      final_value=clean if decision == "accepted" else None,
@@ -1532,7 +1591,7 @@ def _store_proposals(db, s: DocsSetupSession, items: list[dict]) -> None:
 
 # ── step 3: review ───────────────────────────────────────────────────────────────────────────────────────────────────
 def ser_proposal(p: DocsSetupProposal, files: dict) -> dict:
-    return {"id": p.id, "target": p.target, "target_key": p.target_key, "label": p.label, "group": GROUPS.get(p.target, p.target),
+    return {"id": p.id, "target": p.target, "target_key": p.target_key, "label": readable_label(p.target, p.target_key, p.label), "group": GROUPS.get(p.target, p.target),
             "area": "Legal & policy defaults" if p.target == "company_profile" and p.target_key in LEGAL_KEYS else GROUPS.get(p.target),
             "proposed_value": p.proposed_value, "current_value": p.current_value, "confidence": p.confidence,
             "sources": [{**src, "filename": files.get(src.get("file_id"))} for src in p.sources or []],
@@ -1629,9 +1688,13 @@ SAMPLE_PATTERNS = (
 # Blanks a template leaves for each hire ("Job title: [Title]", "Dear [Candidate Name]", "Notice period: [Number] days"): what
 # each one is comes from the blank and the words just before it. (label pattern, blank pattern, field); first match wins.
 _BLANK_RULES = [
+    # "[Signatory Title]" / "[Signatory Designation]" is the title, never the name (checked first: "signatory" matches both)
+    (r"", r"signatory('s)? (title|designation|position|role)|(title|designation) of (the )?signatory", "employer.signatory_title"),
+    (r"designation of signatory|signatory title", r".*", "employer.signatory_title"),
     (r"for the company|on behalf of|authori[sz]ed signatory|signed by|issued by", r".*", "employer.signatory_name"),
     (r"", r"authori[sz]ed signatory|signatory( name)?|hr manager name|issuer", "employer.signatory_name"),
-    (r"designation of signatory|signatory title", r".*", "employer.signatory_title"),
+    # "[Notice Period]" / "[Notice]" on its own: the notice wording ("30 days' written notice")
+    (r"", r"^(employee('s)? )?notice( period)?$|^period of notice$", "employment.notice_text"),
     # the company's own details left blank in a template ("[Registered Office Address]", "[Website]", "[Company Name]")
     (r"", r"registered (office )?address|office address|company('s)? address|employer('s)? address|^company address$", "company.address_inline"),
     (r"registered office|office (is )?at|principal place of business", r"address", "company.address_inline"),
@@ -1746,6 +1809,15 @@ def blank_placeholders(chunks: list[dict]) -> list[dict]:
                     re.match(r"\s*(working |calendar )?days?", text[m.end():]):
                 after = re.match(r"\s*(working |calendar )?days?", text[m.end():]).group(0)
                 ph = {"text": m.group(0) + after, "before": label, "key": "employment.leave_entitlement"}
+            elif re.fullmatch(r"(employee('s)? )?notice( period)?|period of notice", low_inner) and \
+                    re.match(r"\s*(calendar |working |business )?days?(\s+of)?(\s+(prior|advance))?(\s+written)?(\s+notice)?", text[m.end():], re.I) \
+                    and re.match(r"\s*(calendar |working |business )?days?", text[m.end():], re.I):
+                # "giving [Notice Period] days of written notice": the whole phrase becomes "30 days' written notice"
+                after = re.match(r"\s*(calendar |working |business )?days?(\s+of)?(\s+(prior|advance))?(\s+written)?(\s+notice)?",
+                                 text[m.end():], re.I).group(0)
+                if not re.search(r"notice\s*$", after, re.I):
+                    after = re.match(r"\s*(calendar |working |business )?days?", text[m.end():], re.I).group(0)
+                ph = {"text": m.group(0) + after, "before": label, "key": "employment.notice_text"}
             elif re.search(r"notice", low_label) and re.match(r"(number|no\.?|x+|n)$", low_inner) and \
                     re.match(r"\s*(calendar |working |business )?days?", text[m.end():]):
                 after = re.match(r"\s*(calendar |working |business )?days?", text[m.end():]).group(0)
@@ -2380,7 +2452,7 @@ def summary(db, s: DocsSetupSession) -> dict:
             "unresolved_conflicts": unresolved_conflicts(db, s),
             "roles_needing_title": roles_needing_title(db, s) if s.status != "applied" else [],
             "pending": sum(1 for p in _proposals(db, s) if p.decision == "pending"),
-            "changes": [{"area": GROUPS.get(p.target, p.target), "label": p.label, "target": p.target, "key": p.target_key,
+            "changes": [{"area": GROUPS.get(p.target, p.target), "label": readable_label(p.target, p.target_key, p.label), "target": p.target, "key": p.target_key,
                          "value": p.final_value} for p in decided],
             "templates": [{"file": f.filename, **(f.mapping or {})} for f in drafts],
             "package": package_after(db, s),
