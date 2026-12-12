@@ -634,7 +634,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Nothing scheduled today · Notes for the panel · Not linked to a candidate record: the candidate is not emailed · Coordinate interview schedules, interview panels, and feedback completion. · All feedback is in · Interviews in the last and next 30 days · % of the busiest interviewer · Interview panels appear here once interviews are scheduled. · Boolean(a && b) && ((a.s · Not linked to a candidate record, so no invitation is emailed to them. · Pick a start time to use these. · Add the link so the invitation includes it. · Pick a start time to check for overlaps. · Send calendar invitations · Held interviews with no feedback or scorecard yet"
+   "about": "Nothing scheduled today · Notes for the panel · Not linked to a candidate record: the candidate is not emailed · Coordinate interview schedules, interview panels, and feedback completion. · All feedback is in · Interviews in the last and next 30 days · % of the busiest interviewer · Interview panels appear here once interviews are scheduled. · Boolean(a && b) && ((a.s · Not linked to a candidate record, so no invitation is emailed to them. · Pick a start time to use these. · Reset to default · Add the link so the invitation includes it. · Pick a start time to check for overlaps. · Send calendar invitations · Held interviews with no feedback or scorecard yet"
   },
   {
    "section": "PRODUCTS",
@@ -649,7 +649,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Opens Recruitment Settings › Your offer letter · Manage offer letter · Request offer withdrawal · Offer letter readiness · Sent to candidate · Email Delivery Status · (keptDates[key] && keptDates[key] · Offer letter setup · Start Date (from) · Link to candidate · Without a linked candidate the offer can't be emailed, and accepting it won't mark them hired or start onboarding. · Choose the offer type · Work country (sets the currency) · Proposed start date · On or before the start date. · Employing / contracting entity · 0 && ![\"ISSUED\", \"EXECUTED\"].includes(letterState.data?.letter?.status) && ( · What the letter needs · Generate server letter · Send to candidate · Resend signing link"
+   "about": "Opens Recruitment Settings › Your offer letter · Manage offer letter · Request offer withdrawal · Offer letter readiness · Sent to candidate · Email Delivery Status · (keptDates[key] && keptDates[key] · Offer letter setup · Start Date (from) · Link to candidate · Without a linked candidate the offer can't be emailed, and accepting it won't mark them hired or start onboarding. · Choose the offer type · Work country (sets the currency) · Proposed start date · The last day the candidate can accept. Any day from today, on or before the start date. · Employer legal details · Your company (the employer), not the candidate. Printed on the offer letter as the party making the offer."
   },
   {
    "section": "PRODUCTS",
@@ -664,7 +664,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Opens Recruitment Settings › Your offer letter · Manage offer letter · Request offer withdrawal · Offer letter readiness · Sent to candidate · Email Delivery Status · (keptDates[key] && keptDates[key] · Offer letter setup · Start Date (from) · Link to candidate · Without a linked candidate the offer can't be emailed, and accepting it won't mark them hired or start onboarding. · Choose the offer type · Work country (sets the currency) · Proposed start date · On or before the start date. · Employing / contracting entity · 0 && ![\"ISSUED\", \"EXECUTED\"].includes(letterState.data?.letter?.status) && ( · What the letter needs · Generate server letter · Send to candidate · Resend signing link"
+   "about": "Opens Recruitment Settings › Your offer letter · Manage offer letter · Request offer withdrawal · Offer letter readiness · Sent to candidate · Email Delivery Status · (keptDates[key] && keptDates[key] · Offer letter setup · Start Date (from) · Link to candidate · Without a linked candidate the offer can't be emailed, and accepting it won't mark them hired or start onboarding. · Choose the offer type · Work country (sets the currency) · Proposed start date · The last day the candidate can accept. Any day from today, on or before the start date. · Employer legal details · Your company (the employer), not the candidate. Printed on the offer letter as the party making the offer."
   },
   {
    "section": "PRODUCTS",

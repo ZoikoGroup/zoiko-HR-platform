@@ -126,6 +126,8 @@ reg("offer.internship_end_date", "Internship end date", "date", L.TENANT_CUSTOME
 reg("offer.fixed_term_reason", "Reason for fixed term", "text", L.TENANT_CUSTOMER, lambda c: getattr(_offer(c), "fixed_term_reason", None),
     "Cover for a parental leave absence")
 reg("offer.probation_months", "Probation (months)", "number", L.TENANT_CUSTOMER, lambda c: getattr(_offer(c), "probation_months", None), None)
+reg("offer.notice_period_days", "Notice period (days)", "number", L.TENANT_CUSTOMER,
+    lambda c: getattr(_offer(c), "notice_period_days", None), 30)
 reg("offer.learning_objectives", "Learning objectives", "list", L.TENANT_CUSTOMER,
     lambda c: [x for x in (getattr(_offer(c), "learning_objectives", None) or []) if isinstance(x, str) and x.strip()] or None,
     ["Learn our analysis tools", "Deliver a supervised project"])

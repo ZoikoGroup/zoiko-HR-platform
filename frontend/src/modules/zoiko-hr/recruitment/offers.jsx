@@ -26,12 +26,13 @@ import * as docApi from "../../../service/docTemplatesService";
 import SandboxedHtmlPreview from "../../../components/documents/SandboxedHtmlPreview";
 import OfferLetterLoading from "./OfferLetterLoading";
 import { formatDate as formatDateUtil } from "../../../utils/dateTime";
-import { validateOfferForm as checkOfferForm, localToday, blockKeys, pasteOnly, PERCENT_BLOCKED, PERCENT_PASTE, serverFieldErrors } from "./recruitmentRules";
+import { validateOfferForm as checkOfferForm, OFFER_TERM_FIELDS, localToday, blockKeys, pasteOnly, PERCENT_BLOCKED, PERCENT_PASTE, serverFieldErrors } from "./recruitmentRules";
 
 // QA report #13 (BUG-17…23): the offer form's own checks, the same rules and words as the server.
-const OFFER_FIELDS = ["candidate_name", "position", "engagement_profile_slug", "work_location", "work_pattern", "salary", "equity", "joining_date", "response_deadline"];
+const OFFER_FIELDS = ["candidate_name", "position", "engagement_profile_slug", "work_location", "work_pattern", "salary", "equity", "joining_date", "response_deadline", "hours_per_week", "probation_months", "notice_period_days"];
 const OFFER_FIELD_IDS = { candidate_name: "offer-name", position: "offer-position", engagement_profile_slug: "offer-type", work_location: "offer-location",
-  work_pattern: "offer-pattern", salary: "offer-pay", equity: "offer-equity", joining_date: "offer-start-date", response_deadline: "offer-deadline" };
+  work_pattern: "offer-pattern", salary: "offer-pay", equity: "offer-equity", joining_date: "offer-start-date", response_deadline: "offer-deadline",
+  hours_per_week: "offer-hours", probation_months: "offer-probation", notice_period_days: "offer-notice" };
 // a value the offer letter prints -> the offer form field it comes from ("Fill in" on the letter's missing details)
 const LETTER_FIELD_TO_FORM = {
   "employment.position_title": "offer-position", "employment.department": "offer-department",
@@ -121,11 +122,22 @@ const EMPTY_ENTITY = {
 };
 const ENTITY_TEXT = ["entity_tax_id", "entity_name", "entity_address", "entity_city", "entity_region", "entity_postal_code"];
 
+/** Hours per week from an offer type's working days and start / end times ("" when it does not say). Mirrors the server. */
+function offerTypeWeeklyHours(p) {
+  const days = Array.isArray(p?.working_days) ? p.working_days.length : 0;
+  const t = (v) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(v || "")); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  const start = t(p?.start_time), end = t(p?.end_time);
+  if (!days || start == null || end == null || end <= start) return "";
+  const hours = ((end - start) * days) / 60;
+  return hours > 0 && hours <= 80 ? String(Math.round(hours * 100) / 100) : "";
+}
+
 const emptyForm = (orgCurrency = "USD") => ({
   candidate_id: "", candidate_name: "", position: "", employment_type: "full_time", engagement_profile_slug: "", work_country: null,
   department_id: "", reporting_manager_id: "", work_location: "", work_arrangement: "", work_pattern: "",
   pay: { remuneration_type: "salary", amount: "", currency: orgCurrency, pay_period: "annual", currencyTouched: false },
   equity: "", joining_date: "", response_deadline: "", notes: "",
+  hours_per_week: "", probation_months: "", notice_period_days: "",
   entity: { ...EMPTY_ENTITY },
   entityCountryTouched: false,
 });
@@ -260,6 +272,16 @@ export default function OfferManagement({ mode = "all" }) {
     Promise.resolve().then(fetchTypes).then((res) => { if (live) setOfferTypes(res?.engagement_profiles || []); }).catch(() => {});
     return () => { live = false; };
   }, []);
+  // BUG-17: the details the organisation's own letter prints; the form asks for (and requires) each of them
+  const [letterFields, setLetterFields] = useState([]);
+  useEffect(() => {
+    let live = true;
+    import("../../../service/offerLetterTemplateService")
+      .then((m) => (typeof m.getOfferLetterFormFields === "function" ? m.getOfferLetterFormFields() : null))
+      .then((res) => { if (live) setLetterFields(Array.isArray(res?.printed) ? res.printed : []); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, []);
   const [offers, setOffers] = useState([]);
   const [candidates, setCandidates] = useState([]);
   const [requisitions, setRequisitions] = useState([]);
@@ -299,6 +321,24 @@ export default function OfferManagement({ mode = "all" }) {
   const [offerErrors, setOfferErrors] = useState({});        // { field: message } for the New / Edit offer form
   const [saving, setSaving] = useState(false);
   const [showEntity, setShowEntity] = useState(false);
+  const [orgFill, setOrgFill] = useState("");          // BUG-16: "Use my organization's details"
+  const fillFromOrganization = async () => {
+    setOrgFill("busy");
+    try {
+      const { getOrganizationDetails } = await import("../../../service/orgAdminService");
+      const org = (await getOrganizationDetails()) || {};
+      setForm((prev) => ({ ...prev, entity: {
+        ...prev.entity,
+        entity_name: prev.entity.entity_name || org.organization_name || org.name || "",
+        entity_address: prev.entity.entity_address || org.address || "",
+        entity_city: prev.entity.entity_city || org.city || "",
+        entity_region: prev.entity.entity_region || org.state || "",
+      } }));
+      setOrgFill("Filled from your organization's profile. Check the identifier and PIN code, which the profile does not hold.");
+    } catch (e) {
+      setOrgFill(e?.message || "Your organization's details could not be loaded. Enter them here.");
+    }
+  };
 
   const [showPreview, setShowPreview] = useState(false);
   const [previewOffer, setPreviewOffer] = useState(null);
@@ -441,6 +481,9 @@ export default function OfferManagement({ mode = "all" }) {
       employment_type: type,
       equity: type === "internship" ? "" : prev.equity,
       work_pattern: offerTypePattern(p) || prev.work_pattern,
+      // BUG-17: the type's probation and weekly hours, unless already typed
+      probation_months: prev.probation_months !== "" ? prev.probation_months : (p.assessment_months ?? "") === "" ? "" : String(p.assessment_months),
+      hours_per_week: prev.hours_per_week !== "" ? prev.hours_per_week : offerTypeWeeklyHours(p),
       pay: { ...prev.pay, remuneration_type, pay_period: period },
     };
   });
@@ -485,6 +528,9 @@ export default function OfferManagement({ mode = "all" }) {
       joining_date: o.joining_date ? String(o.joining_date).split("T")[0] : "",
       response_deadline: o.response_deadline ? String(o.response_deadline).slice(0, 10) : "",
       notes: o.notes || "",
+      hours_per_week: o.hours_per_week != null ? String(Number(o.hours_per_week)) : "",
+      probation_months: o.probation_months != null ? String(o.probation_months) : "",
+      notice_period_days: o.notice_period_days != null ? String(o.notice_period_days) : "",
       entity: {
         ...EMPTY_ENTITY,
         entity_country: o.entity_country || null, entity_id_type: o.entity_id_type || null, entity_tax_id: o.entity_tax_id || "",
@@ -517,7 +563,7 @@ export default function OfferManagement({ mode = "all" }) {
   // dates already saved on the offer being edited may stay as they are (BUG-15)
   const keptDates = { joining_date: editItem?.joining_date ? String(editItem.joining_date).slice(0, 10) : "",
     response_deadline: editItem?.response_deadline ? String(editItem.response_deadline).slice(0, 10) : "" };
-  const validateOfferForm = (f) => checkOfferForm(f, { kept: keptDates });
+  const validateOfferForm = (f) => checkOfferForm(f, { kept: keptDates, letterFields });
   const minDate = (key) => (keptDates[key] && keptDates[key] < localToday() ? keptDates[key] : localToday());
 
   const handleSave = async () => {
@@ -570,6 +616,9 @@ export default function OfferManagement({ mode = "all" }) {
       joining_date: form.joining_date || null,
       response_deadline: form.response_deadline || null,
       notes: form.notes || null,
+      hours_per_week: form.hours_per_week === "" ? null : String(form.hours_per_week).trim(),
+      probation_months: form.probation_months === "" ? null : Number(form.probation_months),
+      notice_period_days: form.notice_period_days === "" ? null : Number(form.notice_period_days),
       ...(hasEntity ? {
         entity_country: ent.entity_country || form.work_country || null,
         entity_id_type: ent.entity_id_type || null,
@@ -641,10 +690,18 @@ export default function OfferManagement({ mode = "all" }) {
       try { o = await getOfferById(offerId); } catch { return; }
       if (run !== letterWatch.current) return;
       const autoApproved = o?.status === "approved" && previousStatus !== "approved";
-      if (o?.document_id || autoApproved) {
-        setNotice(o.document_id
-          ? (autoApproved ? `${verb}. Its letter was generated automatically and is ready to send.` : `${verb}. A draft letter is ready to preview.`)
-          : `${verb} and approved automatically. Open Preview Offer to see why the letter was not generated.`);
+      // BUG-17: approval lands a moment before the letter; only the letter (or running out of time) ends the wait, so the
+      // message never says the letter is missing while it is being made
+      if (o?.document_id) {
+        setNotice(autoApproved
+          ? `${verb} and approved automatically. Its offer letter was generated: open Preview Offer to check it, then send it.`
+          : `${verb}. A draft offer letter is ready: open Preview Offer to check it.`);
+        refreshAll();
+        if (detailId === offerId) loadDetail(offerId);
+        return;
+      }
+      if (autoApproved && i === 9) {
+        setNotice(`${verb} and approved automatically. Its offer letter is not ready yet: open Preview Offer to see what it still needs.`);
         refreshAll();
         if (detailId === offerId) loadDetail(offerId);
         return;
@@ -1155,6 +1212,27 @@ export default function OfferManagement({ mode = "all" }) {
                     maxLength={200} placeholder="e.g. Mon–Fri, 9:30–18:30" {...offerInput("work_pattern")} />
                   <OfferFieldError id="offer-pattern-error">{offerErrors.work_pattern}</OfferFieldError>
                 </div>
+                {/* BUG-17: the working terms the offer letter prints are asked for here, not discovered after the offer is made */}
+                <div className="sm:col-span-2 grid grid-cols-1 gap-3 sm:grid-cols-3" data-testid="offer-terms">
+                  {[
+                    ["hours_per_week", "Hours per week", "e.g. 40", "decimal", "Total working hours in a normal week."],
+                    ["probation_months", "Probation (months)", "e.g. 6", "numeric", "0 if there is no probation."],
+                    ["notice_period_days", "Notice period (days)", "e.g. 30", "numeric", "Notice either side gives to end the job."],
+                  ].map(([key, label, ph, mode, hint]) => {
+                    const needed = letterFields.includes(OFFER_TERM_FIELDS[key].key);
+                    return (
+                      <div key={key}>
+                        <label htmlFor={OFFER_FIELD_IDS[key]} className={labelCls}>
+                          {label}{needed ? <span className="text-rose-500"> *</span> : <span className="font-normal text-gray-400"> (optional)</span>}
+                        </label>
+                        <input type="number" inputMode={mode} min="0" step={key === "hours_per_week" ? "0.25" : "1"} value={form[key]} placeholder={ph}
+                          onChange={(e) => setOfferField(key, e.target.value)} aria-required={needed || undefined} {...offerInput(key)} />
+                        <OfferFieldError id={`${OFFER_FIELD_IDS[key]}-error`}>{offerErrors[key]}</OfferFieldError>
+                        {!offerErrors[key] && <p className="mt-1 text-xs text-gray-500">{needed ? "Printed on your offer letter. " : ""}{hint}</p>}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
               <div id="offer-pay-fields" className="rounded-xl border border-gray-100 bg-gray-50/50 p-3 sm:p-4">
@@ -1181,11 +1259,21 @@ export default function OfferManagement({ mode = "all" }) {
                 </div>
                 <div>
                   <label htmlFor="offer-deadline" className={labelCls}>Response deadline</label>
+                  {/* BUG-15: every date from today on can be picked (capping the calendar at the start date froze it whenever the
+                      start date was today); a deadline after the start date is explained here, with a one-click way out */}
                   <input type="date" value={form.response_deadline} min={minDate("response_deadline")}
-                    max={form.joining_date && form.joining_date >= minDate("response_deadline") ? form.joining_date : undefined}
                     onChange={(e) => setOfferField("response_deadline", e.target.value)} {...offerInput("response_deadline")} />
                   <OfferFieldError id="offer-deadline-error">{offerErrors.response_deadline}</OfferFieldError>
-                  {!offerErrors.response_deadline && <p className="mt-1 text-xs text-gray-500">On or before the start date.</p>}
+                  {!offerErrors.response_deadline && (form.response_deadline && form.joining_date && form.response_deadline > form.joining_date ? (
+                    <p className="mt-1 text-xs text-amber-700" data-testid="offer-deadline-after-start">
+                      This is after the proposed start date ({formatDate(form.joining_date)}): the candidate must answer before they start.{" "}
+                      <button type="button" className="font-medium text-blue-600 hover:underline" onClick={() => setOfferField("joining_date", form.response_deadline)}>
+                        Move the start date to {formatDate(form.response_deadline)}
+                      </button>
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-xs text-gray-500">The last day the candidate can accept. Any day from today, on or before the start date.</p>
+                  ))}
                 </div>
                 <div className="flex items-end">
                   <p className="text-xs text-gray-500">{editItem ? `Current status: ${STATUS_LABEL[editItem.status] || editItem.status}. Approval and delivery status are managed in the offer letter workflow.` : "New offers are saved as drafts and approved or issued in the offer letter workflow. If your organization sends offer letters without approval, the letter is generated on save."}</p>
@@ -1193,13 +1281,25 @@ export default function OfferManagement({ mode = "all" }) {
               </div>
 
               <div className="rounded-xl border border-gray-200">
-                <button type="button" onClick={() => setShowEntity((v) => !v)} className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-sm font-medium text-gray-700">
-                  <span className="flex min-w-0 flex-wrap items-center gap-2"><Building2 className="h-4 w-4 shrink-0 text-gray-400" /> Employing / contracting entity
-                    <span className="text-xs font-normal text-gray-400">{form.pay.remuneration_type === "fee" ? "recommended for fee-based work" : "optional"}</span></span>
-                  <ChevronDown className={`h-4 w-4 shrink-0 text-gray-400 transition-transform ${showEntity ? "rotate-180" : ""}`} />
+                <button type="button" onClick={() => setShowEntity((v) => !v)} aria-expanded={showEntity} aria-controls="offer-employer-details"
+                  className="flex w-full items-start justify-between gap-2 px-4 py-3 text-left">
+                  <span className="min-w-0">
+                    <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-gray-800"><Building2 className="h-4 w-4 shrink-0 text-gray-400" /> Employer legal details
+                      <span className="text-xs font-normal text-gray-400">{form.pay.remuneration_type === "fee" ? "recommended for fee-based work" : "optional"}</span></span>
+                    <span className="mt-0.5 block text-xs font-normal text-gray-500">Your company (the employer), not the candidate. Printed on the offer letter as the party making the offer.</span>
+                  </span>
+                  <ChevronDown className={`mt-0.5 h-4 w-4 shrink-0 text-gray-400 transition-transform ${showEntity ? "rotate-180" : ""}`} />
                 </button>
                 {showEntity && (
-                  <div className="border-t border-gray-100 p-3 sm:p-4">
+                  <div id="offer-employer-details" className="border-t border-gray-100 p-3 sm:p-4">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-blue-50/60 px-3 py-2">
+                      <p className="text-xs text-gray-600">Fill in the company that will employ or contract this candidate, or copy it from your organization profile.</p>
+                      <button type="button" onClick={fillFromOrganization} disabled={orgFill === "busy"}
+                        className="shrink-0 rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50">
+                        {orgFill === "busy" ? "Filling…" : "Use my organization's details"}
+                      </button>
+                    </div>
+                    {orgFill && orgFill !== "busy" && <p role="status" className="mb-2 text-xs text-gray-600">{orgFill}</p>}
                     <BusinessLookupFields regions={regions} value={form.entity}
                       onChange={(entity) => setForm((prev) => ({ ...prev, entity, entityCountryTouched: prev.entityCountryTouched || entity.entity_country !== prev.entity.entity_country }))} />
                   </div>

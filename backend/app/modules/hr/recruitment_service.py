@@ -1151,6 +1151,23 @@ def _check_offer_candidate(db: Session, candidate_id: Optional[int], organizatio
             raise BadRequestException("The linked candidate was not found.")
 
 
+def profile_weekly_hours(profile: dict):
+    """Hours per week from an engagement profile's working days and start / end times (None when it does not say)."""
+    from decimal import Decimal
+    days = profile.get("working_days") or []
+    start, end = profile.get("start_time"), profile.get("end_time")
+    try:
+        sh, sm = (int(x) for x in str(start).split(":")[:2])
+        eh, em = (int(x) for x in str(end).split(":")[:2])
+    except (TypeError, ValueError):
+        return None
+    minutes = (eh * 60 + em) - (sh * 60 + sm)
+    if minutes <= 0 or not isinstance(days, (list, tuple)) or not days:
+        return None
+    hours = Decimal(minutes * len(days)) / Decimal(60)
+    return hours if 0 < hours <= 80 else None
+
+
 def _apply_offer_type(db: Session, values: dict, organization_id: Optional[int]) -> None:
     """The offer type is an Onboarding engagement profile. It must exist in this organisation; terms the form left out
     (probation, remuneration type, employment type) are filled from it so the offer and the 10 onboarding documents agree."""
@@ -1166,6 +1183,10 @@ def _apply_offer_type(db: Session, values: dict, organization_id: Optional[int])
         raise BadRequestException("Choose an offer type from the list (Onboarding › Settings › Engagement profiles).")
     if values.get("probation_months") is None and profile.get("assessment_months") is not None:
         values["probation_months"] = int(profile["assessment_months"])
+    if values.get("hours_per_week") is None:
+        hours = profile_weekly_hours(profile)
+        if hours:
+            values["hours_per_week"] = hours
     if not values.get("remuneration_type") and profile.get("remuneration_type"):
         values["remuneration_type"] = profile["remuneration_type"]
     if not values.get("employment_type"):

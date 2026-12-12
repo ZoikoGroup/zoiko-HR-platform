@@ -84,14 +84,32 @@ export function timeZoneOption(zone, { at = new Date(), mine = BROWSER_TZ } = {}
   return { value: zone, label, display: `(${off || "UTC"}) ${name}`, keywords, offset: offset ?? 0 };
 }
 
-/** Every zone the browser knows (plus `extra` ids, e.g. one already saved), the caller's own first, then by offset. */
-export function timeZoneOptions({ at = new Date(), mine = BROWSER_TZ, extra = [] } = {}) {
+/** True when the browser knows `zone` as an IANA time zone. */
+export function isTimeZone(zone) {
+  if (!zone || typeof zone !== "string") return false;
+  try { new Intl.DateTimeFormat("en-US", { timeZone: zone }); return true; } catch { return false; }
+}
+
+export const DEFAULT_ZONE_PREFIX = "Default (organization time zone)";
+
+/**
+ * Every zone the browser knows (plus `extra` ids, e.g. one already saved). Order: the organization's standard zone
+ * (labelled "Default (organization time zone)"), then the person's own, then the rest by offset.
+ */
+export function timeZoneOptions({ at = new Date(), mine = BROWSER_TZ, extra = [], standard = "" } = {}) {
   let zones;
   try { zones = Intl.supportedValuesOf("timeZone"); } catch { zones = []; }
   if (!zones.includes("UTC")) zones = [...zones, "UTC"];
-  const all = [...new Set([...zones, ...extra.filter(Boolean), ...(mine ? [mine] : [])])];
-  const opts = all.map((z) => timeZoneOption(z, { at, mine }));
-  opts.sort((a, b) => (a.value === mine ? -1 : b.value === mine ? 1 : a.offset - b.offset || a.label.localeCompare(b.label)));
+  const std = isTimeZone(standard) ? standard : "";
+  const all = [...new Set([...zones, ...extra.filter(Boolean), ...(mine ? [mine] : []), ...(std ? [std] : [])])];
+  const opts = all.map((z) => {
+    const o = timeZoneOption(z, { at, mine });
+    if (z !== std) return o;
+    return { ...o, isDefault: true, label: `${DEFAULT_ZONE_PREFIX} · ${o.label}`,
+      keywords: [...o.keywords, "default organization organisation standard company"] };
+  });
+  const rank = (o) => (o.value === std ? 0 : o.value === mine ? 1 : 2);
+  opts.sort((a, b) => rank(a) - rank(b) || a.offset - b.offset || a.label.localeCompare(b.label));
   return opts;
 }
 

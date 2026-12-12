@@ -540,6 +540,7 @@ ROUTE_ENTITLEMENT_MAP: dict[tuple[str, str], str] = {
     **_r("GET", "/hr/recruitment/offer-letter-setup", "hr.recruitment.core"),
     **_r("POST", "/hr/recruitment/offer-letter-setup", "hr.recruitment.core"),
     **_r("GET", "/hr/recruitment/offer-letter-template", "hr.recruitment.core"),
+    **_r("GET", "/hr/recruitment/offer-letter-template/offer-fields", "hr.recruitment.core"),
     **_r("POST", "/hr/recruitment/offer-letter-template/upload", "hr.recruitment.core"),
     **_r("PUT", "/hr/recruitment/offer-letter-template/draft/mappings", "hr.recruitment.core"),
     **_r("GET", "/hr/recruitment/offer-letter-template/preview", "hr.recruitment.core"),

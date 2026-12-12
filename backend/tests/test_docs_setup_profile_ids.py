@@ -28,7 +28,18 @@ def test_a_refused_profile_is_named_with_where_to_fix_it():
     with pytest.raises(HTTPException) as err:
         _save_profile(refuse, None, None, "ui-developer", {"title": "UI Developer"}, "Role profile")
     msg = err.value.detail["message"]
-    assert "Role profile “UI Developer”" in msg and "probation_months: Use 0-24." in msg and "Review settings" in msg
+    assert "Role profile “UI Developer” could not be saved: Bad probation." in msg and "Review settings" in msg
+    # BUG-18: no field codes, no "step 3"
+    assert "probation_months:" not in msg and "step 3" not in msg
+
+
+def test_a_field_only_refusal_reads_as_a_sentence():
+    def refuse(db, actor, slug, data):
+        raise HTTPException(422, {"errors": {"title": "Required."}})
+    with pytest.raises(HTTPException) as err:
+        _save_profile(refuse, None, None, "role", {}, "Role profile")
+    msg = err.value.detail["message"]
+    assert "the title required" in msg and "title:" not in msg
 
 
 def test_the_id_rule_message_names_the_id():

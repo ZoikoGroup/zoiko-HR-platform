@@ -140,7 +140,8 @@ export default function BusinessLookupFields({ regions, value, onChange }) {
             <input value={value.entity_tax_id || ""} onChange={(e) => set({ entity_tax_id: e.target.value })}
               onKeyDown={(e) => { if (e.key === "Enter" && idType.lookup) { e.preventDefault(); lookup(); } }}
               aria-invalid={!!idProblem}
-              className={`${field} min-w-0 font-mono ${idProblem ? "border-amber-400" : ""}`} placeholder={idType.placeholder || ""} maxLength={40} />
+              className={`${field} min-w-0 font-mono ${idProblem ? "border-amber-400" : ""}`} placeholder={idType.placeholder ? `e.g. ${idType.placeholder}` : ""} maxLength={40}
+              aria-label={`${idType.label} (the employer's registration number)`} />
             {idType.lookup && (
               <button type="button" onClick={lookup} disabled={state.busy}
                 className="flex shrink-0 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 text-sm font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-50"
@@ -162,7 +163,9 @@ export default function BusinessLookupFields({ regions, value, onChange }) {
 
       <div>
         <label className={labelCls}>Legal name</label>
-        <input value={value.entity_name || ""} onChange={(e) => set({ entity_name: e.target.value })} className={field} maxLength={200} />
+        <input value={value.entity_name || ""} onChange={(e) => set({ entity_name: e.target.value })} className={field} maxLength={200}
+          aria-label="Legal name of the employer" placeholder="Registered company name, e.g. Acme Technologies Private Limited" />
+        <p className="mt-1 text-xs text-gray-400">As it appears on the registration certificate.</p>
       </div>
       <div>
         <label className={labelCls}>Street address</label>
