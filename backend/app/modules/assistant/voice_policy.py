@@ -20,6 +20,8 @@ may answer or do.
 """
 from __future__ import annotations
 
+import re
+
 from sqlalchemy.orm import Session
 
 from app.modules.assistant import audit_service
@@ -189,6 +191,12 @@ def audio_kind(content_type: str | None) -> str | None:
     return _AUDIO_TYPES.get((content_type or "").split(";")[0].strip().lower())
 
 
+# "Zyko HR", "Zoyko HR", "Iko HR", "Psycho HR"...: the product's name as speech models mis-hear it. Only right before
+# "HR"/"One", so ordinary words are never touched.
+_MISHEARD_NAME_RE = re.compile(r"\b(?:Z[a-z]{1,4}k[oa]|Z[a-z]{0,3}ico|Iko|Eiko|Aiko|Psycho|Psyko|Saiko|Sayko)(?=\s*-?\s*(?:HR|One)\b)",
+                               re.IGNORECASE)
+
+
 def clean_transcript(result: dict) -> str:
     """The words actually spoken: segments Whisper itself marks as probably not speech are dropped, and a result that is
     only a known silence phrase becomes empty."""
@@ -200,7 +208,9 @@ def clean_transcript(result: dict) -> str:
     else:
         text = result.get("text") or ""
     text = " ".join(text.split())
-    return "" if text.lower().strip(" .!?,") in {w.strip(" .!?,") for w in _NOISE_ONLY} else text
+    if text.lower().strip(" .!?,") in {w.strip(" .!?,") for w in _NOISE_ONLY}:
+        return ""
+    return _MISHEARD_NAME_RE.sub("Zoiko", text)
 
 
 def prompt_for(context: str = "") -> str:
@@ -257,7 +267,7 @@ def transcribe(db: Session, organization_id: int, employee_id: int, audio: bytes
 # (balances, attendance, profile, team and people lists, open work), anything restricted or refused by policy, answers
 # from an uploaded document, and the pay and benefits policy domain are never read aloud.
 _SPEAKABLE_INTENTS = frozenset({
-    "chitchat:greeting", "chitchat:thanks", "chitchat:farewell", "chitchat:ack", "chitchat:capabilities",
+    "chitchat:greeting", "chitchat:how_are_you", "chitchat:about", "chitchat:thanks", "chitchat:farewell", "chitchat:ack", "chitchat:capabilities",
     "handoff_request", "navigation_help", "navigation_guide", "document_refused", "template_explain", "holidays",
     "daily_cap", "policy_qa",
 })

@@ -267,8 +267,25 @@ def _extract_department_candidate(text: str) -> str:
 # through the evidence-required contract is exactly what produced the
 # "temporarily unavailable" replies: the model has no evidence to cite for
 # a greeting, so it doesn't reliably produce the required JSON shape.
-_GREETING_RE = re.compile(r"^\s*(hi|hello|hey|good\s*(morning|afternoon|evening)|yo|greetings)\b[\s!.,]*$", re.IGNORECASE)
+_GREETING_RE = re.compile(
+    r"^\s*(?=\S)((hi|hello|hey|hiya|good\s*(morning|afternoon|evening)|yo|greetings)"
+    r"(\s+(there|all|mira|zoiko|copilot|assistant))?\b[\s!.,]*)?"
+    r"(" + r"how\s+are\s+(you|u)(\s+(doing|today|there))*|how\s+r\s+u|how('s|\s+is)\s+it\s+going|how\s+have\s+you\s+been|"
+    r"how\s+do\s+you\s+do|hope\s+you('re|\s+are)\s+(well|good|doing\s+well)" + r")?[\s!.,?]*$",
+    re.IGNORECASE,
+)
+_HOW_ARE_YOU_RE = re.compile(r"\bhow\b|\bhope\s+you", re.IGNORECASE)
 _THANKS_RE = re.compile(r"^\s*(thanks?( you)?|thx|thank\s*u|much appreciated|appreciate it)\b[\s!.,]*$", re.IGNORECASE)
+# "What is Zoiko HR?" is about this product, not a company policy: answered by code, never improvised by the model
+# (it used to say "Your organization hasn't published a policy on this", list features that don't exist, and once
+# misspell the product's own name). Tolerates typos and mis-heard dictation ("Zyko HR", "Iko HR").
+_PRODUCT_NAME = r"(z\w{0,4}k[oa]|iko|eiko|aiko)(\s*(hr|one))?"
+_ABOUT_PRODUCT_RE = re.compile(
+    r"^\s*(what\s+is|what'?s|tell\s+me\s+(about|more\s+about)|explain|describe|what\s+can|what\s+does)\s+(the\s+)?"
+    + _PRODUCT_NAME + r"(\s+(app|application|platform|portal|software|system|tool))?(\s+(do|used\s+for|for))?"
+    r"([\s?!.,]+" + _PRODUCT_NAME + r")?[\s?!.,]*$",
+    re.IGNORECASE,
+)
 _ACK_RE = re.compile(r"^\s*(ok(ay)?|cool|great|nice|sounds good|got it|perfect|sure|alright)\b[\s!.,]*$", re.IGNORECASE)
 _FAREWELL_RE = re.compile(r"^\s*(bye|goodbye|see you|see ya|take care|good night)\b[\s!.,]*$", re.IGNORECASE)
 
@@ -374,6 +391,17 @@ _CHITCHAT_REPLIES = {
                      "- show you where any screen is in Zoiko HR\n"
                      "- help you book time off, or connect you with HR\n"
                      "What would you like to know?"),
+    "how_are_you": ("I'm doing well, thanks for asking! I'm here to help with HR and Zoiko HR: your company's policies, "
+                    "your leave and attendance, holidays, or where to find any screen. What can I do for you?"),
+    "about": ("Zoiko HR is the HR platform your organization uses to run its people processes in one place. Depending "
+              "on your role and your company's plan, you can:\n"
+              "- apply for leave, check your balance and see the holiday calendar\n"
+              "- record attendance and send time requests\n"
+              "- claim expenses and request travel\n"
+              "- find your documents, learning and performance reviews\n"
+              "- for HR teams and admins: manage employees, onboarding, offboarding and company settings\n"
+              "I'm the Zoiko HR Assistant inside it. Ask me about your company's policies, your own leave and "
+              "attendance, or where to find any screen."),
     "thanks": "You're welcome! Let me know if there's anything else I can help with.",
     "ack": "Got it — let me know if you need anything else.",
     "farewell": "Take care! Come back anytime you have an HR question.",
@@ -504,7 +532,9 @@ def classify_intent(text: str) -> str:
     for the general case."""
     text = _fix_typos(text)
     if _GREETING_RE.match(text):
-        return "chitchat:greeting"
+        return "chitchat:how_are_you" if _HOW_ARE_YOU_RE.search(text) else "chitchat:greeting"
+    if _ABOUT_PRODUCT_RE.match(text):
+        return "chitchat:about"
     if _THANKS_RE.match(text):
         return "chitchat:thanks"
     if _FAREWELL_RE.match(text):

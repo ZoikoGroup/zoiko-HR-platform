@@ -319,3 +319,11 @@ def test_live_dictation_passes_only_the_end_of_the_words_already_dictated_as_con
     assert prompt.endswith("please approve my leave")                     # whitespace tidied
     assert len(prompt) <= len(voice_policy.VOCABULARY) + 1 + 200          # capped: never the whole message
     assert voice_policy.prompt_for("") == voice_policy.VOCABULARY
+
+
+def test_the_product_name_is_written_correctly_when_mis_heard():
+    clean = lambda t: voice_policy.clean_transcript({"text": t})
+    assert clean("What is Iko HR? Iko HR?") == "What is Zoiko HR? Zoiko HR?"
+    assert clean("What is Zyko HR?") == "What is Zoiko HR?"
+    assert clean("Open Zoyko One") == "Open Zoiko One"
+    assert clean("a psycho thriller") == "a psycho thriller"          # only right before "HR"/"One"
