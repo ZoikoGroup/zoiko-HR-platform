@@ -5,11 +5,11 @@ import { transcribeSpeech } from "../../../service/assistantService";
  * D10 voice.
  *
  *  - Speech to text is cloud transcription (product decision 2026-12-11; the browser's on-device recognizer was too
- *    inaccurate): the browser records one dictation and sends it once to the Copilot's speech model (Whisper), which
- *    returns the words. Zoiko HR never stores the recording. The text goes into the message box; nothing is ever sent
+ *    inaccurate): the browser records the dictation phrase by phrase and sends each phrase once to the Copilot's speech
+ *    model (Whisper); the words appear in the box as the person talks. Zoiko HR never stores the recording. The text goes into the message box; nothing is ever sent
  *    to the chat on its own: Send is always the person's own action.
- *  - One dictation at a time, up to the session limit. Stop transcribes what was said; Cancel discards the recording
- *    (nothing is uploaded) and restores what was typed before. A recording with no speech in it is not uploaded.
+ *  - One dictation at a time, up to the session limit. Stop finishes the last phrase; Cancel removes the dictated words
+ *    and restores what was typed before. A phrase with no speech in it is not uploaded.
  *  - Read aloud uses only a voice that runs on the device (SpeechSynthesisVoice.localService); with none, read aloud
  *    is unavailable. Only on request, one answer at a time, never automatically.
  */
@@ -52,12 +52,20 @@ function serverMessage(e) {
 
 // Speech detection on the live signal: enough frames clearly above the room's noise means someone spoke.
 const SPEECH_LEVEL = 0.02;
-const SPEECH_FRAMES = 4;
+const SPEECH_FRAMES = 4;          // 100 ms frames: at least 0.4 s of voice before a phrase is worth sending
+const PAUSE_MS = 550;             // this much quiet after speech ends a phrase: its words appear in the box
+const LONG_PHRASE_MS = 8000;      // a phrase this long is cut at the next short dip, so long sentences still show early
+const MAX_PHRASE_MS = 25000;      // ...and never runs longer than this
+const IDLE_ROLLOVER_MS = 10000;   // quiet with no speech: start a fresh phrase rather than keep recording silence
 
 /**
- * status: idle → starting → listening → stopping → transcribing → idle.
- * "listening" only after the recorder has actually started capturing. `level` (0..1) and `elapsed` (seconds) drive
- * the recording indicator.
+ * Live dictation. While the person speaks, each phrase (cut at a natural pause) is sent on its own to the speech model
+ * and its words are added to the box straight away, so the text grows as they talk. Phrases are transcribed in order,
+ * each with the words before it as context. Stop finishes the last phrase; Cancel removes the dictated words and
+ * restores what was typed before; nothing is ever sent to the chat on its own.
+ *
+ * status: idle → starting → listening → transcribing (finishing the last phrase after Stop) → idle.
+ * Without a level meter (no AudioContext) the whole dictation is one phrase, transcribed after Stop.
  */
 export function useVoiceInput({ onText, sessionLimitSeconds = 120, transcribe = transcribeSpeech }) {
   const [status, setStatus] = useState("idle");
@@ -65,7 +73,7 @@ export function useVoiceInput({ onText, sessionLimitSeconds = 120, transcribe = 
   const [level, setLevel] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const sessionRef = useRef(0);           // a newer session (or cancel) makes every older callback a no-op
-  const recRef = useRef(null);            // { recorder, stream, audioCtx, chunks, heard, timers, controller }
+  const recRef = useRef(null);            // the running dictation (see start)
   const typedRef = useRef("");            // what was in the box before this dictation (restored by Cancel)
   const onTextRef = useRef(onText);
   onTextRef.current = onText;
@@ -80,14 +88,15 @@ export function useVoiceInput({ onText, sessionLimitSeconds = 120, transcribe = 
     try { r.audioCtx?.close(); } catch { /* already closed */ }
   };
 
+  /** End the dictation now. Words already in the box stay; anything still being transcribed is dropped. */
   const abort = useCallback(() => {
     sessionRef.current += 1;
     const r = recRef.current;
     recRef.current = null;
     if (r) {
       r.discard = true;
-      try { r.controller?.abort(); } catch { /* nothing in flight */ }
-      try { if (r.recorder?.state !== "inactive") r.recorder.stop(); } catch { /* already stopped */ }
+      r.controllers.forEach((c) => { try { c.abort(); } catch { /* done */ } });
+      try { if (r.seg?.rec?.state !== "inactive") r.seg.rec.stop(); } catch { /* already stopped */ }
       release(r);
     }
     setLevel(0);
@@ -95,15 +104,20 @@ export function useVoiceInput({ onText, sessionLimitSeconds = 120, transcribe = 
     setStatus("idle");
   }, []);
 
-  /** Finish recording and turn it into text (only while recording). */
+  /** Finish: the last phrase is transcribed, then the microphone is released. */
   const stop = useCallback(() => {
     const r = recRef.current;
-    if (!r || r.recorder?.state !== "recording") return;
-    setStatus("stopping");
-    try { r.recorder.stop(); } catch { abort(); }
+    if (!r || r.stopping) return;
+    r.stopping = true;
+    setStatus("transcribing");
+    setLevel(0);
+    try {
+      if (r.seg?.rec?.state === "recording") r.seg.rec.stop();
+      else r.finishIfDone();
+    } catch { abort(); }
   }, [abort]);
 
-  /** Discard this dictation only: nothing is uploaded, and what was typed before comes back. */
+  /** Discard this dictation: the dictated words leave the box and what was typed before comes back. */
   const cancel = useCallback(() => {
     const typed = typedRef.current;
     abort();
@@ -132,19 +146,90 @@ export function useVoiceInput({ onText, sessionLimitSeconds = 120, transcribe = 
     if (!live()) { stream.getTracks().forEach((t) => t.stop()); return; }
 
     const type = recordingType();
-    let recorder;
-    try {
-      recorder = new window.MediaRecorder(stream, type ? { mimeType: type, audioBitsPerSecond: 48000 } : undefined);
-    } catch {
-      stream.getTracks().forEach((t) => t.stop());
-      setError(MESSAGES.unsupported);
-      setStatus("idle");
-      return;
-    }
-    const r = { recorder, stream, chunks: [], heard: 0, timers: [], discard: false, controller: null };
+    const r = {
+      stream, timers: [], discard: false, stopping: false, controllers: new Set(), seg: null, measured: false,
+      text: "", pending: 0, heardAny: false, queue: Promise.resolve(),
+    };
     recRef.current = r;
 
-    // the live level, for the indicator and to know whether anyone spoke
+    const show = () => {
+      const base = typedRef.current ? `${typedRef.current.trimEnd()} ` : "";
+      onTextRef.current?.(base + r.text, { cancelled: false });
+    };
+
+    r.finishIfDone = () => {
+      if (!live() || !r.stopping || r.pending > 0 || (r.seg && !r.seg.done)) return;
+      release(r);
+      recRef.current = null;
+      if (!r.text) setError(r.heardAny ? MESSAGES.no_words : MESSAGES.silence);
+      setElapsed(0);
+      setStatus("idle");
+    };
+
+    // One phrase: its own recording (a complete audio file), sent once its words are wanted.
+    const send = (seg) => {
+      if (seg.drop || seg.heard < SPEECH_FRAMES || !seg.chunks.length) return;
+      r.heardAny = true;
+      const blob = new Blob(seg.chunks, { type: seg.rec.mimeType || type || "audio/webm" });
+      r.pending += 1;
+      r.queue = r.queue.then(async () => {
+        if (!live()) return;
+        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        if (controller) r.controllers.add(controller);
+        try {
+          const out = await transcribeRef.current(blob, speechLanguage(), controller?.signal, r.text);
+          if (!live()) return;                       // cancelled meanwhile: the late words never reach the box
+          const words = (out?.text || "").trim();
+          if (words) { r.text = r.text ? `${r.text} ${words}` : words; show(); }
+        } catch (e) {
+          const code = e?.data?.code || e?.code;
+          if (live() && code !== "NO_SPEECH") {     // a phrase with no words is skipped; anything else ends it
+            setError(serverMessage(e));
+            r.stopping = true;
+            try { if (r.seg?.rec?.state === "recording") { r.seg.drop = true; r.seg.rec.stop(); } } catch { /* stopped */ }
+          }
+        } finally {
+          if (controller) r.controllers.delete(controller);
+          r.pending -= 1;
+          r.finishIfDone();
+        }
+      });
+    };
+
+    const newSegment = () => {
+      const rec = new window.MediaRecorder(stream, type ? { mimeType: type, audioBitsPerSecond: 48000 } : undefined);
+      const now = Date.now();
+      const seg = { rec, chunks: [], heard: r.measured ? 0 : SPEECH_FRAMES, began: now, lastVoice: now, done: false, drop: false };
+      rec.ondataavailable = (ev) => { if (ev.data && ev.data.size) seg.chunks.push(ev.data); };
+      rec.onerror = () => { if (live()) { setError(MESSAGES.generic); abort(); } };
+      rec.onstop = () => {
+        seg.done = true;
+        if (r.discard || !live()) return;
+        send(seg);
+        r.finishIfDone();
+      };
+      return seg;
+    };
+
+    // End the current phrase and carry straight on recording the next one (cut in a pause, so nothing is lost).
+    const cut = (drop = false) => {
+      if (r.stopping || !live()) return;
+      const old = r.seg;
+      let next;
+      try {
+        next = newSegment();
+        next.rec.start(250);
+      } catch {
+        setError(MESSAGES.generic);
+        stop();
+        return;
+      }
+      r.seg = next;
+      old.drop = drop;
+      try { old.rec.stop(); } catch { /* already stopped */ }
+    };
+
+    // the live level: drives the indicator, finds the pauses between phrases and whether anyone spoke at all
     try {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       if (Ctx) {
@@ -153,62 +238,47 @@ export function useVoiceInput({ onText, sessionLimitSeconds = 120, transcribe = 
         analyser.fftSize = 1024;
         r.audioCtx.createMediaStreamSource(stream).connect(analyser);
         const buf = new Float32Array(analyser.fftSize);
+        r.measured = true;
         r.timers.push(setInterval(() => {
           analyser.getFloatTimeDomainData(buf);
           let sum = 0;
           for (let i = 0; i < buf.length; i += 1) sum += buf[i] * buf[i];
           const rms = Math.sqrt(sum / buf.length);
-          if (rms > SPEECH_LEVEL) r.heard += 1;
-          if (live()) setLevel(Math.min(1, rms * 8));
+          if (!live() || r.stopping) return;
+          setLevel(Math.min(1, rms * 8));
+          const seg = r.seg;
+          if (!seg || seg.rec.state !== "recording") return;
+          const now = Date.now();
+          if (rms > SPEECH_LEVEL) { seg.heard += 1; seg.lastVoice = now; }
+          const quiet = now - seg.lastVoice;
+          const length = now - seg.began;
+          if (seg.heard >= SPEECH_FRAMES) {
+            if (quiet >= PAUSE_MS || (length >= LONG_PHRASE_MS && quiet >= 150) || length >= MAX_PHRASE_MS) cut();
+          } else if (length >= IDLE_ROLLOVER_MS) {
+            cut(true);                                 // only silence so far: drop it, keep listening
+          }
         }, 100));
-      } else {
-        r.heard = SPEECH_FRAMES;                      // cannot measure: let the server decide
       }
     } catch {
-      r.heard = SPEECH_FRAMES;
+      r.measured = false;
+    }
+
+    try {
+      r.seg = newSegment();
+      r.seg.rec.onstart = () => { if (live()) setStatus("listening"); };
+      r.seg.rec.start(250);
+    } catch {
+      abort();
+      setError(MESSAGES.unsupported);
+      return;
     }
 
     const began = Date.now();
     r.timers.push(setInterval(() => { if (live()) setElapsed(Math.floor((Date.now() - began) / 1000)); }, 250));
     r.limit = setTimeout(() => { if (live()) stop(); }, sessionLimitSeconds * 1000);
-
-    recorder.ondataavailable = (ev) => { if (ev.data && ev.data.size) r.chunks.push(ev.data); };
-    recorder.onstart = () => { if (live()) setStatus("listening"); };
-    recorder.onerror = () => { if (live()) { setError(MESSAGES.generic); abort(); } };
-    recorder.onstop = async () => {
-      release(r);
-      if (r.discard || !live()) return;
-      setLevel(0);
-      if (r.heard < SPEECH_FRAMES) { recRef.current = null; setError(MESSAGES.silence); setStatus("idle"); return; }
-      const blob = new Blob(r.chunks, { type: recorder.mimeType || type || "audio/webm" });
-      r.chunks = [];
-      setStatus("transcribing");
-      r.controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-      try {
-        const out = await transcribeRef.current(blob, speechLanguage(), r.controller?.signal);
-        if (!live()) return;                         // cancelled or a newer dictation meanwhile: ignore the late text
-        const words = (out?.text || "").trim();
-        if (words) {
-          const base = typedRef.current ? `${typedRef.current.trimEnd()} ` : "";
-          onTextRef.current?.(base + words, { cancelled: false });
-        } else {
-          setError(MESSAGES.no_words);
-        }
-      } catch (e) {
-        if (live()) setError(serverMessage(e));
-      } finally {
-        if (live()) { recRef.current = null; setElapsed(0); setStatus("idle"); }
-      }
-    };
-    try {
-      recorder.start(250);
-    } catch {
-      abort();
-      setError(MESSAGES.generic);
-    }
   }, [status, sessionLimitSeconds, stop, abort]);
 
-  // Leaving the page, hiding the tab or unmounting ends the dictation; nothing is uploaded and late text is ignored.
+  // Leaving the page, hiding the tab or unmounting ends the dictation; late text is ignored.
   useEffect(() => {
     const onHide = () => { if (document.visibilityState === "hidden") abort(); };
     document.addEventListener("visibilitychange", onHide);

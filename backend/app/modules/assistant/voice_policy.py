@@ -203,8 +203,15 @@ def clean_transcript(result: dict) -> str:
     return "" if text.lower().strip(" .!?,") in {w.strip(" .!?,") for w in _NOISE_ONLY} else text
 
 
+def prompt_for(context: str = "") -> str:
+    """The vocabulary hint, plus the end of what this person already dictated in this message (live dictation sends
+    one phrase at a time; the words before it keep spelling and punctuation consistent). Never anything else."""
+    tail = " ".join((context or "").split())[-200:]
+    return f"{VOCABULARY} {tail}".strip() if tail else VOCABULARY
+
+
 def transcribe(db: Session, organization_id: int, employee_id: int, audio: bytes, content_type: str | None,
-               language: str | None = None) -> dict:
+               language: str | None = None, context: str = "") -> dict:
     """Turn one dictation into text. Only when speech input is on for the organization and the person accepted the
     current notice. The audio stays in memory for this call and is never stored or logged; the audit row holds
     metadata only. The caller commits."""
@@ -226,7 +233,7 @@ def transcribe(db: Session, organization_id: int, employee_id: int, audio: bytes
     lang = (language or "").split("-")[0].lower()[:5] or None
     started = time.monotonic()
     try:
-        result = llm_providers.transcribe(audio, f"dictation.{kind}", prompt=VOCABULARY,
+        result = llm_providers.transcribe(audio, f"dictation.{kind}", prompt=prompt_for(context),
                                           language=lang if lang and lang.isalpha() else None)
     except NotImplementedError as e:
         raise TranscriptionRefused(503, "STT_UNAVAILABLE", "Speech recognition is not available right now.") from e

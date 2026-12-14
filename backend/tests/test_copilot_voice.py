@@ -297,7 +297,7 @@ def test_the_transcription_route_returns_text_and_stores_no_audio(world, whisper
     try:
         from app.modules.assistant import plan_gate
         r = TestClient(app).post("/assistant/voice/transcriptions", files={"audio": ("d.webm", AUDIO, "audio/webm")},
-                                 data={"language": "en-IN"})
+                                 data={"language": "en-IN", "context": "I need two days of"})
     finally:
         for dep in (get_db, get_current_user, get_organization_id):
             app.dependency_overrides.pop(dep, None)
@@ -306,3 +306,16 @@ def test_the_transcription_route_returns_text_and_stores_no_audio(world, whisper
     assert r.status_code == 200, r.text
     assert r.json()["text"] == "How many sick leave days do I have left?"
     assert r.headers.get("cache-control") == "no-store"
+    assert whisper[-1]["prompt"].endswith("I need two days of")         # live dictation: the words before the phrase
+
+
+def test_live_dictation_passes_only_the_end_of_the_words_already_dictated_as_context(world, whisper):
+    db, ada, _ = world
+    _ready_to_dictate(db, ada)
+    long_context = "word " * 200 + "please approve   my\nleave"
+    voice_policy.transcribe(db, 1, ada.id, AUDIO, "audio/webm", "en-IN", context=long_context)
+    prompt = whisper[0]["prompt"]
+    assert prompt.startswith(voice_policy.VOCABULARY)
+    assert prompt.endswith("please approve my leave")                     # whitespace tidied
+    assert len(prompt) <= len(voice_policy.VOCABULARY) + 1 + 200          # capped: never the whole message
+    assert voice_policy.prompt_for("") == voice_policy.VOCABULARY

@@ -1,5 +1,6 @@
-/** D10 voice: speech input records one dictation and has it transcribed (cloud, no stored audio); the words land in the
- * box (never sent on their own), Cancel uploads nothing and restores what was typed, a silent recording is not
+/** D10 voice: live dictation. Each phrase (cut at a pause) is transcribed on its own and its words appear in the box
+ * while the person is still talking; phrases keep their order and carry the words before them as context. Nothing is
+ * sent to the chat on its own, Cancel removes the dictated words and restores what was typed, silent stretches are not
  * uploaded, late results are ignored, the session limit stops recording, read aloud uses an on-device voice only, and
  * the mic is absent when speech input is not offered. */
 import "./support/setup-jsdom.mjs";
@@ -11,14 +12,13 @@ import { render, screen, cleanup, act, fireEvent } from "@testing-library/react"
 const h = React.createElement;
 afterEach(() => cleanup());
 
-// A microphone and recorder stand-in: the test says whether access is allowed and how loud the room is.
+// A microphone and recorder stand-in: the test sets whether access is allowed and how loud the room is right now.
 const mic = { allow: true, level: 0.2, tracksStopped: 0 };
 class FakeRecorder {
-  static last = null;
   static isTypeSupported(t) { return t === "audio/webm;codecs=opus"; }
-  constructor(stream, opts) { FakeRecorder.last = this; this.stream = stream; this.mimeType = opts?.mimeType || ""; this.state = "inactive"; }
+  constructor(stream, opts) { this.stream = stream; this.mimeType = opts?.mimeType || ""; this.state = "inactive"; }
   start() { this.state = "recording"; this.onstart?.(); this.ondataavailable?.({ data: new Blob(["voice-bytes"], { type: this.mimeType }) }); }
-  stop() { this.state = "inactive"; Promise.resolve().then(() => this.onstop?.()); }
+  stop() { if (this.state === "inactive") return; this.state = "inactive"; Promise.resolve().then(() => this.onstop?.()); }
 }
 class FakeAudioContext {
   createAnalyser() { return { fftSize: 1024, getFloatTimeDomainData(buf) { buf.fill(mic.level); } }; }
@@ -53,18 +53,22 @@ function Harness({ onText, transcribe, sessionLimitSeconds = 120 }) {
 
 const wait = (ms) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 const state = () => screen.getByTestId("state").textContent;
+const error = () => screen.getByTestId("error").textContent;
 
-function setup({ text = "two days of sick leave", fail = null, slow = 0 } = {}) {
-  mic.allow = true; mic.level = 0.2; mic.tracksStopped = 0; FakeRecorder.last = null;
+/** `replies` are returned in order, one per uploaded phrase (a function may throw). */
+function setup({ replies = ["two days of sick leave"], slow = 0, sessionLimitSeconds = 120 } = {}) {
+  mic.allow = true; mic.level = 0.2; mic.tracksStopped = 0;
   const seen = [];
   const uploads = [];
-  const transcribe = async (blob, lang) => {
-    uploads.push({ type: blob.type, lang });
+  const transcribe = async (blob, lang, signal, context) => {
+    const i = uploads.length;
+    uploads.push({ type: blob.type, context });
     if (slow) await new Promise((r) => setTimeout(r, slow));
-    if (fail) throw fail;
-    return { text };
+    const reply = replies[Math.min(i, replies.length - 1)];
+    if (typeof reply === "function") return reply();
+    return { text: reply };
   };
-  render(h(Harness, { onText: (t, info) => seen.push([t, info.cancelled]), transcribe }));
+  render(h(Harness, { onText: (t, info) => seen.push([t, info.cancelled]), transcribe, sessionLimitSeconds }));
   return { seen, uploads };
 }
 
@@ -75,66 +79,88 @@ test("answers are read as plain words, not markdown", () => {
   );
 });
 
-test("a dictation is recorded, transcribed once and put in the box after what was typed; nothing is sent", async () => {
-  const { seen, uploads } = setup();
+test("words appear in the box at each pause while still listening, in order, with the earlier words as context", async () => {
+  const { seen, uploads } = setup({ replies: ["Book two days", "of sick leave."] });
   fireEvent.click(screen.getByText("mic"));
-  await wait(700);
-  assert.equal(state(), "listening");                                     // only once the recorder started
-  fireEvent.click(screen.getByText("stop"));
-  await wait(20);
-  assert.equal(screen.getByTestId("error").textContent, "");
-  assert.equal(uploads.length, 1);
-  assert.equal(uploads[0].type, "audio/webm;codecs=opus");
-  assert.deepEqual(seen, [["Book two days of sick leave", false]]);
-  assert.equal(state(), "idle");
-  assert.ok(mic.tracksStopped >= 1);                                       // the microphone is released
-});
-
-test("Cancel uploads nothing and restores what was typed before", async () => {
-  const { seen, uploads } = setup();
-  fireEvent.click(screen.getByText("mic"));
-  await wait(300);
-  fireEvent.click(screen.getByText("cancel"));
-  await wait(20);
-  assert.equal(uploads.length, 0);
-  assert.deepEqual(seen, [["Book", true]]);
-  assert.equal(state(), "idle");
-  assert.ok(mic.tracksStopped >= 1);
-});
-
-test("a silent recording is not uploaded and the person is told", async () => {
-  const { seen, uploads } = setup();
+  await wait(700);                                   // speaking
   mic.level = 0;
-  fireEvent.click(screen.getByText("mic"));
-  await wait(500);
+  await wait(1000);                                  // a pause: the first phrase is sent
+  assert.equal(state(), "listening");                // still listening
+  assert.equal(uploads.length, 1);
+  assert.deepEqual(seen, [["Book Book two days", false]]);
+  mic.level = 0.2;
+  await wait(700);                                   // speaking again
   fireEvent.click(screen.getByText("stop"));
-  await wait(20);
-  assert.equal(uploads.length, 0);
-  assert.deepEqual(seen, []);
-  assert.match(screen.getByTestId("error").textContent, /didn't hear anything/);
+  await wait(50);
+  assert.equal(uploads.length, 2);
+  assert.equal(uploads[0].type, "audio/webm;codecs=opus");
+  assert.equal(uploads[1].context, "Book two days");
+  assert.deepEqual(seen.at(-1), ["Book Book two days of sick leave.", false]);
+  assert.equal(state(), "idle");
+  assert.equal(error(), "");
+  assert.ok(mic.tracksStopped >= 1);                 // the microphone is released
 });
 
-test("text that arrives after Cancel is ignored", async () => {
-  const { seen, uploads } = setup({ slow: 80 });
+test("Cancel removes the dictated words, restores what was typed and ignores later results", async () => {
+  const { seen, uploads } = setup({ replies: ["first phrase", "second phrase"], slow: 80 });
   fireEvent.click(screen.getByText("mic"));
   await wait(700);
-  fireEvent.click(screen.getByText("stop"));
+  mic.level = 0;
+  await wait(1000);                                  // first phrase arrives
+  mic.level = 0.2;
+  await wait(700);
+  fireEvent.click(screen.getByText("stop"));         // second phrase is in flight...
   await wait(10);
   assert.equal(state(), "transcribing");
   fireEvent.click(screen.getByText("cancel"));
-  await wait(120);
-  assert.equal(uploads.length, 1);
-  assert.deepEqual(seen, [["Book", true]]);                               // the late words never reach the box
+  await wait(150);
+  assert.equal(uploads.length, 2);
+  assert.deepEqual(seen, [["Book first phrase", false], ["Book", true]]);   // ...and never reaches the box
+  assert.equal(state(), "idle");
 });
 
-test("the server's reason is shown when transcription fails, and the typed text stays", async () => {
-  const { seen } = setup({ fail: Object.assign(new Error("Speech recognition is not available right now. Please try again or type."), { status: 503 }) });
+test("a dictation with no speech uploads nothing and says so", async () => {
+  const { seen, uploads } = setup();
+  mic.level = 0;
+  fireEvent.click(screen.getByText("mic"));
+  await wait(800);
+  fireEvent.click(screen.getByText("stop"));
+  await wait(30);
+  assert.equal(uploads.length, 0);
+  assert.deepEqual(seen, []);
+  assert.match(error(), /didn't hear anything/);
+});
+
+test("a phrase with no words is skipped and dictation carries on", async () => {
+  const noSpeech = () => { throw Object.assign(new Error("no speech"), { data: { code: "NO_SPEECH" } }); };
+  const { seen } = setup({ replies: [noSpeech, "hello"] });
   fireEvent.click(screen.getByText("mic"));
   await wait(700);
+  mic.level = 0;
+  await wait(1000);
+  assert.equal(state(), "listening");
+  mic.level = 0.2;
+  await wait(700);
   fireEvent.click(screen.getByText("stop"));
-  await wait(20);
-  assert.deepEqual(seen, []);
-  assert.match(screen.getByTestId("error").textContent, /not available right now/);
+  await wait(50);
+  assert.deepEqual(seen, [["Book hello", false]]);
+  assert.equal(error(), "");
+});
+
+test("a server refusal ends the dictation with its reason and keeps the words already in the box", async () => {
+  const outage = () => { throw Object.assign(new Error("Speech recognition is not available right now. Please try again or type."), { status: 503 }); };
+  const { seen } = setup({ replies: ["first phrase", outage] });
+  fireEvent.click(screen.getByText("mic"));
+  await wait(700);
+  mic.level = 0;
+  await wait(1000);
+  mic.level = 0.2;
+  await wait(700);
+  mic.level = 0;
+  await wait(1000);
+  assert.equal(state(), "idle");
+  assert.deepEqual(seen, [["Book first phrase", false]]);
+  assert.match(error(), /not available right now/);
 });
 
 test("a blocked microphone says how to allow it", async () => {
@@ -142,17 +168,16 @@ test("a blocked microphone says how to allow it", async () => {
   mic.allow = false;
   fireEvent.click(screen.getByText("mic"));
   await wait(20);
-  assert.match(screen.getByTestId("error").textContent, /Microphone access is blocked/);
+  assert.match(error(), /Microphone access is blocked/);
   assert.equal(state(), "idle");
 });
 
-test("a dictation stops at the session limit and is transcribed", async () => {
-  mic.allow = true; mic.level = 0.2;
-  const seen = [];
-  render(h(Harness, { onText: (t) => seen.push(t), transcribe: async () => ({ text: "hello" }), sessionLimitSeconds: 0.8 }));
+test("a dictation stops at the session limit and its last phrase is added", async () => {
+  const { seen } = setup({ replies: ["hello"], sessionLimitSeconds: 0.8 });
   fireEvent.click(screen.getByText("mic"));
   await wait(1100);
-  assert.deepEqual(seen, ["Book hello"]);
+  assert.deepEqual(seen, [["Book hello", false]]);
+  assert.equal(state(), "idle");
 });
 
 test("the recorder uses Opus in WebM when the browser offers it", () => {
@@ -168,7 +193,7 @@ test("read aloud picks an on-device voice only, never a remote one", () => {
   assert.equal(localVoiceFor([remote], "en-GB"), null);
 });
 
-test("the mic shows only when speech input is offered, with a timer while recording and a spinner while transcribing", () => {
+test("the mic shows only when speech input is offered, with a timer while listening and a spinner at the end", () => {
   const base = { value: "", onChange: () => {}, onSubmit: () => {} };
   const { rerender } = render(h(Composer, base));
   assert.equal(screen.queryByLabelText("Dictate your question"), null);
@@ -183,11 +208,11 @@ test("the mic shows only when speech input is offered, with a timer while record
   rerender(h(Composer, { ...base, voice: { ...voice, status: "starting", active: true } }));
   assert.match(screen.getByRole("status").textContent, /Starting the microphone/);
   rerender(h(Composer, { ...base, voice: { ...voice, status: "listening", listening: true, active: true, level: 0.5, elapsed: 75 } }));
-  assert.match(screen.getByRole("status").textContent, /Recording 1:15/);
+  assert.match(screen.getByRole("status").textContent, /Listening 1:15/);
   fireEvent.click(screen.getByText("Cancel"));
   assert.equal(cancelled, 1);
   assert.ok(screen.getByLabelText("Stop dictation"));
   rerender(h(Composer, { ...base, voice: { ...voice, status: "transcribing", active: true } }));
-  assert.match(screen.getByRole("status").textContent, /Turning your speech into text/);
+  assert.match(screen.getByRole("status").textContent, /Adding your last words/);
   assert.equal(screen.getByLabelText("Stop dictation").disabled, true);
 });

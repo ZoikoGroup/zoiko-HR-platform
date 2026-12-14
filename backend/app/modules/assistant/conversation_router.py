@@ -61,12 +61,13 @@ def record_voice_acknowledgment(
 
 
 @conversation_router.post("/voice/transcriptions")
-@limiter.limit("30/minute")                                                     # per signed-in user
+@limiter.limit("90/minute")    # per signed-in user; live dictation sends one short request per phrase
 @limiter.limit(lambda: settings.COPILOT_ORG_RATE_LIMIT, key_func=tenant_key)    # per organization
 def transcribe_voice(
     request: Request,
     audio: UploadFile = File(...),
     language: str = Form(default="", max_length=35),
+    context: str = Form(default="", max_length=400),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
     organization_id: int = Depends(get_organization_id),
@@ -77,7 +78,7 @@ def transcribe_voice(
     from fastapi.responses import JSONResponse
     data = audio.file.read(settings.STT_MAX_BYTES + 1)
     try:
-        out = voice_policy.transcribe(db, organization_id, current_user.id, data, audio.content_type, language)
+        out = voice_policy.transcribe(db, organization_id, current_user.id, data, audio.content_type, language, context)
     except voice_policy.TranscriptionRefused as e:
         db.rollback()
         return JSONResponse({"code": e.code, "detail": e.message}, status_code=e.status, headers={"Cache-Control": "no-store"})

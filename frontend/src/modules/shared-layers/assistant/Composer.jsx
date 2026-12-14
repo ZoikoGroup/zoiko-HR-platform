@@ -72,9 +72,9 @@ export default function Composer({
           <span>
             {{
               starting: "Starting the microphone…",
-              listening: `Recording ${Math.floor((voice.elapsed || 0) / 60)}:${String((voice.elapsed || 0) % 60).padStart(2, "0")}. Press ■ when you're done`,
+              listening: `Listening ${Math.floor((voice.elapsed || 0) / 60)}:${String((voice.elapsed || 0) % 60).padStart(2, "0")}`,
               stopping: "Finishing…",
-              transcribing: "Turning your speech into text…",
+              transcribing: "Adding your last words…",
             }[voice.status] || "Microphone"}
           </span>
           <button type="button" onClick={voice.onCancel} className="ml-1 underline underline-offset-2 hover:text-red-900">
