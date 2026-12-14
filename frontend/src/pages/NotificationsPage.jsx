@@ -18,7 +18,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { keys } from "../service/queryKeys";
 import { formatDateTimeWithZone, formatUtc } from "../utils/dateTime";
 import { relativeTime } from "../utils/notificationFormat";
-import { notificationTypeMeta, safeNotificationLink } from "../utils/notificationType";
+import { notificationTypeMeta, resolveNotificationLink } from "../utils/notificationType";
 
 const PAGE_SIZE = 20;
 
@@ -148,7 +148,7 @@ export default function NotificationsPage() {
             {items.map((n) => {
               const meta = notificationTypeMeta(n.notification_type);
               const TypeIcon = meta.icon;
-              const link = safeNotificationLink(n.link);
+              const link = resolveNotificationLink(n.link, role);
               return (
               <li key={n.id} className={`flex items-start gap-4 px-6 py-4 ${n.is_read ? "" : "bg-blue-50/40"}`}>
                 <span aria-hidden="true" className={`mt-2 h-2 w-2 shrink-0 rounded-full ${n.is_read ? "bg-transparent" : "bg-blue-500"}`} />
@@ -212,6 +212,7 @@ export default function NotificationsPage() {
 
       {selectedId !== null && (
         <NotificationDetailDialog
+          role={role}
           key={selectedId}
           load={loadDetail}
           onClose={() => { setSelectedId(null); load(); }}

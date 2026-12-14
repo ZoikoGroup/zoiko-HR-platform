@@ -440,10 +440,20 @@ def _delinquency_gate(db: Session, organization_id: int, feature_key: str) -> di
     read / remediation / privacy / export paths are never blocked here."""
     from app.modules.billing.delinquency_service import get_open_case
     from app.modules.billing.models import DelinquencyStage
+    from app.core.cache import get_cached, set_cached
 
-    case = get_open_case(db, organization_id)
-    if case is None:
+    # Every gated request asks this; the stage changes only when a case opens, moves or closes, and those writes clear
+    # the cache (org_access flush listener), so a short-lived cached stage saves a database round trip per request.
+    key = f"billing_open_case:{organization_id}"
+    cached = get_cached(key)
+    if cached is None:
+        case = get_open_case(db, organization_id)
+        stage = getattr(getattr(case, "stage", None), "value", None) if case is not None else None
+        cached = stage if stage in {m.value for m in DelinquencyStage} else ""
+        set_cached(key, cached, ttl=30)
+    if not cached:
         return None
+    case = type("OpenCase", (), {"stage": DelinquencyStage(cached)})()
 
     def _restricted(feature_key: str, stage_value: str) -> dict:
         d = _decorate(feature_key, DELINQUENCY_RESTRICTED)
@@ -470,6 +480,27 @@ def _delinquency_gate(db: Session, organization_id: int, feature_key: str) -> di
     return None
 
 
+# The alias table is seeded by a migration and changes only with a release, but every gated request canonicalizes its
+# key: reading it once per process (refreshed every few minutes) saves a database round trip — and, on a warm request,
+# the plan check's whole second connection — on every API call.
+_ALIAS_TTL_SECONDS = 300
+_alias_cache: dict = {"at": 0.0, "map": None}
+
+
+def _feature_key_aliases(db: Session) -> dict:
+    import time as _time
+    now = _time.monotonic()
+    if _alias_cache["map"] is None or now - _alias_cache["at"] > _ALIAS_TTL_SECONDS:
+        _alias_cache["map"] = {a.alias_key: a.canonical_key
+                               for a in db.query(FeatureKeyAlias).all()}
+        _alias_cache["at"] = now
+    return _alias_cache["map"]
+
+
+def clear_feature_key_alias_cache() -> None:
+    _alias_cache.update(at=0.0, map=None)
+
+
 def resolve_canonical_feature_key(db: Session, feature_key: str) -> str:
     """Canonicalize a legacy engineering key onto its Appendix A sibling.
 
@@ -478,15 +509,13 @@ def resolve_canonical_feature_key(db: Session, feature_key: str) -> str:
     that never ran migrations still canonicalize. Every alias hit logs a
     deprecation warning — the key is talking the wrong vocabulary and callers
     should migrate (retire, don't silently rename)."""
-    alias = db.query(FeatureKeyAlias).filter(
-        FeatureKeyAlias.alias_key == feature_key,
-    ).first()
-    if alias is not None:
+    aliases = _feature_key_aliases(db)
+    if feature_key in aliases:
         logger.warning(
             "[entitlement] deprecated feature_key '%s' canonicalized to '%s' (feature_key_alias).",
-            feature_key, alias.canonical_key,
+            feature_key, aliases[feature_key],
         )
-        return alias.canonical_key
+        return aliases[feature_key]
     canonical = FEATURE_KEY_CANONICAL.get(feature_key)
     if canonical is not None:
         logger.warning(

@@ -39,6 +39,14 @@ OPTIONAL_BY_PACK = {"nationality": "collect_nationality", "national_identifier":
                     "tax_identifier": "collect_tax_identifier", "social_security_number": "collect_social_security_number"}
 ROUTING_LABELS = {"GB": "Sort code", "IE": "BIC", "US": "Routing number", "IN": "IFSC code", "AU": "BSB number", "CA": "Transit and institution number",
                   "NZ": "Bank and branch number", "SG": "Bank and branch code", "AE": "IBAN / SWIFT"}
+# Global payroll: the bank can be in another country than the job (an Indian employer paying a UK account), so the bank form
+# asks which country the account is in (blank = the work country). Account and branch / routing checks and labels follow it,
+# and an optional SWIFT / BIC is offered for international transfers.
+BANK_COUNTRY_FIELD = {"key": "bank_country", "label": "Country of the bank account", "input": "country", "rule": "country",
+                      "required": False, "hint": "Leave blank if it is the country you work in."}
+BIC_FIELD = {"key": "swift_bic", "label": "SWIFT / BIC (for international transfers)", "rule": "bic", "required": False,
+             "classification": "FINANCIAL"}
+BANK_RULES = {"bank_account", "bank_routing"}
 DECLARATION_VERSION = "ONB-DECL-1.0"
 # The forms the new hire fills in on the portal (Emergency contacts are part of "Your contact & address details" there).
 PORTAL_FORMS = ("HR-ONB-001", "HR-ONB-017")
@@ -51,7 +59,7 @@ FIELD_RULES = {
     "personal_email": "email", "mobile_phone": "phone", "city": "place_name", "region": "state", "postal_code": "postal_code",
     "country": "country", "preferred_language": "language", "nationality": "country", "national_identifier": "tax_id_person",
     "account_holder": "person_full_name", "bank_name": "bank_name", "account_number": "bank_account",
-    "routing_code": "bank_routing", "tax_identifier": "tax_id_person", "social_security_number": "social_payroll_ref",
+    "routing_code": "bank_routing", "swift_bic": "bic", "bank_country": "country", "tax_identifier": "tax_id_person", "social_security_number": "social_payroll_ref",
     **{f"contact{n}_{part}": rule for n in (1, 2, 3)
        for part, rule in (("name", "person_full_name"), ("relationship", "person_name"), ("phone", "phone"),
                           ("alt_phone", "phone"), ("email", "email"))},
@@ -59,7 +67,7 @@ FIELD_RULES = {
 # a date of birth is a real past date of someone old enough to work (not in the future, not over 100 years ago)
 BIRTH_DATE_KEYS = {"date_of_birth"}
 MIN_WORKING_AGE = 14
-FIELD_INPUTS = {"country": "country", "nationality": "country", "region": "region", "mobile_phone": "phone",
+FIELD_INPUTS = {"country": "country", "nationality": "country", "bank_country": "country", "region": "region", "mobile_phone": "phone",
                 "preferred_language": "language", "personal_email": "email",
                 **{f"contact{n}_{part}": kind for n in (1, 2, 3) for part, kind in (("phone", "phone"), ("alt_phone", "phone"),
                                                                                    ("email", "email"))}}
@@ -115,7 +123,21 @@ def visible_fields(db, organization_id: int, canonical_id: str, country: Optiona
         if flag:
             f["required"] = True
         out.append(f)
+    if canonical_id == BANK_FORM:
+        keys = {f["key"] for f in out}
+        if "bank_country" not in keys:
+            out.insert(0, dict(BANK_COUNTRY_FIELD))
+        if "swift_bic" not in keys:
+            at = next((i + 1 for i, f in enumerate(out) if f["key"] == "routing_code"), len(out))
+            out.insert(at, dict(BIC_FIELD))
     return out
+
+
+def bank_country_of(values: dict, work_country: Optional[str]) -> Optional[str]:
+    """The ISO country the bank account is in: the one chosen on the form, else the work country."""
+    from app.core import field_rules
+    chosen = str((values or {}).get("bank_country") or "").strip()
+    return (field_rules.country_iso(chosen) if chosen else None) or work_country
 
 
 def _financial_keys(fields: list[dict]) -> set:
@@ -146,7 +168,8 @@ def field_problems(fields: list[dict], values: dict, *, work_country: Optional[s
                 continue
         if not rule or value is None or not str(value).strip():
             continue
-        country = form_country if rule in ADDRESS_COUNTRY_RULES else work_country
+        country = (form_country if rule in ADDRESS_COUNTRY_RULES
+                   else bank_country_of(values, work_country) if rule in BANK_RULES else work_country)
         try:
             out = field_rules.clean(rule, value, country, label=None)
             if rule == "email" and out and check_mail:
@@ -308,6 +331,10 @@ def _hire_location(hire: OnboardingNewHire):
     if not country and db is not None:
         from app.modules.hr import company_profile as CP
         country = _iso(CP.get_profile(db, hire.organization_id).get("country"))
+    if not country and db is not None:                     # no company profile yet: the country the organisation signed up in
+        from app.modules.hr.models import Organization
+        org = db.get(Organization, hire.organization_id)
+        country = _iso(getattr(org, "country", None)) if org is not None else None
     return country, hire.work_region
 
 

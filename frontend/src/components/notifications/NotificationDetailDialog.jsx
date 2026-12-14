@@ -13,10 +13,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { Link } from "react-router-dom";
-import { safeNotificationLink } from "../../utils/notificationType";
+import { resolveNotificationLink } from "../../utils/notificationType";
 import NotificationContent from "./NotificationContent";
 
-export default function NotificationDetailDialog({ load, isAdmin = false, onClose, onLoaded }) {
+// `role` picks the reader's home page when a notification links to a page that has moved or never existed.
+export default function NotificationDetailDialog({ load, isAdmin = false, onClose, onLoaded, role }) {
   const [notification, setNotification] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -76,9 +77,9 @@ export default function NotificationDetailDialog({ load, isAdmin = false, onClos
           error={error}
           onRetry={run}
         />
-        {!isAdmin && safeNotificationLink(notification?.link) && (
+        {!isAdmin && resolveNotificationLink(notification?.link, role) && (
           <div className="mt-4 flex justify-end">
-            <Link to={safeNotificationLink(notification.link)} onClick={onClose}
+            <Link to={resolveNotificationLink(notification.link, role)} onClick={onClose}
               className="rounded-xl bg-[#3B82F6] px-4 py-2 text-sm font-semibold text-white hover:bg-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500/40">
               Open
             </Link>

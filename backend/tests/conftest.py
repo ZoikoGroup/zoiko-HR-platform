@@ -59,8 +59,11 @@ def _clear_caches():
     leak a stale decision into the next."""
     from app.core.cache import clear_caches, invalidate_cache
 
+    from app.modules.billing.entitlement_service import clear_feature_key_alias_cache
+
     def _clear():
         clear_caches()
+        clear_feature_key_alias_cache()          # the per-process feature-key alias map (a test may seed aliases)
         # With HR_REDIS_URL set (CI) the entitlement/org-access caches live in Redis, which clear_caches() leaves alone;
         # entries would leak between tests. Flush it only when it is a local instance.
         url = settings.REDIS_URL or ""

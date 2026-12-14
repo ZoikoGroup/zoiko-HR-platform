@@ -30,7 +30,7 @@ const LATEST_KEY = keys.notifications.list(LATEST_PARAMS);
 const FRESH_MS = 30_000;
 const fetchLatest = ({ signal }) => notificationService.list(LATEST_PARAMS, { signal });
 
-export default function NotificationBell() {
+export default function NotificationBell({ role } = {}) {
   const { count, ready } = useUnreadNotifications();
   const qc = useQueryClient();
   const { soundEnabled, toggleSound } = useNotificationSound(count);
@@ -227,6 +227,7 @@ export default function NotificationBell() {
 
       {selectedId !== null && (
         <NotificationDetailDialog
+          role={role}
           key={selectedId}
           load={loadDetail}
           onClose={() => setSelectedId(null)}
