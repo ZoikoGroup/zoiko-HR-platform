@@ -326,3 +326,25 @@ class TestTheRealApplicationIsGuarded:
         assert len(guarded) >= 100
         assert ("GET", "/hr/performance/dashboard") in guarded
         assert ("POST", "/hr/documents/{document_id}/assign") in guarded
+
+
+class TestTheCheckDoesNotBlockTheServer:
+    def test_the_database_check_runs_off_the_event_loop(self, monkeypatch):
+        """The check opens a session (a pool checkout that can wait up to HR_DB_POOL_TIMEOUT) and queries. Run on the
+        event loop it froze every request on the worker: dashboards stalled for 20 s+ and timed out under load."""
+        import asyncio
+
+        def on_loop():
+            try:
+                asyncio.get_running_loop()
+                return True
+            except RuntimeError:
+                return False
+
+        seen = []
+        client = _build_test_client(
+            lambda key: seen.append(on_loop()) or {"state": ENTITLED_AVAILABLE, "mode": "enabled", "reason_code": None, "allowed": True},
+            monkeypatch,
+        )
+        assert client.get("/hr/attendance/records", headers=_AUTH).status_code == 200
+        assert seen == [False]
