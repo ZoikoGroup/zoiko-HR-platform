@@ -8,13 +8,15 @@ may answer or do.
 
 - Off for every organization by default. The organization's admin turns speech input and read aloud on separately
   (Copilot controls). The voice switch - platform-wide or the organization's - turns both off, whatever else is set.
-- On-device only (mode "local_only"). The browser must recognise speech and speak answers on the device; where it
-  cannot, voice is unavailable and the person types. There is no remote speech mode: no fallback, no setting.
-- Each mode has a versioned notice (the Directive's wording). A person's choice is recorded per mode with the notice
-  version, locale and time (chat_audit_events, nothing else). A new notice version needs a new acknowledgment:
-  earlier ones are never carried over.
+- Speech input is cloud transcription (product decision 2026-12-11, replacing on-device recognition, which was too
+  inaccurate): the person's recording is sent once to the speech model of the Copilot's provider (Whisper on Groq),
+  in memory only. Zoiko HR never stores the audio or writes it to a log; the text comes back into the message box for
+  the person to check and send. Read aloud stays on the device.
+- Each mode has a versioned notice. A person's choice is recorded per mode with the notice version, locale and time
+  (chat_audit_events, nothing else). A new notice version needs a new acknowledgment: earlier ones are never carried
+  over (so everyone who accepted the on-device notice is asked again before the first cloud dictation).
 - Read aloud is per answer, on request, and only for answers that hold no personal or pay data (read_aloud_allowed).
-- Zoiko HR never receives, records or stores audio. Only the text the person chooses to send reaches the server.
+- Each transcription is audited with metadata only: size, length, model, language, time taken. Never audio or text.
 """
 from __future__ import annotations
 
@@ -23,8 +25,9 @@ from sqlalchemy.orm import Session
 from app.modules.assistant import audit_service
 from app.modules.assistant.models import ChatAuditEvent, ChatOperationalControl, ControlType
 
-MODE = "local_only"
-SESSION_LIMIT_SECONDS = 60          # Directive p.3: proposed cap on one dictation
+INPUT_PROCESSING = "cloud_transcription"   # speech input: Whisper on the Copilot's provider, audio kept nowhere
+PLAYBACK_PROCESSING = "local_only"         # read aloud: an on-device voice only
+SESSION_LIMIT_SECONDS = 120         # one dictation (HR_STT_MAX_SECONDS caps the server side too)
 INPUT = "input"                     # speech to text (STT)
 PLAYBACK = "playback"               # read aloud (TTS)
 MODES = (INPUT, PLAYBACK)
@@ -37,18 +40,19 @@ _ENABLE_CONTROL = {INPUT: ControlType.VOICE_INPUT_ENABLED, PLAYBACK: ControlType
 # here means a new version (and everyone is asked again). Pending Legal/Privacy validation of the processing path.
 NOTICES = {
     INPUT: {
-        "version": "voice-input-local-en-1",
+        "version": "voice-input-cloud-en-1",
         "locale": "en",
         "title": "Use voice with Copilot",
         "paragraphs": [
-            "You can dictate a message instead of typing. Speech recognition runs on your device in this mode. Your "
-            "words appear as editable text in the message box. Review them and select Send when you are ready.",
-            "Zoiko HR does not receive or store microphone audio in this mode. Text you send is processed under your "
-            "organization’s Copilot settings and our Privacy Notice. Do not dictate passwords, payment details, or "
-            "confidential information you are not authorized to share.",
-            "Your microphone starts only when you choose to speak. A microphone status indicator shows when capture is "
-            "active. Select Stop to finish, or Cancel to discard the current dictation. You can keep typing without "
-            "using voice.",
+            "You can dictate a message instead of typing. When you select the microphone, your browser records what "
+            "you say and sends the recording securely to our speech recognition service, which turns it into text. "
+            "Your words appear as editable text in the message box. Review them and select Send when you are ready.",
+            "Zoiko HR does not store the recording: it is used once to produce the text and then discarded. Text you "
+            "send is processed under your organization’s Copilot settings and our Privacy Notice. Do not dictate "
+            "passwords, payment details, or confidential information you are not authorized to share.",
+            "Your microphone starts only when you choose to speak, for up to two minutes at a time. A recording "
+            "indicator shows while the microphone is on. Select Stop to finish, or Cancel to discard the recording "
+            "without sending it. You can keep typing without using voice.",
         ],
         "accept_label": "Enable microphone",
         "decline_label": "Keep typing",
@@ -135,16 +139,18 @@ def record(db: Session, organization_id: int, employee_id: int, *, mode: str, no
         if notice_version != NOTICES[mode]["version"]:
             raise StaleNotice(notice_version)
     payload = {"mode": mode, "notice_version": notice_version, "locale": (locale or "")[:35], "choice": choice,
-               "processing_mode": MODE}
+               "processing_mode": INPUT_PROCESSING if mode == INPUT else PLAYBACK_PROCESSING}
     audit_service.record(db, organization_id, EVENT, "employee", employee_id, employee_id, payload)
     return payload
 
 
 def capabilities(db: Session, organization_id: int, employee_id: int) -> dict:
     """What the client may offer, per mode, with the notice it must show first."""
+    from app.config import settings
     return {
-        "mode": MODE,
-        "session_limit_seconds": SESSION_LIMIT_SECONDS,
+        "mode": INPUT_PROCESSING,
+        "playback_mode": PLAYBACK_PROCESSING,
+        "session_limit_seconds": min(SESSION_LIMIT_SECONDS, settings.STT_MAX_SECONDS),
         INPUT: {
             "enabled": mode_enabled(db, organization_id, INPUT, employee_id),
             "acknowledged": acknowledged(db, organization_id, employee_id, INPUT),
@@ -156,6 +162,87 @@ def capabilities(db: Session, organization_id: int, employee_id: int) -> dict:
             "notice": NOTICES[PLAYBACK],
         },
     }
+
+
+# ── Speech input: transcription ─────────────────────────────────────────────────────────────────────────────────────
+
+TRANSCRIBED_EVENT = "voice_transcribed"
+_AUDIO_TYPES = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "mp4", "audio/mpeg": "mp3", "audio/wav": "wav",
+                "audio/x-wav": "wav", "audio/m4a": "m4a", "audio/x-m4a": "m4a", "video/webm": "webm"}
+# Words Whisper is known to produce from silence or noise: never put into someone's message on their own.
+_NOISE_ONLY = {"", "you", "thank you", "thank you.", "thanks for watching", "thanks for watching!", "bye", "bye.",
+               ".", "...", "so", "okay", "uh", "um"}
+# Bias towards the words people use in Zoiko HR (spelling of the product and HR terms); no personal data.
+VOCABULARY = ("Zoiko HR, Copilot, leave balance, sick leave, casual leave, earned leave, work from home, payslip, "
+              "onboarding, offboarding, exit interview, notice period, probation, appraisal, attendance, timesheet, "
+              "reimbursement, HR admin, manager, holiday list, AI Drafts, welcome letter, experience letter.")
+
+
+class TranscriptionRefused(ValueError):
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(code)
+        self.status, self.code, self.message = status, code, message
+
+
+def audio_kind(content_type: str | None) -> str | None:
+    """The file extension for an accepted recording type, or None (refused)."""
+    return _AUDIO_TYPES.get((content_type or "").split(";")[0].strip().lower())
+
+
+def clean_transcript(result: dict) -> str:
+    """The words actually spoken: segments Whisper itself marks as probably not speech are dropped, and a result that is
+    only a known silence phrase becomes empty."""
+    segments = result.get("segments") or []
+    if segments:
+        kept = [s.get("text", "") for s in segments
+                if not ((s.get("no_speech_prob") or 0) > 0.6 and (s.get("avg_logprob") or 0) < -0.8)]
+        text = "".join(kept)
+    else:
+        text = result.get("text") or ""
+    text = " ".join(text.split())
+    return "" if text.lower().strip(" .!?,") in {w.strip(" .!?,") for w in _NOISE_ONLY} else text
+
+
+def transcribe(db: Session, organization_id: int, employee_id: int, audio: bytes, content_type: str | None,
+               language: str | None = None) -> dict:
+    """Turn one dictation into text. Only when speech input is on for the organization and the person accepted the
+    current notice. The audio stays in memory for this call and is never stored or logged; the audit row holds
+    metadata only. The caller commits."""
+    import time
+
+    from app.config import settings
+    from app.modules.assistant import llm_providers
+    if not mode_enabled(db, organization_id, INPUT, employee_id):
+        raise TranscriptionRefused(403, "VOICE_UNAVAILABLE", "Voice input is not available in your organization.")
+    if not acknowledged(db, organization_id, employee_id, INPUT):
+        raise TranscriptionRefused(409, "NOTICE_NOT_ACCEPTED", "Review the voice notice before dictating.")
+    kind = audio_kind(content_type)
+    if kind is None:
+        raise TranscriptionRefused(415, "UNSUPPORTED_AUDIO", "This recording format is not supported.")
+    if not audio or len(audio) < 1000:
+        raise TranscriptionRefused(422, "NO_SPEECH", "I didn't hear anything. Try again, a little closer to the microphone.")
+    if len(audio) > settings.STT_MAX_BYTES:
+        raise TranscriptionRefused(413, "TOO_LONG", "That recording is too long. Keep each dictation under two minutes.")
+    lang = (language or "").split("-")[0].lower()[:5] or None
+    started = time.monotonic()
+    try:
+        result = llm_providers.transcribe(audio, f"dictation.{kind}", prompt=VOCABULARY,
+                                          language=lang if lang and lang.isalpha() else None)
+    except NotImplementedError as e:
+        raise TranscriptionRefused(503, "STT_UNAVAILABLE", "Speech recognition is not available right now.") from e
+    except Exception as e:                                    # provider outage, timeout: typing still works
+        raise TranscriptionRefused(503, "STT_UNAVAILABLE",
+                                   "Speech recognition is not available right now. Please try again or type.") from e
+    text = clean_transcript(result)
+    duration = float(result.get("duration") or 0)
+    if duration > settings.STT_MAX_SECONDS + 5:
+        raise TranscriptionRefused(413, "TOO_LONG", "That recording is too long. Keep each dictation under two minutes.")
+    audit_service.record(db, organization_id, TRANSCRIBED_EVENT, "employee", employee_id, employee_id, {
+        "bytes": len(audio), "seconds": round(duration, 1), "model": settings.STT_MODEL,
+        "language": result.get("language"), "latency_ms": int((time.monotonic() - started) * 1000),
+        "empty": not text, "processing_mode": INPUT_PROCESSING,
+    })
+    return {"text": text, "language": result.get("language"), "seconds": round(duration, 1)}
 
 
 # ── Restricted playback (Directive p.3: "Block read-aloud of restricted fields in the initial release") ─────────────

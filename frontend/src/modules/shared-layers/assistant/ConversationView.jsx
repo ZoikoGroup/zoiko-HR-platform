@@ -87,7 +87,8 @@ export default function ConversationView({
   const panelsRef = useRef(null);
   const stickToBottomRef = useRef(true);
 
-  // ── D10 voice: on-device only, off unless the organization turned each mode on, a notice before first use ──────
+  // ── D10 voice: off unless the organization turned each mode on, a notice before first use (speech input is cloud
+  //    transcription with no stored audio; read aloud stays on the device) ──────────────────────────────────────────
   // Dictated words land in the box to check and send (never sent on their own); an answer is read aloud only when the
   // person asks, and only answers the server marks safe to speak (no personal or pay data).
   const [voiceCapsOverride, setVoiceCaps] = useState(null);
@@ -95,7 +96,7 @@ export default function ConversationView({
   const readAloud = useReadAloud();
   const spokenRef = useRef(false);               // the text in the box came from dictation
   const voice = useVoiceInput({
-    sessionLimitSeconds: voiceCaps?.session_limit_seconds || 60,
+    sessionLimitSeconds: voiceCaps?.session_limit_seconds || 120,
     onText: (t, { cancelled } = {}) => { spokenRef.current = !cancelled && Boolean(t.trim()); setInput(t); },
   });
   const inputOn = Boolean(voiceCaps?.input?.enabled) && voice.supported;
@@ -544,7 +545,8 @@ export default function ConversationView({
             onAttachFile={attachFile}
             onClearAttachment={clearPendingAttachment}
             voice={inputOn ? {
-              status: voice.status, listening: voice.listening, active: voice.active, onToggle: toggleMic,
+              status: voice.status, listening: voice.listening, level: voice.level, elapsed: voice.elapsed,
+              active: voice.active, onToggle: toggleMic,
               onCancel: voice.cancel, error: voice.error, onDismissError: voice.clearError,
               onInstall: voice.installAndStart, onDeclineDownload: voice.declineDownload,
             } : null}

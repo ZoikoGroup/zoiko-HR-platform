@@ -15,8 +15,8 @@ const FOCUS_RING =
 export default function Composer({
   value, onChange, onSubmit, disabled, busy = false, placeholder,
   pendingAttachment, attachmentUploading, onAttachFile, onClearAttachment,
-  // D10: { status, listening, active, onToggle, onCancel, error, onDismissError, onInstall, onDeclineDownload } —
-  // absent when speech input is not enabled here or this browser cannot recognise speech on the device
+  // D10: { status, listening, level, elapsed, active, onToggle, onCancel, error, onDismissError, onInstall, onDeclineDownload } —
+  // absent when speech input is not enabled here or this browser cannot record the microphone
   voice = null,
 }) {
   const fileInputRef = useRef(null);
@@ -61,27 +61,25 @@ export default function Composer({
           ) : (
             <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
           )}
+          {voice.listening && (
+            <span className="flex h-3.5 items-end gap-[2px]" aria-hidden="true">
+              {[0.45, 0.8, 1, 0.7, 0.5].map((k, i) => (
+                <span key={i} className="w-[3px] rounded-full bg-red-500 transition-[height] duration-100"
+                      style={{ height: `${Math.max(3, Math.round(14 * Math.min(1, (voice.level || 0) * k * 1.6)))}px` }} />
+              ))}
+            </span>
+          )}
           <span>
             {{
-              checking: "Checking on-device speech…",
-              downloading: "Installing the on-device speech pack…",
               starting: "Starting the microphone…",
-              listening: "Microphone on (on-device). Speak, then check the text and press Send",
+              listening: `Recording ${Math.floor((voice.elapsed || 0) / 60)}:${String((voice.elapsed || 0) % 60).padStart(2, "0")}. Press ■ when you're done`,
               stopping: "Finishing…",
+              transcribing: "Turning your speech into text…",
             }[voice.status] || "Microphone"}
           </span>
           <button type="button" onClick={voice.onCancel} className="ml-1 underline underline-offset-2 hover:text-red-900">
             Cancel
           </button>
-        </div>
-      )}
-      {voice?.status === "needs-download" && (
-        <div role="alert" className="mb-1.5 rounded-xl bg-[var(--zhr-chat-surface-alt)] px-3 py-2 text-[12px] text-[var(--zhr-text-secondary)]">
-          <p className="mb-1.5">On-device speech recognition needs a one-time language pack from your browser. Audio still never leaves your device.</p>
-          <div className="flex gap-2">
-            <button type="button" onClick={voice.onInstall} className="rounded-full bg-[var(--zhr-chat-blue)] px-3 py-1 font-semibold text-white">Install</button>
-            <button type="button" onClick={voice.onDeclineDownload} className="rounded-full border border-[var(--zhr-chat-border)] bg-white px-3 py-1 font-semibold text-[var(--zhr-chat-navy)]">Keep typing</button>
-          </div>
         </div>
       )}
       {voice?.error && !voice.active && (
@@ -138,7 +136,7 @@ export default function Composer({
             <button
               type="button"
               onClick={voice.onToggle}
-              disabled={disabled}
+              disabled={disabled || voice.status === "transcribing" || voice.status === "stopping"}
               aria-pressed={voice.active}
               aria-label={voice.active ? "Stop dictation" : "Dictate your question"}
               title={voice.active ? "Stop dictation" : "Dictate your question"}
@@ -146,7 +144,9 @@ export default function Composer({
                 voice.active ? "bg-red-600 text-white hover:bg-red-700" : "text-[var(--zhr-text-muted)] hover:text-[var(--zhr-chat-blue)]"
               }`}
             >
-              {voice.active ? <Square className="h-4 w-4 fill-current" /> : <Mic className="h-5 w-5" />}
+              {voice.status === "transcribing" || voice.status === "stopping"
+                ? <Loader2 className="h-4 w-4 animate-spin" />
+                : voice.active ? <Square className="h-4 w-4 fill-current" /> : <Mic className="h-5 w-5" />}
             </button>
           )}
           <button
