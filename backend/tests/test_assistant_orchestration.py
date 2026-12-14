@@ -34,6 +34,24 @@ def test_what_is_zoiko_hr_is_answered_by_code_with_the_right_name():
         assert orch.classify_intent(text) != "chitchat:about", text
 
 
+def test_asking_for_hr_in_plain_words_offers_the_hand_off():
+    for text in ["I want to talk to HR", "can I chat with someone in HR?", "speak to a real person", "I need to speak with HR"]:
+        assert orch.classify_intent(text) == "handoff_request", text
+    assert orch.classify_intent("talk to me about the leave policy") != "handoff_request"
+
+
+def test_my_team_is_the_reporting_line_not_a_department_called_my_team():
+    for text in ["Who is in my team?", "who reports to me", "show me my team", "my direct reports"]:
+        assert orch.classify_intent(text) == "my_team", text
+    assert orch.classify_intent("How many leave days does my team have?") != "my_team"
+    assert orch.classify_intent("who is in Sales") == "department_directory"
+
+
+def test_listing_the_departments_lists_them_all():
+    for text in ["List the departments", "what departments do we have", "how many departments are there"]:
+        assert orch.classify_intent(text) == "department_directory", text
+
+
 def test_thanks_route_to_chitchat():
     for text in ["thanks", "thank you", "Thank you!", "thx", "much appreciated"]:
         assert orch.classify_intent(text) == "chitchat:thanks", text

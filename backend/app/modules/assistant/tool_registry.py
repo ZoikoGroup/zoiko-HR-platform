@@ -34,6 +34,8 @@ TOOLS: dict[str, Tool] = {t.intent: t for t in (
     Tool("org_headcount", "org_headcount", "employees", "count", (), False),
     Tool("department_directory", "department_directory", "employees", "list", ("first_name", "last_name", "job_title", "designation_id", "department_id"), False),
     Tool("employee_roster", "employee_roster", "employees", "list", ("first_name", "last_name", "job_title", "designation_id"), False),
+    # the asker's own direct reports (reporting line only), same directory fields as the roster
+    Tool("my_team", "my_team", "employees", "list", ("first_name", "last_name", "job_title", "reporting_manager_id"), False),
     Tool("book_leave", "book_leave", "leave_requests", "create", ("leave_type", "start_date", "end_date", "days"), True),
     Tool("policy_qa", "policy_qa", "knowledge_sources", "read", ("title",), False),
     # the caller's (or an authorized report's) own leave requests: type, dates, length and status — never the reason

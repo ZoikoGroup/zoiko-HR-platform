@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.modules.hr import attendance_service
@@ -177,6 +178,18 @@ def department_directory(db: Session, organization_id: int, candidate: str) -> D
         .filter(Department.organization_id == organization_id, Department.is_active.is_(True))
         .all()
     )
+    if not candidate.strip():                       # "List the departments": all of them, with how many people each
+        if not departments:
+            return DataAnswer("No departments are set up in your organization yet. HR can add them under "
+                              "Zoiko HR → Departments.", False)
+        counts = dict(
+            db.query(Employee.department_id, func.count(Employee.id))
+            .filter(Employee.organization_id == organization_id, Employee.status == EmployeeStatus.ACTIVE)
+            .group_by(Employee.department_id).all()
+        )
+        lines = [f"- {d.name} ({counts.get(d.id, 0)})" for d in sorted(departments, key=lambda d: d.name)]
+        return DataAnswer(f"Departments in your organization ({len(departments)}):\n" + "\n".join(lines), True,
+                          f"departments:organization_id={organization_id}")
 
     def _initials(name: str) -> str:
         return "".join(word[0] for word in name.split()).lower()
@@ -208,6 +221,18 @@ def department_directory(db: Session, organization_id: int, candidate: str) -> D
     lines = [f"- {m.full_name}" + (f" ({m.designation.title})" if m.designation else "") for m in members]
     answer = f"{department.name} department ({len(members)} {'person' if len(members) == 1 else 'people'}):\n" + "\n".join(lines)
     return DataAnswer(answer, True, f"departments:id={department.id}")
+
+
+def my_team(db: Session, manager) -> DataAnswer:
+    """The asker's direct reports (the reporting line). Nobody reporting to them is a normal answer, not an error."""
+    from app.modules.assistant.adapters.zoiko_hr import platform as hr_platform
+    members = [m for m in hr_platform.team_members(db, manager) if m.status == EmployeeStatus.ACTIVE]
+    if not members:
+        return DataAnswer("No one reports to you in Zoiko HR. If that's wrong, HR can set the reporting manager on "
+                          "each employee's profile.", False)
+    lines = [f"- {m.full_name}" + (f" ({m.job_title})" if m.job_title else "") for m in members]
+    return DataAnswer(f"Your team ({len(members)} {'person' if len(members) == 1 else 'people'} reporting to you):\n"
+                      + "\n".join(lines), True, f"employees:reporting_manager_id={manager.id}")
 
 
 def employee_roster(db: Session, organization_id: int) -> DataAnswer:

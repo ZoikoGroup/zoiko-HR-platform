@@ -1296,8 +1296,7 @@ def init_leave_balance(db: Session, employee_id: int, year: int, created_by: int
             total_days=bal["total_days"],
             used_days=0,
             pending_days=0,
-            year=year,
-            created_by=created_by,
+            year=year,                       # LeaveBalance has no created_by column: passing it raised (HTTP 500)
         )
         db.add(balance)
         created.append(balance)

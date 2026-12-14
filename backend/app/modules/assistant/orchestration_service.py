@@ -147,7 +147,10 @@ _MY_PROFILE_RE = re.compile(
 _HANDOFF_RE = re.compile(
     r"\bspeak (to|with)\b.*\bhr\b|\btalk to a human\b|\bcontact hr\b"
     r"|\b(connect|transfer|put)\s+me\s+(to|with|through to)\b.*\bhr\b"
-    r"|\btalk to (a|someone|somebody) (from|in|at) hr\b|\breach (out to )?hr\b|\bescalate\b.*\bhr\b",
+    r"|\btalk to (a|someone|somebody) (from|in|at) hr\b|\breach (out to )?hr\b|\bescalate\b.*\bhr\b"
+    # "I want to talk to HR", "can I chat with someone in HR", "speak to a person": these went to the policy search
+    r"|\b(talk|speak|chat)\s+(to|with)\s+(hr|human\s+resources|(someone|somebody|a\s+person)\s+(from|in|at)\s+hr|"
+    r"a\s+(real\s+)?(person|human))\b",
     re.IGNORECASE,
 )
 _HEADCOUNT_RE = re.compile(
@@ -165,6 +168,19 @@ _DEPT_DIRECTORY_RE = re.compile(
     r"|\bmembers?\s+of\b|\blist\s+employees?\s+in\b|\bpeople\s+in\b"
     r"|\blist\s+(?:of\s+)?(?:employees?|people|staff|members?|managers?|team)\b"
     r"|\bshow\s+me\s+the\s+(?:list\s+of\s+)?(?:employees?|people|staff|members?|managers?|team)\b",
+    re.IGNORECASE,
+)
+# "Who is in my team?" is the asker's own reporting line, not a department literally named "my team".
+_MY_TEAM_RE = re.compile(
+    r"\bwho(?:'s| is| are)\s+(?:in|on)\s+my\s+team\b|\bwho\s+reports\s+to\s+me\b"
+    r"|\b(?:list|show(?:\s+me)?|who\s+are)\s+my\s+(?:team(?:\s+members)?|direct\s+reports|reportees)\b"
+    r"|^\s*my\s+(?:team(?:\s+members)?|direct\s+reports|reportees)\s*\??\s*$",
+    re.IGNORECASE,
+)
+# "List the departments", "what departments do we have": every department, not one called "departments"
+_DEPT_LIST_RE = re.compile(
+    r"\b(?:list|show(?:\s+me)?)\s+(?:all\s+)?(?:the\s+|our\s+)?departments\b|\bwhat\s+departments\b"
+    r"|\ball\s+(?:the\s+)?departments\b|\bhow\s+many\s+departments\b|\bwhich\s+departments\b",
     re.IGNORECASE,
 )
 _DEPT_CANDIDATE_STRIP_RES = [
@@ -584,6 +600,10 @@ def classify_intent(text: str) -> str:
         return "attendance_status"
     if _HANDOFF_RE.search(text):
         return "handoff_request"
+    if _MY_TEAM_RE.search(text):
+        return "my_team"
+    if _DEPT_LIST_RE.search(text):
+        return "department_directory"
     if _HEADCOUNT_RE.search(text):
         return "org_headcount"
     if _ROSTER_RE.search(text):
@@ -720,6 +740,9 @@ def process_turn(db: Session, turn: ChatTurn, employee, subject=None) -> ChatTur
         return _answer_employee_roster(db, turn)
     if intent == "department_directory":
         return _answer_department_directory(db, turn)
+    if intent == "my_team":
+        _start_reading(db, turn)
+        return _data_answer(db, turn, hr_data.my_team(db, employee))
     if intent == "navigation_help":
         return _answer_navigation_help(db, turn, employee)
 
@@ -903,8 +926,8 @@ def _answer_org_headcount(db: Session, turn: ChatTurn) -> ChatTurn:
 def _answer_department_directory(db: Session, turn: ChatTurn) -> ChatTurn:
     """Who's in a department: the department phrase is read here, the directory comes from the adapter."""
     _start_reading(db, turn)
-    return _data_answer(db, turn, hr_data.department_directory(db, turn.organization_id,
-                                                               _extract_department_candidate(turn.user_input_text)))
+    candidate = "" if _DEPT_LIST_RE.search(turn.user_input_text) else _extract_department_candidate(turn.user_input_text)
+    return _data_answer(db, turn, hr_data.department_directory(db, turn.organization_id, candidate))
 
 
 def _answer_employee_roster(db: Session, turn: ChatTurn) -> ChatTurn:

@@ -187,7 +187,7 @@ def get_turn(
     current_user=Depends(get_current_user),
     organization_id: int = Depends(get_organization_id),
 ):
-    turn = conversation_service.get_turn(db, organization_id, turn_id)
+    turn = conversation_service.get_turn(db, organization_id, turn_id, employee_id=current_user.id)
     return conversation_service.serialize_turn(db, turn)
 
 
@@ -213,7 +213,7 @@ def stream_turn(
     iterate_in_threadpool automatically, so the blocking network waits
     inside the Groq SDK's sync streaming client never block the event loop,
     without a manual thread bridge here."""
-    turn = conversation_service.get_turn(db, organization_id, turn_id)
+    turn = conversation_service.get_turn(db, organization_id, turn_id, employee_id=current_user.id)
 
     if turn.status.value == "generating":
         # FastAPI closes the Depends(get_db) session as soon as this endpoint
@@ -230,7 +230,7 @@ def stream_turn(
             from app.modules.employee.models import Employee
             stream_db = SessionLocal()
             try:
-                stream_turn_obj = conversation_service.get_turn(stream_db, organization_id, turn_id)
+                stream_turn_obj = conversation_service.get_turn(stream_db, organization_id, turn_id, employee_id=employee_id)
                 stream_employee = stream_db.query(Employee).filter(Employee.id == employee_id).first()
                 yield f"event: turn.accepted\ndata: {json.dumps({'turn_id': turn_id})}\n\n"
                 for event in orchestration_service.stream_generation(stream_db, stream_turn_obj, stream_employee):
@@ -269,7 +269,7 @@ def submit_feedback(
     current_user=Depends(get_current_user),
     organization_id: int = Depends(get_organization_id),
 ):
-    turn = conversation_service.get_turn(db, organization_id, payload.turn_id)
+    turn = conversation_service.get_turn(db, organization_id, payload.turn_id, employee_id=current_user.id)
     from app.modules.assistant.models import ChatResponse
     response = db.query(ChatResponse).filter(ChatResponse.turn_id == turn.id).first()
     feedback = ChatFeedback(

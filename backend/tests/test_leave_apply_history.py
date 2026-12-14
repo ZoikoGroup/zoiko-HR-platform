@@ -260,3 +260,13 @@ def test_a_decided_request_with_no_reviewer_on_file_is_not_shown_as_a_dash(env):
     env.db.commit()
     shown = env.get(f"{URL}?employee_id={env.emp.id}").json()[0]
     assert shown["approved_by"] == "HR team" and shown["reviewer_name"] == "HR team"
+
+
+def test_initializing_leave_balances_through_the_attendance_api_works(env):
+    """POST /hr/attendance/leaves/balance/init passed a created_by field LeaveBalance does not have: always HTTP 500."""
+    from app.modules.hr import attendance_service
+    from app.modules.hr.models import LeaveBalance
+
+    attendance_service.init_leave_balance(env.db, env.emp.id, 2026, created_by=env.admin.id, organization_id=1)
+    rows = env.db.query(LeaveBalance).filter_by(employee_id=env.emp.id, year=2026).all()
+    assert {r.leave_type.value if hasattr(r.leave_type, "value") else r.leave_type for r in rows} >= {"sick", "casual"}
