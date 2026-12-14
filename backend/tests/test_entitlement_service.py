@@ -232,6 +232,7 @@ def _build_mock_db(subscription=None, mappings=None, existing_snapshot=None,
             alias_filter = MagicMock()
             alias_filter.first.return_value = None
             alias_query.filter.return_value = alias_filter
+            alias_query.all.return_value = []        # the resolver loads every alias once and caches the map
             return alias_query
         return MagicMock()
 

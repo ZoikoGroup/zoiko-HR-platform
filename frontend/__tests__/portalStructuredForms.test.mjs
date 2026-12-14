@@ -149,3 +149,36 @@ test("the portal never shows the success page when the server refuses the submis
   assert.doesNotMatch(document.body.textContent, /Submission successful|Onboarding complete/);
   assert.match(document.body.textContent, /Finish these first/);
 });
+
+// Global payroll: the bank can be in another country than the job; its checks and labels follow the chosen country.
+const GLOBAL_BANK = {
+  ...BANK,
+  values: { bank_country: "United Kingdom" },
+  fields: [
+    { key: "bank_country", label: "Country of the bank account", rule: "country", input: "country" },
+    { key: "account_number", label: "Account number / IBAN", required: true, rule: "bank_account", classification: "FINANCIAL" },
+    { key: "routing_code", label: "IFSC code", required: true, rule: "bank_routing", classification: "FINANCIAL" },
+    { key: "swift_bic", label: "SWIFT / BIC (for international transfers)", rule: "bic", classification: "FINANCIAL" },
+  ],
+};
+
+test("an Indian employer's hire with a UK bank account is asked for a sort code, not an IFSC code", async (t) => {
+  await loadForms(t, [GLOBAL_BANK]);
+  const label = () => document.querySelector('label[for="portal-HR-ONB-017-routing_code"]').textContent;
+  assert.match(label(), /^Sort code/, "the routing label follows the bank's country");
+  assert.doesNotMatch(label(), /IFSC/);
+  fireEvent.change(byId("portal-HR-ONB-017-routing_code"), { target: { value: "12-34-56" } });
+  fireEvent.blur(byId("portal-HR-ONB-017-routing_code"));
+  assert.equal(byId("portal-HR-ONB-017-routing_code-error"), null, "a sort code is accepted");
+  fireEvent.change(byId("portal-HR-ONB-017-swift_bic"), { target: { value: "1245368" } });
+  fireEvent.blur(byId("portal-HR-ONB-017-swift_bic"));
+  assert.match(byId("portal-HR-ONB-017-swift_bic-error").textContent, /SWIFT \/ BIC/);
+});
+
+test("with no bank country chosen the work country's rules apply (India: IFSC)", async (t) => {
+  await loadForms(t, [{ ...GLOBAL_BANK, values: {} }]);
+  assert.match(document.querySelector('label[for="portal-HR-ONB-017-routing_code"]').textContent, /^IFSC code/);
+  fireEvent.change(byId("portal-HR-ONB-017-routing_code"), { target: { value: "1245368" } });
+  fireEvent.blur(byId("portal-HR-ONB-017-routing_code"));
+  assert.match(byId("portal-HR-ONB-017-routing_code-error").textContent, /IFSC/);
+});

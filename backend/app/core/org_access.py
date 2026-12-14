@@ -182,6 +182,7 @@ def invalidate_org_access(org_id: int) -> None:
         # billing subscription (Part C); a subscription/evaluation write here
         # is exactly the event that should refresh it.
         invalidate_cache(f"billing_sub_exists:{org_id}")
+        invalidate_cache(f"billing_open_case:{org_id}")      # the entitlement check's cached delinquency stage
     except Exception as exc:
         logger.error("[org_access] invalidation FAILED for org %s — a stale decision may be served until its "
                      "TTL lapses. Investigate: %s", org_id, exc)
@@ -201,10 +202,11 @@ _listener_registered = False
 def _register_entities() -> None:
     global _CLASS_TO_ORG_ID, _ENTITY_TUPLE
     from app.modules.hr.models import Organization
-    from app.modules.billing.models import BillingSubscription, OrganizationEvaluation, BillingConversion
+    from app.modules.billing.models import BillingSubscription, OrganizationEvaluation, BillingConversion, DelinquencyCase
 
     _CLASS_TO_ORG_ID = {
         Organization: "id",
+        DelinquencyCase: "organization_id",
         OrganizationEvaluation: "organization_id",
         BillingSubscription: "organization_id",
         BillingConversion: "organization_id",

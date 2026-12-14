@@ -1969,6 +1969,30 @@
    "country": "GB",
    "valid": false,
    "message": "Enter a valid bank account number (digits only, 6–20)."
+  },
+  {
+   "rule": "bic",
+   "value": "hdfcinbbxxx",
+   "valid": true,
+   "normalized": "HDFCINBBXXX"
+  },
+  {
+   "rule": "bic",
+   "value": "NWBK GB 2L",
+   "valid": true,
+   "normalized": "NWBKGB2L"
+  },
+  {
+   "rule": "bic",
+   "value": "1245368",
+   "valid": false,
+   "message": "Enter a valid SWIFT / BIC code: 8 or 11 letters and digits, for example HDFCINBBXXX."
+  },
+  {
+   "rule": "bic",
+   "value": "HDFC0001234",
+   "valid": false,
+   "message": "Enter a valid SWIFT / BIC code: 8 or 11 letters and digits, for example HDFCINBBXXX."
   }
  ]
 }

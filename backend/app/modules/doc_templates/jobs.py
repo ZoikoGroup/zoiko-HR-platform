@@ -145,7 +145,7 @@ def send_expiry_digest(db, today: date | None = None) -> int:
                 email_service.send_documents_expiry_digest_email(
                     person.work_email or person.email, person.first_name, _window(db, org.id), counts["generated_document"],
                     counts["hr_document"], counts["template_variant"], overdue,
-                    notify.app_url("/zoiko-hr/documents/governance?report=expiries"), db=db, organization_id=org.id)
+                    notify.app_url("/zoiko-hr/documents/generated"), db=db, organization_id=org.id)
                 sent += 1
             except Exception:
                 logger.warning("doc_templates digest e-mail failed for organization %s", org.id)

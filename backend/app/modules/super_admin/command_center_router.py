@@ -246,7 +246,7 @@ def _compute_attention(db: Session) -> list[AttentionItem]:
             organization_name=org_names.get(exc.organization_id),
             detected_at=exc.created_at,
             action_label="Review",
-            action_href=f"/super-admin/billing/exceptions?org_id={exc.organization_id}",
+            action_href=f"/super-admin/organizations/{exc.organization_id}",
         ))
 
     for t in db.query(SupportTicket).filter(

@@ -11,6 +11,11 @@ export function registerRoutes(table) {
   routeTable = table || {};
 }
 
+/** Every page path the app knows ("/zoiko-hr/leave/requests", "/zoiko-hr/documents/employees/:employeeId"). */
+export function knownRoutePaths() {
+  return Object.keys(routeTable);
+}
+
 const cleanPath = (href) => (href ? String(href).split(/[?#]/)[0] : "");
 
 export function preloadChunk(href) {

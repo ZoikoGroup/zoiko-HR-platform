@@ -51,8 +51,8 @@ export function departmentCodeFor(name, taken = []) {
  * in from the name and editable. A name the organization already has is not created twice: "Use it" picks the existing one.
  * Escape and Tab stay inside this dialog (the requisition panel behind keeps its own handlers for when it is closed).
  */
-export default function NewDepartmentDialog({ departments, onCreated, onUseExisting, onClose, subtitle }) {
-  const [name, setName] = useState("");
+export default function NewDepartmentDialog({ departments, onCreated, onUseExisting, onClose, subtitle, initialName = "" }) {
+  const [name, setName] = useState(initialName);
   const [code, setCode] = useState("");
   const [codeTouched, setCodeTouched] = useState(false);
   const [errors, setErrors] = useState({});

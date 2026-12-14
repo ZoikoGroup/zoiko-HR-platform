@@ -134,3 +134,33 @@ def test_a_first_welcome_carries_a_set_password_link_not_ask_hr():
     assert "accept-invite?token=abc" in html and "Set your password" in html
     assert "Kolkata time" in html
     assert "don't have your sign-in details yet" not in html
+
+
+# ── Global payroll: the bank's country drives the bank checks ─────────────────────────────────────────────────────
+
+_BANK_FIELDS = [{"key": "account_number", "type": "text", "rule": "bank_account"},
+                {"key": "routing_code", "type": "text", "rule": "bank_routing"},
+                {"key": "swift_bic", "type": "text", "rule": "bic"}]
+
+
+def test_an_indian_employers_hire_with_a_uk_account_is_checked_by_uk_rules():
+    vals = {"bank_country": "United Kingdom", "account_number": "31926819", "routing_code": "12-34-56", "swift_bic": "NWBKGB2L"}
+    cleaned, errors = OD.field_problems(_BANK_FIELDS, vals, work_country="IN")
+    assert errors == {} and cleaned["swift_bic"] == "NWBKGB2L"
+
+
+def test_without_a_bank_country_the_work_country_rules_apply():
+    _, errors = OD.field_problems(_BANK_FIELDS, {"routing_code": "1245368"}, work_country="IN")
+    assert "IFSC" in errors["routing_code"]
+    _, errors = OD.field_problems(_BANK_FIELDS, {"swift_bic": "1245368"}, work_country="IN")
+    assert "SWIFT" in errors["swift_bic"]
+
+
+def test_the_bank_form_offers_bank_country_and_swift(monkeypatch):
+    monkeypatch.setattr(OD, "_starter_fields", lambda db, cid: [
+        {"key": "account_holder", "label": "Account holder name"}, {"key": "routing_code", "label": "IFSC code"}])
+    monkeypatch.setattr(OD, "_pack_requirements", lambda *a: {})
+    fields = OD.visible_fields(None, 1, OD.BANK_FORM, "IN", None)
+    keys = [f["key"] for f in fields]
+    assert keys[0] == "bank_country" and keys.index("swift_bic") == keys.index("routing_code") + 1
+    assert next(f for f in fields if f["key"] == "swift_bic")["rule"] == "bic"
