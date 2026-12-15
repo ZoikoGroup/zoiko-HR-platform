@@ -45,7 +45,7 @@ REMOVE = "__remove__"                    # a mapping that drops the text (it is 
 # the fields an offer letter can be filled with, grouped as the person choosing sees them
 FIELD_GROUPS = [
     ("Candidate", ["candidate.full_name", "candidate.first_name", "candidate.postal_address", "candidate.email"]),
-    ("Offer", ["employment.position_title", "employment.start_date", "employment.pay_summary", "offer.pay_amount",
+    ("Offer", ["employment.position_title", "employment.start_date", "employment.pay_summary", "offer.pay_monthly", "offer.pay_annual", "offer.pay_amount",
                "offer.currency", "offer.pay_period_label", "employment.employment_type_label", "employment.work_location",
                "offer.work_arrangement_label", "employment.department", "employment.manager_name", "offer.probation_months",
                "offer.notice_period_days", "offer.hours_per_week", "offer.internship_end_date", "offer.contract_end_date", "offer.benefits_summary",
@@ -335,6 +335,7 @@ EXAMPLE_VALUES = {
     "candidate.full_name": "Priya Sharma", "candidate.first_name": "Priya", "candidate.email": "priya.sharma@example.com",
     "candidate.postal_address": "Flat 12B, Lake View Apartments, Banjara Hills, Hyderabad 500034",
     "employment.position_title": "Data Analyst", "employment.pay_summary": "INR 12,00,000 per year", "offer.pay_amount": "12,00,000",
+    "offer.pay_monthly": "INR 1,00,000 per month", "offer.pay_annual": "INR 12,00,000 per year", "offer.notice_period_days": "30",
     "offer.currency": "INR", "offer.pay_period_label": "per year", "employment.employment_type_label": "Full-time",
     "employment.work_location": "Hyderabad office", "offer.work_arrangement_label": "Hybrid", "employment.department": "Analytics",
     "employment.manager_name": "Anita Rao", "offer.probation_months": "6", "offer.hours_per_week": "40",
@@ -364,6 +365,7 @@ def _suggest_date(index: int) -> str:
 
 def detect(blocks: list, org_names: list[str], *, keep_design: bool = False) -> list[dict]:
     """What in the sample looks like a detail of one person's offer, with a suggested field. [{id, text, field, why}]"""
+    from app.modules.hr import offer_letter_spots as S
     found: dict[str, dict] = {}
 
     def add(text: str, field: str, why: str, *, paragraph_ids: Optional[list] = None):
@@ -381,7 +383,16 @@ def detect(blocks: list, org_names: list[str], *, keep_design: bool = False) -> 
             label = next(g for g in m.groups() if g)
             field = field_for_label(label, (t or "")[: m.start()])
             add(m.group(0), field, "A placeholder in your template." if field else
-                "A placeholder in your template: choose the detail that fills it, or keep it as written.")
+                "A placeholder in your template: choose the detail that fills it, or leave it out of the letter.")
+    # a table of "label | value" rows in a filled-in sample: the label says which detail the value is
+    for b in blocks:
+        if b.get("type") == "table":
+            for row in [b.get("columns") or [], *(b.get("rows") or [])]:
+                cells = [_clean(str(c or "")) for c in row]
+                for label, value in zip(cells[::2], cells[1::2]) if len(cells) % 2 == 0 else ():
+                    field = field_for_label(label) if label and len(label) <= 60 and not S.is_component(label) else ""
+                    if field and 4 <= len(value) <= 80 and re.search(r"[A-Za-z]|\d[/.,-]\d", value) and not _PLACEHOLDER.search(value):
+                        add(value, S.for_period(field, label), f"The value beside “{label}”.")
     # the person's name, from "Dear …"
     dear_index = None
     for i, t in paras:
@@ -512,6 +523,7 @@ def _field_options() -> list[dict]:
             if k in fields.REGISTRY:
                 out.append({"key": k, "label": fields.REGISTRY[k].label, "group": group})
     out.append({"key": REMOVE, "label": "Remove (the letterhead prints it)", "group": "Other"})
+    out.append({"key": BLANK, "label": "Leave it out of the letter", "group": "Other"})
     return out
 
 
@@ -524,7 +536,7 @@ def _clean_mappings(raw) -> list[dict]:
         field = str(m.get("field") or "")
         if not text:
             continue
-        if field and field != REMOVE and field not in FIELD_KEYS:
+        if field and field not in (REMOVE, BLANK) and field not in FIELD_KEYS:
             raise HTTPException(422, f"“{field}” is not a field an offer letter can be filled with.")
         item = {"id": str(m.get("id") or uuid.uuid4().hex[:10])[:20], "text": text, "field": field,
                 "why": _clean(m.get("why"))[:200]}
@@ -585,11 +597,60 @@ def printed_fields(db, organization_id: Optional[int], canonical_id: Optional[st
     if keeps_design(active):
         texts = list(_texts(active.get("blocks") or [])) + (
             [b["text"] for b in _visual_lines(active["layout"])] if active.get("layout") else [])
-        for m in completed_mappings(active.get("mappings") or [], texts):
-            _label, field = keep_field(m.get("field") or "")
-            if field and field not in (REMOVE, BLANK) and field not in out:
+        from app.modules.hr import offer_letter_spots as S
+        spots = letter_spots(active)
+        fields = [keep_field(m.get("field") or "")[1] for m in completed_mappings(active.get("mappings") or [], texts)]
+        for field in fields + [s["field"] for s in spots]:
+            if field and field not in (REMOVE, BLANK, S.NOT_OFFERED) and field not in out:
                 out.append(field)
+        out = list(dict.fromkeys(S.BASE_FIELD.get(f, f) for f in out))
     return out
+
+
+# bumped when the way spots are filled changes: a letter that was made before and not sent yet is made again
+RENDER_VERSION = 2
+_SPOTS: dict = {}                        # (original file, its details) -> its spots; the file never changes under its key
+
+
+def letter_spots(t: Optional[dict]) -> list[dict]:
+    """Every fill-in spot of a letter kept as designed: [{label, own, field, component}]; field "" when nothing fills it."""
+    if not keeps_design(t):
+        return []
+    from app.modules.hr import offer_letter_overlay as O, offer_letter_spots as S
+    mappings = t.get("mappings") or []
+    key = (t.get("original_key"), hashlib.sha256(json.dumps(mappings, sort_keys=True, default=str).encode()).hexdigest())
+    if key in _SPOTS:
+        return _SPOTS[key]
+    out: list = []
+    try:
+        if t.get("kind") == "docx":
+            data = _original(t)
+            if data is None:
+                return []
+            out = O.docx_spots(data, mappings)
+        elif t.get("layout"):
+            lines = [b["text"] for b in _visual_lines(t["layout"])]
+            for slot in O.slots(t["layout"], completed_mappings(mappings, lines)):
+                if slot.get("own") is not None:
+                    out.append({"label": S.context_label(slot.get("before") or "") or slot["own"], "own": slot["own"],
+                                "field": slot["field"], "component": slot["field"] == S.NOT_OFFERED})
+    except Exception:
+        logger.warning("offer letter template: its fill-in spots could not be read", exc_info=True)
+        return []
+    if len(_SPOTS) > 200:
+        _SPOTS.clear()
+    _SPOTS[key] = out
+    return out
+
+
+def unfilled_spots(db, organization_id: Optional[int], canonical_id: Optional[str]) -> list[str]:
+    """Labels of the spots in the letter in use that no detail fills: they would be sent blank, so sending waits."""
+    if canonical_id not in LETTER_IDS:
+        return []
+    from app.modules.hr import offer_letter_spots as S
+    return list(dict.fromkeys(
+        s["label"] for s in letter_spots(active_template(db, organization_id))
+        if not s["field"] and not s["component"] and not s.get("dropped") and not S.EXEMPT.search(f"{s['own']} {s['label']}")))
 
 
 # There is no default offer letter (2026-12-02): an organisation's offer letters are only ever made from the letter it uploaded
@@ -833,7 +894,9 @@ def activate(db, actor) -> dict:
         raise HTTPException(422, "Choose where the candidate's name goes (map the name in your sample to "
                                  "“Candidate full name”) so every letter is addressed to the right person.")
     from app.modules.doc_templates import content
-    checksum = hashlib.sha256(json.dumps(blocks, sort_keys=True).encode()).hexdigest()
+    # the choices count too: leaving a spot out changes the letter (its table row goes) though not its wording
+    choices = [[m.get("text"), m.get("field")] for m in draft.get("mappings") or []]
+    checksum = hashlib.sha256(json.dumps([blocks, choices], sort_keys=True).encode()).hexdigest()
     state["active"] = {**{k: draft.get(k) for k in ("id", "name", "filename", "kind", "original_key", "warnings",
                                                     "uploaded_at", "uploaded_by", "uploaded_by_name", "mode", "layout",
                                                     "pdf_key", "pdf_layout")},

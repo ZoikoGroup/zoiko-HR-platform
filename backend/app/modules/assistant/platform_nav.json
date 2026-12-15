@@ -649,7 +649,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Opens Recruitment Settings › Your offer letter · Manage offer letter · Request offer withdrawal · Offer letter readiness · Sent to candidate · Email Delivery Status · (keptDates[key] && keptDates[key] · Offer letter setup · Start Date (from) · Link to candidate · Without a linked candidate the offer can't be emailed, and accepting it won't mark them hired or start onboarding. · Choose the offer type · Work country (sets the currency) · Proposed start date · The last day the candidate can accept. Any day from today, on or before the start date. · Employer legal details · Your company (the employer), not the candidate. Printed on the offer letter as the party making the offer."
+   "about": "Opens Recruitment Settings › Your offer letter · Manage offer letter · Request offer withdrawal · Offer letter readiness · Sent to candidate · Email Delivery Status · (keptDates[key] && keptDates[key] · Offer letter setup · Start Date (from) · Link to candidate · Without a linked candidate the offer can't be emailed, and accepting it won't mark them hired or start onboarding. · Choose the offer type · Work country (sets the currency) · (printed on your offer letter) · Proposed start date · The last day the candidate can accept. Any day from today, on or before the start date. · Employer legal details"
   },
   {
    "section": "PRODUCTS",
@@ -664,7 +664,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Opens Recruitment Settings › Your offer letter · Manage offer letter · Request offer withdrawal · Offer letter readiness · Sent to candidate · Email Delivery Status · (keptDates[key] && keptDates[key] · Offer letter setup · Start Date (from) · Link to candidate · Without a linked candidate the offer can't be emailed, and accepting it won't mark them hired or start onboarding. · Choose the offer type · Work country (sets the currency) · Proposed start date · The last day the candidate can accept. Any day from today, on or before the start date. · Employer legal details · Your company (the employer), not the candidate. Printed on the offer letter as the party making the offer."
+   "about": "Opens Recruitment Settings › Your offer letter · Manage offer letter · Request offer withdrawal · Offer letter readiness · Sent to candidate · Email Delivery Status · (keptDates[key] && keptDates[key] · Offer letter setup · Start Date (from) · Link to candidate · Without a linked candidate the offer can't be emailed, and accepting it won't mark them hired or start onboarding. · Choose the offer type · Work country (sets the currency) · (printed on your offer letter) · Proposed start date · The last day the candidate can accept. Any day from today, on or before the start date. · Employer legal details"
   },
   {
    "section": "PRODUCTS",

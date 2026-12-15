@@ -501,7 +501,41 @@ def offer_letter_missing_details(db, actor, offer: RecruitmentOffer, canonical_i
                 action, href = None, f"/zoiko-hr/recruitment/candidates/{candidate.id}"
             out.append({"key": key, "label": fields.REGISTRY[key].label, "level": level, "where": where,
                         "action": action, "href": href})
+    if own_blocks is not None:
+        out += _letter_problems(db, actor, offer, canonical_id, printed)
     return out
+
+
+def _letter_problems(db, actor, offer: RecruitmentOffer, canonical_id: str, printed: set) -> list:
+    """What would make the organisation's own letter wrong although every known detail is filled in (HR Admin BUG-2)."""
+    from app.modules.hr import offer_letter_spots as spots, offer_letter_template as own_letter
+    out = []
+    if "employment.position_title" in printed and spots.reads_like_a_sentence(offer.position):
+        out.append({"key": "employment.position_title", "level": "required", "where": "This offer", "action": "edit_offer", "href": None,
+                    "label": f"Position title (“{offer.position[:60]}” reads like a sentence: enter the job title only)"})
+    if offer.response_deadline and not offer.issued_at and _as_date(offer.response_deadline) < date.today():
+        out.append({"key": "offer.response_deadline", "level": "required", "where": "This offer", "action": "edit_offer", "href": None,
+                    "label": "Response deadline (the date on this offer has passed)"})
+    for label in own_letter.unfilled_spots(db, actor.organization_id, canonical_id):
+        out.append({"key": f"letter:{label}"[:120], "level": "required", "action": None,
+                    "label": f"“{label}” in your offer letter (choose the detail that fills it)",
+                    "where": "Recruitment Settings › Your offer letter", "href": "/zoiko-hr/recruitment/settings#own-offer-letter"})
+    return out
+
+
+def _as_date(value) -> date:
+    return value.date() if isinstance(value, datetime) else value if isinstance(value, date) else date.fromisoformat(str(value)[:10])
+
+
+def _follow_offer_deadline(offer: RecruitmentOffer, doc: GeneratedDocument) -> None:
+    """The signing page's "Please sign by" is the offer's own response deadline, the date the letter prints."""
+    if offer is None or not offer.response_deadline or doc.execution_mode == "NONE":
+        return
+    deadline = _as_date(offer.response_deadline)
+    if deadline >= date.today():
+        doc.due_by = datetime.combine(deadline, datetime.min.time())
+        doc.expires_at = doc.due_by + timedelta(days=7)
+
 
 def offer_letter_readiness(db, actor, offer: RecruitmentOffer) -> dict:
     """Everything an offer letter needs, each checked on its own (the engine's preflight stops at the first problem, so HR
@@ -760,13 +794,15 @@ def generate_unreviewed_offer_draft(db, actor, offer: RecruitmentOffer, canonica
     if own_blocks is not None:
         own_active = own_letter.active_template(db, actor.organization_id) or {}
         state.add_event(db, doc, "organisation_template", actor_id=actor.id,
-                        detail={"name": own_active.get("name"), "checksum": own_active.get("checksum")})
+                        detail={"name": own_active.get("name"), "checksum": own_active.get("checksum"),
+                                "render": own_letter.RENDER_VERSION})
     state.transition(db, doc, "RENDERED_DRAFT", actor_id=actor.id, event_type="rendered",
                      detail={"sha256": doc.pdf_sha256, "preview_only": not sendable,
                              "country": country, "release_mode": doc.release_mode,
                              "starter_revision": starter.get("revision")})
     doc.due_by = datetime.combine(today + timedelta(days=days), datetime.min.time())
     doc.expires_at = doc.due_by + timedelta(days=7)
+    _follow_offer_deadline(offer, doc)
     doc.reminder_days = list(starter.get("options", {}).get("reminder_days") or [])
     offer.document_id = doc.id
     if sendable:
@@ -862,6 +898,7 @@ def generate_offer_letter(db, actor, offer: RecruitmentOffer, *, waive_approval:
         raise
     offer = db.get(RecruitmentOffer, offer.id)
     offer.document_id = doc.id
+    _follow_offer_deadline(offer, doc)
     db.commit()
     return doc
 
@@ -902,6 +939,11 @@ def _require_offer_information(db: Session, actor, offer: RecruitmentOffer, cano
                                 subject_type="candidate", subject_id=offer.candidate_id,
                                 source_ref=_ref("recruitment_offer", offer.id), organization=actor.organization)
     missing = list(dict.fromkeys(r.missing_fields or []))
+    gaps = _own_letter_gaps(db, actor, offer, canonical_id)
+    if gaps:                                          # one answer naming everything, not one round per check
+        named = {g["key"] for g in gaps}
+        gaps += [{"key": k, "label": F.REGISTRY[k].label if k in F.REGISTRY else k} for k in missing if k not in named]
+        _refuse_letter_gaps(gaps)
     if not missing:
         return
     names = [(F.REGISTRY[k].label if k in F.REGISTRY else k.replace("_", " ").replace(".", " ")).lower() for k in missing]
@@ -916,6 +958,15 @@ def _template_checksum_of(db, doc: GeneratedDocument) -> Optional[str]:
     ev = (db.query(DocumentEvent).filter(DocumentEvent.document_id == doc.id, DocumentEvent.event_type == "organisation_template")
             .order_by(DocumentEvent.id.desc()).first())
     return (ev.detail or {}).get("checksum") if ev is not None else None
+
+
+def _filled_the_current_way(db, doc: GeneratedDocument) -> bool:
+    """Was this own-design letter made since spots are filled from their place in the letter? Older ones can hold blanks."""
+    from app.modules.doc_templates.models import DocumentEvent
+    from app.modules.hr import offer_letter_template as own_letter
+    ev = (db.query(DocumentEvent).filter(DocumentEvent.document_id == doc.id, DocumentEvent.event_type == "organisation_template")
+            .order_by(DocumentEvent.id.desc()).first())
+    return ev is not None and (ev.detail or {}).get("render") == own_letter.RENDER_VERSION
 
 
 def _uses_current_wording(db, offer: RecruitmentOffer, doc: GeneratedDocument) -> bool:
@@ -933,7 +984,8 @@ def _is_current_design(db, offer: RecruitmentOffer, doc: GeneratedDocument) -> b
     from app.modules.hr import offer_letter_template as own_letter
     active = own_letter.active_template(db, offer.organization_id) if doc.canonical_id in own_letter.LETTER_IDS else None
     if own_letter.keeps_design(active):
-        return _uses_current_wording(db, offer, doc) and not _on_letterhead(db, doc)
+        return (_uses_current_wording(db, offer, doc) and _filled_the_current_way(db, doc)
+                and not _on_letterhead(db, doc))
     return _on_letterhead(db, doc) and _uses_current_wording(db, offer, doc)
 
 
@@ -991,16 +1043,17 @@ def refresh_outdated_letter(db, actor, offer: RecruitmentOffer) -> Optional[Gene
     return fresh
 
 
-def _require_own_letter_details(db: Session, actor, offer: RecruitmentOffer, canonical_id: str) -> None:
+def _own_letter_gaps(db: Session, actor, offer: RecruitmentOffer, canonical_id: str) -> list:
     """The organisation's own offer letter prints details in its sentences ("You will report to …"): it is never sent with
-    one of them blank. 409 OFFER_INFORMATION_MISSING naming each (the Offers page shows them with "Fill in")."""
+    one of them blank. Each missing one, as the Offers page lists it with "Fill in"."""
     from app.modules.hr import offer_letter_template as own_letter
     if canonical_id not in own_letter.LETTER_IDS or own_letter.active_template(db, actor.organization_id) is None:
-        return
-    gaps = [g for g in offer_letter_missing_details(db, actor, offer, canonical_id) if g["level"] == "required"]
-    if not gaps:
-        return
-    names = [g["label"].lower() for g in gaps]
+        return []
+    return [g for g in offer_letter_missing_details(db, actor, offer, canonical_id) if g["level"] == "required"]
+
+
+def _refuse_letter_gaps(gaps: list) -> None:
+    names = [g["label"] if "“" in g["label"] else g["label"].lower() for g in gaps]
     raise HTTPException(409, {"code": "OFFER_INFORMATION_MISSING", "missing_fields": [g["key"] for g in gaps],
                               "message": f"Your offer letter prints the {', '.join(names)}, which "
                                          f"{'is' if len(names) == 1 else 'are'} not filled in for this offer yet. "
@@ -1027,8 +1080,7 @@ def send_offer_letter(db: Session, actor, offer: RecruitmentOffer) -> GeneratedD
     # find the start date missing, so every click left a change behind and the reason was never shown. Only missing
     # information blocks here: other preflight outcomes (no released template for the country, …) are what the
     # sendable starter below is for.
-    _require_offer_information(db, actor, offer, canonical_id)
-    _require_own_letter_details(db, actor, offer, canonical_id)
+    _require_offer_information(db, actor, offer, canonical_id)      # the organisation's own letter's details included
 
     automatic_approval = _approve_offer_for_sending(db, actor, offer)
     refresh_outdated_letter(db, actor, offer)          # an unsent letter from before the letterhead is sent on it

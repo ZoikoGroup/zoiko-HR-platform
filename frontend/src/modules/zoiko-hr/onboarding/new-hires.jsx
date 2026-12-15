@@ -3,7 +3,9 @@
  * filters, the new-hire table with checklist progress and alerts, a right-hand detail panel and a slide-over add/edit form.
  * Every figure comes from the records API or GET /hr/recruitment/insights?section=onboarding; nothing is invented.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { placeMenu } from "../../../utils/menuPlacement";
 import { useSearchParams } from "react-router-dom";
 import {
   AlertCircle, AlertTriangle, Briefcase, Building2, CalendarClock, CalendarDays, CheckCircle2, ClipboardCheck, ClipboardList, Copy,
@@ -216,7 +218,7 @@ function Alerts({ items }) {
 }
 
 /** "…" row menu, rendered fixed so the table's horizontal scroll container doesn't clip it. */
-function RowMenu({ name, busy, onView, items }) {
+export function RowMenu({ name, busy, onView, items }) {
   const [pos, setPos] = useState(null);
   const btn = useRef(null);
   const menu = useRef(null);
@@ -224,7 +226,7 @@ function RowMenu({ name, busy, onView, items }) {
     if (!pos) return undefined;
     const close = (e) => { if (!menu.current?.contains(e.target) && !btn.current?.contains(e.target)) setPos(null); };
     const esc = (e) => { if (e.key === "Escape") setPos(null); };
-    const hide = () => setPos(null);
+    const hide = (e) => { if (!menu.current?.contains?.(e?.target)) setPos(null); };      // scrolling the menu itself keeps it open
     document.addEventListener("mousedown", close);
     document.addEventListener("keydown", esc);
     window.addEventListener("scroll", hide, true);
@@ -240,8 +242,13 @@ function RowMenu({ name, busy, onView, items }) {
     e.stopPropagation();
     if (pos) { setPos(null); return; }
     const r = btn.current.getBoundingClientRect();
-    setPos({ top: r.bottom + 4, right: Math.max(8, window.innerWidth - r.right) });
+    setPos({ top: r.bottom + 4, right: Math.max(8, window.innerWidth - r.right), anchorTop: r.top, anchorBottom: r.bottom, placed: false });
   };
+  // HR Admin BUG-3: once the menu has its height, it goes above the button when there is no room below it
+  useLayoutEffect(() => {
+    if (!pos || pos.placed || !menu.current) return;
+    setPos((p) => (p ? { ...p, ...placeMenu(p, menu.current.offsetHeight, window.innerHeight || document.documentElement.clientHeight), placed: true } : p));
+  }, [pos]);
   const run = (fn) => (e) => { e.stopPropagation(); setPos(null); fn(); };
   return (
     <>
@@ -249,19 +256,22 @@ function RowMenu({ name, busy, onView, items }) {
         className="rounded-lg border border-gray-200 bg-white p-1.5 text-gray-500 hover:bg-gray-50 hover:text-gray-800">
         <MoreHorizontal className="h-4 w-4" />
       </button>
-      {pos && (
-        <div ref={menu} role="menu" style={{ position: "fixed", top: pos.top, right: pos.right }}
-          className="z-50 w-56 overflow-hidden rounded-xl border border-gray-200 bg-white py-1 text-sm shadow-lg">
+      {pos && createPortal(
+        <div ref={menu} role="menu" aria-label={`Actions for ${name}`} data-placement={pos.up ? "above" : "below"}
+          onClick={(e) => e.stopPropagation()}
+          style={{ position: "fixed", top: pos.top, right: pos.right, maxHeight: pos.maxHeight, visibility: pos.placed ? "visible" : "hidden" }}
+          className="z-[130] w-56 overflow-y-auto rounded-xl border border-gray-200 bg-white py-1 text-sm shadow-xl">
           <button type="button" role="menuitem" onClick={run(onView)} className="flex w-full items-center gap-2 px-3 py-2 text-left text-gray-700 hover:bg-gray-50">
             <Eye className="h-4 w-4 text-gray-400" /> View details
           </button>
           {items.map((it) => (
             <button key={it.label} type="button" role="menuitem" disabled={busy} onClick={run(it.onClick)}
               className={`flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-gray-50 disabled:opacity-40 ${it.danger ? "text-rose-600" : "text-gray-700"}`}>
-              <it.icon className={`h-4 w-4 ${it.danger ? "text-rose-500" : "text-gray-400"}`} /> {it.label}
+              <it.icon className={`h-4 w-4 shrink-0 ${it.danger ? "text-rose-500" : "text-gray-400"}`} /> {it.label}
             </button>
           ))}
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

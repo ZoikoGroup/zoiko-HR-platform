@@ -124,12 +124,18 @@ export default function BusinessLookupFields({ regions, value, onChange }) {
         </div>
         <div>
           <label className={labelCls}>Identifier</label>
-          <select value={idType?.key || ""} disabled={!country || idTypes.length < 2}
-            onChange={(e) => { set({ entity_id_type: e.target.value }); setState({ busy: false, message: null, tone: null }); }}
-            className={`${field} disabled:bg-gray-50`}>
-            {!country && <option value="">Choose a country first</option>}
-            {idTypes.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
-          </select>
+          {country && idTypes.length === 1 ? (
+            // one kind of number here: say which, instead of a dropdown that does nothing (HR Admin BUG-1)
+            <p aria-label="Identifier" className={`${field} bg-gray-50 text-gray-700`}>{idType.label}</p>
+          ) : (
+            <select aria-label="Identifier" value={idType?.key || ""} disabled={!country || !idTypes.length}
+              onChange={(e) => { set({ entity_id_type: e.target.value }); setState({ busy: false, message: null, tone: null }); }}
+              className={`${field} disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400`}>
+              {!country && <option value="">Choose a country first</option>}
+              {country && !idTypes.length && <option value="">Loading…</option>}
+              {idTypes.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+            </select>
+          )}
         </div>
       </div>
 

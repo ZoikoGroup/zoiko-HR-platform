@@ -150,6 +150,8 @@ export const getRegions = () => {
   return regionsPromise;
 };
 export const lookupBusiness = (country, number, idType) => api.get("/hr/reference/business-lookup", { params: { country, number, id_type: idType } });
+/** The organization itself as the employer on an offer: { entity_country, entity_id_type, entity_tax_id, entity_name, entity_address, … }. */
+export const getEmployerDetails = () => api.get("/hr/reference/employer-details");
 let businessFormatsPromise = null;
 /** Per country: which business IDs exist (GSTIN, EIN, ABN, VAT...), their format, and how an address is written there. */
 export const getBusinessFormats = () => {

@@ -38,6 +38,11 @@ def _id(key, label, placeholder, pattern, hint, lookup=False, checksum=None):
             "checksum": checksum}
 
 
+# a company's own registration number, beside the tax number, where no national format covers every company (HR Admin BUG-1:
+# a country with one ID type left the form's Identifier dropdown with nothing to choose)
+_REGISTRATION = _id("registration_no", "Company registration number", "", r"^[A-Z0-9]{2,30}$",
+                    "The number on the company's registration certificate.")
+
 # country -> ID types (the first is the default) and address conventions
 FORMATS: dict[str, dict] = {
     "IN": {"ids": [
@@ -48,6 +53,7 @@ FORMATS: dict[str, dict] = {
     ], "region_label": "State / UT", "postal_label": "PIN code", "postal_pattern": r"^\d{6}$", "postal_placeholder": "400001"},
     "US": {"ids": [
         _id("ein", "EIN", "12-3456789", r"^\d{9}$", "Employer Identification Number (9 digits, written 12-3456789)."),
+        _id("state_entity_no", "State entity number", "7654321", r"^[A-Z0-9]{4,20}$", "The file / entity number from the state where the company was formed."),
     ], "region_label": "State", "postal_label": "ZIP code", "postal_pattern": r"^\d{5}(-\d{4})?$", "postal_placeholder": "94105"},
     "GB": {"ids": [
         _id("company_number", "Company number", "00445790", r"^([A-Z]{2}\d{6}|\d{8})$", "8 characters from Companies House (e.g. 00445790, SC123456).", lookup="companies_house"),
@@ -56,6 +62,7 @@ FORMATS: dict[str, dict] = {
     ], "region_label": "Nation", "postal_label": "Postcode", "postal_pattern": r"^[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}$", "postal_placeholder": "SW1A 1AA"},
     "CA": {"ids": [
         _id("bn", "Business Number (BN)", "123456789RT0001", r"^\d{9}([A-Z]{2}\d{4})?$", "9-digit BN, optionally with a program account (RT0001)."),
+        _id("corporation_no", "Corporation number", "1234567-8", r"^[A-Z0-9]{4,15}$", "The federal or provincial corporation number."),
     ], "region_label": "Province / territory", "postal_label": "Postal code", "postal_pattern": r"^[A-Z]\d[A-Z] ?\d[A-Z]\d$", "postal_placeholder": "M5V 1J1"},
     "AU": {"ids": [
         _id("abn", "ABN", "51 824 753 556", r"^\d{11}$", "11-digit Australian Business Number.", lookup="abn", checksum="abn"),
@@ -92,6 +99,7 @@ for _cc in EU_VAT:
     FORMATS.setdefault(_cc, {"ids": [
         _id("vat", "VAT number", f"{'EL' if _cc == 'GR' else _cc}123456789", r"^[A-Z0-9]{2,14}$",
             f"EU VAT number; the {'EL' if _cc == 'GR' else _cc} prefix is added for you. Verified with the EU VIES register.", lookup="vies"),
+        _REGISTRATION,
     ], "region_label": "Region", "postal_label": "Postal code", "postal_pattern": _EU_POSTAL.get(_cc), "postal_placeholder": None})
 
 DEFAULT = {"ids": [_id("tax_id", "Tax / registration number", "", r"^[A-Z0-9]{4,30}$", "The business's tax or company registration number.")],
