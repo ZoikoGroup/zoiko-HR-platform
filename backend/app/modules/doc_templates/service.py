@@ -191,7 +191,7 @@ def _organisation_offer_letter(db, organization_id, canonical_id) -> Optional[di
         if blocks is None:
             return None
         active = T.active_template(db, organization_id) or {}
-        return {"blocks": blocks, "name": active.get("name"), "checksum": active.get("checksum")}
+        return {"blocks": blocks, "name": active.get("name"), "checksum": active.get("checksum"), "render": T.RENDER_VERSION}
     except Exception:
         logger.warning("organisation offer letter of org %s could not be used", organization_id, exc_info=True)
         return None
@@ -341,7 +341,7 @@ def generate(db, actor, *, canonical_id: str, subject_type: str, subject_id: Opt
     state.transition(db, doc, "RENDERED_DRAFT", actor_id=actor.id, event_type="rendered", detail={"sha256": doc.pdf_sha256})
     if own is not None:
         state.add_event(db, doc, "organisation_template", actor_id=actor.id,
-                        detail={"name": own.get("name"), "checksum": own.get("checksum")})
+                        detail={"name": own.get("name"), "checksum": own.get("checksum"), "render": own.get("render")})
     if result.inputs.get("approval_waived"):
         state.add_event(db, doc, "approval_waived", actor_id=actor.id, detail=result.inputs["approval_waived"])
 

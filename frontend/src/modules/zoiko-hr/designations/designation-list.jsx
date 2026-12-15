@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import {
   Plus,
   RefreshCw,
@@ -461,18 +462,17 @@ export default function DesignationList() {
       }
     >
       {/* Feedback Toast / Banner */}
-      {/* HR Admin BUG-1: the message lives inside the page content — top-right, just below the header banner —
-          never over the banner or its "Live · Updated" badge. The zero-height sticky rail keeps it from pushing the
-          page down and keeps it in view (below the top bar) while the list is scrolled. */}
-      {notice && (
-        <div className="pointer-events-none sticky top-20 z-30 flex h-0 justify-end overflow-visible" data-testid="designation-toast-rail">
+      {/* HR Admin BUG-7: at the top right of the screen, above all content, on a solid background. (It used to sit in a
+          zero-height rail, which squashed its background so the banner's text showed through.) */}
+      {notice && createPortal(
+        <div className="pointer-events-none fixed right-4 top-20 z-[200] flex w-[min(26rem,calc(100vw-2rem))] items-start justify-end sm:right-6" data-testid="designation-toast-rail">
         <div
           role={notice.type === "error" ? "alert" : "status"}
           data-testid="designation-toast"
-          className={`pointer-events-auto flex w-[min(26rem,100%)] items-start justify-between gap-3 rounded-2xl border px-4 py-3 text-sm shadow-lg transition-all ${
+          className={`pointer-events-auto flex w-full items-start justify-between gap-3 rounded-2xl border border-l-4 bg-white px-4 py-3 text-sm shadow-xl dark:bg-slate-900 ${
             notice.type === "error"
-              ? "bg-rose-50 border-rose-200 text-rose-800"
-              : "bg-emerald-50 border-emerald-200 text-emerald-800"
+              ? "border-rose-300 text-rose-800 dark:text-rose-200"
+              : "border-emerald-300 text-emerald-800 dark:text-emerald-200"
           }`}
         >
           <div className="flex items-center gap-2.5">
@@ -492,7 +492,8 @@ export default function DesignationList() {
             <X size={16} />
           </button>
         </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {/* where designations come from */}

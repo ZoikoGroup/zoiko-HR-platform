@@ -401,6 +401,7 @@ OFFER_TO_ONBOARDING = {
     "candidate.postal_address": "worker.postal_address", "candidate.email": "worker.email",
     "document.date": "generated_at", "employment.manager_name": "employment.reports_to",
     "employment.pay_summary": "employment.pay_terms", "offer.pay_amount": "employment.base_pay",
+    "offer.pay_monthly": "employment.pay_terms", "offer.pay_annual": "employment.pay_terms",
     "employment.employment_type_label": "employment.employment_type", "offer.probation_months": "employment.probation_period",
     "offer.hours_per_week": "employment.working_hours", "offer.benefits_summary": "employment.benefits_reference",
     "employer.hr_contact_name": "employer.hr_contact", "employer.hr_contact_email": "employer.hr_contact",

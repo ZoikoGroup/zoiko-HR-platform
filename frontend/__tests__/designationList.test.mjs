@@ -247,7 +247,7 @@ test("BUG-43: the message is a pop-up that closes by itself", async (t) => {
   const toast = screen.getByTestId("designation-toast");
   // HR Admin BUG-1: inside the page content (a sticky rail below the header), not fixed over the banner
   assert.doesNotMatch(toast.className, /\bfixed\b/);
-  assert.match(screen.getByTestId("designation-toast-rail").className, /sticky/);
+  assert.match(screen.getByTestId("designation-toast-rail").className, /fixed/);
   assert.ok(toast.closest("[data-testid='designation-toast-rail']"));
   await act(async () => { await new Promise((r) => setTimeout(r, 4100)); });
   assert.equal(screen.queryByTestId("designation-toast"), null);

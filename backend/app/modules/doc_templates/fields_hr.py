@@ -83,6 +83,25 @@ reg("offer.pay_amount", "Pay amount", "text", L.FINANCIAL, lambda c: _amount(get
 reg("offer.currency", "Currency", "text", L.FINANCIAL, lambda c: getattr(_offer(c), "currency", None), "GBP")
 reg("offer.pay_period_label", "Pay period", "text", L.FINANCIAL, lambda c: PERIOD_LABELS.get(getattr(_offer(c), "pay_period", None) or ""),
     "per year")
+def _pay_in(period: str):
+    """The offer's pay for a month or a year ("18,000.00 INR per month"), for a letter that prints "Monthly salary" or
+    "Annual CTC". None when the pay has no such equivalent (hourly, one-off): the pay is then printed as it was agreed."""
+    per_year = {"annual": Decimal(1), "monthly": Decimal(12), "weekly": Decimal(52)}
+
+    def source(c):
+        o = _offer(c)
+        times = per_year.get(getattr(o, "pay_period", None) or "")
+        if o is None or o.salary in (None, "") or times is None:
+            return None
+        amount = Decimal(str(o.salary))
+        if o.pay_period != period:
+            amount = amount * times / per_year[period]
+        return " ".join(p for p in (_amount(amount, o.currency, c), o.currency, PERIOD_LABELS[period]) if p)
+    return source
+
+
+reg("offer.pay_monthly", "Pay per month", "text", L.FINANCIAL, _pay_in("monthly"), "3,500.00 GBP per month")
+reg("offer.pay_annual", "Pay per year (annual CTC)", "text", L.FINANCIAL, _pay_in("annual"), "42,000.00 GBP per year")
 reg("offer.remuneration_type_label", "Remuneration type", "text", L.FINANCIAL,
     lambda c: REMUNERATION_LABELS.get(getattr(_offer(c), "remuneration_type", None) or ""), "Salary")
 

@@ -24,6 +24,8 @@ from pathlib import Path
 from statistics import median
 from typing import Callable, Optional
 
+from app.modules.hr import offer_letter_spots as S
+
 logger = logging.getLogger("zoiko.recruitment.offer_overlay")
 
 A4_WIDTH = 595.28                       # a picture becomes an A4-wide page
@@ -92,7 +94,7 @@ def _find(words: list, needle: str) -> list[list[int]]:
     for start in range(len(idx) - n + 1):
         if all(idx[start + k][1] == target[k] for k in range(n)):
             # "[Job Title]" is the placeholder only, never the words "Job Title" printed as a label
-            if bracketed and str(words[idx[start][0]]["t"]).strip()[:1] not in "[{«<":
+            if bracketed and not re.search(r"[\[{«<]", str(words[idx[start][0]]["t"])):       # "₹[Amount]" is one too
                 continue
             runs.append([idx[start + k][0] for k in range(n)])
     return runs
@@ -147,15 +149,43 @@ def slots(layout: dict, mappings: list[dict], *, line_size: str = "max") -> list
                 claimed |= set(tail)                     # the rest of the line is written again after the value
                 trailing = _edges(words[run[-1]]["t"], needle_words[-1], True)
                 rest = " ".join(words[i]["t"] for i in tail)
+                prefix = _edges(words[run[0]]["t"], needle_words[0], False)
+                before = " ".join([words[i]["t"] for i in by_line[lines[0]["key"]] if i < run[0]] + ([prefix] if prefix else []))
+                field, own = _spot_field(m, before, bool(trailing.strip() or rest))
                 widest = max(ln["end"] - ln["x0"] for ln in lines)
                 others = [words[i] for i in by_line[lines[0]["key"]] if i not in run and len(_norm(words[i]["t"])) >= 3]
-                out.append({"page": p_no, "field": m["field"], "lines": lines, "sample": m["text"], "others": others,
-                            "prefix": _edges(words[run[0]]["t"], needle_words[0], False),
+                out.append({"page": p_no, "field": field, "own": own, "before": before, "lines": lines, "sample": m["text"],
+                            "others": others, "prefix": prefix,
                             "suffix": (trailing + (" " + rest if rest else "")).strip() if (trailing or rest) else "",
                             "glue": bool(trailing) and not trailing[:1].isspace(),
                             # a value that took several lines keeps about the same shape; one line may run to the margin
                             "right": right if len(lines) == 1 else min(right, lines[0]["x0"] + widest * 1.15)})
     return out
+
+
+def _spot_field(m: dict, before: str, more_follows: bool) -> tuple[str, Optional[str]]:
+    """(the detail of this occurrence, the words inside its brackets or None when it is sample text). The same "[Date]" can
+    be the letter's date in one place and the start date in another: the label before it on its line decides."""
+    from app.modules.hr.offer_letter_template import PLACEHOLDER
+    spot = PLACEHOLDER.fullmatch(str(m.get("text") or "").strip())
+    if not spot or str(m.get("field") or "").startswith("keep|"):
+        return m["field"], None
+    own = next(g for g in spot.groups() if g)
+    # "Date of Joining   [DD/MM/YYYY]" in a table drawn on the page: the words before it are its label
+    label = before.strip(" :") if before and not more_follows and len(before) <= 45 else ""
+    mapped = "" if m.get("auto") else m["field"]
+    if not (mapped and S.is_component(own)) and (S.is_component(own) or (label and S.is_component(label))):
+        return S.NOT_OFFERED, own
+    return S.resolve(own, before, label, mapped), own          # "" = nothing in the letter says which detail it is
+
+
+def _slot_value(slot: dict, value_of: Callable[[str], str]) -> str:
+    """The value of a slot beside the words already printed around it (one currency, one period, a unit for months)."""
+    value, eaten = S.written(slot["field"], slot.get("before") or "", slot.get("suffix") or "", value_of,
+                             can_eat=bool(slot.get("prefix")))
+    if eaten:
+        slot["prefix"] = ""
+    return value
 
 
 def _on_hand_line(words: list, by_line: dict, run: list) -> bool:
@@ -258,7 +288,7 @@ def render_image(data: bytes, layout: dict, mappings: list[dict], value_of: Call
     page_words = [w for w in layout["pages"][0]["words"] if len(_norm(w["t"])) >= 4]
     page_px = px_for(page_words)
     for slot in slots(layout, mappings):
-        value = value_of(slot["field"]) or ""
+        value = _slot_value(slot, value_of)
         if _same(value, slot["sample"]):
             continue                                              # the same words: leave the page untouched
         ink = (35, 35, 35)
@@ -305,7 +335,7 @@ def render_pdf_template(data: bytes, layout: dict, mappings: list[dict], value_o
         page = doc[p_no]
         writes = []
         for slot in items:
-            value = value_of(slot["field"]) or ""
+            value = _slot_value(slot, value_of)
             if _same(value, slot["sample"]):
                 continue
             colour, own_size = (0.12, 0.12, 0.12), None
@@ -450,8 +480,9 @@ def docx_to_pdf(data: bytes) -> Optional[bytes]:
     return pdf or _word_to_pdf(data) or docx_pdf.to_pdf(data)
 
 
-def _replace_in_paragraph(p, needle: str, value: str) -> bool:
-    """Replace `needle` in a Word paragraph, keeping the formatting of the run it starts in. True when something changed."""
+def _replace_in_paragraph(p, needle: str, value) -> bool:
+    """Replace `needle` in a Word paragraph, keeping the formatting of the run it starts in. True when something changed.
+    `value` is the text, or a function (text before, text after) -> (text, characters before it to replace as well)."""
     changed = False
     for _ in range(20):
         runs = p.runs
@@ -460,6 +491,10 @@ def _replace_in_paragraph(p, needle: str, value: str) -> bool:
         if at < 0:
             break
         end, pos, first = at + len(needle), 0, True
+        new = value
+        if callable(value):
+            new, eaten = value(full[:at], full[end:])
+            at -= eaten
         for r in runs:
             t = r.text
             a, b = pos, pos + len(t)
@@ -468,12 +503,108 @@ def _replace_in_paragraph(p, needle: str, value: str) -> bool:
                 continue
             before = t[: max(0, at - a)] if first else ""
             after = t[end - a:] if end < b else ""
-            r.text = (before + value + after) if first else after
+            r.text = (before + new + after) if first else after
             first = False
         changed = True
-        if needle.lower() in value.lower():            # never loop on a value that contains what it replaces
+        if needle.lower() in new.lower():              # never loop on a value that contains what it replaces
             break
     return changed
+
+
+def _tables(container):
+    for t in getattr(container, "tables", []):
+        yield t
+        for row in t.rows:
+            for cell in row.cells:
+                yield from _tables(cell)
+
+
+def _write_cell(cell, label_cell, value: str) -> None:
+    """Write a value into an empty table cell, in the size and font of the label beside it."""
+    p = cell.paragraphs[0] if cell.paragraphs else cell.add_paragraph()
+    run = p.runs[0] if p.runs else p.add_run()
+    run.text = value
+    for extra in p.runs[1:]:
+        extra.text = ""
+    model = next((r for lp in label_cell.paragraphs for r in lp.runs if r.text.strip()), None)
+    if model is not None:
+        run.font.size = run.font.size or model.font.size
+        run.font.name = run.font.name or model.font.name
+
+
+def fill_spots(doc, mappings: list[dict], value_of: Callable[[str], str], found: Optional[list] = None) -> None:
+    """Fill every bracketed spot and every empty labelled table cell of a Word letter from its place in it
+    (offer_letter_spots). A table row for a part of the pay the offer does not have, or a probation of 0, is left out.
+    With `found` (a list) nothing is changed: each spot is listed as {label, own, field, component, dropped}; "dropped" when
+    its whole line goes with it, so nothing is left blank."""
+    from app.modules.hr import onboarding_docx_master as M
+    from app.modules.hr.offer_letter_template import BLANK, PLACEHOLDER
+    mapped = {str(m["text"]).strip().lower(): m["field"] for m in mappings
+              if m.get("field") and not m.get("auto") and m["field"] != "__remove__" and m.get("text")}
+
+    def writer(field):
+        return lambda before, after: S.written(field, before, after, value_of) if field else ("", 0)
+
+    listed = []                                          # the paragraphs of the cells handled as "label | value"
+    for table in list(_tables(doc)):
+        rows = []
+        for row in table.rows:
+            cells = []
+            for c in row.cells:                          # a merged cell comes back once per column it spans
+                if not any(c._tc is x._tc for x in cells):
+                    cells.append(c)
+            rows.append((row, cells))
+        if any(S.SIGNING.search(c.text or "") for _r, cells in rows for c in cells):
+            continue                                     # left for the people who sign
+        parts = sum(1 for _r, cells in rows if cells and S.COMPONENT.search(cells[0].text or ""))
+        for row, cells in rows:
+            if len(cells) < 2 or len(cells) % 2:
+                continue
+            for i in range(0, len(cells), 2):
+                label, cell = " ".join((cells[i].text or "").split()), cells[i + 1]
+                spots = S.row_spots(label, cell.text or "", mapped, parts)
+                if not spots:
+                    continue
+                if found is not None:
+                    found.extend({"label": label, **s} for s in spots)
+                    listed += [p._p for p in cell.paragraphs]
+                    continue
+                none = all(s["component"] or s["field"] == BLANK for s in spots)
+                if not none and len(spots) == 1 and spots[0]["field"] == "offer.probation_months":
+                    none = str(value_of("offer.probation_months") or "").strip() == "0"
+                if none and len(cells) == 2:
+                    row._tr.getparent().remove(row._tr)
+                    break
+                for s in spots:
+                    if s["needle"]:
+                        for p in cell.paragraphs:
+                            _replace_in_paragraph(p, s["needle"], writer(s["field"]))
+                    else:
+                        _write_cell(cells[i + 1], cells[i], writer(s["field"])("", "")[0])
+
+    for p in M._paragraphs(doc):
+        text = "".join(r.text for r in p.runs) if p.runs else (p.text or "")
+        emptied = False
+        for m in list(PLACEHOLDER.finditer(text)):
+            own, before = next(g for g in m.groups() if g), text[: m.start()]
+            field = S.resolve(own, before, "", mapped.get(m.group(0).lower(), ""))
+            if found is not None:
+                if not any(p._p is x for x in listed):
+                    found.append({"label": S.context_label(before) or own, "needle": m.group(0), "own": own, "field": field,
+                                  "component": False, "dropped": bool(_BARE_LABEL.match(text.replace(m.group(0), "")))})
+                continue
+            emptied = emptied or not (field and value_of(field))
+            _replace_in_paragraph(p, m.group(0), writer(field))
+        if found is None:
+            _drop_if_bare_label(p, emptied)
+
+
+def docx_spots(data: bytes, mappings: list[dict]) -> list[dict]:
+    """The spots of a Word letter, each with the detail that fills it ("" = nothing does)."""
+    import docx
+    found: list = []
+    fill_spots(docx.Document(io.BytesIO(data)), mappings, lambda _k: "", found)
+    return found
 
 
 def render_docx(data: bytes, mappings: list[dict], value_of: Callable[[str], str]) -> bytes:
@@ -481,6 +612,7 @@ def render_docx(data: bytes, mappings: list[dict], value_of: Callable[[str], str
     import docx
     from app.modules.hr import onboarding_docx_master as M
     doc = docx.Document(io.BytesIO(data))
+    fill_spots(doc, mappings, value_of)                  # bracketed spots and empty labelled cells, each from its place
     paragraphs = list(M._paragraphs(doc))
     ordered = sorted([m for m in mappings if m.get("field") and m.get("field") != "__remove__" and str(m.get("text") or "").strip()],
                      key=lambda m: len(str(m["text"])), reverse=True)
@@ -494,7 +626,8 @@ def render_docx(data: bytes, mappings: list[dict], value_of: Callable[[str], str
         for p in paragraphs:
             if blank_line and _HAND.search(p.text or ""):
                 continue                                 # "Date: ____" beside a signature is the signer's own to fill
-            if _replace_in_paragraph(p, needle, value):
+            if _replace_in_paragraph(p, needle, value if blank_line else
+                                     (lambda before, after, f=m["field"]: S.written(f, before, after, value_of))):
                 hit = True
                 _drop_if_bare_label(p, not value)
         if hit or ", " not in needle:

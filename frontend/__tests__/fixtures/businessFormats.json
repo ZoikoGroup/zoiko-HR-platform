@@ -91,6 +91,14 @@
      "pattern": "^\\d{9}$",
      "hint": "Employer Identification Number (9 digits, written 12-3456789).",
      "lookup": false
+    },
+    {
+     "key": "state_entity_no",
+     "label": "State entity number",
+     "placeholder": "4830127",
+     "pattern": "^[A-Z0-9]{4,20}$",
+     "hint": "The file / entity number from the state where the company was formed.",
+     "lookup": false
     }
    ],
    "regions": [
@@ -160,6 +168,14 @@
      "pattern": "^[A-Z0-9]{2,14}$",
      "hint": "EU VAT number; the DE prefix is added for you. Verified with the EU VIES register.",
      "lookup": "vies"
+    },
+    {
+     "key": "registration_no",
+     "label": "Company registration number",
+     "placeholder": "",
+     "pattern": "^[A-Z0-9]{2,30}$",
+     "hint": "The number on the company's registration certificate.",
+     "lookup": false
     }
    ],
    "regions": null

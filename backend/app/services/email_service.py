@@ -761,6 +761,31 @@ def flush_email_queue(timeout: float = 30.0) -> bool:
     return not _EMAIL_QUEUE.unfinished_tasks
 
 
+# every place a template or subject names a person (organization, plan, document and file names are left as they are)
+PERSON_NAME_KEYS = ("first_name", "full_name", "recipient_name", "recipient_first_name", "candidate_name", "requester_name",
+                    "decider_name", "admin_name", "employee_name", "manager_name", "sender_name", "assignee_name", "author_name",
+                    "creator_name", "interviewer_name", "inviter_name", "hr_contact_name", "recorded_by")
+_TEXT_WITH_NAMES = ("subject", "heading", "intro", "message")
+
+
+def with_display_names(context: dict) -> dict:
+    """The context with people's names capitalised (HR Admin BUG-4), also where the subject or heading already has them."""
+    from app.core.person_names import display_name
+    out, changed = dict(context), {}
+    for key in PERSON_NAME_KEYS:
+        shown = display_name(out.get(key))
+        if shown != out.get(key):
+            changed[str(out[key]).strip()] = shown
+            out[key] = shown
+    for raw in sorted(changed, key=len, reverse=True):
+        if " " not in raw:
+            continue                                   # a single word may be an ordinary word of the sentence
+        for key in _TEXT_WITH_NAMES:
+            if isinstance(out.get(key), str):
+                out[key] = re.sub(rf"(?<!\w){re.escape(raw)}(?!\w)", lambda _m, v=changed[raw]: v, out[key])
+    return out
+
+
 def send_approval_email(
     email: str,
     template_name: str,
@@ -776,6 +801,7 @@ def send_approval_email(
 ) -> bool:
     """Queue (default) or immediately send an email. Returns True when it was queued or sent; the delivery result
     is recorded in the email delivery log either way. wait=True, or passing error_out, sends before returning."""
+    context = with_display_names(context)
     if wait or error_out is not None or not _async_enabled():
         return _send_approval_email_now(
             email, template_name, context, db=db, organization_id=organization_id, attachments=attachments,

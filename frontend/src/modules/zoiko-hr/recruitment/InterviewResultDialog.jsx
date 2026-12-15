@@ -151,7 +151,7 @@ export default function InterviewResultDialog({ interview, candidateEmail, onClo
                 <div>
                   <label htmlFor={`${uid}-msg`} className="text-xs font-medium text-gray-500">Note for the candidate <span className="text-gray-400">(optional, included in the e-mail)</span></label>
                   <textarea id={`${uid}-msg`} rows={3} maxLength={2000} value={message} onChange={(e) => setMessage(e.target.value)}
-                    placeholder={result === "cleared" ? "e.g. We'll share the details of the final round tomorrow." : "e.g. Thank you for your time; we'll keep your profile for future roles."}
+                    placeholder="Add a note for the candidate (optional)"
                     className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20" />
                 </div>
               )}
