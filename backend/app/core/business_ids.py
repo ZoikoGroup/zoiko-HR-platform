@@ -53,7 +53,7 @@ FORMATS: dict[str, dict] = {
     ], "region_label": "State / UT", "postal_label": "PIN code", "postal_pattern": r"^\d{6}$", "postal_placeholder": "400001"},
     "US": {"ids": [
         _id("ein", "EIN", "12-3456789", r"^\d{9}$", "Employer Identification Number (9 digits, written 12-3456789)."),
-        _id("state_entity_no", "State entity number", "7654321", r"^[A-Z0-9]{4,20}$", "The file / entity number from the state where the company was formed."),
+        _id("state_entity_no", "State entity number", "4830127", r"^[A-Z0-9]{4,20}$", "The file / entity number from the state where the company was formed."),
     ], "region_label": "State", "postal_label": "ZIP code", "postal_pattern": r"^\d{5}(-\d{4})?$", "postal_placeholder": "94105"},
     "GB": {"ids": [
         _id("company_number", "Company number", "00445790", r"^([A-Z]{2}\d{6}|\d{8})$", "8 characters from Companies House (e.g. 00445790, SC123456).", lookup="companies_house"),

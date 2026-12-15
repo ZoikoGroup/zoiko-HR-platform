@@ -95,7 +95,7 @@
     {
      "key": "state_entity_no",
      "label": "State entity number",
-     "placeholder": "7654321",
+     "placeholder": "4830127",
      "pattern": "^[A-Z0-9]{4,20}$",
      "hint": "The file / entity number from the state where the company was formed.",
      "lookup": false

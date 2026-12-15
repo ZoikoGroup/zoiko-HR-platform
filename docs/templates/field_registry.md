@@ -206,6 +206,8 @@ Engine-only keys are bound by governance records (HR-DOC family) and are not off
 | `offer.mentor_name` | Mentor | text | PERSONAL_BASIC |  |
 | `offer.notice_period_days` | Notice period (days) | number | TENANT_CUSTOMER |  |
 | `offer.pay_amount` | Pay amount | text | FINANCIAL |  |
+| `offer.pay_annual` | Pay per year (annual CTC) | text | FINANCIAL |  |
+| `offer.pay_monthly` | Pay per month | text | FINANCIAL |  |
 | `offer.pay_period_label` | Pay period | text | FINANCIAL |  |
 | `offer.previous_date` | Previous offer date | date | TENANT_CUSTOMER |  |
 | `offer.previous_reference` | Previous offer reference | text | TENANT_CUSTOMER |  |
