@@ -17,7 +17,8 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.modules.hr import attendance_service
-from app.modules.hr.models import Department, Employee, EmployeeStatus, Holiday, LeaveRequest
+from app.modules.hr.models import (AttendanceRecord, AttendanceStatus, Department, Employee, EmployeeStatus, Holiday,
+                                   LeaveRequest, RequestStatus)
 
 ROSTER_LIMIT = 100
 
@@ -253,3 +254,181 @@ def employee_roster(db: Session, organization_id: int) -> DataAnswer:
     head = f"There {'is' if total == 1 else 'are'} {total} active employee{'' if total == 1 else 's'}"
     answer = head + (":\n" if total <= ROSTER_LIMIT else f". Here are the first {ROSTER_LIMIT}:\n") + "\n".join(lines)
     return DataAnswer(answer, True, f"employees:organization_id={organization_id}")
+
+
+# ── HR reports (M7.2): organization-wide figures for HR and admins ──────────────────────────────────────────────────
+# Who may ask is decided before these run (tool_registry: org-wide leave / attendance / joining data is HR and admin only).
+# They never show a leave's type or reason: who is away and when is enough, the Leave screen has the rest.
+
+REPORT_LIST_LIMIT = 25
+_OPEN_LEAVE = (RequestStatus.PENDING, RequestStatus.IN_PROGRESS)
+
+
+def _period(question: str, today: datetime.date, default: str = "today") -> tuple[datetime.date, datetime.date, str]:
+    """The days a report question covers: today, tomorrow, this/next week or this/last month."""
+    q = question.lower()
+    monday = today - datetime.timedelta(days=today.weekday())
+    first = today.replace(day=1)
+    if re.search(r"\bnext\s+week\b", q):
+        start = monday + datetime.timedelta(days=7)
+        return start, start + datetime.timedelta(days=6), "next week"
+    if re.search(r"\b(this|current)\s+week\b|\bweekly\b", q):
+        return monday, monday + datetime.timedelta(days=6), "this week"
+    if re.search(r"\blast\s+month\b|\bprevious\s+month\b", q):
+        end = first - datetime.timedelta(days=1)
+        return end.replace(day=1), end, end.strftime("in %B %Y")
+    if re.search(r"\b(this|current)\s+month\b|\bmonthly\b|\bmonth\b", q):
+        nxt = (first + datetime.timedelta(days=32)).replace(day=1)
+        return first, nxt - datetime.timedelta(days=1), "this month"
+    if re.search(r"\btomorrow\b", q):
+        t = today + datetime.timedelta(days=1)
+        return t, t, "tomorrow"
+    if default == "month":
+        nxt = (first + datetime.timedelta(days=32)).replace(day=1)
+        return first, nxt - datetime.timedelta(days=1), "this month"
+    return today, today, "today"
+
+
+def _span(a: datetime.date, b: datetime.date) -> str:
+    return f"{a:%d %b}" if a == b else f"{a:%d %b} – {b:%d %b}"
+
+
+def _names(db: Session, organization_id: int, ids) -> dict[int, Employee]:
+    ids = set(ids)
+    if not ids:
+        return {}
+    return {e.id: e for e in db.query(Employee).filter(Employee.organization_id == organization_id, Employee.id.in_(ids))}
+
+
+def _within(query, column, only_ids):
+    """A manager's team report: only their reports' rows. None = the whole organization (HR and admins)."""
+    return query if only_ids is None else query.filter(column.in_(list(only_ids) or [-1]))
+
+
+def _scope_words(only_ids) -> tuple[str, str]:
+    """(" in your team", "your team") for a manager's report, ("", "your organization") for HR."""
+    return (" in your team", "your team") if only_ids is not None else ("", "your organization")
+
+
+def _bullets(lines: list[str]) -> str:
+    more = len(lines) - REPORT_LIST_LIMIT
+    return "\n".join(lines[:REPORT_LIST_LIMIT]) + (f"\n…and {more} more." if more > 0 else "")
+
+
+def who_is_on_leave(db: Session, organization_id: int, question: str = "",
+                    today: Optional[datetime.date] = None, only_ids=None) -> DataAnswer:
+    """Approved leave overlapping the period asked about (today by default); requests still waiting are counted apart."""
+    today = today or datetime.date.today()
+    start, end, label = _period(question, today)
+    in_team, _ = _scope_words(only_ids)
+    rows = (_within(db.query(LeaveRequest), LeaveRequest.employee_id, only_ids)
+            .filter(LeaveRequest.organization_id == organization_id, LeaveRequest.start_date <= end,
+                    LeaveRequest.end_date >= start,
+                    LeaveRequest.status.in_([RequestStatus.APPROVED, *_OPEN_LEAVE]))
+            .order_by(LeaveRequest.start_date).all())
+    people = _names(db, organization_id, (r.employee_id for r in rows))
+    approved = [r for r in rows if r.status == RequestStatus.APPROVED and r.employee_id in people]
+    waiting = sum(1 for r in rows if r.status in _OPEN_LEAVE)
+    tail = (f"\n{waiting} more leave request{'' if waiting == 1 else 's'} for {label} {'is' if waiting == 1 else 'are'} "
+            "still waiting for approval." if waiting else "")
+    ref = f"leave_requests:organization_id={organization_id}"
+    if not approved:
+        return DataAnswer(f"No one{in_team} is on approved leave {label}." + tail, True, ref)
+    lines = [f"- {people[r.employee_id].full_name} ({_span(r.start_date, r.end_date)})" for r in approved]
+    count = len({r.employee_id for r in approved})
+    return DataAnswer(f"On leave{in_team} {label} ({count} {'person' if count == 1 else 'people'}):\n" + _bullets(lines) + tail
+                      + "\nDetails are under Leave.", True, ref)
+
+
+_STATUS_WORDS = {AttendanceStatus.PRESENT: "present", AttendanceStatus.LATE: "late", AttendanceStatus.REMOTE: "remote",
+                 AttendanceStatus.HALF_DAY: "half day", AttendanceStatus.ABSENT: "absent", AttendanceStatus.ON_LEAVE: "on leave",
+                 AttendanceStatus.MISSED_PUNCH: "missed check-out", AttendanceStatus.HOLIDAY: "holiday",
+                 AttendanceStatus.WEEKLY_OFF: "weekly off"}
+
+
+def attendance_report(db: Session, organization_id: int, question: str = "",
+                      today: Optional[datetime.date] = None, only_ids=None) -> DataAnswer:
+    """Today: how many checked in, by status, and who has not checked in (not on approved leave). A month: the days
+    recorded by status."""
+    today = today or datetime.date.today()
+    start, end, label = _period(question, today)
+    ref = f"attendance_records:organization_id={organization_id}"
+    in_team, _ = _scope_words(only_ids)
+    base = _within(db.query(AttendanceRecord), AttendanceRecord.employee_id, only_ids).filter(AttendanceRecord.organization_id == organization_id,
+                                             AttendanceRecord.is_deleted.isnot(True),
+                                             AttendanceRecord.date >= start, AttendanceRecord.date <= min(end, today))
+    if start != end:
+        counts = dict(base.with_entities(AttendanceRecord.status, func.count(AttendanceRecord.id))
+                      .group_by(AttendanceRecord.status).all())
+        if not counts:
+            return DataAnswer(f"No attendance has been recorded{in_team} {label} yet.", False)
+        parts = [f"- {_STATUS_WORDS.get(k, getattr(k, 'value', k))}: {n}" for k, n in
+                 sorted(counts.items(), key=lambda kv: -kv[1])]
+        return DataAnswer(f"Attendance{in_team} {label} ({_span(start, min(end, today))}), days recorded by status:\n"
+                          + "\n".join(parts) + "\nThe full report is under Attendance.", True, ref)
+    if start > today:
+        return DataAnswer("Attendance for a future day isn't recorded yet. Ask who is on leave tomorrow instead.", False)
+    active = {e.id: e for e in _within(db.query(Employee), Employee.id, only_ids).filter(
+        Employee.organization_id == organization_id, Employee.status == EmployeeStatus.ACTIVE)}
+    records = [r for r in base.all() if r.employee_id in active]
+    by_status: dict = {}
+    for r in records:
+        by_status[r.status] = by_status.get(r.status, 0) + 1
+    on_leave = {r.employee_id for r in _within(db.query(LeaveRequest.employee_id), LeaveRequest.employee_id, only_ids).filter(
+        LeaveRequest.organization_id == organization_id, LeaveRequest.status == RequestStatus.APPROVED,
+        LeaveRequest.start_date <= start, LeaveRequest.end_date >= start)}
+    seen = {r.employee_id for r in records}
+    missing = sorted((e for i, e in active.items() if i not in seen and i not in on_leave), key=lambda e: e.full_name)
+    n = len(active)
+    who = ("person" if n == 1 else "people") if only_ids is not None else f"active employee{'' if n == 1 else 's'}"
+    head = f"Attendance{in_team} {label} ({start:%a %d %b}), {n} {who}:"
+    lines = [f"- {_STATUS_WORDS.get(k, getattr(k, 'value', k))}: {n}" for k, n in sorted(by_status.items(), key=lambda kv: -kv[1])]
+    leave_only = len(on_leave & set(active) - seen)
+    if leave_only:
+        lines.append(f"- on approved leave: {leave_only}")
+    lines.append(f"- not checked in yet: {len(missing)}")
+    body = head + "\n" + "\n".join(lines)
+    if missing:
+        body += "\n\nNot checked in yet:\n" + _bullets([f"- {e.full_name}" for e in missing])
+    return DataAnswer(body + "\nThe full register is under Attendance.", True, ref)
+
+
+def pending_leave_approvals(db: Session, organization_id: int, today: Optional[datetime.date] = None,
+                            only_ids=None) -> DataAnswer:
+    """Leave requests still waiting for a decision, oldest first."""
+    today = today or datetime.date.today()
+    in_team, _ = _scope_words(only_ids)
+    rows = (_within(db.query(LeaveRequest), LeaveRequest.employee_id, only_ids)
+            .filter(LeaveRequest.organization_id == organization_id, LeaveRequest.status.in_(list(_OPEN_LEAVE)))
+            .order_by(LeaveRequest.created_at, LeaveRequest.id).all())
+    ref = f"leave_requests:organization_id={organization_id}"
+    if not rows:
+        return DataAnswer(f"There are no leave requests{in_team} waiting for approval.", True, ref)
+    people = _names(db, organization_id, (r.employee_id for r in rows))
+    started = sum(1 for r in rows if r.start_date <= today)
+    lines = [f"- {people[r.employee_id].full_name if r.employee_id in people else 'An employee'}: "
+             f"{_span(r.start_date, r.end_date)} ({r.days} day{'' if r.days == 1 else 's'})" for r in rows]
+    warn = (f"\n{started} of them {'starts' if started == 1 else 'start'} today or already started." if started else "")
+    return DataAnswer(f"{len(rows)} leave request{'' if len(rows) == 1 else 's'}{in_team} waiting for approval, oldest first:\n"
+                      + _bullets(lines) + warn + "\nReview them under Leave.", True, ref)
+
+
+_JOINING_STATUSES = (EmployeeStatus.ACTIVE, EmployeeStatus.PENDING, EmployeeStatus.ON_LEAVE)
+
+
+def new_joiners(db: Session, organization_id: int, question: str = "",
+                today: Optional[datetime.date] = None, only_ids=None) -> DataAnswer:
+    """People joining in the period asked about (this month by default), including those starting later in it."""
+    today = today or datetime.date.today()
+    start, end, label = _period(question, today, default="month")
+    in_team, _ = _scope_words(only_ids)
+    rows = sorted(_within(db.query(Employee), Employee.id, only_ids).filter(Employee.organization_id == organization_id,
+                                            Employee.date_of_joining >= start, Employee.date_of_joining <= end,
+                                            Employee.status.in_(_JOINING_STATUSES))
+                  .all(), key=lambda e: (e.date_of_joining, e.full_name))
+    ref = f"employees:organization_id={organization_id}"
+    if not rows:
+        return DataAnswer(f"No one{in_team} joins {label} ({_span(start, end)}).", True, ref)
+    lines = [f"- {e.full_name}" + (f" ({e.job_title})" if e.job_title else "") + f", joining {e.date_of_joining:%d %b %Y}"
+             for e in rows]
+    return DataAnswer(f"New joiners{in_team} {label} ({len(rows)}):\n" + _bullets(lines), True, ref)

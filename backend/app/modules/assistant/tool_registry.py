@@ -16,6 +16,9 @@ from app.core.privacy import policy
 from app.core.privacy.policy import AI, Context, Resource, Subject
 
 REFUSAL = "I can't help with that request."
+HR_REPORT_INTENTS = ("hr_on_leave", "hr_attendance", "hr_pending_approvals", "hr_new_joiners")
+HR_REPORT_REFUSAL = ("Reports like this are for HR and admins, and for managers about the people who report to them. "
+                     "You can ask about your own leave and attendance.")
 
 
 @dataclass(frozen=True)
@@ -36,6 +39,13 @@ TOOLS: dict[str, Tool] = {t.intent: t for t in (
     Tool("employee_roster", "employee_roster", "employees", "list", ("first_name", "last_name", "job_title", "designation_id"), False),
     # the asker's own direct reports (reporting line only), same directory fields as the roster
     Tool("my_team", "my_team", "employees", "list", ("first_name", "last_name", "job_title", "reporting_manager_id"), False),
+    # M7.2 HR reports: organization-wide, so only roles whose grant covers the whole organization (HR, admins, owner)
+    # pass; a manager's or employee's grant is limited to their reports / themselves. Never a leave's type or reason.
+    Tool("hr_on_leave", "hr_on_leave", "leave_requests", "list", ("employee_id", "start_date", "end_date", "status"), False),
+    Tool("hr_attendance", "hr_attendance", "attendance_records", "list", ("employee_id", "date", "status"), False),
+    Tool("hr_pending_approvals", "hr_pending_approvals", "leave_requests", "list",
+         ("employee_id", "start_date", "end_date", "days", "status"), False),
+    Tool("hr_new_joiners", "hr_new_joiners", "employees", "list", ("first_name", "last_name", "job_title", "date_of_joining"), False),
     Tool("book_leave", "book_leave", "leave_requests", "create", ("leave_type", "start_date", "end_date", "days"), True),
     Tool("policy_qa", "policy_qa", "knowledge_sources", "read", ("title",), False),
     # the caller's (or an authorized report's) own leave requests: type, dates, length and status — never the reason
@@ -90,8 +100,26 @@ def authorize_intent(user, intent: str, *, organization_id: Optional[int], targe
     tool = tool_for(intent)
     if tool is None:
         return policy.deny(policy.UNKNOWN_RESOURCE)
+    if intent in HR_REPORT_INTENTS:
+        # organization-wide: about no one person, so the asker's own record must not put it "in scope" for a manager
+        target_employee_id, scope_employee_ids = None, ()
     subject = ai_subject(user, scope_employee_ids=scope_employee_ids)
     resource = Resource(tool.resource, organization_id, entity_id=target_employee_id, owner_id=target_employee_id if tool.about_a_person else None,
                         department_id=department_id)
     fields = list(tool.fields) if tool.fields is not None else None
     return policy.authorize(subject, tool.action, resource, fields=fields, context=Context(source="ai"))
+
+
+def team_report_ids(user, intent: str, *, organization_id: Optional[int], member_ids: Iterable[int]) -> list[int]:
+    """A manager's version of an HR report (M7.2): which of their direct reports the report may cover. Each person is
+    authorized on their own, as a personal record in the manager's scope, by the same policy as every other tool; a role
+    without that right (an employee) gets none, so the report is refused."""
+    tool = tool_for(intent)
+    if intent not in HR_REPORT_INTENTS or tool is None:
+        return []
+    members = list(member_ids)
+    subject = ai_subject(user, scope_employee_ids=members)
+    fields = list(tool.fields) if tool.fields is not None else None
+    return [m for m in members
+            if policy.authorize(subject, tool.action, Resource(tool.resource, organization_id, entity_id=m, owner_id=m),
+                                fields=fields, context=Context(source="ai")).allow]
