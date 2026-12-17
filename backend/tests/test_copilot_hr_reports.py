@@ -202,3 +202,14 @@ def test_reports_are_never_read_aloud():
     from app.modules.assistant import voice_policy
     for intent in tool_registry.HR_REPORT_INTENTS:
         assert not voice_policy.read_aloud_allowed(intent)
+
+
+def test_a_joining_date_already_past_says_joined():
+    """Nora joins on the 10th: asked on the 5th it says "joining", asked on the 17th "joined"."""
+    from unittest import mock
+    e = mock.Mock(full_name="Nora User", job_title="Designer", date_of_joining=dt.date(2026, 12, 10))
+    q = mock.MagicMock()
+    q.filter.return_value.all.return_value = [e]
+    db = mock.Mock(query=mock.Mock(return_value=q))
+    assert "joining 10 Dec 2026" in data_answers.new_joiners(db, 1, "new joiners this month", today=dt.date(2026, 12, 5)).text
+    assert "joined 10 Dec 2026" in data_answers.new_joiners(db, 1, "new joiners this month", today=dt.date(2026, 12, 17)).text

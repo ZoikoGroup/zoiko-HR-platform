@@ -429,6 +429,6 @@ def new_joiners(db: Session, organization_id: int, question: str = "",
     ref = f"employees:organization_id={organization_id}"
     if not rows:
         return DataAnswer(f"No one{in_team} joins {label} ({_span(start, end)}).", True, ref)
-    lines = [f"- {e.full_name}" + (f" ({e.job_title})" if e.job_title else "") + f", joining {e.date_of_joining:%d %b %Y}"
+    lines = [f"- {e.full_name}" + (f" ({e.job_title})" if e.job_title else "") + f", {'joined' if e.date_of_joining < today else 'joining'} {e.date_of_joining:%d %b %Y}"
              for e in rows]
     return DataAnswer(f"New joiners{in_team} {label} ({len(rows)}):\n" + _bullets(lines), True, ref)
