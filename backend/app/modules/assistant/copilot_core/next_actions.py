@@ -86,7 +86,7 @@ def render_person(status) -> str:
 # how an area is named in "Nothing outstanding in: …"
 _AREA = {"onboarding": "onboarding", "offboarding": "offboarding", "approvals": "approvals",
          "probation": "probation reviews", "mine": "your documents to sign or acknowledge",
-         "assigned": "tasks assigned to you", "setup": "onboarding setup"}
+         "assigned": "tasks assigned to you", "setup": "onboarding setup", "copilot": "Copilot work"}
 
 
 def _areas(sections) -> str:

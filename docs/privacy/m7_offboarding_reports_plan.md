@@ -167,3 +167,10 @@ About **7 working days**. Each part is committed separately on `ravi-changes`; p
   appear. Each answer carries an "Open …" button to its screen (M7.3-style). Two screens differ from the table above:
   headcount links to Departments → Reports (Employee Management → Reports is not in the HR or admin menu) and joiners
   link to Onboarding → New Hires (there is no onboarding reports screen). Tests: `backend/tests/test_copilot_hr_reports.py`.
+- **M7.3 done.** `work_items.copilot_work`: a "Copilot work" section in "What needs to be done next?", read only, for
+  HR admins and organization admins. AI drafts waiting for review, or approved and not handed off (only when drafting
+  is on for the organization, as on the AI Drafts screen; expired drafts are left out); documents the agent prepared
+  (`source_ref` `copilot-agent:…`) that are not issued yet; the asker's own agent plans shown but not confirmed (not
+  expired), or with selected steps that did not complete (only when the agent is on). Names and titles only, never draft
+  text or failure messages. With nothing unfinished it is listed as checked. Opening AI Drafts puts the section first.
+  Tests: `backend/tests/test_copilot_next_actions_copilot_work.py` (9).
