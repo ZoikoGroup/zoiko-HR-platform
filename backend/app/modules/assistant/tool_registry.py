@@ -16,7 +16,10 @@ from app.core.privacy import policy
 from app.core.privacy.policy import AI, Context, Resource, Subject
 
 REFUSAL = "I can't help with that request."
-HR_REPORT_INTENTS = ("hr_on_leave", "hr_attendance", "hr_pending_approvals", "hr_new_joiners")
+HR_REPORT_INTENTS = ("hr_on_leave", "hr_attendance", "hr_pending_approvals", "hr_new_joiners", "hr_celebrations",
+                     "hr_probation_ending", "hr_expiring_documents")
+# reports with no team version: the expiry register is HR's (its API is HR only), so a manager gets the refusal
+HR_ONLY_REPORTS = ("hr_expiring_documents",)
 HR_REPORT_REFUSAL = ("Reports like this are for HR and admins, and for managers about the people who report to them. "
                      "You can ask about your own leave and attendance.")
 
@@ -46,6 +49,11 @@ TOOLS: dict[str, Tool] = {t.intent: t for t in (
     Tool("hr_pending_approvals", "hr_pending_approvals", "leave_requests", "list",
          ("employee_id", "start_date", "end_date", "days", "status"), False),
     Tool("hr_new_joiners", "hr_new_joiners", "employees", "list", ("first_name", "last_name", "job_title", "date_of_joining"), False),
+    # birthdays as day and month only (never the year or an age), and years of service
+    Tool("hr_celebrations", "hr_celebrations", "employees", "list", ("first_name", "last_name", "date_of_birth", "date_of_joining"), False),
+    Tool("hr_probation_ending", "hr_probation_ending", "employee_lifecycle", "list", ("employee_id", "event_type", "event_date", "status"), False),
+    Tool("hr_expiring_documents", "hr_expiring_documents", "document_expiry_items", "list",
+         ("title", "owner_employee_id", "expiry_date", "action_required", "status"), False),
     Tool("book_leave", "book_leave", "leave_requests", "create", ("leave_type", "start_date", "end_date", "days"), True),
     Tool("policy_qa", "policy_qa", "knowledge_sources", "read", ("title",), False),
     # the caller's (or an authorized report's) own leave requests: type, dates, length and status — never the reason
@@ -115,7 +123,7 @@ def team_report_ids(user, intent: str, *, organization_id: Optional[int], member
     authorized on their own, as a personal record in the manager's scope, by the same policy as every other tool; a role
     without that right (an employee) gets none, so the report is refused."""
     tool = tool_for(intent)
-    if intent not in HR_REPORT_INTENTS or tool is None:
+    if intent not in HR_REPORT_INTENTS or intent in HR_ONLY_REPORTS or tool is None:
         return []
     members = list(member_ids)
     subject = ai_subject(user, scope_employee_ids=members)

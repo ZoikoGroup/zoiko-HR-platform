@@ -209,12 +209,26 @@ _NEW_JOINERS_RE = re.compile(
     r"|\b(?:joiners?|joinees?)\s+(?:this|next|last)\s+(?:week|month)\b",
     re.IGNORECASE,
 )
+_CELEBRATIONS_RE = re.compile(
+    r"\bbirthdays?\b|\b(?:work|job|service|joining)\s+anniversar(?:y|ies)\b|\banniversar(?:y|ies)\b"
+    r"|\bcelebrations?\b", re.IGNORECASE)
+_PROBATION_RE = re.compile(
+    r"\bprobation(?:ary)?(?:\s+period)?s?\s+(?:end\w*|due|over|finish\w*|complet\w*|expir\w*|review\w*\s+due)\b"
+    r"|\b(?:whose|who'?s|who\s+is|who\s+are|anyone|employees?|people|staff)\b.{0,25}\bprobation\b"
+    r"|\bconfirmations?\s+(?:due|pending|upcoming|coming\s+up)\b|\b(?:upcoming|pending|due)\s+(?:probation|confirmations?)\b"
+    r"|\bprobation\s+(?:report|list|status)\b", re.IGNORECASE)
+_EXPIRING_RE = re.compile(
+    r"\b(?:documents?|contracts?|certificat\w*|letters?|templates?|items?|anything|what|which)\b.{0,30}"
+    r"\b(?:expir\w*|lapsing|due\s+for\s+renewal|need(?:s|ing)?\s+renewal)\b"
+    r"|\bexpir(?:ing|ed|y)\s+(?:documents?|contracts?|certificat\w*|items?|register|list|report)\b"
+    r"|\bdocuments?\s+(?:expiry|renewals?)\b", re.IGNORECASE)
+
 # "my" / "I" make it personal, unless it is "my team" / "my company" (still a report)
 _PERSONAL_RE = re.compile(r"\b(?:am|was|did|have|do|will)\s+i\b|\bi(?:'m|\s+am|\s+was)\b|\bmy\b(?!\s+(?:team|company|organi[sz]ation|org|department|staff|people|reports))",
                           re.IGNORECASE)
 
 
-_REPORT_NOT_POLICY_RE = re.compile(r"\b(?:polic(?:y|ies)|rules?|entitle\w*|eligib\w*|allowed|process|procedure|how\s+(?:do|can|to))\b",
+_REPORT_NOT_POLICY_RE = re.compile(r"\b(?:polic(?:y|ies)|rules?|entitle\w*|eligib\w*|allowed|process|procedure|how\s+(?:do|can|to|long|many\s+(?:months|days)))\b",
                                    re.IGNORECASE)
 
 
@@ -231,6 +245,13 @@ def _hr_report_intent(text: str) -> str | None:
         return "hr_attendance"
     if _NEW_JOINERS_RE.search(text):
         return "hr_new_joiners"
+    if _PROBATION_RE.search(text):
+        return "hr_probation_ending"
+    if _EXPIRING_RE.search(text):
+        return "hr_expiring_documents"
+    # "is there leave on my birthday" is a leave question, not a list of birthdays
+    if _CELEBRATIONS_RE.search(text) and not re.search(r"leave|holiday|off", text, re.IGNORECASE):
+        return "hr_celebrations"
     return None
 
 
@@ -470,8 +491,9 @@ _CHITCHAT_REPLIES = {
                      "- tell you your leave balance, leave request status, attendance, holidays and work details\n"
                      "- show you where any screen is in Zoiko HR\n"
                      "- help you book time off, or connect you with HR\n"
-                     "- for HR and admins: who is on leave, today's attendance, leave requests waiting for approval "
-                     "and new joiners\n"
+                     "- for HR and admins (and managers, for their team): who is on leave, today's attendance, leave "
+                     "requests waiting for approval, new joiners, birthdays and work anniversaries, probation ending, "
+                     "and (HR only) documents expiring\n"
                      "What would you like to know?"),
     "how_are_you": ("I'm doing well, thanks for asking! I'm here to help with HR and Zoiko HR: your company's policies, "
                     "your leave and attendance, holidays, or where to find any screen. What can I do for you?"),
@@ -823,7 +845,10 @@ def process_turn(db: Session, turn: ChatTurn, employee, subject=None) -> ChatTur
         answer = {"hr_on_leave": lambda: hr_data.who_is_on_leave(db, org, q, only_ids=team_ids),
                   "hr_attendance": lambda: hr_data.attendance_report(db, org, q, only_ids=team_ids),
                   "hr_pending_approvals": lambda: hr_data.pending_leave_approvals(db, org, only_ids=team_ids),
-                  "hr_new_joiners": lambda: hr_data.new_joiners(db, org, q, only_ids=team_ids)}[intent]()
+                  "hr_new_joiners": lambda: hr_data.new_joiners(db, org, q, only_ids=team_ids),
+                  "hr_celebrations": lambda: hr_data.celebrations(db, org, q, only_ids=team_ids),
+                  "hr_probation_ending": lambda: hr_data.probation_ending(db, org, q, only_ids=team_ids),
+                  "hr_expiring_documents": lambda: hr_data.expiring_documents(db, org, q)}[intent]()
         return _data_answer(db, turn, answer)
     if intent == "my_team":
         _start_reading(db, turn)

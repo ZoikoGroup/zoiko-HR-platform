@@ -280,6 +280,10 @@ def _period(question: str, today: datetime.date, default: str = "today") -> tupl
         return start, start + datetime.timedelta(days=6), "next week"
     if re.search(r"\b(this|current)\s+week\b|\bweekly\b", q):
         return monday, monday + datetime.timedelta(days=6), "this week"
+    if re.search(r"\bnext\s+month\b", q):
+        nstart = (first + datetime.timedelta(days=32)).replace(day=1)
+        nend = (nstart + datetime.timedelta(days=32)).replace(day=1) - datetime.timedelta(days=1)
+        return nstart, nend, "next month"
     if re.search(r"\blast\s+month\b|\bprevious\s+month\b", q):
         end = first - datetime.timedelta(days=1)
         return end.replace(day=1), end, end.strftime("in %B %Y")
@@ -438,3 +442,121 @@ def new_joiners(db: Session, organization_id: int, question: str = "",
     lines = [f"- {e.full_name}" + (f" ({e.job_title})" if e.job_title else "") + f", {'joined' if e.date_of_joining < today else 'joining'} {e.date_of_joining:%d %b %Y}"
              for e in rows]
     return DataAnswer(f"New joiners{in_team} {label} ({len(rows)}):\n" + _bullets(lines), True, ref)
+
+
+# ── more HR reports: celebrations, probation ending, documents expiring ─────────────────────────────────────────────
+DEFAULT_HORIZON_DAYS = 30
+
+
+def _horizon(question: str, today: datetime.date) -> tuple[datetime.date, datetime.date, str]:
+    """A period named in the question, else the next 30 days."""
+    q = question.lower()
+    if re.search(r"\b(today|tomorrow|week|month|weekly|monthly)\b", q):
+        start, end, label = _period(question, today)
+        return max(start, today) if "last" not in q else start, end, label
+    return today, today + datetime.timedelta(days=DEFAULT_HORIZON_DAYS), f"in the next {DEFAULT_HORIZON_DAYS} days"
+
+
+def _next_on(month: int, day: int, after: datetime.date) -> datetime.date:
+    """The next date (on or after `after`) falling on this day and month; 29 Feb is the 28th in other years."""
+    for year in (after.year, after.year + 1):
+        try:
+            d = datetime.date(year, month, day)
+        except ValueError:
+            d = datetime.date(year, month, 28)
+        if d >= after:
+            return d
+    return datetime.date(after.year + 1, month, min(day, 28))
+
+
+def _when(d: datetime.date, today: datetime.date) -> str:
+    days = (d - today).days
+    return "today" if days == 0 else "tomorrow" if days == 1 else f"{d:%a %d %b}"
+
+
+def celebrations(db: Session, organization_id: int, question: str = "", today: Optional[datetime.date] = None,
+                 only_ids=None) -> DataAnswer:
+    """Birthdays (day and month only: never the year or an age) and work anniversaries coming up."""
+    today = today or datetime.date.today()
+    start, end, label = _horizon(question, today)
+    in_team, _ = _scope_words(only_ids)
+    q = question.lower()
+    want_birthdays = "anniversar" not in q or "birthday" in q
+    want_anniversaries = "birthday" not in q or "anniversar" in q
+    people = _within(db.query(Employee), Employee.id, only_ids).filter(
+        Employee.organization_id == organization_id, Employee.status == EmployeeStatus.ACTIVE).all()
+    birthdays, anniversaries = [], []
+    for e in people:
+        if want_birthdays and e.date_of_birth:
+            d = _next_on(e.date_of_birth.month, e.date_of_birth.day, start)
+            if d <= end:
+                birthdays.append((d, f"- {e.full_name}: {_when(d, today)}"))
+        if want_anniversaries and e.date_of_joining:
+            d = _next_on(e.date_of_joining.month, e.date_of_joining.day, start)
+            years = d.year - e.date_of_joining.year
+            if d <= end and years >= 1:
+                anniversaries.append((d, f"- {e.full_name}: {years} year{'' if years == 1 else 's'} on {_when(d, today)}"))
+    parts = []
+    if want_birthdays:
+        parts.append(f"Birthdays{in_team} {label} ({len(birthdays)}):\n" + _bullets([t for _, t in sorted(birthdays)])
+                     if birthdays else f"No birthdays{in_team} {label}.")
+    if want_anniversaries:
+        parts.append(f"Work anniversaries{in_team} {label} ({len(anniversaries)}):\n"
+                     + _bullets([t for _, t in sorted(anniversaries)]) if anniversaries
+                     else f"No work anniversaries{in_team} {label}.")
+    return DataAnswer("\n\n".join(parts), True, f"employees:organization_id={organization_id}")
+
+
+def probation_ending(db: Session, organization_id: int, question: str = "", today: Optional[datetime.date] = None,
+                     only_ids=None) -> DataAnswer:
+    """Probation periods still to be decided: ending in the period asked about (next 30 days by default), and any that
+    already ended without a decision."""
+    from app.modules.hr.models import EmployeeLifecycle as L
+    today = today or datetime.date.today()
+    _, end, label = _horizon(question, today)
+    in_team, _ = _scope_words(only_ids)
+    rows = (_within(db.query(L), L.employee_id, only_ids)
+            .filter(L.organization_id == organization_id, L.event_type == "probation_end", L.status == "pending").all())
+    rows = [(r.effective_date or r.event_date, r) for r in rows]
+    rows = sorted([(d, r) for d, r in rows if d and d <= end], key=lambda x: x[0])
+    people = _names(db, organization_id, (r.employee_id for _, r in rows))
+    rows = [(d, r) for d, r in rows if r.employee_id in people and people[r.employee_id].status == EmployeeStatus.ACTIVE]
+    ref = f"employee_lifecycle:organization_id={organization_id}"
+    if not rows:
+        return DataAnswer(f"No probation periods{in_team} end {label}, and none are waiting for a decision.", True, ref)
+    overdue = [(d, r) for d, r in rows if d < today]
+    upcoming = [(d, r) for d, r in rows if d >= today]
+    parts = []
+    if upcoming:
+        parts.append(f"Probation ending{in_team} {label} ({len(upcoming)}):\n"
+                     + _bullets([f"- {people[r.employee_id].full_name}: ends {_when(d, today)}" for d, r in upcoming]))
+    if overdue:
+        parts.append(f"Probation already ended, waiting for a decision ({len(overdue)}):\n"
+                     + _bullets([f"- {people[r.employee_id].full_name}: ended {d:%d %b %Y}" for d, r in overdue]))
+    return DataAnswer("\n\n".join(parts) + "\nConfirm, extend or close each one under Performance → Probation & PIPs.",
+                      True, ref)
+
+
+def expiring_documents(db: Session, organization_id: int, question: str = "",
+                       today: Optional[datetime.date] = None) -> DataAnswer:
+    """Documents, policies and certificates on the expiry register that still need a decision: expiring in the period
+    asked about (next 30 days by default) or already expired."""
+    from app.modules.doc_templates.models import DocumentExpiryItem as X
+    today = today or datetime.date.today()
+    _, end, label = _horizon(question, today)
+    rows = (db.query(X).filter(X.organization_id == organization_id, X.status == "OPEN", X.expiry_date <= end)
+            .order_by(X.expiry_date, X.id).all())
+    ref = f"document_expiry_items:organization_id={organization_id}"
+    if not rows:
+        return DataAnswer(f"Nothing on the expiry register expires {label}, and nothing has expired without a decision.",
+                          True, ref)
+    people = _names(db, organization_id, (r.owner_employee_id for r in rows if r.owner_employee_id))
+
+    def line(r):
+        who = f" ({people[r.owner_employee_id].full_name})" if r.owner_employee_id in people else ""
+        when = f"expired {r.expiry_date:%d %b %Y}" if r.expiry_date < today else f"expires {_when(r.expiry_date, today)}"
+        return f"- {r.title}{who}: {when}. {r.action_required}"
+    expired = sum(1 for r in rows if r.expiry_date < today)
+    head = f"{len(rows)} item{'' if len(rows) == 1 else 's'} on the expiry register need a decision"
+    head += f" ({expired} already expired)" if expired else ""
+    return DataAnswer(head + ":\n" + _bullets([line(r) for r in rows]) + "\nRenew or waive them under Documents.", True, ref)

@@ -381,6 +381,8 @@ _ANSWER_SCREENS = {
     "hr_pending_approvals": ("/zoiko-hr/leave/requests",),
     "hr_attendance": ("/zoiko-hr/attendance/daily", "/zoiko-hr/attendance"),
     "hr_new_joiners": ("/zoiko-hr/onboarding/new-hires",),
+    "hr_probation_ending": ("/zoiko-hr/performance/probation", "/zoiko-hr/employee-management/lifecycle"),
+    "hr_expiring_documents": ("/zoiko-hr/documents",),
 }
 
 
