@@ -802,7 +802,8 @@ def process_turn(db: Session, turn: ChatTurn, employee, subject=None) -> ChatTur
     team_ids = None                     # set: a manager's report, limited to the people who report to them
     if not decision.allow and intent in tool_registry.HR_REPORT_INTENTS:
         from app.modules.assistant.adapters.zoiko_hr import platform as hr_platform
-        members = [m.id for m in hr_platform.team_members(db, employee) if m.status == hr_data.EmployeeStatus.ACTIVE]
+        # the manager's whole reporting chain (direct and indirect reports), as the platform's own screens show it
+        members = [m.id for m in hr_platform.reporting_chain(db, employee)]
         team_ids = set(tool_registry.team_report_ids(employee, intent, organization_id=turn.organization_id,
                                                      member_ids=members))
         if not team_ids:

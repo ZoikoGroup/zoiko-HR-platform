@@ -213,3 +213,52 @@ def test_a_joining_date_already_past_says_joined():
     db = mock.Mock(query=mock.Mock(return_value=q))
     assert "joining 10 Dec 2026" in data_answers.new_joiners(db, 1, "new joiners this month", today=dt.date(2026, 12, 5)).text
     assert "joined 10 Dec 2026" in data_answers.new_joiners(db, 1, "new joiners this month", today=dt.date(2026, 12, 17)).text
+
+
+# ── the whole reporting chain: a senior manager's reports include their managers' teams ─────────────────────────────
+@pytest.fixture
+def chain(world):
+    """Mona → Eve, Sid, and Max (a manager) → Lia: Lia reports to Mona through Max."""
+    db, p = world
+    p["max"].reporting_manager_id = p["mona"].id
+    p["lia"].reporting_manager_id = p["max"].id
+    db.commit()
+    return db, p
+
+
+def test_a_senior_manager_sees_their_whole_reporting_chain(chain):
+    db, p = chain
+    _, pending = ask(db, p["mona"], "show pending leave requests")
+    assert "Lia User" in pending and "in your team" in pending           # Lia reports to Mona through Max
+    _, attendance = ask(db, p["mona"], "Who hasn't checked in today?")
+    assert "4 people" in attendance                                         # Eve, Sid, Max and Lia
+    for name in ("Eve User", "Max User", "Lia User"):
+        assert name in attendance.split("Not checked in yet:", 1)[1]
+    assert "Hana" not in attendance and "Adam" not in attendance and "Nora" not in attendance
+
+
+def test_a_middle_manager_sees_only_the_chain_below_them(chain):
+    db, p = chain
+    _, pending = ask(db, p["max"], "show pending leave requests")
+    assert "Lia User" in pending
+    _, on_leave = ask(db, p["max"], "Who is on leave today?")
+    assert "Sid" not in on_leave                                            # Sid is Mona's, not below Max
+    assert on_leave.startswith("No one in your team is on approved leave today")
+
+
+def test_the_chain_matches_what_the_platforms_screens_give_a_manager(chain):
+    from app.modules.assistant.adapters.zoiko_hr import platform as hr_platform
+    from app.modules.doc_templates import access
+    db, p = chain
+    assert {e.id for e in hr_platform.reporting_chain(db, p["mona"])} == set(access.report_ids(db, p["mona"]))
+    assert hr_platform.reporting_chain(db, p["eve"]) == []                   # an employee has no team, whoever reports to them
+
+
+def test_a_reporting_loop_does_not_hang_or_leak(world):
+    """Bad data: two managers reporting to each other. The walk is bounded and stays inside the organization."""
+    db, p = world
+    p["mona"].reporting_manager_id = p["max"].id
+    p["max"].reporting_manager_id = p["mona"].id
+    db.commit()
+    _, text = ask(db, p["max"], "Who hasn't checked in today?")
+    assert "Otto" not in text and "Hana" not in text

@@ -46,6 +46,21 @@ def team_members(db: Session, manager) -> list:
     )
 
 
+def reporting_chain(db: Session, manager) -> list:
+    """Everyone who reports to `manager`, directly or through other managers: the same team the platform's own
+    screens give a manager (leave, time, lifecycle and compensation use doc_templates.access.report_ids). Active
+    employees only. Empty for anyone who is not a manager."""
+    from app.modules.doc_templates import access
+    ids = access.report_ids(db, manager)
+    if not ids:
+        return []
+    from app.modules.employee.models import EmployeeStatus
+    return (db.query(Employee)
+            .filter(Employee.organization_id == manager.organization_id, Employee.id.in_(list(ids)),
+                    Employee.status == EmployeeStatus.ACTIVE)
+            .order_by(Employee.first_name).all())
+
+
 def organization_name(db: Session, organization_id: int):
     from app.modules.hr.models import Organization
     org = db.query(Organization).filter(Organization.id == organization_id).first()
