@@ -170,58 +170,33 @@ _DEPT_DIRECTORY_RE = re.compile(
     r"|\bshow\s+me\s+the\s+(?:list\s+of\s+)?(?:employees?|people|staff|members?|managers?|team)\b",
     re.IGNORECASE,
 )
-# M7.2 HR reports: organization-wide figures for HR and admins (who is on leave, attendance, pending leave approvals,
-# new joiners). Only questions about other people: "am I on leave today" / "my attendance" stay personal.
-_ON_LEAVE_RE = re.compile(
-    r"\bwho(?:'s|\s+is|\s+are|\s+all)?\s+(?:on|off\s+on|away\s+on)\s+leave\b"
-    r"|\bwho\s+(?:in|on|from)\s+(?:my|the|our)\s+team\s+(?:is|are)\s+(?:on\s+leave|off|out|away)\b"
-    r"|\b(?:my|our)\s+team(?:'s)?\s+(?:leave\s+(?:calendar|schedule)|leaves|absences)\b"
-    r"|\b(?:is\s+)?any(?:one|body)\s+(?:in|on|from)\s+(?:my|the|our)\s+team\s+on\s+leave\b"
-    r"|\bwho(?:'s|\s+is|\s+are)\s+(?:off|out|away|on\s+holiday)\s+(?:today|tomorrow|this\s+week|next\s+week)\b"
-    r"|\b(?:anyone|anybody|people|employees|staff|everyone|someone)\s+(?:is\s+|are\s+)?on\s+leave\b"
-    r"|\bhow\s+many\s+(?:people|employees|staff)\s+(?:are\s+|will\s+be\s+)?on\s+leave\b"
-    r"|\bleave\s+(?:calendar|schedule|roster)\s+(?:for\s+)?(?:today|tomorrow|this\s+week|next\s+week)\b",
-    re.IGNORECASE,
-)
-_ATTENDANCE_REPORT_RE = re.compile(
-    r"\bwho\s+(?:hasn'?t|has\s+not|haven'?t|have\s+not|didn'?t|did\s+not|is\s+yet\s+to|are\s+yet\s+to)\s+"
-    r"(?:checked?|clock(?:ed)?|punch(?:ed)?|log(?:ged)?|signed?)[\s-]*in\b"
-    r"|\bwho\s+(?:is|was|are|were|came)\s+(?:absent|late|present)\b"
-    r"|\bhow\s+many\s+(?:people|employees|staff)\s+(?:are\s+|were\s+|have\s+)?(?:present|absent|late|in\s+today|checked\s+in|clocked\s+in)\b"
-    r"|\battendance\s+(?:summary|report|overview|stats|statistics|numbers|figures)\b"
-    r"|\b(?:team(?:'s)?|company(?:'s)?|org(?:anization)?(?:'s)?|everyone'?s|overall|staff|employee)\s+attendance\b"
-    r"|\bwho\s+(?:in|on|from)\s+(?:my|the|our)\s+team\s+(?:is|was|are|were)\s+(?:absent|late)\b"
-    r"|\bwho\s+(?:in|on|from)\s+(?:my|the|our)\s+team\s+(?:hasn'?t|has\s+not|didn'?t|did\s+not)\s+"
-    r"(?:checked?|clock(?:ed)?|punch(?:ed)?)[\s-]*in\b",
-    re.IGNORECASE,
-)
-_PENDING_APPROVALS_RE = re.compile(
-    r"\b(?:pending|open|waiting|outstanding|unapproved)\s+leave\s+(?:approvals?|requests?|applications?)\b"
-    r"|\bleave\s+(?:requests?|applications?)\s+(?:that\s+)?(?:are\s+|is\s+)?(?:pending|waiting|awaiting|outstanding|to\s+approve)\b"
-    r"|\bleave\s+(?:requests?\s+)?(?:waiting|awaiting|pending)\s+(?:for\s+)?(?:approv\w*|review\w*|a\s+decision)\b"
-    r"|\bhow\s+many\s+leave\s+(?:requests?|applications?)\b"
-    r"|\b(?:my|our)\s+team(?:'s)?\s+(?:pending\s+)?leave\s+(?:requests?|applications?|approvals?)\b",
-    re.IGNORECASE,
-)
-_NEW_JOINERS_RE = re.compile(
-    r"\bnew\s+(?:joiners?|joinees?|hires?|employees?|starters?|recruits?)\b"
-    r"|\bwho(?:'s|\s+is|\s+are)?\s+(?:joining|starting)\b|\bwho\s+(?:joined|started)\s+(?:this|last)\s+(?:week|month)\b"
-    r"|\b(?:joiners?|joinees?)\s+(?:this|next|last)\s+(?:week|month)\b",
-    re.IGNORECASE,
-)
-_CELEBRATIONS_RE = re.compile(
-    r"\bbirthdays?\b|\b(?:work|job|service|joining)\s+anniversar(?:y|ies)\b|\banniversar(?:y|ies)\b"
-    r"|\bcelebrations?\b", re.IGNORECASE)
-_PROBATION_RE = re.compile(
-    r"\bprobation(?:ary)?(?:\s+period)?s?\s+(?:end\w*|due|over|finish\w*|complet\w*|expir\w*|review\w*\s+due)\b"
-    r"|\b(?:whose|who'?s|who\s+is|who\s+are|anyone|employees?|people|staff)\b.{0,25}\bprobation\b"
-    r"|\bconfirmations?\s+(?:due|pending|upcoming|coming\s+up)\b|\b(?:upcoming|pending|due)\s+(?:probation|confirmations?)\b"
-    r"|\bprobation\s+(?:report|list|status)\b", re.IGNORECASE)
-_EXPIRING_RE = re.compile(
-    r"\b(?:documents?|contracts?|certificat\w*|letters?|templates?|items?|anything|what|which)\b.{0,30}"
-    r"\b(?:expir\w*|lapsing|due\s+for\s+renewal|need(?:s|ing)?\s+renewal)\b"
-    r"|\bexpir(?:ing|ed|y)\s+(?:documents?|contracts?|certificat\w*|items?|register|list|report)\b"
-    r"|\bdocuments?\s+(?:expiry|renewals?)\b", re.IGNORECASE)
+# M7.2 HR reports (docs/privacy/m7_offboarding_reports_plan.md, Part B): figures the report screens already show, for HR
+# admins and organization admins. Only questions about the organization: "my leave", "am I late" stay personal.
+_HEADCOUNT_BY_DEPT_RE = re.compile(
+    r"\bheadcount\s+(?:by|per|across|for\s+each)\s+(?:department|dept|team)s?\b"
+    r"|\b(?:employees?|people|staff|headcount)\s+(?:by|per|in\s+each)\s+department\b"
+    r"|\bhow\s+many\s+(?:employees?|people|staff)\s+(?:are\s+|work\s+)?in\s+each\s+department\b"
+    r"|\bdepartment(?:-wise|\s+wise)?\s+(?:headcount|sizes?|strength)\b", re.IGNORECASE)
+_JOINERS_RE = re.compile(
+    r"\bnew\s+(?:joiners?|joinees?|hires?|starters?)\b|\bjoiners?\b"
+    r"|\bwho(?:'s|\s+is|\s+are)?\s+(?:joining|starting)\b|\bwho\s+(?:joins|starts)\b", re.IGNORECASE)
+_EXITS_RE = re.compile(
+    r"\bwho(?:'s|\s+is|\s+are)?\s+(?:leaving|exiting|resigning)\b|\bwho\s+(?:left|resigned)\b"
+    r"|\b(?:exits?|leavers?|resignations?|attrition)\s+(?:this|last|next)\s+(?:month|quarter|year)\b"
+    r"|\bhow\s+many\s+(?:exits?|leavers?|resignations?|people\s+(?:left|are\s+leaving|resigned))\b"
+    r"|\bleavers?\b|\bexit\s+(?:report|summary|count)\b|\b(?:why|reasons?)\b.{0,30}\b(?:leaving|left|exits?|resign\w*)\b",
+    re.IGNORECASE)
+_LEAVE_TAKEN_RE = re.compile(
+    r"\bleaves?\s+(?:taken|used|usage)\b|\bleaves?\s+by\s+type\b"
+    r"|\bleave\s+(?:report|summary|statistics|stats|breakdown)\b"
+    r"|\bhow\s+(?:much|many\s+days\s+of)\s+leave\s+(?:was|were|has\s+been|have\s+been)\s+taken\b", re.IGNORECASE)
+_ATTENDANCE_WEEK_RE = re.compile(
+    r"\battendance\s+(?:this\s+week|for\s+the\s+week|summary|report|overview|stats|statistics|numbers|figures|analytics)\b"
+    r"|\b(?:this\s+week'?s|weekly|team|company|org(?:anization)?(?:'s)?|overall|everyone'?s)\s+attendance\b"
+    r"|\bhow\s+many\s+(?:people|employees|staff)\s+(?:were|are|came|have\s+been)\s+(?:late|absent|on\s+time)\b"
+    r"|\bwho\s+(?:is|was|are|were|came)\s+(?:late|absent)\b"
+    r"|\b(?:late|absent)\s+(?:this\s+week|arrivals?\s+this\s+week)\b", re.IGNORECASE)
+_EXIT_REASON_RE = re.compile(r"\b(?:why|reasons?|causes?)\b", re.IGNORECASE)
 
 # "When is my birthday?" / "my date of birth": the asker's own profile. "Is there leave on my birthday" is a leave question.
 _MY_BIRTHDAY_RE = re.compile(
@@ -237,25 +212,18 @@ _REPORT_NOT_POLICY_RE = re.compile(r"\b(?:polic(?:y|ies)|rules?|entitle\w*|eligi
 
 
 def _hr_report_intent(text: str) -> str | None:
+    # "why are people leaving" is answered (with "exit reasons are not reported") even though it says "why"
+    if _EXITS_RE.search(text) and _EXIT_REASON_RE.search(text) and not _PERSONAL_RE.search(text):
+        return "hr_exits"
     if _REPORT_NOT_POLICY_RE.search(text):          # "the leave policy for new joiners" is a policy question
         return None
-    if _PENDING_APPROVALS_RE.search(text) and not _PERSONAL_RE.search(text):
-        return "hr_pending_approvals"
     if _PERSONAL_RE.search(text):
         return None
-    if _ON_LEAVE_RE.search(text):
-        return "hr_on_leave"
-    if _ATTENDANCE_REPORT_RE.search(text):
-        return "hr_attendance"
-    if _NEW_JOINERS_RE.search(text):
-        return "hr_new_joiners"
-    if _PROBATION_RE.search(text):
-        return "hr_probation_ending"
-    if _EXPIRING_RE.search(text):
-        return "hr_expiring_documents"
-    # "is there leave on my birthday" is a leave question, not a list of birthdays
-    if _CELEBRATIONS_RE.search(text) and not re.search(r"leave|holiday|off", text, re.IGNORECASE):
-        return "hr_celebrations"
+    for pattern, intent in ((_HEADCOUNT_BY_DEPT_RE, "hr_headcount_by_department"), (_EXITS_RE, "hr_exits"),
+                            (_JOINERS_RE, "hr_joiners"), (_LEAVE_TAKEN_RE, "hr_leave_taken"),
+                            (_ATTENDANCE_WEEK_RE, "hr_attendance_week")):
+        if pattern.search(text):
+            return intent
     return None
 
 
@@ -495,9 +463,8 @@ _CHITCHAT_REPLIES = {
                      "- tell you your leave balance, leave request status, attendance, holidays and work details\n"
                      "- show you where any screen is in Zoiko HR\n"
                      "- help you book time off, or connect you with HR\n"
-                     "- for HR and admins (and managers, for their team): who is on leave, today's attendance, leave "
-                     "requests waiting for approval, new joiners, birthdays and work anniversaries, probation ending, "
-                     "and (HR only) documents expiring\n"
+                     "- for HR and organization admins: headcount by department, who joins or leaves this month, "
+                     "leave taken by type and attendance this week\n"
                      "What would you like to know?"),
     "how_are_you": ("I'm doing well, thanks for asking! I'm here to help with HR and Zoiko HR: your company's policies, "
                     "your leave and attendance, holidays, or where to find any screen. What can I do for you?"),
@@ -799,18 +766,13 @@ def process_turn(db: Session, turn: ChatTurn, employee, subject=None) -> ChatTur
         target_employee_id=getattr(subject, "id", None),
         scope_employee_ids=[subject.id] if subject is not employee and getattr(subject, "id", None) else (),
     )
-    team_ids = None                     # set: a manager's report, limited to the people who report to them
-    if not decision.allow and intent in tool_registry.HR_REPORT_INTENTS:
-        from app.modules.assistant.adapters.zoiko_hr import platform as hr_platform
-        # the manager's whole reporting chain (direct and indirect reports), as the platform's own screens show it
-        members = [m.id for m in hr_platform.reporting_chain(db, employee)]
-        team_ids = set(tool_registry.team_report_ids(employee, intent, organization_id=turn.organization_id,
-                                                     member_ids=members))
-        if not team_ids:
-            refusal = (tool_registry.HR_ONLY_REFUSAL if intent in tool_registry.HR_ONLY_REPORTS
-                       else tool_registry.HR_REPORT_REFUSAL)
-            return _finalize(db, turn, refusal, AnswerType.NO_ANSWER, ConfidenceState.NO_RELIABLE_ANSWER)
-    elif not decision.allow:
+    if intent in tool_registry.HR_REPORT_INTENTS:
+        # same rights as the report screen (plan, Part B): HR admins and organization admins whose menu and plan have it
+        from app.modules.assistant.adapters.zoiko_hr import reports as hr_reports
+        if not (decision.allow and hr_reports.may_ask(db, employee, intent,
+                                                       lambda f: _unavailable_plan_features(db, turn.organization_id, f))):
+            return _finalize(db, turn, tool_registry.HR_REPORT_REFUSAL, AnswerType.NO_ANSWER, ConfidenceState.NO_RELIABLE_ANSWER)
+    if not decision.allow:
         return _finalize(db, turn, tool_registry.REFUSAL, AnswerType.NO_ANSWER, ConfidenceState.NO_RELIABLE_ANSWER)
 
     if intent.startswith("chitchat:"):
@@ -850,14 +812,8 @@ def process_turn(db: Session, turn: ChatTurn, employee, subject=None) -> ChatTur
         return _answer_department_directory(db, turn)
     if intent in tool_registry.HR_REPORT_INTENTS:
         _start_reading(db, turn)
-        org, q = turn.organization_id, turn.user_input_text
-        answer = {"hr_on_leave": lambda: hr_data.who_is_on_leave(db, org, q, only_ids=team_ids),
-                  "hr_attendance": lambda: hr_data.attendance_report(db, org, q, only_ids=team_ids),
-                  "hr_pending_approvals": lambda: hr_data.pending_leave_approvals(db, org, only_ids=team_ids),
-                  "hr_new_joiners": lambda: hr_data.new_joiners(db, org, q, only_ids=team_ids),
-                  "hr_celebrations": lambda: hr_data.celebrations(db, org, q, only_ids=team_ids),
-                  "hr_probation_ending": lambda: hr_data.probation_ending(db, org, q, only_ids=team_ids),
-                  "hr_expiring_documents": lambda: hr_data.expiring_documents(db, org, q)}[intent]()
+        from app.modules.assistant.adapters.zoiko_hr import reports as hr_reports
+        answer = hr_reports.answer(db, turn.organization_id, intent, turn.user_input_text)
         return _data_answer(db, turn, answer)
     if intent == "my_team":
         _start_reading(db, turn)

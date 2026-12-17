@@ -156,3 +156,14 @@ About **7 working days**. Each part is committed separately on `ravi-changes`; p
   offboarding for Sam", "Wrap up Sam's exit", "Handle the exit process for Sam"; "my exit", "how do I…" and exit
   interview or exit document questions do not reach the agent. The plan panel links each done step to its screen.
   Tests: `backend/tests/doc_templates/test_dt_agent_offboarding.py` (9).
+- **M7.2 done.** `adapters/zoiko_hr/reports.py`: the five Part B reports, read only, for HR admins and organization
+  admins whose menu and plan include the report screen; anyone else gets "Reports like this are for HR admins and
+  organization admins." and no figures. Headcount by department (active employees; departments under 5 merged into
+  "Smaller departments"); who joins this month or next (new hires, not cancelled or deleted); who is leaving this month
+  (approved, exited or closed cases, by last working day) and exits this quarter; leave taken this month by type
+  (approved leave, days in the month; types taken by fewer than 5 people merged into "Other types"); attendance this
+  week (on time, late, absent; a figure about fewer than 5 people shows as "fewer than 5"). At most 10 names, then the
+  screen. Exit reasons and exit-interview answers are refused with a fixed answer; leave reasons, pay and HR notes never
+  appear. Each answer carries an "Open …" button to its screen (M7.3-style). Two screens differ from the table above:
+  headcount links to Departments → Reports (Employee Management → Reports is not in the HR or admin menu) and joiners
+  link to Onboarding → New Hires (there is no onboarding reports screen). Tests: `backend/tests/test_copilot_hr_reports.py`.

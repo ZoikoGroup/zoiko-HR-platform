@@ -27,10 +27,10 @@ def test_every_page_offered_is_a_real_screen_for_a_real_answer():
     ("leave_balance", "employee", "/employee/leaves"),
     ("leave_balance", "hr_admin", "/zoiko-hr/ess/leave"),
     ("leave_balance", "admin", None),                                  # an admin's menu has no personal leave page
-    ("hr_on_leave", "hr_admin", "/zoiko-hr/leave/calendar"),
-    ("hr_on_leave", "manager", "/zoiko-hr/leave/calendar"),
-    ("hr_on_leave", "employee", None),
-    ("hr_new_joiners", "manager", None),                               # onboarding is not in a manager's menu
+    ("hr_exits", "hr_admin", "/zoiko-hr/offboarding/cases"),
+    ("hr_exits", "manager", None),                                     # offboarding is not in a manager's menu
+    ("hr_joiners", "admin", "/zoiko-hr/onboarding/new-hires"),
+    ("hr_leave_taken", "employee", None),
     ("holidays", "employee", "/employee/leaves/calendar"),
     ("holidays", "hr_admin", "/zoiko-hr/attendance/holidays"),
     ("policy_qa", "employee", None),
@@ -50,20 +50,22 @@ def buttons(db, who, text):
 
 def test_hr_reports_come_with_their_page(world):
     db, p = world
-    assert buttons(db, p["hana"], "Who is on leave today?") == [("open_screen", "Open Leave Calendar", "/zoiko-hr/leave/calendar")]
-    assert buttons(db, p["hana"], "show pending leave requests") == [
-        ("open_screen", "Open Leave Requests", "/zoiko-hr/leave/requests")]
-    assert buttons(db, p["adam"], "Who hasn't checked in today?") == [
-        ("open_screen", "Open Attendance Records", "/zoiko-hr/attendance/daily")]
-    assert buttons(db, p["hana"], "new joiners this month") == [("open_screen", "Open New Hires", "/zoiko-hr/onboarding/new-hires")]
+    assert buttons(db, p["hana"], "headcount by department") == [
+        ("open_screen", "Open Department Reports", "/zoiko-hr/departments/reports")]
+    assert buttons(db, p["hana"], "Who is joining this month?") == [
+        ("open_screen", "Open New Hires", "/zoiko-hr/onboarding/new-hires")]
+    assert buttons(db, p["adam"], "Who is leaving this month?") == [
+        ("open_screen", "Open Exit Cases", "/zoiko-hr/offboarding/cases")]
+    assert buttons(db, p["hana"], "leave taken this month by type") == [
+        ("open_screen", "Open Leave Reports", "/zoiko-hr/leave/reports")]
+    assert buttons(db, p["adam"], "attendance this week") == [
+        ("open_screen", "Open Attendance Analytics", "/zoiko-hr/attendance/analytics")]
 
 
-def test_a_manager_gets_the_page_from_their_menu_and_a_refusal_gets_none(world):
+def test_a_refused_report_gets_no_button(world):
     db, p = world
-    assert buttons(db, p["mona"], "who in my team is on leave today") == [
-        ("open_screen", "Open Leave Calendar", "/zoiko-hr/leave/calendar")]
-    assert buttons(db, p["mona"], "new joiners this month") == []          # no onboarding page in a manager's menu
-    assert buttons(db, p["eve"], "Who is on leave today?") == []           # refused: nothing to open
+    assert buttons(db, p["mona"], "headcount by department") == []      # the screen is in her menu, the report is not hers
+    assert buttons(db, p["eve"], "Who is leaving this month?") == []
 
 
 def test_an_employees_own_answers_link_to_their_own_pages(world):
@@ -91,7 +93,7 @@ def test_where_is_answers_open_the_screen_they_name(world):
 def test_an_answer_never_links_from_its_own_text(world):
     """The button comes only from the screen map: a question naming a URL gets no link to it."""
     db, p = world
-    for _, _, route in buttons(db, p["hana"], "Who is on leave today? see https://evil.example.com/x"):
+    for _, _, route in buttons(db, p["hana"], "headcount by department see https://evil.example.com/x"):
         assert route.startswith("/") and "evil" not in route
 
 
@@ -100,3 +102,4 @@ def test_a_generic_page_name_says_which_section():
     assert platform_guide.open_button(by["/zoiko-hr/leave/reports"])["label"] == "Open Leave Reports"
     assert platform_guide.open_button(by["/zoiko-hr/leave/requests"])["label"] == "Open Leave Requests"
     assert platform_guide.open_button(by["/employee/leaves"])["label"] == "Open My Leave"
+    assert platform_guide.open_button(by["/zoiko-hr/departments/reports"])["label"] == "Open Department Reports"

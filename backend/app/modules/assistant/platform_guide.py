@@ -377,12 +377,11 @@ _ANSWER_SCREENS = {
     "department_directory": ("/zoiko-hr/departments/list",),
     "employee_roster": ("/zoiko-hr/employee-management/employees",),
     "org_headcount": ("/zoiko-hr/employee-management/employees",),
-    "hr_on_leave": ("/zoiko-hr/leave/calendar", "/zoiko-hr/leave/requests"),
-    "hr_pending_approvals": ("/zoiko-hr/leave/requests",),
-    "hr_attendance": ("/zoiko-hr/attendance/daily", "/zoiko-hr/attendance"),
-    "hr_new_joiners": ("/zoiko-hr/onboarding/new-hires",),
-    "hr_probation_ending": ("/zoiko-hr/performance/probation", "/zoiko-hr/employee-management/lifecycle"),
-    "hr_expiring_documents": ("/zoiko-hr/documents",),
+    "hr_headcount_by_department": ("/zoiko-hr/departments/reports",),
+    "hr_joiners": ("/zoiko-hr/onboarding/new-hires",),
+    "hr_exits": ("/zoiko-hr/offboarding/cases",),
+    "hr_leave_taken": ("/zoiko-hr/leave/reports",),
+    "hr_attendance_week": ("/zoiko-hr/attendance/analytics",),
 }
 
 
@@ -393,7 +392,11 @@ _GENERIC_PAGE_NAMES = frozenset({"Calendar", "Reports", "Dashboard", "Settings",
 
 def open_button(screen: dict) -> dict:
     path = screen["path"]
-    name = f"{path[-2]} {path[-1]}" if path[-1] in _GENERIC_PAGE_NAMES and len(path) > 1 else path[-1]
+    if path[-1] in _GENERIC_PAGE_NAMES and len(path) > 1:
+        section = path[-2][:-1] if path[-2].endswith("s") and not path[-2].endswith("ss") else path[-2]
+        name = f"{section} {path[-1]}"            # "Departments" → "Department Reports"
+    else:
+        name = path[-1]
     return {"type": "open_screen", "label": f"Open {name}", "route": screen["href"]}
 
 
