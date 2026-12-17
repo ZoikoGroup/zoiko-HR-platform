@@ -194,8 +194,9 @@ def test_navigation_answer_points_at_a_real_screen():
 
     captured = {}
 
-    def fake_finalize(db, turn, text, answer_type, confidence, provenance=None):
+    def fake_finalize(db, turn, text, answer_type, confidence, provenance=None, next_actions=None):
         captured["text"] = text
+        captured["buttons"] = next_actions
         return turn
 
     original = orch._finalize
@@ -206,6 +207,7 @@ def test_navigation_answer_points_at_a_real_screen():
     finally:
         orch._finalize = original
     assert "/zoiko-hr/onboarding/documents" in captured["text"]
+    assert [b["route"] for b in captured["buttons"]] == ["/zoiko-hr/onboarding/documents"]     # and opens it (M7.3)
 
 
 def test_hostile_and_policy_text_still_route_to_policy_qa():

@@ -961,12 +961,23 @@ def _answer_person_status(db: Session, turn: ChatTurn, employee) -> ChatTurn:
 
 
 def _data_answer(db: Session, turn: ChatTurn, answer) -> ChatTurn:
-    """Record an adapter data answer (hr_data.DataAnswer) as the turn's answer, with its HR record as provenance."""
+    """Record an adapter data answer (hr_data.DataAnswer) as the turn's answer, with its HR record as provenance and a
+    button to the page in the asker's own menu that holds the same records (M7.3)."""
     provenance = ([{"source_type": ProvenanceSourceType.HR_RECORD, "hr_record_ref": answer.record_ref}]
                   if answer.record_ref else None)
     return _finalize(db, turn, answer.text,
                      AnswerType.GROUNDED if answer.found else AnswerType.NO_ANSWER,
-                     ConfidenceState.SUPPORTED if answer.found else ConfidenceState.NO_RELIABLE_ANSWER, provenance=provenance)
+                     ConfidenceState.SUPPORTED if answer.found else ConfidenceState.NO_RELIABLE_ANSWER, provenance=provenance,
+                     next_actions=_page_button(db, turn))
+
+
+def _page_button(db: Session, turn: ChatTurn) -> list[dict]:
+    """"Open <page>" for the page in the asker's own menu that holds what the answer read; none when their menu has no
+    such page or the organization's plan does not include it."""
+    screen = platform_guide.answer_screen(turn.intent, hr_data.role_of(db, turn.employee_id))
+    if screen is None or _unavailable_plan_features(db, turn.organization_id, {screen.get("plan_feature")} - {None}):
+        return []
+    return [platform_guide.open_button(screen)]
 
 
 def _start_reading(db: Session, turn: ChatTurn) -> None:
@@ -1047,8 +1058,10 @@ def _answer_navigation_help(db: Session, turn: ChatTurn, employee=None) -> ChatT
     if screen and visible and not _SETUP_RE.search(turn.user_input_text):
         plan_states = _unavailable_plan_features(db, getattr(turn, "organization_id", None),
                                                  {screen.get("plan_feature")} - {None})
+        # the page itself is one click away, unless the organization's plan does not include it
+        button = [] if plan_states else [platform_guide.open_button(screen)]
         return _finalize(db, turn, platform_guide.describe(screen, visible, plan_states),
-                         AnswerType.GROUNDED, ConfidenceState.SUPPORTED)
+                         AnswerType.GROUNDED, ConfidenceState.SUPPORTED, next_actions=button)
     if guardrails.is_generation_enabled(db, turn.organization_id, employee_id=getattr(employee, "id", None)):
         turn.intent = "navigation_guide"
         turn.status = TurnStatus.GENERATING

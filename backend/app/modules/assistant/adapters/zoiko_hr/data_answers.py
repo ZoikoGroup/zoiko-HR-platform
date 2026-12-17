@@ -256,6 +256,12 @@ def employee_roster(db: Session, organization_id: int) -> DataAnswer:
     return DataAnswer(answer, True, f"employees:organization_id={organization_id}")
 
 
+def role_of(db: Session, employee_id: int) -> Optional[str]:
+    """The employee's role ("employee", "manager", "hr_admin", "admin"), for which pages their menu has."""
+    role = db.query(Employee.role).filter(Employee.id == employee_id).scalar()
+    return getattr(role, "value", role)
+
+
 # ── HR reports (M7.2): organization-wide figures for HR and admins ──────────────────────────────────────────────────
 # Who may ask is decided before these run (tool_registry: org-wide leave / attendance / joining data is HR and admin only).
 # They never show a leave's type or reason: who is away and when is enough, the Leave screen has the rest.

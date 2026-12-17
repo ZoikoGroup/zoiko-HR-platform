@@ -1,4 +1,4 @@
-import { AlertCircle, AlertTriangle, Clock, FileText, ShieldAlert, Loader2, UserCircle2, Volume2, Pause, Play, Square } from "lucide-react";
+import { AlertCircle, AlertTriangle, ArrowUpRight, Clock, FileText, ShieldAlert, Loader2, UserCircle2, Volume2, Pause, Play, Square } from "lucide-react";
 import { Link } from "react-router-dom";
 import zoikoHrIcon from "../../../assets/zoikohr-icon-svg.svg";
 import SourceChip from "./SourceChip";
@@ -57,8 +57,9 @@ function ReadAloudControls({ turn, readAloud }) {
   );
 }
 
-// Buttons the server attached to an answer, such as "Open in AI Drafts" after the Copilot prepared a draft. Only in-app
-// paths set by the server are followed (never a link from the answer text).
+// Buttons the server attached to an answer: "Open in AI Drafts" after the Copilot prepared a draft, or "Open Leave Requests"
+// under an answer read from HR records (the page in the asker's own menu). Only in-app paths set by the server are followed
+// (never a link from the answer text).
 const IN_APP_ROUTE = /^\/[A-Za-z0-9/_-]+(\?[A-Za-z0-9=&_-]*)?$/;
 export function RouteActions({ actions }) {
   const links = (actions || []).filter((a) => a?.route && IN_APP_ROUTE.test(a.route));
@@ -68,7 +69,9 @@ export function RouteActions({ actions }) {
       {links.map((a) => (
         <Link key={a.route} to={a.route}
           className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--zhr-border,#d1d5db)] bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
-          <FileText className="h-3.5 w-3.5" aria-hidden="true" /> {a.label}
+          {a.type === "open_screen"
+            ? <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+            : <FileText className="h-3.5 w-3.5" aria-hidden="true" />} {a.label}
         </Link>
       ))}
     </div>
