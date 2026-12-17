@@ -20,6 +20,7 @@ HR_REPORT_INTENTS = ("hr_on_leave", "hr_attendance", "hr_pending_approvals", "hr
                      "hr_probation_ending", "hr_expiring_documents")
 # reports with no team version: the expiry register is HR's (its API is HR only), so a manager gets the refusal
 HR_ONLY_REPORTS = ("hr_expiring_documents",)
+HR_ONLY_REFUSAL = "The document expiry register is for HR and admins. HR can tell you about a document of yours."
 HR_REPORT_REFUSAL = ("Reports like this are for HR and admins, and for managers about the people who report to them. "
                      "You can ask about your own leave and attendance.")
 

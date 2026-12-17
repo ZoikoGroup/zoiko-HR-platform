@@ -800,7 +800,9 @@ def process_turn(db: Session, turn: ChatTurn, employee, subject=None) -> ChatTur
         team_ids = set(tool_registry.team_report_ids(employee, intent, organization_id=turn.organization_id,
                                                      member_ids=members))
         if not team_ids:
-            return _finalize(db, turn, tool_registry.HR_REPORT_REFUSAL, AnswerType.NO_ANSWER, ConfidenceState.NO_RELIABLE_ANSWER)
+            refusal = (tool_registry.HR_ONLY_REFUSAL if intent in tool_registry.HR_ONLY_REPORTS
+                       else tool_registry.HR_REPORT_REFUSAL)
+            return _finalize(db, turn, refusal, AnswerType.NO_ANSWER, ConfidenceState.NO_RELIABLE_ANSWER)
     elif not decision.allow:
         return _finalize(db, turn, tool_registry.REFUSAL, AnswerType.NO_ANSWER, ConfidenceState.NO_RELIABLE_ANSWER)
 

@@ -126,7 +126,8 @@ def test_expiring_documents_for_hr_with_owner_and_action(more):
 def test_the_expiry_register_is_hr_only(more, who):
     db, p = more
     _, text, routes = ask(db, p[who], "which documents are expiring")
-    assert text == tool_registry.HR_REPORT_REFUSAL and routes == []
+    assert text == tool_registry.HR_ONLY_REFUSAL and routes == []
+    assert "managers" not in text                                  # no hint of a team version that does not exist
 
 
 @pytest.mark.parametrize("question", ["upcoming birthdays", "whose probation is ending"])
