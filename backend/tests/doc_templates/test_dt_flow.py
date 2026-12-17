@@ -71,6 +71,22 @@ def test_acknowledging_twice_or_someone_elses_document_is_refused(world):
     assert world.post("a_emp", f"/hr/me/generated-documents/{doc['id']}/acknowledge", json={"text_version": ver}).status_code == 409
 
 
+def test_a_counter_behind_the_numbers_already_used_skips_ahead_instead_of_failing(world):
+    """Seen in a full test run: a withdrawal notice failed on the unique document number. If the counter is ever behind a
+    number already in use (restored or imported documents, a counter reset by hand), the next document takes the next
+    free number."""
+    ready(world.db)
+    first = gen(world).json()["document_number"]
+    second = gen(world).json()["document_number"]
+    world.db.query(DocumentNumberSequence).one().last_value = 0           # the counter falls behind both
+    world.db.commit()
+    r = gen(world)
+    assert r.status_code == 201, r.text
+    third = r.json()["document_number"]
+    assert third.endswith("000003") and third not in (first, second)
+    assert world.db.query(DocumentNumberSequence).one().last_value == 3
+
+
 def test_document_numbers_are_sequential_and_a_denied_request_consumes_none(world):
     ready(world.db)
     first = gen(world).json()["document_number"]
