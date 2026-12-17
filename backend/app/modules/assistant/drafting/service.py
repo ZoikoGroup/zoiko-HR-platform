@@ -233,6 +233,10 @@ def create(db: Session, user, *, type_id: str, subject_employee_id: int | None =
                 raise DraftError(409, "IDEMPOTENCY_CONFLICT")
             return prior
     f = _resolve_facts(db, org, dt_, subject_employee_id)    # blocks on missing facts / jurisdiction before any model call
+    if dt_.for_joiners:                                       # a welcome letter for someone joining, not a long-time employee
+        why = facts_mod.not_joining(db, org, subject_employee_id)
+        if why:
+            raise DraftError(422, "SUBJECT_NOT_JOINING", fields=[why])
     _limits(db, user)
 
     d = ChatDraft(organization_id=org, type_id=dt_.type_id, type_version=dt_.version, category=dt_.category,

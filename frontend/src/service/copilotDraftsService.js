@@ -39,6 +39,7 @@ const MESSAGES = {
   JURISDICTION_UNRESOLVED: "The employee's employing entity or work country is missing or does not match. Fix the employee record, then try again.",
   MISSING_FACTS: "Some required details are missing from the employee record.",
   SUBJECT_RESTRICTED: "This employee has restricted processing of their data, so the Copilot cannot draft about them.",
+  SUBJECT_NOT_JOINING: "A joining / welcome letter or onboarding checklist is only for someone who is joining.",
   NOT_FOUND: "That draft or employee was not found.",
   LIMIT_EXCEEDED: "A draft is already being prepared. Wait for it to finish, then try again.",
   IDEMPOTENCY_CONFLICT: "This request was already sent with different details. Start a new draft.",
@@ -117,8 +118,16 @@ const JURISDICTION_TEXT = {
   cross_border: `The employee's employing legal entity is in a different country from their work country. The Copilot cannot draft for cross-border employees yet. If one of them is wrong, correct it in ${RECORD}.`,
 };
 
+const NOT_JOINING_TEXT = {
+  leaving: "This employee has an exit case, so an experience / service letter is probably what you need.",
+  joined_earlier: "This employee joined more than 30 days ago. For someone already working here, an employment verification letter may be what you need.",
+};
+
 export function draftErrorText(e) {
   const fields = Array.isArray(e?.fields) ? e.fields : [];
+  if (e?.code === "SUBJECT_NOT_JOINING") {
+    return `${MESSAGES.SUBJECT_NOT_JOINING} ${NOT_JOINING_TEXT[fields[0]] || ""}`.trim();
+  }
   if (e?.code === "JURISDICTION_UNRESOLVED" && fields.some((f) => JURISDICTION_TEXT[f])) {
     return `${fields.filter((f) => JURISDICTION_TEXT[f]).map((f) => JURISDICTION_TEXT[f]).join(" ")} Then try again.`;
   }

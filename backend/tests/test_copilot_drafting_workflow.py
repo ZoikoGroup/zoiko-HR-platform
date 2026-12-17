@@ -91,6 +91,7 @@ def world(monkeypatch):
         "other_hr": person("ohr", UserRole.HR_ADMIN, org=2),
     }
     p["leaver"].status = EmployeeStatus.RESIGNED
+    p["joiner"].date_of_joining = dt.date.today() + dt.timedelta(days=7)     # starts next week: welcome letters are for joiners
     db.add(OffboardingCase(organization_id=1, employee_id=p["leaver"].id, case_number="X-1", exit_type="resignation",
                            status="exited", last_working_day=dt.date(2026, 10, 31)))
     db.add(ChatOperationalControl(organization_id=1, control_type=ControlType.DRAFTING_ENABLED, is_enabled=True))
@@ -621,3 +622,48 @@ def test_a_blocked_jurisdiction_says_exactly_what_to_fix(world):
     assert "cross-border" in draft_intents.refusal_text("JURISDICTION_UNRESOLVED", ["cross_border"])
     # an unknown or missing reason still gets the general message
     assert draft_intents.refusal_text("JURISDICTION_UNRESOLVED") == draft_intents.REFUSALS["JURISDICTION_UNRESOLVED"]
+
+
+# ── a joining / welcome letter or onboarding checklist is only for someone joining ─────────────────────────────────
+@pytest.mark.parametrize("type_id", ["welcome_letter", "onboarding_checklist"])
+def test_no_welcome_letter_for_someone_who_is_leaving(world, model, type_id):
+    db, p = world
+    with pytest.raises(service.DraftError) as e:
+        service.create(db, p["hr"], type_id=type_id, subject_employee_id=p["leaver"].id, purpose="welcome")
+    assert (e.value.code, e.value.fields) == ("SUBJECT_NOT_JOINING", ["leaving"])
+    assert db.query(ChatDraft).count() == 0                  # refused before anything is stored or any model call
+
+
+def test_no_welcome_letter_for_someone_employed_for_years(world, model):
+    db, p = world
+    p["joiner"].date_of_joining = dt.date(2022, 3, 1)
+    db.commit()
+    with pytest.raises(service.DraftError) as e:
+        service.create(db, p["hr"], type_id="welcome_letter", subject_employee_id=p["joiner"].id, purpose="welcome")
+    assert (e.value.code, e.value.fields) == ("SUBJECT_NOT_JOINING", ["joined_earlier"])
+
+
+def test_a_welcome_letter_for_someone_who_joined_last_week_or_starts_soon(world, model):
+    db, p = world
+    for start in (dt.date.today() - dt.timedelta(days=7), dt.date.today() + dt.timedelta(days=20)):
+        p["joiner"].date_of_joining = start
+        db.commit()
+        d = service.create(db, p["hr"], type_id="welcome_letter", subject_employee_id=p["joiner"].id,
+                           purpose=f"welcome {start}")
+        assert d.id is not None                               # not refused (the stand-in model writes other slots)
+
+
+def test_a_withdrawn_exit_does_not_block_a_welcome_letter(world, model):
+    db, p = world
+    db.add(OffboardingCase(organization_id=1, employee_id=p["joiner"].id, case_number="X-2", exit_type="resignation",
+                           status="withdrawn"))
+    db.commit()
+    d = service.create(db, p["hr"], type_id="welcome_letter", subject_employee_id=p["joiner"].id, purpose="welcome")
+    assert d.id is not None
+
+
+def test_the_refusal_says_what_to_use_instead():
+    from app.modules.assistant import draft_intents
+    text = draft_intents.refusal_text("SUBJECT_NOT_JOINING", ["leaving"])
+    assert "only for someone who is joining" in text and "experience / service letter" in text
+    assert "employment verification letter" in draft_intents.refusal_text("SUBJECT_NOT_JOINING", ["joined_earlier"])
