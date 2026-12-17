@@ -109,6 +109,7 @@ def leave_status(db: Session, organization_id: int, asker_id: int, subject) -> D
     return DataAnswer(f"{lead}\n" + "\n".join(lines), True, f"leave_requests:employee_id={subject.id}")
 
 
+_BIRTHDAY_Q = re.compile(r"\b(?:birthday|birth\s*date|date\s+of\s+birth|dob|d\.o\.b|born)\b", re.I)
 _MANAGER_Q = re.compile(r"\b(manager|supervisor|boss|team\s+lead|lead|report\s+to)\b", re.I)
 
 
@@ -117,6 +118,8 @@ def my_profile(db: Session, organization_id: int, asker_id: int, subject, questi
     is_self = subject.id == asker_id
     department = db.get(Department, subject.department_id) if subject.department_id else None
     manager = db.get(Employee, subject.reporting_manager_id) if subject.reporting_manager_id else None
+    if _BIRTHDAY_Q.search(question or ""):
+        return _own_birthday(subject, is_self)
     if _MANAGER_Q.search(question or ""):
         whose = "Your" if is_self else f"{subject.full_name}'s"
         if manager is not None:
@@ -140,6 +143,24 @@ def my_profile(db: Session, organization_id: int, asker_id: int, subject, questi
     lead = "Here are your work details:" if is_self else f"Here are {subject.full_name}'s work details:"
     tail = "\nTo correct anything, see Profile → My Profile or contact HR." if is_self else ""
     return DataAnswer(f"{lead}\n" + "\n".join(known) + tail, True, f"employees:id={subject.id}")
+
+
+def _own_birthday(subject, is_self: bool, today: Optional[datetime.date] = None) -> DataAnswer:
+    """A date of birth goes only to the person themselves (never to their manager through the chat)."""
+    if not is_self:
+        return DataAnswer("For privacy, I only share a date of birth with the person themselves. HR can see it in the "
+                          "employee's profile.", False)
+    dob = subject.date_of_birth
+    if not dob:
+        return DataAnswer("Your date of birth isn't in Zoiko HR yet. You can add it under Profile → My Profile, or ask "
+                          "HR to add it.", False)
+    today = today or datetime.date.today()
+    nxt = _next_on(dob.month, dob.day, today)
+    days = (nxt - today).days
+    when = ("today. Happy birthday!" if days == 0 else "tomorrow." if days == 1
+            else f"on {nxt:%a %d %b} (in {days} days).")
+    return DataAnswer(f"Your date of birth in Zoiko HR is {dob:%d %b %Y}. Your next birthday is {when}\n"
+                      "To correct it, see Profile → My Profile or contact HR.", True, f"employees:id={subject.id}")
 
 
 def holidays(db: Session, organization_id: int) -> DataAnswer:

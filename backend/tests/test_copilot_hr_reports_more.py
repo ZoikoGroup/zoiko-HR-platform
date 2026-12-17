@@ -146,3 +146,43 @@ def test_29_february_birthdays_fall_on_the_28th_in_other_years():
 def test_next_month_is_next_month():
     start, end, label = data_answers._period("work anniversaries next month", dt.date(2026, 12, 17))
     assert (start, end, label) == (dt.date(2027, 1, 1), dt.date(2027, 1, 31), "next month")
+
+
+# ── "When is my birthday?": the asker's own profile ────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("text", ["when is my birthday", "what is my date of birth", "my DOB", "when was I born"])
+def test_my_birthday_is_a_profile_question(text):
+    assert orch.classify_intent(text) == "my_profile"
+
+
+@pytest.mark.parametrize("text", ["is there leave on my birthday", "do we get a day off on my birthday"])
+def test_leave_on_my_birthday_stays_a_leave_question(text):
+    assert orch.classify_intent(text) != "my_profile"
+
+
+def test_my_birthday_answers_with_my_own_date_and_the_next_one(more):
+    db, p = more
+    intent, text, routes = ask(db, p["eve"], "when is my birthday")
+    assert intent == "my_profile"
+    assert f"Your date of birth in Zoiko HR is {p['eve'].date_of_birth:%d %b %Y}" in text
+    assert "(in 5 days)" in text
+    assert routes == ["/employee/profile"]
+
+
+def test_no_date_of_birth_says_where_to_add_it(more):
+    db, p = more
+    _, text, _ = ask(db, p["sam"] if "sam" in p else p["nora"], "what is my date of birth")
+    assert "isn't in Zoiko HR yet" in text and "Profile → My Profile" in text
+
+
+def test_a_date_of_birth_is_never_given_about_someone_else():
+    class Person:
+        id, full_name, date_of_birth = 7, "Eve User", dt.date(1990, 1, 2)
+    answer = data_answers._own_birthday(Person(), is_self=False)
+    assert "1990" not in answer.text and "only share a date of birth with the person themselves" in answer.text
+    assert not answer.found
+
+
+def test_on_the_day_it_says_happy_birthday():
+    class Person:
+        id, full_name, date_of_birth = 7, "Eve User", dt.date(1990, 12, 17)
+    assert "today. Happy birthday!" in data_answers._own_birthday(Person(), True, today=dt.date(2026, 12, 17)).text

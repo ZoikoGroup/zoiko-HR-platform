@@ -62,7 +62,7 @@ TOOLS: dict[str, Tool] = {t.intent: t for t in (
     # the caller's (or an authorized report's) own work profile facts
     Tool("my_profile", "my_profile", "employees", "read",
          ("job_title", "designation_id", "department_id", "reporting_manager_id", "employee_code", "date_of_joining",
-          "employment_type", "work_email"), True),
+          "employment_type", "work_email", "date_of_birth"), True),
     # the organization's holiday list (org-wide reference data)
     Tool("holidays", "holidays", "holidays", "list", ("name", "date"), False),
     # the caller's own pending documents: number, title (C2 only), status and due date — never the document contents

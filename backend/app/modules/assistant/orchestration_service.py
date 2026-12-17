@@ -223,6 +223,10 @@ _EXPIRING_RE = re.compile(
     r"|\bexpir(?:ing|ed|y)\s+(?:documents?|contracts?|certificat\w*|items?|register|list|report)\b"
     r"|\bdocuments?\s+(?:expiry|renewals?)\b", re.IGNORECASE)
 
+# "When is my birthday?" / "my date of birth": the asker's own profile. "Is there leave on my birthday" is a leave question.
+_MY_BIRTHDAY_RE = re.compile(
+    r"\bmy\s+(?:birthday|birth\s*date|date\s+of\s+birth|dob|d\.o\.b\.?)\b|\bwhen\s+was\s+i\s+born\b", re.IGNORECASE)
+
 # "my" / "I" make it personal, unless it is "my team" / "my company" (still a report)
 _PERSONAL_RE = re.compile(r"\b(?:am|was|did|have|do|will)\s+i\b|\bi(?:'m|\s+am|\s+was)\b|\bmy\b(?!\s+(?:team|company|organi[sz]ation|org|department|staff|people|reports))",
                           re.IGNORECASE)
@@ -681,6 +685,8 @@ def classify_intent(text: str) -> str:
         return "navigation_help"
     if _SCREEN_NAME_QUESTION_RE.search(text) and not _POLICY_WORD_RE.search(text):
         return "navigation_help"
+    if _MY_BIRTHDAY_RE.search(text) and not re.search(r"\b(?:leave|holiday|off|polic(?:y|ies)|gift|bonus)\b", text, re.IGNORECASE):
+        return "my_profile"
     if _MY_PROFILE_RE.search(text):
         return "my_profile"
     if _HOLIDAYS_RE.search(text) and not re.search(r"\bpolicy\b", text, re.IGNORECASE):
