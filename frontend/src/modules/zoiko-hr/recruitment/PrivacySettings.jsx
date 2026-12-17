@@ -22,12 +22,15 @@ export default function RecruitmentPrivacySettings({ embedded = false }) {
   const [notice, setNotice, clearNotice] = useFlash(4000);
   const [saved, setSaved] = useState(EMPTY);
   const [slow, setSlow] = useState(false);
+  // Only an organization admin can change these; HR admins see them read-only instead of a Save that is refused.
+  const [canEdit, setCanEdit] = useState(true);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
       const value = await getRecruitmentPrivacySettings();
+      setCanEdit(value?.can_edit !== false);
       const next = { ...EMPTY, ...value, candidate_data_retention_months: value?.candidate_data_retention_months ?? "" };
       setSettings(next);
       setSaved(next);
@@ -85,6 +88,12 @@ export default function RecruitmentPrivacySettings({ embedded = false }) {
       )}
       {loading ? <p role="status" className="py-8 text-sm text-gray-500">Loading settings…</p> : (
         <form onSubmit={save} className="mt-5 space-y-4">
+          {!canEdit && (
+            <p data-testid="privacy-read-only" className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm text-blue-800">
+              Only your organization admin can change these settings. Ask them if something here needs updating.
+            </p>
+          )}
+          <fieldset disabled={!canEdit} className="space-y-4 disabled:opacity-80">
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block text-sm font-medium text-gray-700">
               Privacy contact email
@@ -118,6 +127,8 @@ export default function RecruitmentPrivacySettings({ embedded = false }) {
               </span>
             </label>
           </div>
+          </fieldset>
+          {canEdit && (
           <div className="flex flex-wrap items-center gap-3">
             <button type="submit" disabled={saving || !dirty} aria-busy={saving} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">
               {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
@@ -126,6 +137,7 @@ export default function RecruitmentPrivacySettings({ embedded = false }) {
             {saving && slow && <span role="status" className="text-xs text-gray-500">Still saving, this can take a few seconds…</span>}
             {!saving && !dirty && <span className="text-xs text-gray-500">All changes saved.</span>}
           </div>
+          )}
         </form>
       )}
     </section>

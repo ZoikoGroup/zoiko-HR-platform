@@ -52,7 +52,7 @@ export default function Header({ onMenuClick, onSearch }) {
         {/* User menu */}
         <div className="ml-auto flex items-center gap-3">
           {/* Recipients only: super admins send from their own Notification Center. */}
-          {role && role !== ROLES.SUPER_ADMIN && <NotificationBell />}
+          {role && role !== ROLES.SUPER_ADMIN && <NotificationBell role={role} />}
           <UserMenu />
         </div>
       </div>

@@ -1360,6 +1360,11 @@ class RecruitmentCandidate(Base):
     city           = Column(String(120), nullable=True)
     experience     = Column(Integer, nullable=True)
     resume_link    = Column(String(500), nullable=True)
+    # HR Admin BUG-12: the CV file itself (imported or uploaded), filed under the tenant like other uploads
+    resume_file_path = Column(String(500), nullable=True)
+    resume_file_name = Column(String(255), nullable=True)
+    resume_file_size = Column(Integer, nullable=True)
+    resume_mime_type = Column(String(120), nullable=True)
     applied_at     = Column(DateTime, server_default=func.now())
     notes          = Column(Text, nullable=True)
     organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
@@ -1485,6 +1490,7 @@ class RecruitmentOffer(Base):
     internship_end_date = Column(Date, nullable=True)
     fixed_term_reason   = Column(String(300), nullable=True)
     probation_months    = Column(Integer, nullable=True)
+    notice_period_days  = Column(Integer, nullable=True)       # BUG-17: notice either side gives, printed on the letter
     response_deadline   = Column(Date, nullable=True)
     conditions          = Column(JSON, nullable=True)            # [{type, description, due_by, status}]
     benefits_summary    = Column(Text, nullable=True)

@@ -45,6 +45,7 @@ Endpoints:
 
 from typing import Optional
 
+import os
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Body, status, Request, UploadFile, File, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -316,6 +317,86 @@ async def parse_cv(
             status_code=422,
             detail="This CV could not be read. Try a PDF or Word (.docx) copy, or add the candidate's details manually.",
         )
+
+
+# ── HR Admin BUG-12: the candidate's CV file ─────────────────────────────────────────────────────────────────────────
+_RESUME_TYPES = {".pdf", ".docx", ".doc", ".rtf", ".odt", ".txt"}
+_RESUME_DIR = os.environ.get("CANDIDATE_RESUME_UPLOAD_DIR") or os.path.join(os.environ.get("UPLOAD_BASE_DIR") or "/tmp/uploads",
+                                                                              "candidate_resumes")
+
+
+def _candidate_of_org(db: Session, candidate_id: int, organization_id: int):
+    from app.modules.hr.models import RecruitmentCandidate
+    cand = (db.query(RecruitmentCandidate)
+            .filter(RecruitmentCandidate.id == candidate_id, RecruitmentCandidate.organization_id == organization_id).first())
+    if cand is None:
+        raise HTTPException(status_code=404, detail="Candidate not found.")
+    return cand
+
+
+@recruitment_router.post(
+    "/candidates/{candidate_id}/resume",
+    response_model=CandidateResponse,
+    summary="Store the candidate's CV (the imported file, or a new upload that replaces it)",
+)
+async def upload_candidate_resume(
+    candidate_id: int,
+    file: UploadFile = File(..., description="CV/resume file (PDF, DOCX, DOC, RTF, ODT or TXT)"),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_admin),
+):
+    import uuid
+    from app.core.privacy.files import tenant_upload_path
+    from app.modules.hr import file_storage
+    from app.modules.hr.cv_parser import MAX_CV_BYTES
+
+    cand = _candidate_of_org(db, candidate_id, current_user.organization_id)
+    name = os.path.basename(file.filename or "resume.pdf")
+    ext = os.path.splitext(name)[1].lower()
+    if ext not in _RESUME_TYPES:
+        raise HTTPException(status_code=422, detail="Upload the CV as a PDF, Word (.docx or .doc), RTF, ODT or text file.")
+    data = await file.read(MAX_CV_BYTES + 1)
+    if not data:
+        raise HTTPException(status_code=422, detail="The file is empty. Choose a CV and try again.")
+    if len(data) > MAX_CV_BYTES:
+        raise HTTPException(status_code=422, detail=f"The file is larger than {MAX_CV_BYTES // (1024 * 1024)} MB. Upload a smaller CV.")
+    path = tenant_upload_path(_RESUME_DIR, current_user.organization_id, f"{uuid.uuid4().hex}{ext}")
+    with open(path, "wb") as fh:
+        fh.write(data)
+    old_path = cand.resume_file_path
+    cand.resume_file_path, cand.resume_file_name = path, name[:255]
+    cand.resume_file_size, cand.resume_mime_type = len(data), file_storage.effective_media_type(name, file.content_type)
+    db.commit()
+    if old_path and old_path != path:
+        try:
+            os.remove(old_path)
+        except OSError:
+            pass
+    return recruitment_service.get_candidate_by_id(db, candidate_id, current_user.organization_id)
+
+
+@recruitment_router.get(
+    "/candidates/{candidate_id}/resume",
+    summary="View or download the candidate's stored CV",
+)
+def get_candidate_resume(
+    candidate_id: int,
+    download: bool = False,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_recruitment_reader),
+):
+    from fastapi.responses import FileResponse
+    from app.core.privacy.files import belongs_to_tenant
+    from app.modules.hr import file_storage
+
+    cand = _candidate_of_org(db, candidate_id, current_user.organization_id)
+    resolved = (file_storage.resolve_stored_file(cand.resume_file_path)
+                if cand.resume_file_path and belongs_to_tenant(cand.resume_file_path, current_user.organization_id) else None)
+    if not resolved:
+        raise HTTPException(status_code=404, detail="No CV file is stored for this candidate. Upload one from the profile.")
+    name = cand.resume_file_name or os.path.basename(resolved)
+    return FileResponse(resolved, media_type=cand.resume_mime_type or file_storage.effective_media_type(name, None),
+                        filename=name, content_disposition_type="attachment" if download else "inline")
 
 
 @recruitment_router.get(

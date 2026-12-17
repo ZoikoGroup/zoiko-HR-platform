@@ -71,6 +71,24 @@ function notifySessionInvalid(reason) {
   }
 }
 
+// The organization's access stopped for a billing reason (evaluation over, subscription ended) and this admin may only
+// use Billing & Plan to restore it. Any other page's request answers 402 BILLING_REQUIRED: go to Billing & Plan once,
+// and keep the reason so the page can say why.
+export const BILLING_REQUIRED_CODE = "BILLING_REQUIRED";
+export const BILLING_REQUIRED_KEY = "zoiko_billing_required";
+export const BILLING_PAGE_PATH = "/organization-admin/billing-and-plan";
+
+function sendToBilling(reason) {
+  try {
+    if (reason) sessionStorage.setItem(BILLING_REQUIRED_KEY, reason);
+    if (typeof window !== "undefined" && window.location && window.location.pathname !== BILLING_PAGE_PATH) {
+      window.location.assign(BILLING_PAGE_PATH);
+    }
+  } catch {
+    /* no window (tests) */
+  }
+}
+
 function createApiError(message, status, extra = {}) {
   const error = new Error(message || `Request failed with status ${status}`);
   error.status = status;
@@ -120,6 +138,15 @@ export async function apiRequest(path, { method = "GET", body, headers = {}, aut
     ...(credentials ? { credentials } : {}),
   }).catch((e) => {
     if (e?.name === "TimeoutError") throw createApiError("The server took too long to respond. Please try again.", 0);
+    // Employee BUG-7: a request the browser could not complete surfaced as the bare "Failed to fetch". Say what happened
+    // instead; a caller's own cancel (AbortError) passes through unchanged.
+    if (e?.name === "TypeError" || /Failed to fetch|NetworkError|Load failed/i.test(e?.message || "")) {
+      throw createApiError(
+        method === "GET"
+          ? "We couldn't reach Zoiko HR. Check your connection and try again."
+          : "We couldn't reach Zoiko HR, so nothing was saved. Check your connection and try again.",
+        0, { network: true });
+    }
     throw e;
   });
 
@@ -171,6 +198,7 @@ export async function apiRequest(path, { method = "GET", body, headers = {}, aut
     } catch {
       detail = res.statusText;
     }
+    if (res.status === 402 && extra.code === BILLING_REQUIRED_CODE) sendToBilling(detail);
     throw createApiError(detail, res.status, extra);
   }
 

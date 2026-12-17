@@ -205,3 +205,16 @@ def test_my_improvement_plan_is_visible_while_it_runs_and_takes_my_comments(api)
     r = api.post(f"/hr/me/performance/pips/{active.id}/comments", json={"comments": "I need access to the ticket queue."})
     assert r.status_code == 200
     assert "Comment on an improvement plan" in _titles(api, "mgr")
+
+
+def test_bug7_an_employee_saves_comments_on_their_appraisal_while_the_manager_assesses(api):
+    """Employee BUG-7: 'Save comments' on My Performance → Reviews saves (no 'Failed to fetch')."""
+    p = api.people
+    api.db.add(Appraisal(organization_id=1, employee_id=p["emp"].id, cycle="2026 Annual Review", status="submitted",
+                         self_assessment={"went_well": "x"}))
+    api.db.commit()
+    api.as_("emp")
+    mine = _appraisal_of(api, "emp")
+    r = api.post(f"/hr/me/performance/appraisals/{mine.id}/comments", json={"comments": "good."})
+    assert r.status_code == 200, r.text
+    assert r.json()["employee_comments"] == "good."

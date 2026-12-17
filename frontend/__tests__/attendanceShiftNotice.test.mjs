@@ -34,6 +34,7 @@ test("a waiting shift notice shows a banner that opens the document dialog and r
   t.mock.module("../src/service/attendanceService.js", { exports: {
     getMyAttendanceToday: async () => { todayCalls++; return { ...structuredClone(TODAY), pending_shift_notice: todayCalls === 1 ? NOTICE : null }; },
     getMyAttendanceMonth: async () => structuredClone(MONTH), getMyAttendanceDay: async () => ({}),
+    getMyShift: async () => ({ shift: TODAY.shift, timezone: TODAY.timezone, required_minutes: TODAY.required_minutes, next_shift_change: null }),
     punchIn: async () => ({}), punchOut: async () => ({}), startBreak: async () => ({}), endBreak: async () => ({}),
   } });
   const { default: Page } = await import("../src/pages/Peoples/Employees/ESS/Employee_EssAttendance.jsx");

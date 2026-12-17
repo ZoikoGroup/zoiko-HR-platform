@@ -1,8 +1,8 @@
 // Step 6: one summary of every change, one confirmation. Everything is applied together (or nothing is), templates are
 // drafts waiting for legal approval, clause wording waits for counsel, and nothing is sent to any new hire.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { CheckCircle2, Loader2, RotateCcw, ShieldCheck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Loader2, RotateCcw, ShieldCheck } from "lucide-react";
 import { applyDocsSetup, getDocsSetupSummary, setDocsSetupOptions, undoDocsSetup } from "../../../../service/docsSetupService";
 import { Banner, errorText, formatValue } from "./shared";
 import ReleasePanel from "./ReleasePanel";
@@ -21,6 +21,35 @@ function idempotencyKey(sessionId) {
   }
 }
 
+// BUG-18: a role read from the documents without a title is shown here with its Title field, instead of Apply failing on it
+function RoleTitles({ roles, titles, onChange, errors, showErrors, boxRef, disabled }) {
+  return (
+    <div ref={boxRef} tabIndex={-1} data-testid="role-titles" className="space-y-3 rounded-xl border border-rose-200 bg-rose-50/60 p-3 sm:p-4 outline-none">
+      <p className="flex items-start gap-2 text-sm font-semibold text-rose-800">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+        {roles.length === 1 ? "A role from your documents needs a title" : `${roles.length} roles from your documents need a title`}
+      </p>
+      <p className="text-xs text-gray-700">Your documents describe {roles.length === 1 ? "this role" : "these roles"} but never name {roles.length === 1 ? "it" : "them"}. Type the job title (for example Software Tester); it is used in offers and job descriptions.</p>
+      {roles.map((r) => {
+        const value = titles[r.slug] || "";
+        const problem = errors[r.slug] || (showErrors && !value.trim() ? "Type the job title." : "");
+        return (
+          <div key={r.slug}>
+            <label htmlFor={`role-title-${r.slug}`} className="block text-sm font-medium text-gray-800">
+              Title of {r.name}<span className="text-rose-600"> *</span>
+            </label>
+            {r.fields?.length > 0 && <p className="text-xs text-gray-500">It holds: {r.fields.join(", ")}.</p>}
+            <input id={`role-title-${r.slug}`} value={value} disabled={disabled} maxLength={200} placeholder="e.g. Software Tester"
+              onChange={(e) => onChange(r.slug, e.target.value)} aria-invalid={!!problem} aria-describedby={problem ? `role-title-${r.slug}-error` : undefined}
+              className={`mt-1 w-full rounded-lg border bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 ${problem ? "border-rose-400 focus:ring-rose-200" : "border-gray-300 focus:ring-blue-200"}`} />
+            {problem && <p id={`role-title-${r.slug}-error`} className="mt-1 text-xs text-rose-700">{problem}</p>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function ApplyStep({ session, onSession }) {
   const [summary, setSummary] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -28,22 +57,48 @@ export default function ApplyStep({ session, onSession }) {
   const [undoMsg, setUndoMsg] = useState(null);
   const [released, setReleased] = useState(false);
   const applied = session.status === "applied";
+  const [roleTitles, setRoleTitles] = useState({});
+  const [roleErrors, setRoleErrors] = useState({});
+  const [askedRoles, setAskedRoles] = useState(null);      // roles the server said still need a title
+  const [showRoleErrors, setShowRoleErrors] = useState(false);
+  const rolesBox = useRef(null);
 
   useEffect(() => {
     if (applied) { setSummary(session.applied_summary); return; }
     getDocsSetupSummary(session.id).then(setSummary).catch((e) => setError(errorText(e, "The summary could not be loaded.")));
   }, [session.id, applied]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const rolesNeedingTitle = askedRoles || summary?.roles_needing_title || [];
+  const focusRoles = () => setTimeout(() => {
+    const box = rolesBox.current;
+    box?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    (box?.querySelector('input[aria-invalid="true"]') || box?.querySelector("input"))?.focus?.();
+  }, 0);
   const apply = async () => {
-    setBusy(true);
     setError("");
+    const titled = Object.fromEntries(rolesNeedingTitle.map((r) => [r.slug, (roleTitles[r.slug] || "").trim()]));
+    if (rolesNeedingTitle.some((r) => !titled[r.slug])) { setShowRoleErrors(true); focusRoles(); return; }
+    setBusy(true);
     try {
-      onSession(await applyDocsSetup(session.id, idempotencyKey(session.id)));
+      onSession(await applyDocsSetup(session.id, idempotencyKey(session.id), titled));
     } catch (e) {
-      setError(errorText(e, "Nothing was changed. Try again."));
+      const d = e?.detail;
+      if (d && (d.code === "ROLE_TITLE_REQUIRED" || d.code === "ROLE_TITLE_INVALID") && Array.isArray(d.roles)) {
+        setAskedRoles(d.roles);
+        setRoleErrors(d.errors || {});
+        setShowRoleErrors(true);
+        setError(d.message || "");
+        focusRoles();
+      } else {
+        setError(errorText(e, "Nothing was changed. Try again."));
+      }
     } finally {
       setBusy(false);
     }
+  };
+  const setRoleTitle = (slug, value) => {
+    setRoleTitles((prev) => ({ ...prev, [slug]: value }));
+    setRoleErrors((prev) => (prev[slug] ? { ...prev, [slug]: "" } : prev));
   };
 
   const undo = async () => {
@@ -126,6 +181,10 @@ export default function ApplyStep({ session, onSession }) {
         </Banner>
       )}
       {blocked && <Banner tone="error">Settle the conflicting values in Review settings first.</Banner>}
+      {!applied && rolesNeedingTitle.length > 0 && (
+        <RoleTitles roles={rolesNeedingTitle} titles={roleTitles} onChange={setRoleTitle} errors={roleErrors} showErrors={showRoleErrors}
+          boxRef={rolesBox} disabled={busy} />
+      )}
       <details className="rounded-xl border border-gray-200 p-3 text-sm">
         <summary className="cursor-pointer font-medium text-gray-800">Every change ({(summary.changes || []).length + (summary.templates || []).length})</summary>
         <ul className="mt-2 space-y-1">

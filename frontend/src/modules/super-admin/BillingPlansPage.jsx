@@ -17,8 +17,9 @@ function PriceCell({ price }) {
   const hasPrice = price != null && !Number.isNaN(Number(price));
   if (!hasPrice) {
     return (
-      <span className="text-[11px] font-medium text-amber-600 bg-amber-50 border border-amber-100 rounded-full px-2 py-0.5 inline-block">
-        {PRICING_PENDING_TEXT}
+      <span title={PRICING_PENDING_TEXT} className="inline-block whitespace-nowrap rounded-full border border-amber-100 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+        Contact sales
+        <span className="sr-only"> ({PRICING_PENDING_TEXT})</span>
       </span>
     );
   }
@@ -121,10 +122,16 @@ export function validateForm(form) {
       for (const key of ["monthly_price", "annual_price"]) {
         const label = key === "monthly_price" ? "Monthly" : "Annual";
         const raw = form[key].trim();
-        if (!Number.isFinite(Number(raw))) {
-          errors[key] = `${label} Price must be a number.`;
-        } else if (Number(raw) < 0) {
-          errors[key] = `${label} Price cannot be negative.`;
+        const n = Number(raw);
+        // the same rules as the server: a positive amount, at most two decimals, up to 1,000,000
+        if (!/^\d+(\.\d+)?$/.test(raw) || !Number.isFinite(n)) {
+          errors[key] = `${label} Price must be a number, for example 12 or 12.50.`;
+        } else if (n <= 0) {
+          errors[key] = `${label} Price must be greater than zero. Tick Contract Priced for a plan without a list price.`;
+        } else if (n > 1_000_000) {
+          errors[key] = `${label} Price can be at most 1,000,000.`;
+        } else if (Math.round(n * 100) / 100 !== n) {
+          errors[key] = `${label} Price can have at most two decimal places.`;
         }
       }
     }

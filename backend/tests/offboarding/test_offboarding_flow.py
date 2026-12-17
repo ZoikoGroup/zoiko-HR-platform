@@ -296,7 +296,7 @@ def test_everyone_works_only_their_own_tasks(api):
     assert assigned["items"][0]["case"]["employee"]["name"] == "Emp User"
     assert api.put(f"/hr/me/offboarding/assigned-tasks/{tasks['it'].id}", json={"done": True}).json()["status"] == "done"
     assert api.put(f"/hr/me/offboarding/assigned-tasks/{tasks['manager'].id}", json={"done": True}).status_code == 403
-    assert "Offboarding tasks assigned" in _titles(api, "it")
+    assert "Clearance tasks assigned" in _titles(api, "it")
     api.as_("emp2")
     assert api.put(f"/hr/offboarding/tasks/{tasks['finance'].id}", json={"done": True}).status_code == 403
 
@@ -661,7 +661,7 @@ def test_bug58_a_task_assigned_to_the_leaver_is_on_their_offboarding_tasks_list(
     api.as_("hr")
     assert api.put(f"/hr/offboarding/tasks/{it.id}", json={"assignee_id": api.people["emp"].id}).status_code == 200
     api.as_("emp")
-    assert "Offboarding tasks assigned" in _titles(api, "emp")
+    assert "Clearance tasks assigned" in _titles(api, "emp")
     mine = api.get("/hr/me/offboarding/assigned-tasks").json()
     row = next(t for t in mine["items"] if t["id"] == it.id)
     assert row["own_exit"] is True and mine["open"] >= 1

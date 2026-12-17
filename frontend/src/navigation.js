@@ -4,6 +4,7 @@ import {
   BadgeCheck,
   BarChart3,
   Bell,
+  Siren,
   BookOpen,
   Briefcase,
   Building2,
@@ -151,6 +152,7 @@ const superAdminPlatformAdministration = {
   title: "PLATFORM ADMINISTRATION",
   items: [
     { label: "Notifications", href: "/super-admin/notifications", icon: Bell },
+    { label: "Incidents & Status", href: "/super-admin/incidents", icon: Siren },
     { label: "Demo Requests", href: "/super-admin/demo-requests", icon: CalendarDays },
     { label: "Pricing Requests", href: "/super-admin/pricing-requests", icon: Tag },
   ],
@@ -341,7 +343,6 @@ const employeeWorkspace = {
         { label: "Attendance",  href: "/employee/ess/attendance", icon: Clock },
         { label: "Time Requests", href: "/employee/ess/time-requests", icon: Clock },
         { label: "My Performance", href: "/employee/performance", icon: Target },
-        { label: "Offboarding Tasks", href: "/employee/ess/offboarding-tasks", icon: ClipboardCheck, featureKey: "hr.lifecycle.offboarding" },
         { label: "Settings",    href: "/employee/ess/settings",   icon: SlidersHorizontal },
       ],
     },
@@ -349,6 +350,10 @@ const employeeWorkspace = {
     // ── My Exit: one entry; its sections (Resign, Exit Status, Exit Tasks, Exit Interview, Exit Documents) are tabs
     // inside the page that appear as they become relevant
     { label: "My Exit", href: "/employee/ess/exit", icon: LogOut, featureKey: "hr.lifecycle.offboarding" },
+
+    // ── Clearance Tasks (BUG-59): its own section, so clearance work HR assigns to someone (a colleague's exit, or their
+    // own) is found straight away instead of inside ESS
+    { label: "Clearance Tasks", href: "/employee/ess/offboarding-tasks", icon: ClipboardCheck, featureKey: "hr.lifecycle.offboarding" },
 
     // ── Learning ───────────────────────────────────────────────────────────
     {
@@ -463,7 +468,8 @@ const organizationAdminDashboard = {
     // organization admins change them)
     { label: "Legal Entities", href: "/organization-admin/legal-entities", icon: Landmark, excludeRoles: [ROLES.HR_ADMIN] },
     { label: "Payroll Guidance", href: "/organization-admin/payroll-guidance", icon: BookOpen, badge: "Payroll" },
-    { label: "Billing & Plan", href: "/organization-admin/billing-and-plan", icon: CreditCard },
+    // billing and the subscription are the organization admin's, not HR's (HR Admin BUG-4)
+    { label: "Billing & Plan", href: "/organization-admin/billing-and-plan", icon: CreditCard, excludeRoles: [ROLES.HR_ADMIN] },
     // approving platform support access is the organization admin's call (the API refuses HR admins)
     { label: "Support Access", href: "/organization-admin/support-access", icon: KeyRound, excludeRoles: [ROLES.HR_ADMIN] },
   ],

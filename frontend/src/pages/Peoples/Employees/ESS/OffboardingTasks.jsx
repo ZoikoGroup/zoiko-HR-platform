@@ -118,7 +118,7 @@ export default function OffboardingTasks() {
   }, [data, filter]);
 
   return (
-    <EmployeePageShell title="Offboarding Tasks" subtitle="Your hand-over tasks, clearance work for colleagues who are leaving, and resignations to decide.">
+    <EmployeePageShell title="Clearance Tasks" subtitle="Your hand-over tasks, clearance work for colleagues who are leaving, and resignations to decide.">
       {notice && <p role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
       {error && <p role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       {!data && !error && <p role="status" className="text-sm text-slate-600">Loading…</p>}

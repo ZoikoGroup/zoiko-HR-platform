@@ -1,38 +1,20 @@
-import { realEmailError } from "../../../../utils/realEmail";
+import { validateEmployeeRecord, joiningDateLimits, serverAddEmployeeErrors } from "../../../../utils/addEmployeeForm";
 import { RefreshBar, TableSkeleton } from "../../../../components/LoadingSkeletons";
 import { useState, useEffect, useMemo } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { keys } from "../../../../service/queryKeys";
-import { useNavigate, NavLink } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import HRPage from "../../../../components/HRPage";
 import EmployeeBulkActions from "../../../../components/EmployeeBulkActions";
+import useDebouncedValue from "../../../../hooks/useDebouncedValue";
 import { getEmployees, getDepartments, getDesignations, createEmployee, updateEmployee, deleteEmployee, getEmployeeById, importEmployees, downloadImportTemplate } from "../../../../service/employee";
 import { resetPassword } from "../../../../service/userService";
 import { User, Edit, Trash2, Plus, Search, Filter, X, CheckCircle, AlertCircle, RefreshCw, ChevronDown, ChevronUp, Eye, UserCheck, UserX, FileText, Unlock, Upload, Download } from "lucide-react";
 import { formatDate } from "../../../../utils/dateTime";
+import SubNav from "./EmployeeManagementTabs";
 
-const NAV_ITEMS = [
-  { label: "Dashboard", href: "/zoiko-hr/employee-management" },
-  { label: "Employees", href: "/zoiko-hr/employee-management/employees" },
-  { label: "Organization Structure", href: "/zoiko-hr/employee-management/organization" },
-  { label: "Employee Lifecycle", href: "/zoiko-hr/employee-management/lifecycle" },
-  { label: "Reports", href: "/zoiko-hr/employee-management/reports" },
-];
 
-function SubNav() {
-  return (
-    <div className="flex gap-1 overflow-x-auto pb-1 mb-6 border-b border-gray-100">
-      {NAV_ITEMS.map((item) => (
-        <NavLink key={item.href} to={item.href} end={item.href === "/zoiko-hr/employee-management"}
-          className={({ isActive }) =>
-            `whitespace-nowrap px-3 py-2 text-sm font-medium rounded-t-lg transition-colors ${isActive ? "text-blue-600 border-b-2 border-blue-600 bg-blue-50/50" : "text-gray-500 hover:text-gray-700 hover:bg-gray-50"}`
-          }>
-          {item.label}
-        </NavLink>
-      ))}
-    </div>
-  );
-}
+
 
 const STATUS_COLORS = {
   active: "bg-green-100 text-green-800",
@@ -49,6 +31,32 @@ const STATUS_OPTIONS = [
   { value: "terminated", label: "Terminated" },
   { value: "resigned", label: "Resigned" },
 ];
+
+// HR Admin BUG-9: the Add / Edit Employee form's layout pieces. Module level, so a field never remounts while typing.
+export const empInputClass = (bad) =>
+  `w-full rounded-xl border px-3 py-2 text-sm text-slate-800 transition-colors focus:outline-none focus:ring-2 ${bad ? "border-rose-300 bg-rose-50/40 focus:ring-rose-200" : "border-slate-200 bg-white focus:border-blue-400 focus:ring-blue-100"}`;
+function EmpSection({ title, children }) {
+  return (
+    <fieldset className="rounded-2xl border border-slate-200 p-4">
+      <legend className="px-1 text-xs font-bold uppercase tracking-wide text-slate-500">{title}</legend>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{children}</div>
+    </fieldset>
+  );
+}
+function EmpField({ label, required, name, error, hint, children }) {
+  return (
+    <div>
+      <label htmlFor={`emp-${name}`} className="mb-1 block text-sm font-medium text-slate-700">
+        {label}{required && <span className="text-rose-600"> *</span>}
+      </label>
+      {children}
+      {error ? <p id={`emp-${name}-error`} className="mt-1 text-xs text-rose-600">{error}</p>
+        : hint ? <p className="mt-1 text-xs text-slate-400">{hint}</p> : null}
+    </div>
+  );
+}
+
+const ROW_ACTION = "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400";
 
 const EMPLOYMENT_TYPE_OPTIONS = [
   { value: "full_time", label: "Full Time" },
@@ -101,7 +109,11 @@ export default function Employees() {
   const [actionError, setError] = useState(null);       // errors from actions (delete, import, export...)
   const [hiddenListError, setHiddenListError] = useState(0);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  // HR Admin BUG-5: My Organization's "Active employees" card opens this list already filtered (?status=active)
+  const [statusFilter, setStatusFilter] = useState(() => {
+    const wanted = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "").get("status") || "";
+    return STATUS_OPTIONS.some((o) => o.value === wanted) ? wanted : "";
+  });
   const [departmentFilter, setDepartmentFilter] = useState("");
   const [employmentTypeFilter, setEmploymentTypeFilter] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
@@ -123,7 +135,9 @@ export default function Employees() {
   // The directory page is a cached query keyed by its filters: going back to a page already seen is instant, and while
   // the next page or filter loads the current rows stay on screen. The lookup lists are cached on their own.
   const qc = useQueryClient();
-  const listParams = { page: currentPage, per_page: ITEMS_PER_PAGE, search, status: statusFilter, department_id: departmentFilter, employment_type: employmentTypeFilter };
+  // the list asks the server once typing pauses, not on every key
+  const searchTerm = useDebouncedValue(search.trim(), 300);
+  const listParams = { page: currentPage, per_page: ITEMS_PER_PAGE, search: searchTerm, status: statusFilter, department_id: departmentFilter, employment_type: employmentTypeFilter };
   const listQuery = useQuery({
     queryKey: keys.hr.employees.list(listParams),
     queryFn: ({ signal }) => getEmployees(listParams, { signal }),
@@ -133,7 +147,8 @@ export default function Employees() {
   const deptList = asList(useQuery({ queryKey: keys.hr.departments(), queryFn: ({ signal }) => getDepartments({ signal }), staleTime: 5 * 60_000 }).data);
   const desigList = asList(useQuery({ queryKey: keys.hr.designations(), queryFn: ({ signal }) => getDesignations({ signal }), staleTime: 5 * 60_000 }).data);
   // the reporting-manager picker: offboarded people (left, or exit approved) are never offered
-  const managerList = useQuery({ queryKey: keys.hr.employees.list({ per_page: 200, selectable: true }), queryFn: ({ signal }) => getEmployees({ per_page: 200, selectable: true }, { signal }) }).data?.items || [];
+  // only fetched once the add / edit form is opened — the list page itself never needs 200 people
+  const managerList = useQuery({ queryKey: keys.hr.employees.list({ per_page: 200, selectable: true }), queryFn: ({ signal }) => getEmployees({ per_page: 200, selectable: true }, { signal }), enabled: showModal, staleTime: 2 * 60_000 }).data?.items || [];
   const employees = listQuery.data?.items || [];
   const total = listQuery.data?.total || 0;
   const loading = listQuery.isPending;
@@ -219,18 +234,40 @@ export default function Employees() {
     setShowModal(true);
   };
 
+  // HR Admin BUG-9: every field is checked with the server's rules, when you leave it and again on save
   const validate = () => {
-    const errors = {};
-    if (!formData.first_name.trim()) errors.first_name = "First name is required";
-    if (!formData.last_name.trim()) errors.last_name = "Last name is required";
-    if (!formData.email.trim()) errors.email = "Email is required";
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) errors.email = "Invalid email";
-    else if (realEmailError(formData.email)) errors.email = realEmailError(formData.email);
-    if (!formData.job_title.trim()) errors.job_title = "Job title is required";
-    if (!formData.date_of_joining && !editId) errors.date_of_joining = "Date of joining is required";
+    const errors = validateEmployeeRecord(formData, { editing: !!editId });
     setFormErrors(errors);
+    if (Object.keys(errors).length) {
+      setTimeout(() => document.querySelector("#employee-record-form [aria-invalid='true']")?.focus(), 0);
+    }
     return Object.keys(errors).length === 0;
   };
+  // what to re-check when a field is left: the field itself, plus the fields whose rule depends on it
+  const RELATED = { date_of_joining: ["confirmation_date"], confirmation_date: ["date_of_joining"], basic_salary: ["ctc"], ctc: ["basic_salary"],
+    country: ["state", "pincode", "phone"] };
+  const checkField = (name) => () => {
+    const all = validateEmployeeRecord(formData, { editing: !!editId });
+    setFormErrors((prev) => {
+      const next = { ...prev };
+      for (const key of [name, ...(RELATED[name] || [])]) {
+        // a related field is only re-judged once something has been typed into it
+        if (key !== name && !String(formData[key] ?? "").trim() && !prev[key]) continue;
+        next[key] = all[key];
+      }
+      return next;
+    });
+  };
+  const setField = (name) => (e) => {
+    const value = e.target.value;
+    setFormData((prev) => ({ ...prev, [name]: value }));
+    setFormErrors((prev) => (prev[name] ? { ...prev, [name]: undefined } : prev));
+  };
+  const fieldProps = (name, extra = {}) => ({
+    id: `emp-${name}`, name, value: formData[name] ?? "", onChange: setField(name), onBlur: checkField(name),
+    "aria-invalid": formErrors[name] ? "true" : "false", "aria-describedby": formErrors[name] ? `emp-${name}-error` : undefined,
+    className: empInputClass(!!formErrors[name]), ...extra,
+  });
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -277,7 +314,8 @@ export default function Employees() {
       resetForm();
       await fetchEmployees();
     } catch (err) {
-      setFormErrors({ submit: err.message || "Failed to save employee" });
+      const { fieldErrors, message } = serverAddEmployeeErrors(err);
+      setFormErrors({ ...fieldErrors, ...(message ? { submit: message || "Failed to save employee" } : {}) });
     } finally {
       setSubmitting(false);
     }
@@ -525,7 +563,7 @@ export default function Employees() {
                     <th className="text-left px-3 py-3 font-semibold text-gray-600">Type</th>
                     <th className="text-left px-3 py-3 font-semibold text-gray-600">Status</th>
                     <th className="text-left px-3 py-3 font-semibold text-gray-600">Joined</th>
-                    <th className="text-right px-3 py-3 font-semibold text-gray-600">Actions</th>
+                    <th className="text-right px-3 py-3 font-semibold text-gray-600 whitespace-nowrap min-w-[170px]">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
@@ -567,26 +605,22 @@ export default function Employees() {
                         <p className="text-xs text-gray-500">{(e.dateOfJoining || e.date_of_joining) ? formatDate(e.dateOfJoining || e.date_of_joining) : "-"}</p>
                       </td>
                       <td className="px-3 py-3 text-right">
-                        <div className="flex items-center justify-end gap-1 flex-wrap">
-                          <button onClick={() => openView(e.id)} className="text-blue-600 hover:text-blue-800 text-xs font-medium px-1" title="View">
-                            <Eye className="w-3.5 h-3.5" />
+                        {/* HR Admin BUG-10: one row of evenly spaced 32px buttons; Delete is set apart so it is not hit by mistake */}
+                        <div className="flex flex-nowrap items-center justify-end gap-1.5">
+                          <button type="button" onClick={() => openView(e.id)} className={ROW_ACTION + " text-blue-600 hover:bg-blue-50 hover:border-blue-200"} title="View" aria-label={`View ${e.first_name || ""} ${e.last_name || ""}`.trim()}>
+                            <Eye className="h-4 w-4" />
                           </button>
-                          <button onClick={() => openEdit(e)} className="text-green-600 hover:text-green-800 text-xs font-medium px-1" title="Edit">
-                            <Edit className="w-3.5 h-3.5" />
+                          <button type="button" onClick={() => openEdit(e)} className={ROW_ACTION + " text-emerald-600 hover:bg-emerald-50 hover:border-emerald-200"} title="Edit" aria-label={`Edit ${e.first_name || ""} ${e.last_name || ""}`.trim()}>
+                            <Edit className="h-4 w-4" />
                           </button>
-                          <button onClick={() => handleResetPassword(e.id)} className="text-orange-500 hover:text-orange-700 text-xs font-medium px-1" title="Reset Password">
-                            <Unlock className="w-3.5 h-3.5" />
+                          <button type="button" onClick={() => handleResetPassword(e.id)} className={ROW_ACTION + " text-amber-600 hover:bg-amber-50 hover:border-amber-200"} title="Reset password" aria-label="Reset password">
+                            <Unlock className="h-4 w-4" />
                           </button>
-                          {e.status === "active" && (
-                            <button onClick={() => handleDelete(e.id, e.status)} className="text-red-400 hover:text-red-600 text-xs px-1" title="Deactivate">
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          {e.status !== "active" && (
-                            <button onClick={() => handleDelete(e.id, e.status)} className="text-red-400 hover:text-red-600 text-xs px-1" title="Delete">
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          )}
+                          <span className="mx-0.5 h-5 w-px bg-gray-200" aria-hidden="true" />
+                          <button type="button" onClick={() => handleDelete(e.id, e.status)} className={ROW_ACTION + " text-rose-500 hover:bg-rose-50 hover:border-rose-200"}
+                            title={e.status === "active" ? "Deactivate" : "Delete"} aria-label={e.status === "active" ? "Deactivate" : "Delete"}>
+                            {e.status === "active" ? <Trash2 className="h-4 w-4" /> : <X className="h-4 w-4" />}
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -612,194 +646,99 @@ export default function Employees() {
       </div>
 
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl mx-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-center px-6 py-4 border-b border-gray-100">
-              <h2 className="text-lg font-bold text-gray-800">{editId ? "Edit Employee" : "Add New Employee"}</h2>
-              <button onClick={() => { setShowModal(false); resetForm(); }} className="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="employee-record-title">
+          <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-slate-50 to-blue-50/60 px-6 py-4">
+              <div className="flex items-center gap-3">
+                <span className="grid h-10 w-10 place-items-center rounded-xl bg-blue-600 text-white shadow-sm"><User className="h-5 w-5" aria-hidden="true" /></span>
+                <div>
+                  <h2 id="employee-record-title" className="text-lg font-bold text-slate-900">{editId ? "Edit employee" : "Add new employee"}</h2>
+                  <p className="text-xs text-slate-500">Fields marked <span className="text-rose-600">*</span> are required.</p>
+                </div>
+              </div>
+              <button type="button" onClick={() => { setShowModal(false); resetForm(); }} aria-label="Close"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-slate-700"><X className="h-5 w-5" /></button>
             </div>
-            <form onSubmit={handleSubmit} className="p-6 space-y-4">
-              {formErrors.submit && <div className="text-red-500 text-sm bg-red-50 p-2 rounded">{formErrors.submit}</div>}
+            <form id="employee-record-form" onSubmit={handleSubmit} noValidate className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+              {formErrors.submit && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">{formErrors.submit}</div>}
 
-              <h3 className="text-sm font-semibold text-gray-800 border-b pb-1">Identity</h3>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">First Name *</label>
-                  <input type="text" value={formData.first_name} onChange={(e) => setFormData({ ...formData, first_name: e.target.value })} className={`w-full border ${formErrors.first_name ? "border-red-300" : "border-gray-200"} rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500`} />
-                  {formErrors.first_name && <p className="text-red-500 text-xs mt-1">{formErrors.first_name}</p>}
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Last Name *</label>
-                  <input type="text" value={formData.last_name} onChange={(e) => setFormData({ ...formData, last_name: e.target.value })} className={`w-full border ${formErrors.last_name ? "border-red-300" : "border-gray-200"} rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500`} />
-                  {formErrors.last_name && <p className="text-red-500 text-xs mt-1">{formErrors.last_name}</p>}
-                </div>
-              </div>
+              <EmpSection title="Identity">
+                <EmpField label="First name" required name="first_name" error={formErrors.first_name}><input type="text" placeholder="e.g. Aarav" {...fieldProps("first_name")} /></EmpField>
+                <EmpField label="Last name" required name="last_name" error={formErrors.last_name}><input type="text" placeholder="e.g. Sharma" {...fieldProps("last_name")} /></EmpField>
+              </EmpSection>
 
-              <h3 className="text-sm font-semibold text-gray-800 border-b pb-1">Contact</h3>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Email (Login) *</label>
-                  <input type="email" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} className={`w-full border ${formErrors.email ? "border-red-300" : "border-gray-200"} rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500`} />
-                  {formErrors.email && <p className="text-red-500 text-xs mt-1">{formErrors.email}</p>}
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Work Email</label>
-                  <input type="email" value={formData.work_email} onChange={(e) => setFormData({ ...formData, work_email: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Personal Email</label>
-                  <input type="email" value={formData.personal_email} onChange={(e) => setFormData({ ...formData, personal_email: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Phone</label>
-                  <input type="text" value={formData.phone} onChange={(e) => setFormData({ ...formData, phone: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-              </div>
+              <EmpSection title="Contact">
+                <EmpField label="Email (login)" required name="email" error={formErrors.email}><input type="email" placeholder="name@company.com" {...fieldProps("email")} /></EmpField>
+                <EmpField label="Work email" name="work_email" error={formErrors.work_email}><input type="email" placeholder="Optional" {...fieldProps("work_email")} /></EmpField>
+                <EmpField label="Personal email" name="personal_email" error={formErrors.personal_email}><input type="email" placeholder="Optional" {...fieldProps("personal_email")} /></EmpField>
+                <EmpField label="Phone" name="phone" error={formErrors.phone} hint="Include the country code, e.g. +91 98765 43210"><input type="tel" placeholder="+91 98765 43210" {...fieldProps("phone")} /></EmpField>
+              </EmpSection>
 
-              <h3 className="text-sm font-semibold text-gray-800 border-b pb-1">Employment</h3>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Job Title *</label>
-                  <input type="text" value={formData.job_title} onChange={(e) => setFormData({ ...formData, job_title: e.target.value })} className={`w-full border ${formErrors.job_title ? "border-red-300" : "border-gray-200"} rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500`} />
-                  {formErrors.job_title && <p className="text-red-500 text-xs mt-1">{formErrors.job_title}</p>}
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Employment Type</label>
-                  <select value={formData.employment_type} onChange={(e) => setFormData({ ...formData, employment_type: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    {EMPLOYMENT_TYPE_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>{opt.label}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
-                  <select value={formData.status} onChange={(e) => setFormData({ ...formData, status: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    {STATUS_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>{opt.label}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Department</label>
-                  <select value={formData.department_id} onChange={(e) => setFormData({ ...formData, department_id: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    <option value="">Select Department</option>
-                    {deptList.map((d) => (
-                      <option key={d.id} value={d.id}>{d.name}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Designation</label>
-                  <select value={formData.designation_id} onChange={(e) => setFormData({ ...formData, designation_id: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    <option value="">Select Designation</option>
-                    {desigList.map((d) => (
-                      <option key={d.id} value={d.id}>{d.title}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Reporting Manager</label>
-                  <select value={formData.reporting_manager_id} onChange={(e) => setFormData({ ...formData, reporting_manager_id: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <EmpSection title="Employment">
+                <EmpField label="Job title" required name="job_title" error={formErrors.job_title}><input type="text" placeholder="e.g. Software Engineer" {...fieldProps("job_title")} /></EmpField>
+                <EmpField label="Employment type" name="employment_type">
+                  <select {...fieldProps("employment_type")}>{EMPLOYMENT_TYPE_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select>
+                </EmpField>
+                <EmpField label="Status" name="status">
+                  <select {...fieldProps("status")}>{STATUS_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select>
+                </EmpField>
+                <EmpField label="Department" name="department_id">
+                  <select {...fieldProps("department_id")}><option value="">Select department</option>{deptList.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+                </EmpField>
+                <EmpField label="Designation" name="designation_id">
+                  <select {...fieldProps("designation_id")}><option value="">Select designation</option>{desigList.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}</select>
+                </EmpField>
+                <EmpField label="Reporting manager" name="reporting_manager_id">
+                  <select {...fieldProps("reporting_manager_id")}>
                     <option value="">None</option>
-                    {managerList.filter((m) => m.id !== editId).map((m) => (
-                      <option key={m.id} value={m.id}>{m.first_name} {m.last_name} ({m.employee_code})</option>
-                    ))}
+                    {managerList.filter((m) => m.id !== editId).map((m) => <option key={m.id} value={m.id}>{m.first_name} {m.last_name} ({m.employee_code})</option>)}
                   </select>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Joining Date</label>
-                  <input type="date" value={formData.date_of_joining} onChange={(e) => setFormData({ ...formData, date_of_joining: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Confirmation Date</label>
-                  <input type="date" value={formData.confirmation_date} onChange={(e) => setFormData({ ...formData, confirmation_date: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-              </div>
+                </EmpField>
+                <EmpField label="Joining date" required={!editId} name="date_of_joining" error={formErrors.date_of_joining}>
+                  <input type="date" {...joiningDateLimits()} {...fieldProps("date_of_joining")} />
+                </EmpField>
+                <EmpField label="Confirmation date" name="confirmation_date" error={formErrors.confirmation_date} hint="On or after the joining date">
+                  <input type="date" {...joiningDateLimits()} min={formData.date_of_joining || joiningDateLimits().min} {...fieldProps("confirmation_date")} />
+                </EmpField>
+              </EmpSection>
 
-              <h3 className="text-sm font-semibold text-gray-800 border-b pb-1">Organization</h3>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Company</label>
-                  <input type="text" value={formData.company} onChange={(e) => setFormData({ ...formData, company: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Business Unit</label>
-                  <input type="text" value={formData.business_unit} onChange={(e) => setFormData({ ...formData, business_unit: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Division</label>
-                  <input type="text" value={formData.division} onChange={(e) => setFormData({ ...formData, division: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Team</label>
-                  <input type="text" value={formData.team} onChange={(e) => setFormData({ ...formData, team: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-              </div>
+              <EmpSection title="Organization">
+                <EmpField label="Company" name="company" error={formErrors.company}><input type="text" placeholder="e.g. Northwind Traders" {...fieldProps("company")} /></EmpField>
+                <EmpField label="Business unit" name="business_unit" error={formErrors.business_unit}><input type="text" placeholder="e.g. Enterprise" {...fieldProps("business_unit")} /></EmpField>
+                <EmpField label="Division" name="division" error={formErrors.division}><input type="text" placeholder="e.g. Engineering" {...fieldProps("division")} /></EmpField>
+                <EmpField label="Team" name="team" error={formErrors.team}><input type="text" placeholder="e.g. Frontend" {...fieldProps("team")} /></EmpField>
+              </EmpSection>
 
-              <h3 className="text-sm font-semibold text-gray-800 border-b pb-1">Compensation</h3>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Basic Salary</label>
-                  <input type="number" min="0" step="0.01" value={formData.basic_salary} onChange={(e) => setFormData({ ...formData, basic_salary: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">CTC</label>
-                  <input type="number" min="0" step="0.01" value={formData.ctc} onChange={(e) => setFormData({ ...formData, ctc: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-              </div>
+              <EmpSection title="Compensation">
+                <EmpField label="Basic salary (per month)" name="basic_salary" error={formErrors.basic_salary}>
+                  <input type="number" inputMode="decimal" min="0" step="0.01" placeholder="e.g. 25000" {...fieldProps("basic_salary")} />
+                </EmpField>
+                <EmpField label="CTC (per year)" name="ctc" error={formErrors.ctc} hint="Total yearly cost to company">
+                  <input type="number" inputMode="decimal" min="0" step="0.01" placeholder="e.g. 360000" {...fieldProps("ctc")} />
+                </EmpField>
+              </EmpSection>
 
-              <h3 className="text-sm font-semibold text-gray-800 border-b pb-1">Address</h3>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Current Address</label>
-                  <textarea rows={2} value={formData.current_address} onChange={(e) => setFormData({ ...formData, current_address: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Permanent Address</label>
-                  <textarea rows={2} value={formData.permanent_address} onChange={(e) => setFormData({ ...formData, permanent_address: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-              </div>
-              <div className="grid grid-cols-4 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">City</label>
-                  <input type="text" value={formData.city} onChange={(e) => setFormData({ ...formData, city: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">State</label>
-                  <input type="text" value={formData.state} onChange={(e) => setFormData({ ...formData, state: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Country</label>
-                  <input type="text" value={formData.country} onChange={(e) => setFormData({ ...formData, country: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Pincode</label>
-                  <input type="text" value={formData.pincode} onChange={(e) => setFormData({ ...formData, pincode: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-              </div>
+              <EmpSection title="Address">
+                <EmpField label="Current address" name="current_address" error={formErrors.current_address}><textarea rows={2} placeholder="e.g. 12 MG Road, Indiranagar" {...fieldProps("current_address")} /></EmpField>
+                <EmpField label="Permanent address" name="permanent_address" error={formErrors.permanent_address}><textarea rows={2} placeholder="e.g. 12 MG Road, Indiranagar" {...fieldProps("permanent_address")} /></EmpField>
+                <EmpField label="City" name="city" error={formErrors.city}><input type="text" placeholder="e.g. Bengaluru" {...fieldProps("city")} /></EmpField>
+                <EmpField label="State" name="state" error={formErrors.state}><input type="text" placeholder="e.g. Karnataka" {...fieldProps("state")} /></EmpField>
+                <EmpField label="Country" name="country" error={formErrors.country}><input type="text" placeholder="e.g. India" {...fieldProps("country")} /></EmpField>
+                <EmpField label="Pincode" name="pincode" error={formErrors.pincode}><input type="text" inputMode="numeric" placeholder="e.g. 560001" {...fieldProps("pincode")} /></EmpField>
+              </EmpSection>
 
               {!editId && (
-                <p className="text-xs text-gray-500 bg-blue-50 border border-blue-100 rounded-lg px-3 py-2">
-                  No password is needed. A temporary one is generated and e-mailed, and shown to you once after you save. The employee must also confirm their email address, then choose their own password at first sign-in.
+                <p className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-xs text-slate-600">
+                  No password is needed. A temporary one is generated and e-mailed, and shown to you once after you save. The employee confirms their email, then chooses their own password at first sign-in.
                 </p>
               )}
-              <div className="flex justify-end gap-3 pt-2">
-                <button type="button" onClick={() => { setShowModal(false); resetForm(); }} className="px-4 py-2 text-sm border border-gray-200 rounded-lg hover:bg-gray-50">Cancel</button>
-                <button type="submit" disabled={submitting} className="px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white rounded-lg font-medium transition-colors">
-                  {submitting ? "Saving..." : editId ? "Update" : "Create"}
-                </button>
-              </div>
             </form>
+            <div className="flex justify-end gap-3 border-t border-slate-100 bg-slate-50 px-6 py-4">
+              <button type="button" onClick={() => { setShowModal(false); resetForm(); }} className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
+              <button type="submit" form="employee-record-form" disabled={submitting} className="rounded-xl bg-blue-600 px-5 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:bg-blue-400">
+                {submitting ? "Saving..." : editId ? "Save changes" : "Create employee"}
+              </button>
+            </div>
           </div>
         </div>
       )}

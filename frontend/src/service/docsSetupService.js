@@ -32,7 +32,10 @@ export const setDocsSetupMapping = (id, fileId, mapping) => api.put(`${BASE}/ses
 export const getDocsSetupMappingOptions = (id) => api.get(`${BASE}/sessions/${id}/mapping-options`);
 export const getDocsSetupSummary = (id) => api.get(`${BASE}/sessions/${id}/summary`);
 export const setDocsSetupOptions = (id, options) => api.put(`${BASE}/sessions/${id}/options`, options);
-export const applyDocsSetup = (id, key) => api.post(`${BASE}/sessions/${id}/apply`, undefined, { headers: { "Idempotency-Key": key }, timeoutMs: 180000 });
+// roleTitles (BUG-18): titles typed on the review page for roles read from the documents without one, { slug: title }
+export const applyDocsSetup = (id, key, roleTitles) => api.post(`${BASE}/sessions/${id}/apply`,
+  roleTitles && Object.keys(roleTitles).length ? { role_titles: roleTitles } : undefined,
+  { headers: { "Idempotency-Key": key }, timeoutMs: 180000 });
 export const undoDocsSetup = (id) => api.post(`${BASE}/sessions/${id}/undo`);
 export const approveReleaseDocsSetup = (id, body) => api.post(`${BASE}/sessions/${id}/approve-release`, body, { timeoutMs: 180000 });
 

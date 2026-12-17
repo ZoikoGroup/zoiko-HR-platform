@@ -1,5 +1,6 @@
 // Book a Demo form: the rules (the same ones the server applies) and the payload it sends.
 import { realEmailError } from "./realEmail";
+import { leadTextProblem } from "./leadText";
 
 export const DEMO_INTERESTS = [
   { value: "core_hr", label: "Core HR" },
@@ -40,7 +41,8 @@ export function browserTimezone() {
 
 export function validateDemoForm(f, now = new Date()) {
   const e = {};
-  if (String(f.fullName).trim().length < 2) e.fullName = "Enter your full name.";
+  const nameProblem = leadTextProblem("fullName", f.fullName);
+  if (nameProblem) e.fullName = nameProblem;
   const email = String(f.workEmail).trim();
   if (!email) e.workEmail = "Enter your work email.";
   else {
@@ -49,8 +51,10 @@ export function validateDemoForm(f, now = new Date()) {
   }
   const phone = String(f.phone).trim();
   if (phone && (!/^\+?[0-9 ()\-.]{7,20}$/.test(phone) || phone.replace(/\D/g, "").length < 7)) e.phone = "Enter a valid phone number, for example +1 555 010 0100.";
-  if (String(f.company).trim().length < 2) e.company = "Enter your company name.";
+  const companyProblem = leadTextProblem("company", f.company);
+  if (companyProblem) e.company = companyProblem;
   if (!f.country) e.country = "Choose your country.";
+  else if (leadTextProblem("country", f.country)) e.country = leadTextProblem("country", f.country);
   if (!f.companySize) e.companySize = "Choose your company size.";
   if (f.preferredDate) {
     const { min, max } = dateLimits(now);

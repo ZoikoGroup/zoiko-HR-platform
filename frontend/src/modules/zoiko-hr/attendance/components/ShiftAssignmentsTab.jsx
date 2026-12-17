@@ -81,7 +81,7 @@ export default function ShiftAssignmentsTab({ onToast }) {
           {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select></label>
         <div className="text-sm"><span className="font-medium">People</span>
-          <EmployeePicker value={form.employees} onChange={(v) => set("employees", v)} idPrefix="assign-emp" max={500} /></div>
+          <EmployeePicker value={form.employees} onChange={(v) => set("employees", v)} idPrefix="assign-emp" max={500} params={{ include_serving_notice: true, include_all_roles: true }} /></div>
         <p className="text-xs text-slate-500">A shift they already have ends the day before; a later dated assignment is never overwritten.</p>
         <PrimaryButton type="submit" loading={busy}>Assign shift</PrimaryButton>
       </form>

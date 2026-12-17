@@ -1,7 +1,7 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
 {% set title = "You're halfway through your evaluation" %}
-{% set preheader = organization_name ~ "'s evaluation runs until " ~ evaluation_end_date ~ ". A good time to check what's left to try." %}
+{% set preheader = "The evaluation for " ~ organization_name ~ " runs until " ~ evaluation_end_date ~ ". A good time to check what's left to try." %}
 {% set badge = "Halfway" %}
 {% set badge_tone = "info" %}
 {% set footer_reason %}You are receiving this because you manage the Zoiko HR evaluation for {{ organization_name }}.{% endset %}

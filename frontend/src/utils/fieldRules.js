@@ -417,7 +417,8 @@ export function bankAccountInputFilter(value, country) {
 const FREE_TEXT = ["person_name", "person_full_name", "org_name", "org_unit", "job_title", "place_name", "address", "location", "work_pattern",
   "bank_name"];
 export const RULES = [...FREE_TEXT, "language", "industry", "country", "state", "email", "phone", "postal_code", "org_registration",
-  "tax_id_person", "social_payroll_ref", "bank_account", "bank_routing"];
+  "tax_id_person", "social_payroll_ref", "bank_account", "bank_routing", "bic"];
+const BIC_MESSAGE = "Enter a valid SWIFT / BIC code: 8 or 11 letters and digits, for example HDFCINBBXXX.";
 
 export function cleanField(rule, value, { country, label, idKey } = {}) {
   if (value === null || value === undefined || String(value).trim() === "") return "";
@@ -444,6 +445,11 @@ export function cleanField(rule, value, { country, label, idKey } = {}) {
     case "social_payroll_ref":
     case "bank_account":
     case "bank_routing": return statutory(rule, value, country, label);
+    case "bic": {
+      const compact = String(value).replace(/[\s-]/g, "").toUpperCase();
+      if (!/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(compact)) throw new FieldRuleError(BIC_MESSAGE);
+      return compact;
+    }
     default: throw new Error(`unknown rule ${rule}`);
   }
 }

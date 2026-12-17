@@ -217,21 +217,8 @@ def test_bug77_reset_email_that_could_not_be_sent_is_not_reported_as_sent(env, m
     assert r.status_code == 503 and "couldn't send the reset email" in r.text
 
 
-def test_bug77_an_employee_turns_on_the_authenticator_and_sign_in_then_needs_its_code(env):
-    import pyotp
-    assert env.get("/auth/me/mfa").json() == {"enabled": False}
-    info = env.post("/auth/me/mfa/start").json()
-    totp = pyotp.TOTP(info["secret"])
-    assert env.post("/auth/me/mfa/confirm", json={"code": "000000"}).status_code == 400
-    assert env.post("/auth/me/mfa/confirm", json={"code": totp.now()}).json() == {"enabled": True}
-    assert env.get("/auth/me/mfa").json() == {"enabled": True}
-    from app.core.exceptions import ZoikoException
-    from app.core.privacy import mfa
-    env.db.refresh(env.me)
-    assert env.me.mfa_enabled
-    with pytest.raises(ZoikoException):
-        mfa.gate_platform_sign_in(env.me, None)          # issue_login asks this for anyone with mfa_enabled
-    # turning it off needs a current code (the one just used cannot be replayed, so use the next window)
-    import time as _t
-    assert env.post("/auth/me/mfa/disable", json={"code": "000000"}).status_code == 400
-    assert env.post("/auth/me/mfa/disable", json={"code": totp.at(_t.time() + 30)}).json() == {"enabled": False}
+def test_bug6_organisation_accounts_have_no_two_factor_sign_in(env):
+    """Employee BUG-6: two-factor sign-in was removed for organisation accounts — the endpoints are gone and an account
+    that had turned it on signs in with email and password alone."""
+    assert env.get("/auth/me/mfa").status_code in (404, 405)
+    assert env.post("/auth/me/mfa/start").status_code in (404, 405)

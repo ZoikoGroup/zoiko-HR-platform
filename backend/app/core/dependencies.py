@@ -220,7 +220,12 @@ def get_current_user(
         from app.core import org_access
         oa = org_access.get_org_access(db, user.organization_id, org=user.organization)
         if oa.evaluation_block_reason:
-            raise UnauthorizedException(oa.evaluation_block_reason)
+            if org_access.billing_block_applies(oa, user.role):
+                raise UnauthorizedException(oa.evaluation_block_reason)
+            # An admin of an organization whose access stopped for a billing reason: Billing & Plan only.
+            from app.modules.billing.service import is_billing_recovery_path
+            if request is not None and not is_billing_recovery_path(request.url.path):
+                raise ZoikoException(402, "BILLING_REQUIRED", oa.evaluation_block_reason)
 
     return user
 

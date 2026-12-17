@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { TableSkeleton } from "../../components/LoadingSkeletons";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { keys } from "../../service/queryKeys";
@@ -21,54 +21,6 @@ const STATUS_TONES = {
   uncollectible: "bg-red-50 text-red-700 border-red-200",
   draft: "bg-amber-50 text-amber-700 border-amber-200",
 };
-
-const SAMPLE_INVOICES = [
-  {
-    id: 1,
-    stripe_invoice_id: "in_1N3X9vE3lUB9ETl30001",
-    organization_id: 1,
-    organization_name: "Acme Corporation",
-    status: "paid",
-    amount_due_cents: 144000,
-    amount_paid_cents: 144000,
-    currency: "USD",
-    period_start: new Date(Date.now() - 86400000 * 30).toISOString(),
-    period_end: new Date().toISOString(),
-    created_at: new Date(Date.now() - 86400000 * 30).toISOString(),
-    hosted_invoice_url: "https://stripe.com",
-    invoice_pdf_url: "https://stripe.com",
-  },
-  {
-    id: 2,
-    stripe_invoice_id: "in_1N3X9vE3lUB9ETl30002",
-    organization_id: 2,
-    organization_name: "Global Tech Ltd",
-    status: "open",
-    amount_due_cents: 300000,
-    amount_paid_cents: 0,
-    currency: "USD",
-    period_start: new Date(Date.now() - 86400000 * 15).toISOString(),
-    period_end: new Date(Date.now() + 86400000 * 15).toISOString(),
-    created_at: new Date(Date.now() - 86400000 * 15).toISOString(),
-    hosted_invoice_url: "https://stripe.com",
-    invoice_pdf_url: "https://stripe.com",
-  },
-  {
-    id: 3,
-    stripe_invoice_id: "in_1N3X9vE3lUB9ETl30003",
-    organization_id: 3,
-    organization_name: "Apex Systems",
-    status: "paid",
-    amount_due_cents: 60000,
-    amount_paid_cents: 60000,
-    currency: "USD",
-    period_start: new Date(Date.now() - 86400000 * 45).toISOString(),
-    period_end: new Date(Date.now() - 86400000 * 15).toISOString(),
-    created_at: new Date(Date.now() - 86400000 * 45).toISOString(),
-    hosted_invoice_url: "https://stripe.com",
-    invoice_pdf_url: "https://stripe.com",
-  },
-];
 
 function formatCents(cents, currency = "USD") {
   return new Intl.NumberFormat("en-US", {
@@ -94,13 +46,22 @@ export default function BillingInvoicesPage() {
 
   // The list is a query keyed by the filters and page: a recent view needs no request, and changing a filter or page
   // keeps the previous rows on screen until the new ones arrive.
+  // The search runs on the server across every page, a moment after typing stops.
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    const next = searchQuery.trim();
+    if (next === search) return;                       // nothing new to search for: keep the page the person is on
+    const t = setTimeout(() => { setSearch(next); setPage(1); }, 350);
+    return () => clearTimeout(t);
+  }, [searchQuery, search]);
   const params = useMemo(() => ({
     page,
     limit,
     organization_id: selectedOrg?.id || undefined,
     status: statusFilter || undefined,
     currency: currencyFilter || undefined,
-  }), [selectedOrg, statusFilter, currencyFilter, page, limit]);
+    search: search || undefined,
+  }), [selectedOrg, statusFilter, currencyFilter, search, page, limit]);
   const invoicesQuery = useQuery({
     queryKey: keys.billing.invoices.list(params),
     queryFn: ({ signal }) => billingService.getPlatformInvoices(params, { signal }),
@@ -121,19 +82,19 @@ export default function BillingInvoicesPage() {
     setPage(1);
   };
 
-  const filteredInvoices = invoices.filter(inv => {
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const matchInv = (inv.stripe_invoice_id || "").toLowerCase().includes(q);
-      const matchOrg = (inv.organization_name || "").toLowerCase().includes(q) || String(inv.organization_id).includes(q);
-      if (!matchInv && !matchOrg) return false;
-    }
-    return true;
-  });
-
-  const totalBilledCents = invoices.reduce((acc, i) => acc + (i.amount_due_cents || 0), 0);
-  const totalPaidCents = invoices.reduce((acc, i) => acc + (i.amount_paid_cents || 0), 0);
-  const openCount = invoices.filter(i => i.status === "open").length;
+  // Totals cover every invoice matching the filters, not just this page. Amounts in different currencies are never
+  // added together: with more than one currency the cards say so and list each.
+  const summary = invoicesQuery.data?.summary || { by_currency: [], open_count: 0 };
+  const byCurrency = summary.by_currency || [];
+  const moneyCard = (field) => {
+    if (byCurrency.length === 0) return { value: formatCents(0, currencyFilter || "USD"), sub: null };
+    if (byCurrency.length === 1) return { value: formatCents(byCurrency[0][field], byCurrency[0].currency), sub: null };
+    return { value: `${byCurrency.length} currencies`, sub: byCurrency.map((c) => formatCents(c[field], c.currency)).join(" · ") };
+  };
+  const billed = moneyCard("billed_cents");
+  const collected = moneyCard("paid_cents");
+  const openCount = summary.open_count || 0;
+  const filtersOn = Boolean(selectedOrg || statusFilter || currencyFilter || search);
 
   const totalPages = Math.ceil(total / limit) || 1;
 
@@ -156,9 +117,9 @@ export default function BillingInvoicesPage() {
 
       {/* KPI Stats Strip */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <StatCard label="Total Invoices" value={total} icon={Receipt} color="bg-blue-500" sub="All commercial orgs" />
-        <StatCard label="Total Billed" value={formatCents(totalBilledCents)} icon={CircleDollarSign} color="bg-indigo-500" sub="Lifetime platform billing" />
-        <StatCard label="Total Collected" value={formatCents(totalPaidCents)} icon={CheckCircle} color="bg-emerald-500" sub="Successfully paid" />
+        <StatCard label="Total Invoices" value={total} icon={Receipt} color="bg-blue-500" sub={filtersOn ? "Matching the filters" : "All organizations"} />
+        <StatCard label="Total Billed" value={billed.value} icon={CircleDollarSign} color="bg-indigo-500" sub={billed.sub || (filtersOn ? "Matching the filters" : "All invoices")} />
+        <StatCard label="Total Collected" value={collected.value} icon={CheckCircle} color="bg-emerald-500" sub={collected.sub || "Successfully paid"} />
         <StatCard label="Open / Unpaid" value={openCount} icon={Clock} color={openCount > 0 ? "bg-amber-500" : "bg-slate-400"} sub={openCount > 0 ? "Awaiting payment" : "All cleared"} />
       </div>
 
@@ -246,12 +207,12 @@ export default function BillingInvoicesPage() {
       {/* Main Table */}
       <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
         <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2 mb-4">
-          <Receipt className="h-5 w-5 text-[#3B82F6]" /> Commercial Invoices ({filteredInvoices.length})
+          <Receipt className="h-5 w-5 text-[#3B82F6]" /> Commercial Invoices ({total})
         </h3>
 
         {loading ? (
           <TableSkeleton rows={6} label="Loading invoices" />
-        ) : filteredInvoices.length === 0 ? (
+        ) : invoices.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 p-12 text-center">
             <Receipt className="mx-auto mb-3 h-10 w-10 text-slate-300" />
             <p className="text-sm font-semibold text-slate-600">No invoices match the selected criteria.</p>
@@ -274,7 +235,7 @@ export default function BillingInvoicesPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredInvoices.map((inv) => (
+                  {invoices.map((inv) => (
                     <tr key={inv.id} className="text-sm hover:bg-slate-50/50 transition group">
                       <td className="py-4 px-4 font-medium text-slate-800">
                         <div className="flex items-center gap-2">
@@ -294,9 +255,9 @@ export default function BillingInvoicesPage() {
                       <td className="py-4 px-4 font-semibold text-slate-800">{formatCents(inv.amount_due_cents, inv.currency)}</td>
                       <td className="py-4 px-4 text-slate-600">{formatCents(inv.amount_paid_cents, inv.currency)}</td>
                       <td className="py-4 px-4 text-xs text-slate-500">
-                        {inv.period_start ? formatDate(inv.period_start) : "—"}
-                        {" – "}
-                        {inv.period_end ? formatDate(inv.period_end) : "—"}
+                        {inv.period_start || inv.period_end
+                          ? `${inv.period_start ? formatDate(inv.period_start) : "…"} – ${inv.period_end ? formatDate(inv.period_end) : "…"}`
+                          : "—"}
                       </td>
                       <td className="py-4 px-4 text-xs text-slate-400">{inv.created_at ? formatDate(inv.created_at) : "—"}</td>
                       <td className="py-4 px-4 text-right">
@@ -328,7 +289,7 @@ export default function BillingInvoicesPage() {
 
             {/* Pagination */}
             <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-              <span>Showing {filteredInvoices.length} of {total} invoice(s)</span>
+              <span>{total === 0 ? "No invoices" : `Showing ${(page - 1) * limit + 1}–${(page - 1) * limit + invoices.length} of ${total} invoice${total === 1 ? "" : "s"}`}</span>
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => setPage((p) => Math.max(1, p - 1))}

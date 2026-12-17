@@ -13,20 +13,62 @@ import {
 } from "../../../service/onboardingPrompt2Service";
 import PhoneField from "../../../components/PhoneField";
 import SearchableSelect from "../../../components/SearchableSelect";
-import { COUNTRY_CHOICES, LANGUAGES, fieldProblem, regionsFor } from "../../../utils/fieldRules";
+import { COUNTRY_CHOICES, LANGUAGES, countryIso, fieldProblem, isIbanCountry, regionsFor, statutoryLabel } from "../../../utils/fieldRules";
 
 const editable = (form) => ["NOT_STARTED", "DRAFT", "RETURNED"].includes(String(form?.status || "").toUpperCase());
 const savedMask = (key, values) => values?.[key] || "Saved securely";
 const ADDRESS_RULES = new Set(["state", "postal_code", "phone"]);       // follow the country entered in the form
+const BANK_RULES = new Set(["bank_account", "bank_routing"]);         // follow the bank's country (blank = the work country)
+
+/** The ISO country the bank account is in: the one chosen on the form, else the work country. */
+export function bankCountry(form, values) {
+  return countryIso(values?.bank_country) || form.work_country || "";
+}
+
+/** The label and example for the bank fields in the bank's country ("Sort code", "e.g. 12-34-56"; "IBAN"). */
+export function bankFieldText(field, form, values) {
+  const iso = bankCountry(form, values);
+  if (!iso) return { label: field.label, example: "" };
+  try {
+    if (field.rule === "bank_routing") {
+      const [label, example] = statutoryLabel("bank_ifsc", iso);
+      return { label: label || field.label, example };
+    }
+    if (field.rule === "bank_account") {
+      const [, example] = statutoryLabel("bank_account", iso);
+      return { label: isIbanCountry(iso) ? "IBAN" : "Account number (or IBAN)", example };
+    }
+  } catch { /* unknown country: keep the form's own label */ }
+  return { label: field.label, example: field.rule === "bic" ? "HDFCINBBXXX" : "" };
+}
 const COUNTRY_DEPENDENT = ["postal_code", "region", "mobile_phone"];    // re-checked when the country changes
 const fieldCls = (bad) => `w-full min-h-10 border rounded-xl px-3.5 py-2 text-sm bg-slate-50/40 focus:bg-white focus:ring-2 disabled:bg-slate-50 disabled:text-slate-500 transition outline-none ${
   bad ? "border-rose-300 focus:border-rose-500 focus:ring-rose-100" : "border-slate-200 focus:border-blue-500 focus:ring-blue-100"}`;
 
+// A date of birth is a real past date of someone old enough to work (the server's onboarding_documents._date_problem).
+const MIN_WORKING_AGE = 14;
+const isoToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+export function birthDateProblem(value) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+  if (!m) return "Enter a valid date.";
+  const today = isoToday();
+  if (text.slice(0, 10) >= today) return "Your date of birth can't be today or in the future.";
+  const [ty, tm, td] = today.split("-").map(Number);
+  const age = ty - Number(m[1]) - ((tm < Number(m[2]) || (tm === Number(m[2]) && td < Number(m[3]))) ? 1 : 0);
+  if (age < MIN_WORKING_AGE) return `Check your date of birth: you need to be at least ${MIN_WORKING_AGE} years old.`;
+  if (age > 100) return "Check your date of birth: it is more than 100 years ago.";
+  return "";
+}
+
 /** The rule's message for one field ("" when fine, blank or a kept masked value). */
 function problemFor(form, field, values, keepMasked) {
   const value = values[field.key];
+  if (field.key === "date_of_birth") return birthDateProblem(value);
   if (!field.rule || keepMasked || value === undefined || value === null || String(value).trim() === "") return "";
-  const country = ADDRESS_RULES.has(field.rule) ? (values.country || form.work_country) : form.work_country;
+  const country = ADDRESS_RULES.has(field.rule) ? (values.country || form.work_country)
+    : BANK_RULES.has(field.rule) ? bankCountry(form, values) : form.work_country;
   return fieldProblem(field.rule, value, { country });
 }
 
@@ -230,9 +272,11 @@ export default function PortalStructuredForms({ token, onChanged }) {
       );
     }
     const type = input === "date" ? "date" : input === "email" ? "email" : "text";
-    const upper = field.rule === "bank_routing";
+    const upper = field.rule === "bank_routing" || field.rule === "bic";
     return (
-      <input {...common} type={type} value={value} placeholder={kept ? savedMask(field.key, form.values) : ""}
+      <input {...common} type={type} value={value}
+        placeholder={kept ? savedMask(field.key, form.values) : (bankFieldText(field, form, values).example ? `e.g. ${bankFieldText(field, form, values).example}` : "")}
+        max={field.key === "date_of_birth" ? isoToday() : undefined}
         autoComplete="off" onChange={(e) => set(upper ? e.target.value.toUpperCase() : e.target.value)}
         className={`${common.className}${upper ? " uppercase" : ""}`} />
     );
@@ -271,8 +315,9 @@ export default function PortalStructuredForms({ token, onChanged }) {
                 return (
                   <div key={field.key} className={field.input === "phone" ? "min-w-0 sm:col-span-2" : "min-w-0"}>
                     <label htmlFor={inputId} className="block text-xs font-medium text-slate-700 mb-1">
-                      {field.label}{field.required ? " *" : ""}
+                      {BANK_RULES.has(field.rule) ? bankFieldText(field, form, form.values || {}).label : field.label}{field.required ? " *" : ""}
                     </label>
+                    {field.hint && <p className="-mt-0.5 mb-1 text-[11px] text-slate-400">{field.hint}</p>}
                     {renderInput(form, field, writable)}
                     {kept && !fieldError && <p id={`${inputId}-kept`} className="mt-1 text-[11px] text-slate-400">Leave blank to keep the saved value.</p>}
                     {fieldError && <p id={`${inputId}-error`} role="alert" className="mt-1 text-xs text-red-600">{fieldError}</p>}

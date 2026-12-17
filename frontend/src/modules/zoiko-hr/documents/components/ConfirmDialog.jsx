@@ -11,16 +11,21 @@ export default function ConfirmDialog({ open, title, message, confirmLabel = "Co
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const cancelRef = useRef(null);
+  // Employee BUG-3: callers pass an inline onClose, a new function every render. Keying the open-effect on it re-ran
+  // the effect on each keystroke in a field inside `message` and moved focus back to Cancel after every character.
+  // The effect now runs only when the dialog opens; the latest onClose is read through a ref.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return undefined;
     setError(null);
     setBusy(false);
     cancelRef.current?.focus();
-    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    const onKey = (e) => { if (e.key === "Escape") onCloseRef.current?.(); };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
   const confirm = async () => {

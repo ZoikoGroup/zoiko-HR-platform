@@ -199,8 +199,9 @@ def get_summary(session_id: int, db: Session = Depends(get_db), user=Depends(get
 
 @router.post("/sessions/{session_id}/apply")
 def apply(session_id: int, idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"), db: Session = Depends(get_db),
-          user=Depends(get_current_admin)):
-    return DS.apply(db, user, _s(db, user, session_id), idempotency_key)
+          user=Depends(get_current_admin), data: Optional[dict] = Body(None)):
+    titles = (data or {}).get("role_titles") if isinstance(data, dict) else None
+    return DS.apply(db, user, _s(db, user, session_id), idempotency_key, titles if isinstance(titles, dict) else None)
 
 
 @router.post("/sessions/{session_id}/approve-release",

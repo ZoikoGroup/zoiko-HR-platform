@@ -74,6 +74,20 @@ def _login(db, data) -> dict:
     ))
 
 
+def _staff(db, org_id, email, role):
+    """Another person in the organization, signing in with the same password as the admin."""
+    from datetime import date
+    from app.core.security import hash_password
+    from app.modules.employee.models import Employee
+    from app.modules.employee.schema import LoginRequest as _LR
+
+    db.add(Employee(email=email, hashed_password=hash_password("SecurePass123!"), employee_code="S-" + email,
+                    first_name="Sam", last_name="Staff", role=role, organization_id=org_id, job_title="Staff",
+                    date_of_joining=date(2026, 1, 1), is_active=True))
+    db.commit()
+    return _LR(email=email, password="SecurePass123!")
+
+
 def _get_evaluation(db, org_id) -> OrganizationEvaluation:
     return (
         db.query(OrganizationEvaluation)
@@ -96,8 +110,12 @@ def test_overdue_active_evaluation_blocks_login_and_ends(db):
     evaluation.evaluation_ends_at = datetime.utcnow() - timedelta(days=1)
     db.commit()
 
-    with pytest.raises(UnauthorizedException):
-        _login(db, data)
+    # The admin still signs in, to Billing & Plan only, so they can choose a plan; everyone else is refused.
+    assert _login(db, data)["access_token"]
+    from app.modules.employee.models import UserRole
+    for i, role in enumerate([UserRole.EMPLOYEE, UserRole.HR_ADMIN, UserRole.BILLING_ADMIN]):
+        with pytest.raises(UnauthorizedException):
+            employee_service.login_employee(db, _staff(db, org_id, f"staff{i}@z-test.example", role))
 
     # The gate denied access; the state flip is the scheduler/service's job
     # (Part B made the auth path read-only), so drive it here like the
@@ -120,8 +138,10 @@ def test_superadmin_ended_evaluation_blocks_login_and_expires_subscription(db):
 
     billing_service.end_evaluation(db, evaluation.id)
 
+    assert _login(db, data)["access_token"]          # the admin, to choose a plan
+    from app.modules.employee.models import UserRole
     with pytest.raises(UnauthorizedException):
-        _login(db, data)
+        employee_service.login_employee(db, _staff(db, org_id, "emp@z-test.example", UserRole.EMPLOYEE))
 
     sub = db.query(BillingSubscription).filter(
         BillingSubscription.organization_id == org_id

@@ -9,8 +9,15 @@
 <h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Welcome to {{ _org }}</h1>
 {{ ui.greeting(first_name) }}
 <p class="t-body dm-text-body" style="{{ S.p }}">Your Zoiko HR account with <strong class="dm-text-strong" style="{{ S.strong }}">{{ _org }}</strong> is set up and ready. It's where you'll request leave, find your documents and keep your details up to date.</p>
+{% if set_password_url is defined and set_password_url %}
+<p class="t-body dm-text-body" style="{{ S.p }}">To sign in for the first time, choose your password with the button below. You'll then sign in with this e-mail address and that password.</p>
+{{ ui.button(set_password_url, "Set your password") }}
+{% if set_password_expires is defined and set_password_expires %}<p class="dm-text-muted" style="{{ S.muted }}">The link works once and expires on {{ set_password_expires }}. If it has expired, use "Forgot password" on the sign-in page.</p>{% endif %}
+<p class="t-body dm-text-body" style="{{ S.p }}">What you can see depends on the role your administrator has given you. If anything doesn't look right, just ask your HR team.</p>
+{% else %}
 <p class="t-body dm-text-body" style="{{ S.p }}">What you can see depends on the role your administrator has given you. If you don't have your sign-in details yet, or anything doesn't look right, just ask your HR team.</p>
 {{ ui.button(login_url, "Sign in to Zoiko HR") }}
+{% endif %}
 <p class="t-body dm-text-body" style="{{ S.p }}">We're glad to have you with us.</p>
 {{ ui.signoff() }}
 {% endblock %}

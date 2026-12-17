@@ -34,7 +34,7 @@ function mockAll(t, over = {}) {
     t.mock.module("../src/service/workDocumentsService.js", { exports: fwd(["requestCorrection", "listCorrections", "listOvertime", "requestOvertime"]) });
     t.mock.module("../src/service/attendanceService.js", { exports: {
       ...fwd(["getMyAttendanceDay"]),
-      getMyAttendanceToday: async () => ({}), getMyAttendanceMonth: async () => ({}), punchIn: async () => ({}), punchOut: async () => ({}),
+      getMyAttendanceToday: async () => ({}), getMyShift: async () => ({}), getMyAttendanceMonth: async () => ({}), punchIn: async () => ({}), punchOut: async () => ({}),
       startBreak: async () => ({}), endBreak: async () => ({}),
     } });
   }

@@ -277,6 +277,68 @@ def _format_token_datetime(dt: datetime) -> str:
     return dt.strftime("%b %d, %Y at %I:%M %p")
 
 
+# Employee BUG-5: security emails state the time in the reader's own zone ("Dec 10, 2026 at 03:20 PM Kolkata time
+# (UTC+05:30)"), not UTC — a UTC time reads as "hours ago" and looks like someone else changed the password.
+_COUNTRY_ZONES = {
+    "india": "Asia/Kolkata", "in": "Asia/Kolkata", "ind": "Asia/Kolkata",
+    "united kingdom": "Europe/London", "uk": "Europe/London", "gb": "Europe/London", "gbr": "Europe/London",
+    "united arab emirates": "Asia/Dubai", "uae": "Asia/Dubai", "ae": "Asia/Dubai", "are": "Asia/Dubai",
+    "singapore": "Asia/Singapore", "sg": "Asia/Singapore", "sgp": "Asia/Singapore",
+    "australia": "Australia/Sydney", "au": "Australia/Sydney", "aus": "Australia/Sydney",
+    "germany": "Europe/Berlin", "de": "Europe/Berlin", "deu": "Europe/Berlin",
+    "united states": "America/New_York", "usa": "America/New_York", "us": "America/New_York",
+    "canada": "America/Toronto", "ca": "America/Toronto", "can": "America/Toronto",
+}
+
+
+def _person_zone(db: Session, employee) -> str:
+    """The IANA zone to show someone a time in: their own, else their organisation's, else its country's, else UTC."""
+    from zoneinfo import ZoneInfo
+
+    def ok(z):
+        if not z:
+            return None
+        try:
+            ZoneInfo(z)
+            return z
+        except Exception:
+            return None
+
+    zone = ok(getattr(employee, "timezone", None))
+    org_id = getattr(employee, "organization_id", None)
+    if not zone and org_id:
+        try:
+            from app.modules.hr.org_config_service import get_config_value
+            zone = ok(get_config_value(db, org_id, "timezone"))
+        except Exception:
+            zone = None
+        if not zone:
+            from app.modules.hr.models import Organization
+            org = db.query(Organization).filter(Organization.id == org_id).first()
+            if org is not None:
+                stored = ok(getattr(org, "timezone", None))
+                zone = stored if stored and stored not in ("UTC", "Etc/UTC") else None
+                if not zone:
+                    zone = _COUNTRY_ZONES.get(str(getattr(org, "country", "") or "").strip().lower())
+    return zone or "UTC"
+
+
+def _local_event_time(db: Session, employee, when_utc: Optional[datetime] = None) -> tuple:
+    """(time text, zone text) for an email: ("Dec 10, 2026 at 03:20 PM", "Kolkata time (UTC+05:30)")."""
+    from datetime import timezone as _tz
+    from zoneinfo import ZoneInfo
+    when_utc = when_utc or datetime.utcnow()
+    zone = _person_zone(db, employee)
+    local = when_utc.replace(tzinfo=_tz.utc).astimezone(ZoneInfo(zone))
+    if zone in ("UTC", "Etc/UTC"):
+        return _format_token_datetime(local), "UTC"
+    minutes = int(local.utcoffset().total_seconds() // 60)
+    sign = "-" if minutes < 0 else "+"
+    h, m = divmod(abs(minutes), 60)
+    city = zone.split("/")[-1].replace("_", " ")
+    return _format_token_datetime(local), f"{city} time (UTC{sign}{h:02d}:{m:02d})"
+
+
 def _org_workspace_name(db: Session, organization_id) -> str:
     if not organization_id:
         return ""
@@ -490,8 +552,8 @@ def complete_action_token(db: Session, raw_token: str, purpose, new_password: st
         "send_org_admin_password_changed_email",
         email=employee.email,
         first_name=employee.first_name or _full_name(employee),
-        event_time_local=_format_token_datetime(datetime.utcnow()),
-        timezone=TOKEN_TIMEZONE,
+        event_time_local=_local_event_time(db, employee)[0],
+        timezone=_local_event_time(db, employee)[1],
         organization_id=employee.organization_id,
     )
     return {"message": "Password set successfully. You can now sign in."}
@@ -666,7 +728,8 @@ def issue_login(db: Session, employee: Employee, mfa_code: Optional[str] = None,
         # was ended (manually or expired) and no paying subscription is
         # active — catches evaluations the super admin "End"-ed directly.
         if oa.status in ("active", "approved"):
-            if oa.evaluation_block_reason:
+            # An admin may still sign in to pay (Billing & Plan only); everyone else is told why access stopped.
+            if org_access.billing_block_applies(oa, employee.role):
                 raise UnauthorizedException(oa.evaluation_block_reason)
 
     if not employee.is_active:
@@ -700,13 +763,7 @@ def issue_login(db: Session, employee: Employee, mfa_code: Optional[str] = None,
             db.commit()                                              # the used time step is recorded before any token is handed out
         access_ttl = timedelta(minutes=max(int(_s.PLATFORM_IDLE_TIMEOUT_MINUTES), 1))
         refresh_ttl = timedelta(hours=max(int(_s.PLATFORM_SESSION_MAX_HOURS), 1))
-    elif getattr(employee, "mfa_enabled", False) and not mfa_verified_at:
-        # Employee QA BUG-77: anyone who turned on the authenticator app in Security Settings is asked for its code here
-        from app.core.privacy import mfa
-        mfa_at = mfa.gate_platform_sign_in(employee, mfa_code)
-        if mfa_at:
-            claims["mfa_at"] = mfa_at
-            db.commit()
+    # Employee BUG-6: two-factor sign-in for organisation accounts was removed; only platform accounts (above) use one.
 
     token = create_access_token(data=claims, expires_delta=access_ttl)
 
@@ -1120,8 +1177,8 @@ def change_password(
             "send_org_admin_password_changed_email",
             email=employee.email,
             first_name=employee.first_name or _full_name(employee),
-            event_time_local=_format_token_datetime(datetime.utcnow()),
-            timezone=TOKEN_TIMEZONE,
+            event_time_local=_local_event_time(db, employee)[0],
+            timezone=_local_event_time(db, employee)[1],
             organization_id=employee.organization_id,
             db=db,
         )
@@ -1207,7 +1264,48 @@ def _person_snapshot(db: Session, user: Employee) -> dict:
     return snap
 
 
-def _check_person_fields(data, previous: Optional[dict] = None, extra_errors: Optional[dict] = None) -> None:
+EARLIEST_JOINING_YEAR = 1950        # HR Admin BUG-8/9: no one joined in 1000 or 1800
+JOINING_YEARS_AHEAD = 1             # an offer may start next year, not in 3000
+
+
+def _employment_problems(data, stored_joining=None, stored=None) -> dict:
+    """{field: message} for dates and amounts the text rules do not cover: a believable joining date, a confirmation
+    date on or after joining (and within the same limits), and no negative pay. The same rules as the Add Employee forms."""
+    from datetime import date as _date
+    problems = {}
+    today = _date.today()
+    latest = _date(today.year + JOINING_YEARS_AHEAD, 12, 31)
+
+    def _in_range(value, label):
+        if value is None:
+            return None
+        if value.year < EARLIEST_JOINING_YEAR:
+            return f"{label} cannot be before {EARLIEST_JOINING_YEAR}."
+        if value > latest:
+            return f"{label} cannot be after {latest.strftime('%d %b %Y')}."
+        return None
+
+    stored = stored or {}
+    # an edit re-checks only what it changes, so an old record can still be saved
+    changed = lambda f: getattr(data, f, None) != stored.get(f)
+    joining = getattr(data, "date_of_joining", None) if changed("date_of_joining") else None
+    confirmation = getattr(data, "confirmation_date", None) if changed("confirmation_date") else None
+    if (msg := _in_range(joining, "Joining date")):
+        problems["date_of_joining"] = msg
+    if (msg := _in_range(confirmation, "Confirmation date")):
+        problems["confirmation_date"] = msg
+    start = joining or stored_joining
+    if confirmation and start and "confirmation_date" not in problems and confirmation < start:
+        problems["confirmation_date"] = "Confirmation date cannot be before the joining date."
+    for field, label in (("basic_salary", "Basic salary"), ("ctc", "CTC")):
+        value = getattr(data, field, None)
+        if value is not None and changed(field) and value < 0:
+            problems[field] = f"{label} cannot be negative."
+    return problems
+
+
+def _check_person_fields(data, previous: Optional[dict] = None, extra_errors: Optional[dict] = None,
+                         stored_joining=None, stored_employment: Optional[dict] = None) -> None:
     """Runs the shared field rules (app/core/field_rules.py) over a create / update request, writes the cleaned values back
     (trimmed names, E.164 phone, canonical country, upper-case IDs) and answers 422 with one message per field (together
     with any `extra_errors` the caller found, so the person sees every problem at once)."""
@@ -1215,7 +1313,7 @@ def _check_person_fields(data, previous: Optional[dict] = None, extra_errors: Op
     values = {k: v for k, v in data.model_dump(exclude_unset=previous is not None).items()
               if k in field_rules.EMPLOYEE_FIELDS and v not in (None, "")}
     cleaned, errors = field_rules.validate_record(values, field_rules.EMPLOYEE_FIELDS, previous=previous, check_mail_domain=True)
-    field_rules.raise_if_errors({**(extra_errors or {}), **errors})
+    field_rules.raise_if_errors({**(extra_errors or {}), **_employment_problems(data, stored_joining, stored_employment), **errors})
     for field, value in cleaned.items():
         setattr(data, field, value)
 
@@ -1522,8 +1620,20 @@ def activate_organization_user(
     db.refresh(user)
 
     if first_activation:
+        # The temporary password is never shown to anyone: the welcome e-mail carries a single-use "Set your password" link
+        # (an invitation link, valid TOKEN_TTL_HOURS), so the new employee chooses their own and can sign in straight away.
         from app.modules.hr.service import _send_welcome_email
-        _send_welcome_email(db, user, temp_password)
+        set_password_url = expires_local = None
+        try:
+            raw_token, expires_at = _issue_action_token(db, user.email, user.organization_id, SecurityActionPurpose.INVITE)
+            db.commit()
+            set_password_url = _action_link(SecurityActionPurpose.INVITE, raw_token)
+            when, zone = _local_event_time(db, user, expires_at)
+            expires_local = f"{when} {zone}"
+        except Exception:
+            db.rollback()
+            logger.exception("could not create the set-password link for %s", user.id)
+        _send_welcome_email(db, user, temp_password, set_password_url=set_password_url, set_password_expires=expires_local)
     elif user.role == UserRole.ADMIN:
         _notify_email(
             "send_org_admin_account_activated_email",
@@ -2799,8 +2909,11 @@ def get_all_employees(
     organization_id: Optional[int] = None,
     visible_roles: Optional[list] = None,
     selectable_only: bool = False,
+    include_serving_notice: bool = False,
 ) -> dict:
-    """selectable_only: leave out offboarded people (left, or exit approved), as every picker must."""
+    """selectable_only: leave out offboarded people (left, or exit approved), as every picker must.
+    include_serving_notice (HR Admin BUG-2): keep people whose exit is approved but who still work their notice — shift
+    and roster pickers, since they still need a shift. People who have left stay out."""
     per_page = min(per_page, 100)
     query = db.query(Employee)
 
@@ -2810,7 +2923,10 @@ def get_all_employees(
     if visible_roles:
         query = query.filter(Employee.role.in_(visible_roles))
 
-    if selectable_only:
+    if selectable_only and include_serving_notice:
+        from app.modules.employee.ownership import WORKING_STATUSES
+        query = query.filter(Employee.status.in_(list(WORKING_STATUSES)))
+    elif selectable_only:
         from app.modules.employee.ownership import selectable_employee_criteria
         query = query.filter(*selectable_employee_criteria(db, organization_id))
 
@@ -2909,7 +3025,10 @@ def update_employee(
     employee = get_employee_by_id(db, employee_id, organization_id)
     org_id = employee.organization_id
     # only changed values are re-checked (legacy-safe); `extra_errors` (e.g. the self-service checks) are reported with them
-    _check_person_fields(data, previous=_person_snapshot(db, employee), extra_errors=extra_errors)
+    _check_person_fields(data, previous=_person_snapshot(db, employee), extra_errors=extra_errors,
+                         stored_joining=employee.date_of_joining,
+                         stored_employment={f: getattr(employee, f, None)
+                                            for f in ("date_of_joining", "confirmation_date", "basic_salary", "ctc")})
     try:
         if data.department_id:
             dept_query = db.query(Department).filter(Department.id == data.department_id)

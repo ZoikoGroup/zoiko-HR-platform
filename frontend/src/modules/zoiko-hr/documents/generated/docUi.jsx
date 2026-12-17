@@ -335,7 +335,10 @@ export function employeeName(e) {
 }
 
 // Searchable multi-select of employees. `value` is a map {id: name}; `onChange` receives the next map.
-export function EmployeePicker({ value = {}, onChange, idPrefix = "emp-picker", max = 200 }) {
+// `params` adds list options, e.g. shift/roster pickers pass { include_serving_notice: true, include_all_roles: true }
+// (HR Admin BUG-2: people working their notice, managers and HR staff still need shifts).
+export function EmployeePicker({ value = {}, onChange, idPrefix = "emp-picker", max = 200, params = null }) {
+  const paramsKey = JSON.stringify(params || {});
   const [search, setSearch] = useState("");
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -346,13 +349,13 @@ export function EmployeePicker({ value = {}, onChange, idPrefix = "emp-picker", 
     const t = setTimeout(() => {
       setLoading(true);
       setError(null);
-      getHrEmployees({ per_page: 100, search: search.trim() || undefined })
+      getHrEmployees({ per_page: 100, ...JSON.parse(paramsKey), search: search.trim() || undefined })
         .then((res) => { if (alive) setItems(res?.items || res?.data || (Array.isArray(res) ? res : [])); })
         .catch((e) => { if (alive) { setItems([]); setError(e.message || "Could not load employees."); } })
         .finally(() => { if (alive) setLoading(false); });
     }, 250);
     return () => { alive = false; clearTimeout(t); };
-  }, [search]);
+  }, [search, paramsKey]);
 
   const selectedIds = Object.keys(value).map(Number);
   // BUG-38: once someone is picked the search box empties (the pick shows as a chip below), ready for the next search
@@ -393,7 +396,7 @@ export function EmployeePicker({ value = {}, onChange, idPrefix = "emp-picker", 
       {error && <ErrorBanner error={error} />}
       <ul className="max-h-56 overflow-y-auto rounded-xl border border-gray-200" aria-label="Employees" aria-busy={loading}>
         {loading && <li className="px-3 py-2 text-sm text-slate-500">Loading…</li>}
-        {!loading && items.length === 0 && <li className="px-3 py-2 text-sm text-slate-500">No employees found.</li>}
+        {!loading && !error && items.length === 0 && <li className="px-3 py-2 text-sm text-slate-500">{search.trim() ? `No employees match "${search.trim()}".` : "No employees found."}</li>}
         {!loading && items.map((e) => {
           const id = `${idPrefix}-${e.id}`;
           return (

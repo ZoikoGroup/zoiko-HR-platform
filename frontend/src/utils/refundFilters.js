@@ -1,3 +1,4 @@
+import { meaningfulTextProblem } from "./meaningfulText";
 /**
  * utils/refundFilters.js
  * ----------------------
@@ -84,5 +85,7 @@ export function validateRefundForm({ amountDollars, reason, orgId }) {
   const cents = dollarsToCents(amountDollars);
   if (cents === null || cents <= 0) return "Enter an amount greater than zero.";
   if (!String(reason || "").trim()) return "Provide a reason for the audit trail.";
-  return null;
+  if (cents > 100_000_000) return "Amount exceeds the maximum of $1,000,000.00 per request.";
+  // the same rule as the server: the reason must read as words, at least 5 characters
+  return meaningfulTextProblem(reason, "Reason", 5, 1000) || null;
 }

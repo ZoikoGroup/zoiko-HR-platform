@@ -230,15 +230,18 @@ export default function OrganizationDetailPage() {
 
   return (
     <div className="space-y-6 font-sans">
-      <div className="flex items-center gap-4">
-        <button onClick={() => navigate("/super-admin/organizations")}
-          className="p-2 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-blue-600 hover:bg-blue-50 hover:border-blue-200 transition">
-          <ChevronLeft className="h-4 w-4" />
+      {/* The profile card below names the organization; this row is navigation and the destructive action. */}
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={() => navigate("/super-admin/organizations")}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600">
+          <ChevronLeft className="h-4 w-4" /> Organizations
         </button>
-        <PageHeader title={org?.name || "Organization"} description={org?.organization_code ? `Code: ${org.organization_code}` : "Organization"} />
-        <button onClick={() => setDeleteModal(true)}
-          className="ml-auto text-xs text-slate-400 hover:text-red-600 transition-colors">
-          Delete organization
+        <nav aria-label="Breadcrumb" className="min-w-0 truncate text-sm text-slate-400">
+          <span aria-hidden="true">/ </span><span className="font-semibold text-slate-700">{org?.name || "Organization"}</span>
+        </nav>
+        <button type="button" onClick={() => setDeleteModal(true)}
+          className="ml-auto inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-600 transition hover:bg-red-50">
+          <Trash2 className="h-4 w-4" /> Delete organization
         </button>
       </div>
 

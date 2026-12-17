@@ -88,7 +88,7 @@ export default function ClearanceBoard() {
       const saved = await updateClearanceTask(assigning.id, { assignee_id: assignee });
       const name = saved?.assignee?.name;
       setNotice(assignee
-        ? `“${assigning.title}” assigned to ${name || "the chosen person"}. They were notified and see it under their Offboarding Tasks.`
+        ? `“${assigning.title}” assigned to ${name || "the chosen person"}. They were notified and see it under Clearance Tasks in their sidebar.`
         : `“${assigning.title}” is unassigned now.`);
       setJustAssigned(assigning.id);
       setAssigning(null);

@@ -68,9 +68,7 @@ def _get_subscription(db: Session, organization_id: int) -> BillingSubscription:
         .first()
     )
     if not sub:
-        raise NotFoundException(
-            f"BillingSubscription not found for org {organization_id}"
-        )
+        raise NotFoundException(f"Subscription for organization {organization_id}")
     return sub
 
 
@@ -520,6 +518,7 @@ def execute_due_changes(db: Session) -> dict:
             _invalidate_entitlement_cache(change.organization_id)
 
             _log_plan_change_audit(db, change, "executed")
+            _notify_plan_change_applied(db, change)
 
             executed += 1
             results.append({
@@ -553,6 +552,30 @@ def execute_due_changes(db: Session) -> dict:
         "failed": failed,
         "results": results,
     }
+
+
+def _notify_plan_change_applied(db: Session, change: BillingPlanChange) -> None:
+    """Tell the billing contacts the scheduled change has happened (the upgrade path already confirms through
+    checkout). Never raises: the change itself is done."""
+    try:
+        from app.modules.billing.webhook_service import send_plan_upgrade_emails
+
+        from_plan = change.from_plan if getattr(change, "from_plan", None) is not None else (
+            db.query(BillingPlan).filter(BillingPlan.id == change.from_plan_id).first() if change.from_plan_id else None)
+        change_type = change.change_type.value if hasattr(change.change_type, "value") else str(change.change_type)
+        send_plan_upgrade_emails(
+            db,
+            change.organization_id,
+            previous_plan=(from_plan.name if from_plan is not None else ""),
+            new_plan=change.to_plan.name,
+            billing_cycle=change.billing_cycle,
+            plan=change.to_plan,
+            dedupe_key=f"plan-change-exec:{change.id}",
+            source="scheduled_plan_change",
+            is_downgrade=str(change_type).lower() == "downgrade",
+        )
+    except Exception as e:
+        logger.error("[plan_change] Could not email the applied change %d: %s", change.id, e)
 
 
 def _reprice_in_stripe(db: Session, change: BillingPlanChange, subscription) -> None:

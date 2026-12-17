@@ -311,7 +311,7 @@ class TestRequestValidation:
 
     def test_unknown_org_is_404_not_500(self, client):
         r = client.post("/billing/refunds/request", params={"org_id": 99},
-                        json={"amount_cents": 100, "reason": "x"})
+                        json={"amount_cents": 100, "reason": "Duplicate charge"})
         assert r.status_code == 404
 
 
@@ -338,14 +338,14 @@ class TestTransactions:
     def test_same_actor_cannot_approve_own_request(self, client):
         _org(client.db)
         rid = client.post("/billing/refunds/request", params={"org_id": 1},
-                          json={"amount_cents": 100, "reason": "x", "request_type": "credit"}).json()["id"]
+                          json={"amount_cents": 100, "reason": "Duplicate charge", "request_type": "credit"}).json()["id"]
         r = client.post(f"/billing/refunds/{rid}/approve", json={})
         assert r.status_code == 403
 
     def test_double_approval_is_a_400(self, client):
         _org(client.db)
         rid = client.post("/billing/refunds/request", params={"org_id": 1},
-                          json={"amount_cents": 100, "reason": "x", "request_type": "credit"}).json()["id"]
+                          json={"amount_cents": 100, "reason": "Duplicate charge", "request_type": "credit"}).json()["id"]
         client.box["user"] = _Caller(email="ops@zoiko.test", uid=2)
         assert client.post(f"/billing/refunds/{rid}/approve", json={}).status_code == 200
         assert client.post(f"/billing/refunds/{rid}/approve", json={}).status_code == 400
@@ -354,7 +354,7 @@ class TestTransactions:
         _org(client.db)
         _invoice(client.db)
         rid = client.post("/billing/refunds/request", params={"org_id": 1},
-                          json={"amount_cents": 1000, "reason": "x"}).json()["id"]
+                          json={"amount_cents": 1000, "reason": "Duplicate charge"}).json()["id"]
         client.box["user"] = _Caller(email="ops@zoiko.test", uid=2)
         r = client.post(f"/billing/refunds/{rid}/reject", json={"rejection_reason": "no docs"})
         assert r.status_code == 200 and r.json()["status"] == "rejected"
@@ -373,7 +373,7 @@ class TestTransactions:
             raise RuntimeError("audit store down")
         monkeypatch.setattr(service, "log_billing_audit", boom)
         r = client.post("/billing/refunds/request", params={"org_id": 1},
-                        json={"amount_cents": 1000, "reason": "x"})
+                        json={"amount_cents": 1000, "reason": "Duplicate charge"})
         assert r.status_code == 500
         client.db.rollback()
         assert client.db.query(BillingRefundRequest).count() == 0
@@ -381,7 +381,7 @@ class TestTransactions:
     def test_provider_failure_leaves_request_pending(self, client, monkeypatch):
         _org(client.db)
         rid = client.post("/billing/refunds/request", params={"org_id": 1},
-                          json={"amount_cents": 100, "reason": "x", "request_type": "credit"}).json()["id"]
+                          json={"amount_cents": 100, "reason": "Duplicate charge", "request_type": "credit"}).json()["id"]
         from app.core.exceptions import BadRequestException
 
         def fail(*a, **k):
@@ -406,7 +406,7 @@ class TestAccess:
         assert client.get("/billing/refunds").status_code == 403
         assert client.get("/billing/refunds/summary").status_code == 403
         assert client.post("/billing/refunds/request", params={"org_id": 1},
-                           json={"amount_cents": 100, "reason": "x"}).status_code == 403
+                           json={"amount_cents": 100, "reason": "Duplicate charge"}).status_code == 403
         assert client.post("/billing/refunds/1/approve", json={}).status_code == 403
 
     def test_org_admin_sees_only_their_own_org(self, client):

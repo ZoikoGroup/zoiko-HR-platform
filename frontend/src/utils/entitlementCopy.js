@@ -12,6 +12,13 @@
 
 export const DEFAULT_UPGRADE_HREF = "/organization-admin/billing-and-plan";
 
+/** Billing & Plan is opened only by the Organization Admin and Super Admin; everyone else is told whom to ask. */
+export const BILLING_ROLES = new Set(["admin", "super_admin"]);
+export function canOpenBilling(role) {
+  return BILLING_ROLES.has(String(role || "").toLowerCase());
+}
+export const ASK_ADMIN_TO_UPGRADE = "Ask your organization admin to upgrade the plan.";
+
 export const PAID_REASONS = new Set([
   "PLAN_REQUIRED",
   "TRIAL_RESTRICTED",

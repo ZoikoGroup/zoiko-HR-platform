@@ -477,7 +477,7 @@ def _notify_shift_people(db: Session, shift) -> None:
         if ids:
             start, end = getattr(shift, "start_time", None), getattr(shift, "end_time", None)
             label = shift.name + (f" ({str(start)[:5]}–{str(end)[:5]})" if start and end else "")
-            notify_employee(db, shift.organization_id, ids, "shift.updated", title=label, link="/employee/attendance")
+            notify_employee(db, shift.organization_id, ids, "shift.updated", title=label, link="/employee/ess/attendance")
     except Exception:
         logger.exception("shift %s: telling its people about the change failed", getattr(shift, "id", None))
 

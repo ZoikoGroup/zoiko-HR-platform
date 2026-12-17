@@ -906,7 +906,10 @@ class LeaveRequestCreate(BaseModel):
                 "earned leave": "earned",
                 "comp off": "comp_off",
                 "comp-off": "comp_off",
+                "compensatory off": "comp_off",
+                "compensatory leave": "comp_off",
                 "sabbatical leave": "sabbatical",
+                "other leave": "other",
                 "work from home": "work_from_home",
             }
             return mapping.get(v.strip().lower(), v)
@@ -2711,6 +2714,14 @@ class OnboardingNewHireResponse(BaseModel):
     created_by: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+
+    @field_validator("profile_details", mode="before")
+    @classmethod
+    def _hide_bookkeeping(cls, v):
+        # "_" keys are the server's own records (signing tokens, token hashes, file locations, checksums): kept on the server
+        if isinstance(v, dict):
+            return {k: val for k, val in v.items() if not str(k).startswith("_")}
+        return v
 
     model_config = {"from_attributes": True}
 
@@ -4521,6 +4532,8 @@ class CandidateResponse(BaseModel):
     city: Optional[str] = None
     experience: Optional[int]
     resume_link: Optional[str]
+    resume_file_name: Optional[str] = None        # the stored CV (BUG-12); the file is served by /candidates/{id}/resume
+    resume_file_size: Optional[int] = None
     applied_at: Optional[datetime]
     notes: Optional[str]
     onboarding_new_hire_id: Optional[int] = None
@@ -4753,6 +4766,7 @@ class _OfferPayFields(BaseModel):
     internship_end_date: Optional[date] = None
     fixed_term_reason: Optional[str] = Field(None, max_length=300)
     probation_months: Optional[int] = Field(None, ge=0, le=36)
+    notice_period_days: Optional[int] = Field(None, ge=0, le=365)
     response_deadline: Optional[date] = None
     conditions: Optional[list[OfferCondition]] = Field(None, max_length=20)
     benefits_summary: Optional[str] = Field(None, max_length=2000)
@@ -4856,6 +4870,7 @@ class OfferResponse(BaseModel):
     internship_end_date: Optional[date] = None
     fixed_term_reason: Optional[str] = None
     probation_months: Optional[int] = None
+    notice_period_days: Optional[int] = None
     response_deadline: Optional[date] = None
     conditions: Optional[list] = None
     benefits_summary: Optional[str] = None

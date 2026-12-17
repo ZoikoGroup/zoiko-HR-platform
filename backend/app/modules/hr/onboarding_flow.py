@@ -542,7 +542,9 @@ def portal_view(db: Session, hire: OnboardingNewHire) -> dict:
         "department_name": hire.department_name,
         **_portal_welcome(db, hire),
         "expires_at": hire.portal_expires_at,
-        "details": _details_with_form_answers(db, hire),
+        # keys starting with "_" are the server's own bookkeeping (signing tokens, token hashes, file locations, checksums):
+        # never sent to the public page
+        "details": {k: v for k, v in _details_with_form_answers(db, hire).items() if not str(k).startswith("_")},
         "phone": hire.phone,
         "documents": doc_items,
         "package": onboarding_package.portal_package_status(db, hire),
@@ -553,7 +555,10 @@ def portal_view(db: Session, hire: OnboardingNewHire) -> dict:
 
 
 PORTAL_DETAIL_RULES = {"phone": "phone", "address": "address", "city": "place_name", "state": "state", "country": "country",
-                       "postal_code": "postal_code"}
+                       "postal_code": "postal_code",
+                       # the emergency contact is checked like every other name and phone ("R2D2" is not a name)
+                       "emergency_contact_name": "person_full_name", "emergency_contact_relation": "person_name",
+                       "emergency_contact_phone": "phone"}
 PORTAL_DETAIL_REQUIRED = ("phone", "address", "city", "country", "postal_code")
 ADDRESS_PARTS = ("house", "building", "street", "landmark", "locality", "district")   # optional structured parts
 

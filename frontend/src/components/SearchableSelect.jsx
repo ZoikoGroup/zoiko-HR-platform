@@ -49,7 +49,7 @@ export default function SearchableSelect({
 
   const all = useMemo(() => (allowEmpty ? [{ value: "", label: emptyLabel || placeholder, empty: true }, ...options] : options),
     [allowEmpty, emptyLabel, placeholder, options]);
-  const current = options.find((o) => String(o.value) === String(value ?? ""));
+  const current = all.find((o) => String(o.value) === String(value ?? ""));
   const shown = useMemo(() => {
     const list = all.filter((o) => o.empty ? !query.trim() : match(o, query));
     const typed = query.trim();

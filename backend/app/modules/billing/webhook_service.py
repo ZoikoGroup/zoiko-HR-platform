@@ -176,6 +176,26 @@ def _handle_duplicate_checkout(db, org_id, new_subscription_id):
         after={"duplicate_cancelled": new_subscription_id, "refund_id": outcome.get("refund_id")},
         source="duplicate_checkout_guard", stripe_event_id=None,
     )
+    if outcome.get("refund_id") and outcome.get("amount_cents"):
+        # The customer was just sent a receipt for the second payment; tell
+        # them it has been returned, or the receipt reads as a double charge.
+        from app.services.email_service import send_refund_email
+
+        def _one(email, org):
+            send_refund_email(
+                email=email,
+                customer_name=org.name or "your organization",
+                refund_number=outcome["refund_id"],
+                refund_date=datetime.utcnow().strftime("%d %b %Y"),
+                amount=f"{outcome['amount_cents'] / 100:,.2f}",
+                currency=outcome.get("currency") or "USD",
+                reason="You paid twice for the same subscription, so we cancelled the second one and refunded its payment in full. Your existing subscription is unchanged.",
+                organization_id=org_id,
+                db=db,
+            )
+
+        _email_once(db, org_id, "duplicate-refund", new_subscription_id,
+                    lambda: _send_to_billing_recipients(db, org_id, _one))
     return {"status": "duplicate_cancelled", **outcome}
 
 
@@ -345,7 +365,18 @@ def _handle_checkout_completed(db, event_id, data, full_event):
         subscription.renewal_anchor_date = renews
         db.commit()
 
+    _sync_discounts(db, org_id)
     return {"status": "ok", "message": "checkout completed"}
+
+
+def _sync_discounts(db, org_id):
+    """Put the organization's discounts on its (new or changed) subscription. Never fails the webhook."""
+    try:
+        from app.modules.billing import discount_service
+        discount_service.sync_org_discounts(db, org_id)
+    except Exception as e:
+        db.rollback()
+        logger.error("[webhook] discount sync failed for org %d: %s", org_id, e)
 
 
 def _handle_subscription_updated(db, event_id, data, full_event):
@@ -439,9 +470,13 @@ def _handle_subscription_updated(db, event_id, data, full_event):
             new_plan=_plan_label(db, subscription.plan_id, subscription.plan_code),
             billing_cycle=subscription.billing_cycle,
             plan=None,
-            dedupe_key=f"subscription-updated:{data.get('id') or stripe_sub_id}:{subscription.plan_code}",
+            # per Stripe event: its redeliveries are deduped, a later change back to the same plan is not
+            dedupe_key=f"subscription-updated:{event_id}",
             source="customer_subscription_updated",
         )
+        # a plan-limited discount may now apply, or stop applying
+        db.commit()
+        _sync_discounts(db, provider_ref.organization_id)
 
     return {"status": "ok", "message": "subscription updated"}
 
@@ -479,8 +514,31 @@ def _handle_subscription_deleted(db, event_id, data, full_event):
     )
 
     _invalidate_entitlements(provider_ref.organization_id)
+    _send_subscription_ended_emails(db, provider_ref.organization_id, subscription, stripe_sub_id, data)
 
     return {"status": "ok", "message": "subscription deleted"}
+
+
+def _send_subscription_ended_emails(db, org_id, subscription, stripe_sub_id, data):
+    """Tell the billing contacts the subscription has ended (once per Stripe subscription)."""
+    from app.services.email_service import send_subscription_cancellation_email
+    from app.modules.billing import delinquency_service
+
+    case = delinquency_service.get_open_case(db, org_id)
+    if case is not None and case.stage == delinquency_service.DelinquencyStage.DAY_45_TERMINATION:
+        return  # we ended it at day 45 for non-payment, and the termination notice already said so
+
+    ended_at = data.get("ended_at") or data.get("canceled_at")
+    ends_on = datetime.utcfromtimestamp(ended_at).strftime("%d %b %Y") if ended_at else ""
+    plan_name = _email_plan_label(db, org_id, subscription)
+
+    def _send(email, org):
+        send_subscription_cancellation_email(
+            email=email, customer_name=org.name, plan_name=plan_name, ends_on=ends_on,
+            ended=True, organization_id=org_id, db=db,
+        )
+
+    _email_once(db, org_id, "subscription-ended", stripe_sub_id, lambda: _send_to_billing_recipients(db, org_id, _send))
 
 
 def _handle_invoice_paid(db, event_id, data, full_event):
@@ -598,6 +656,10 @@ def _handle_invoice_payment_failed(db, event_id, data, full_event):
         )
         return {"status": "ok", "message": "no matching org"}
 
+    # Record the invoice as Stripe now has it (open, unpaid) so Super Admin
+    # and the overdue notices see the real balance instead of a stale draft.
+    _upsert_invoice(db, org_id, data)
+
     subscription = db.query(BillingSubscription).filter(
         BillingSubscription.organization_id == org_id
     ).first()
@@ -633,6 +695,19 @@ def _handle_invoice_payment_failed(db, event_id, data, full_event):
     return {"status": "ok", "message": "payment failed — past_due"}
 
 
+def _handle_invoice_status_change(db, event_id, data, full_event):
+    """invoice.finalized / invoice.voided / invoice.marked_uncollectible —
+    keep the stored invoice's status, number and links in step with Stripe.
+    No emails: the created / paid / payment_failed events already send them."""
+    org_id = _find_org_by_stripe_ids(
+        db, customer_id=data.get("customer"), subscription_id=data.get("subscription"), data=data
+    )
+    if not org_id:
+        return {"status": "ok", "message": "no matching org"}
+    _upsert_invoice(db, org_id, data)
+    return {"status": "ok", "message": f"invoice {data.get('status') or 'updated'}"}
+
+
 # ── Email notification helpers ────────────────────────────────────────────
 
 def _send_to_billing_recipients(db, org_id, send_fn):
@@ -666,6 +741,7 @@ def send_plan_upgrade_emails(
     plan=None,
     dedupe_key: str,
     source: str,
+    is_downgrade: bool = False,
 ):
     """Send the plan-change confirmation once per `dedupe_key`.
 
@@ -700,11 +776,12 @@ def send_plan_upgrade_emails(
                 previous_plan_name=previous_plan,
                 new_plan_name=new_plan,
                 billing_cycle=cycle_label,
-                effective_date=datetime.utcnow().strftime("%Y-%m-%d"),
+                effective_date=datetime.utcnow().strftime("%d %b %Y"),
                 amount=amount,
                 currency=currency,
                 organization_id=org_id,
                 db=db,
+                is_downgrade=is_downgrade,
             )
 
         _send_to_billing_recipients(db, org_id, _one)
@@ -719,19 +796,48 @@ def send_plan_upgrade_emails(
         )
 
 
+def _email_once(db, org_id, kind: str, invoice_id, send) -> None:
+    """Send a customer billing email once per invoice. Stripe retries deliveries and a Super Admin can replay
+    an event to repair records; neither should email the customer a second receipt or invoice."""
+    if not invoice_id:
+        send()
+        return
+    from app.modules.billing.idempotency import execute_idempotent
+
+    def _run():
+        send()
+        return {"sent": True}, 200
+
+    try:
+        execute_idempotent(db, f"{kind}:{invoice_id}", org_id, f"{kind}-email", {"invoice": invoice_id}, _run)
+    except Exception as e:
+        logger.error("[webhook] %s email for invoice %s (org %d) failed: %s", kind, invoice_id, org_id, e)
+
+
 def _send_invoice_created_emails(db, org_id, data):
+    """Email an invoice the customer has to pay themselves. A card-charged subscription invoice is paid
+    automatically (the receipt follows), and a paid or zero invoice has nothing to pay: telling the customer
+    "USD 12.00 due" right after "we received your payment" read as a second charge."""
     from app.services.email_service import send_invoice_email
+
+    if (
+        data.get("collection_method") == "charge_automatically"
+        or (data.get("status") or "") in _SETTLED_INVOICE_STATUSES
+        or not (data.get("amount_due") or 0)
+        or not (data.get("amount_remaining", data.get("amount_due")) or 0)
+    ):
+        return
 
     def _send(email, org):
         total = (data.get("amount_due") or 0) / 100
         currency = (data.get("currency") or "USD").upper()
         issue_date = ""
         if data.get("created"):
-            issue_date = datetime.utcfromtimestamp(data["created"]).strftime("%Y-%m-%d")
+            issue_date = datetime.utcfromtimestamp(data["created"]).strftime("%d %b %Y")
         due_date = ""
         due = data.get("due_date") or data.get("period_end")
         if due:
-            due_date = datetime.utcfromtimestamp(due).strftime("%Y-%m-%d")
+            due_date = datetime.utcfromtimestamp(due).strftime("%d %b %Y")
         send_invoice_email(
             email=email,
             customer_name=org.name,
@@ -741,21 +847,27 @@ def _send_invoice_created_emails(db, org_id, data):
             total_amount=f"{total:.2f}",
             status=(data.get("status") or "open").replace("_", " ").title(),
             balance_due=f"{total:.2f}",
+            currency=currency,
+            pay_url=data.get("hosted_invoice_url") or "",
             organization_id=org_id,
             db=db,
         )
 
-    _send_to_billing_recipients(db, org_id, _send)
+    _email_once(db, org_id, "invoice", data.get("id"), lambda: _send_to_billing_recipients(db, org_id, _send))
 
 
 def _send_payment_receipt_emails(db, org_id, data):
     from app.services.email_service import send_payment_receipt_email
 
+    # A credit note or a fully credited invoice settles as "paid" with nothing charged: no receipt for $0.
+    if not (data.get("amount_paid") or 0) > 0:
+        return
+
     def _send(email, org):
-        amount = (data.get("amount_paid") or data.get("amount_due") or 0) / 100
+        amount = (data.get("amount_paid") or 0) / 100
         payment_date = ""
         if data.get("created"):
-            payment_date = datetime.utcfromtimestamp(data["created"]).strftime("%Y-%m-%d")
+            payment_date = datetime.utcfromtimestamp(data["created"]).strftime("%d %b %Y")
         send_payment_receipt_email(
             email=email,
             customer_name=org.name,
@@ -768,7 +880,7 @@ def _send_payment_receipt_emails(db, org_id, data):
             db=db,
         )
 
-    _send_to_billing_recipients(db, org_id, _send)
+    _email_once(db, org_id, "receipt", data.get("id"), lambda: _send_to_billing_recipients(db, org_id, _send))
 
 
 def _email_plan_label(db, org_id, subscription=None) -> str:
@@ -804,10 +916,10 @@ def _send_subscription_renewed_emails(db, org_id, data, subscription):
         term_end = ""
         period = data.get("period_start") or data.get("created")
         if period:
-            term_start = datetime.utcfromtimestamp(period).strftime("%Y-%m-%d")
+            term_start = datetime.utcfromtimestamp(period).strftime("%d %b %Y")
         period_end = data.get("period_end")
         if period_end:
-            term_end = datetime.utcfromtimestamp(period_end).strftime("%Y-%m-%d")
+            term_end = datetime.utcfromtimestamp(period_end).strftime("%d %b %Y")
         amount = (data.get("amount_paid") or data.get("amount_due") or 0) / 100
         send_subscription_renewed_email(
             email=email,
@@ -822,14 +934,15 @@ def _send_subscription_renewed_emails(db, org_id, data, subscription):
             db=db,
         )
 
-    _send_to_billing_recipients(db, org_id, _send)
+    _email_once(db, org_id, "renewal", data.get("id"), lambda: _send_to_billing_recipients(db, org_id, _send))
 
 
 def _send_past_due_emails(db, org_id, data):
     from app.services.email_service import send_past_due_notice_email
 
     def _send(email, org):
-        amount_due = (data.get("amount_due") or 0) / 100
+        remaining = data.get("amount_remaining")
+        amount_due = (remaining if remaining is not None else (data.get("amount_due") or 0)) / 100
         subscription = db.query(BillingSubscription).filter(
             BillingSubscription.organization_id == org_id
         ).first()
@@ -842,11 +955,16 @@ def _send_past_due_emails(db, org_id, data):
             days_overdue="Pending",
             overdue_amount=f"{amount_due:.2f}",
             currency=(data.get("currency") or "USD").upper(),
+            pay_url=data.get("hosted_invoice_url") or "",
             organization_id=org_id,
             db=db,
         )
 
-    _send_to_billing_recipients(db, org_id, _send)
+    # One notice per collection attempt: Stripe's own retries (attempt 2, 3…)
+    # each notify, but a redelivered or replayed event for the same attempt
+    # does not email the customer again.
+    attempt = f"{data.get('id')}:{data.get('attempt_count') or 0}" if data.get("id") else None
+    _email_once(db, org_id, "past-due", attempt, lambda: _send_to_billing_recipients(db, org_id, _send))
 
 
 # ── Handler registry ───────────────────────────────────────────────────────
@@ -858,6 +976,9 @@ _HANDLERS = {
     "invoice.created": _handle_invoice_created,
     "invoice.paid": _handle_invoice_paid,
     "invoice.payment_failed": _handle_invoice_payment_failed,
+    "invoice.finalized": _handle_invoice_status_change,
+    "invoice.voided": _handle_invoice_status_change,
+    "invoice.marked_uncollectible": _handle_invoice_status_change,
 }
 
 
@@ -921,13 +1042,47 @@ def _upsert_invoice(db: Session, org_id: int, stripe_invoice: dict):
         )
         db.add(invoice)
 
-    invoice.amount_due_cents = stripe_invoice.get("amount_due", 0)
-    invoice.amount_paid_cents = stripe_invoice.get("amount_paid", 0)
-    invoice.currency = (stripe_invoice.get("currency") or "USD").upper()
-    invoice.status = stripe_invoice.get("status", "draft")
-    invoice.hosted_invoice_url = stripe_invoice.get("hosted_invoice_url")
-    invoice.invoice_pdf_url = stripe_invoice.get("invoice_pdf")
+    # Stripe does not order its events: invoice.created (a draft/open snapshot) can arrive after invoice.paid.
+    # A settled invoice never goes back to draft/open, and an older snapshot never lowers what was paid.
+    new_status = stripe_invoice.get("status") or "draft"
+    settled = invoice.status in _SETTLED_INVOICE_STATUSES
+    if not settled or new_status in _SETTLED_INVOICE_STATUSES:
+        invoice.status = new_status
+        invoice.amount_due_cents = stripe_invoice.get("amount_due", 0) or 0
+    invoice.amount_paid_cents = max(invoice.amount_paid_cents or 0, stripe_invoice.get("amount_paid", 0) or 0)
+    invoice.currency = (stripe_invoice.get("currency") or invoice.currency or "USD").upper()
+    invoice.hosted_invoice_url = stripe_invoice.get("hosted_invoice_url") or invoice.hosted_invoice_url
+    invoice.invoice_pdf_url = stripe_invoice.get("invoice_pdf") or invoice.invoice_pdf_url
+    start, end = _invoice_service_period(stripe_invoice)
+    if start:
+        invoice.period_start = start
+    if end:
+        invoice.period_end = end
     invoice.updated_at = datetime.utcnow()
+
+
+_SETTLED_INVOICE_STATUSES = ("paid", "void", "uncollectible")
+
+
+def _invoice_service_period(stripe_invoice: dict):
+    """The period the invoice pays for. A subscription invoice's own period_start/period_end describe the
+    billing run (for the first invoice both are its creation time), so the service period comes from its line
+    items; the invoice's own period is used only when it is a real range."""
+    starts, ends = [], []
+    lines = (stripe_invoice.get("lines") or {}).get("data") or []
+    for line in lines:
+        period = (line or {}).get("period") or {}
+        if period.get("start"):
+            starts.append(period["start"])
+        if period.get("end"):
+            ends.append(period["end"])
+    if not starts or not ends:
+        ps, pe = stripe_invoice.get("period_start"), stripe_invoice.get("period_end")
+        if ps and pe and pe > ps:
+            starts, ends = [ps], [pe]
+    if not starts or not ends:
+        return None, None
+    return datetime.utcfromtimestamp(min(starts)), datetime.utcfromtimestamp(max(ends))
 
 
 def _find_plan_by_stripe_price(db: Session, price_id: str) -> BillingPlan | None:

@@ -290,17 +290,22 @@ test("super admin can create an organization from User Management and gets the a
   fireEvent.click(screen.getByRole("button", { name: /Add Organization/ }));
   const dlg = screen.getByRole("dialog", { name: "Create organization" });
   fireEvent.change(within(dlg).getByLabelText(/Organization name/), { target: { value: "Initech Corp" } });
-  fireEvent.change(within(dlg).getByLabelText(/Admin name/), { target: { value: "Olivia Owner" } });
-  fireEvent.change(within(dlg).getByLabelText(/Admin email/), { target: { value: "olivia@gmail.com" } });
+  fireEvent.change(within(dlg).getByLabelText(/Administrator name/), { target: { value: "Olivia Owner" } });
+  fireEvent.change(within(dlg).getByLabelText(/Administrator email/), { target: { value: "olivia@gmail.com" } });
   fireEvent.click(within(dlg).getByRole("button", { name: "Create organization" }));
   await settle();
   assert.equal(created.length, 1);
   assert.deepEqual([created[0].organization, created[0].admin_name, created[0].admin_email, created[0].plan_code],
     ["Initech Corp", "Olivia Owner", "olivia@gmail.com", "core"]);
   assert.equal(created[0].industry, undefined); // blank optional fields are not sent
-  assert.ok(screen.getByText("Temporary Password")); // shown once
+  // the shared dialog shows the one-time password itself, hidden until asked for
+  const done = screen.getByRole("dialog", { name: "Organization created" });
+  assert.equal(within(done).queryByText("Org-Temp-77"), null);
+  fireEvent.click(within(done).getByRole("button", { name: "Show password" }));
+  assert.ok(within(done).getByText("Org-Temp-77"));
   assert.ok(orgCalls >= 2); // organization list refreshed
-  assert.equal(screen.queryByRole("dialog", { name: "Create organization" }), null);
+  fireEvent.click(within(done).getByRole("button", { name: "Done" }));
+  assert.equal(screen.queryByRole("dialog", { name: "Organization created" }), null);
   cleanup();
 });
 
@@ -309,8 +314,8 @@ test("organization creation errors stay in the dialog; non-super-admins do not s
   fireEvent.click(screen.getByRole("button", { name: /Add Organization/ }));
   const dlg = screen.getByRole("dialog", { name: "Create organization" });
   fireEvent.change(within(dlg).getByLabelText(/Organization name/), { target: { value: "Initech Corp" } });
-  fireEvent.change(within(dlg).getByLabelText(/Admin name/), { target: { value: "O O" } });
-  fireEvent.change(within(dlg).getByLabelText(/Admin email/), { target: { value: "o@gmail.com" } });
+  fireEvent.change(within(dlg).getByLabelText(/Administrator name/), { target: { value: "O O" } });
+  fireEvent.change(within(dlg).getByLabelText(/Administrator email/), { target: { value: "o@gmail.com" } });
   fireEvent.click(within(dlg).getByRole("button", { name: "Create organization" }));
   await settle();
   assert.ok(within(dlg).getByRole("alert").textContent.includes("already exists"));

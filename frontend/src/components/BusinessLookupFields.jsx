@@ -124,12 +124,18 @@ export default function BusinessLookupFields({ regions, value, onChange }) {
         </div>
         <div>
           <label className={labelCls}>Identifier</label>
-          <select value={idType?.key || ""} disabled={!country || idTypes.length < 2}
-            onChange={(e) => { set({ entity_id_type: e.target.value }); setState({ busy: false, message: null, tone: null }); }}
-            className={`${field} disabled:bg-gray-50`}>
-            {!country && <option value="">Choose a country first</option>}
-            {idTypes.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
-          </select>
+          {country && idTypes.length === 1 ? (
+            // one kind of number here: say which, instead of a dropdown that does nothing (HR Admin BUG-1)
+            <p aria-label="Identifier" className={`${field} bg-gray-50 text-gray-700`}>{idType.label}</p>
+          ) : (
+            <select aria-label="Identifier" value={idType?.key || ""} disabled={!country || !idTypes.length}
+              onChange={(e) => { set({ entity_id_type: e.target.value }); setState({ busy: false, message: null, tone: null }); }}
+              className={`${field} disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400`}>
+              {!country && <option value="">Choose a country first</option>}
+              {country && !idTypes.length && <option value="">Loading…</option>}
+              {idTypes.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+            </select>
+          )}
         </div>
       </div>
 
@@ -140,7 +146,8 @@ export default function BusinessLookupFields({ regions, value, onChange }) {
             <input value={value.entity_tax_id || ""} onChange={(e) => set({ entity_tax_id: e.target.value })}
               onKeyDown={(e) => { if (e.key === "Enter" && idType.lookup) { e.preventDefault(); lookup(); } }}
               aria-invalid={!!idProblem}
-              className={`${field} min-w-0 font-mono ${idProblem ? "border-amber-400" : ""}`} placeholder={idType.placeholder || ""} maxLength={40} />
+              className={`${field} min-w-0 font-mono ${idProblem ? "border-amber-400" : ""}`} placeholder={idType.placeholder ? `e.g. ${idType.placeholder}` : ""} maxLength={40}
+              aria-label={`${idType.label} (the employer's registration number)`} />
             {idType.lookup && (
               <button type="button" onClick={lookup} disabled={state.busy}
                 className="flex shrink-0 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 text-sm font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-50"
@@ -162,7 +169,9 @@ export default function BusinessLookupFields({ regions, value, onChange }) {
 
       <div>
         <label className={labelCls}>Legal name</label>
-        <input value={value.entity_name || ""} onChange={(e) => set({ entity_name: e.target.value })} className={field} maxLength={200} />
+        <input value={value.entity_name || ""} onChange={(e) => set({ entity_name: e.target.value })} className={field} maxLength={200}
+          aria-label="Legal name of the employer" placeholder="Registered company name, e.g. Acme Technologies Private Limited" />
+        <p className="mt-1 text-xs text-gray-400">As it appears on the registration certificate.</p>
       </div>
       <div>
         <label className={labelCls}>Street address</label>

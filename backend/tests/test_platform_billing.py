@@ -151,3 +151,28 @@ def _seed_plan(db):
     db.commit()
     db.refresh(plan)
     return plan
+
+
+def test_manual_qa_invoice_totals_cover_every_page_and_search_spans_pages(db):
+    """Manual QA (2026-12-11): the Invoices cards added up only the 20 rows on screen and search filtered one page.
+    The list now returns totals over every matching invoice, per currency, and searches across all of them."""
+    from app.modules.hr.models import Organization
+    db.add_all([Organization(id=201, organization_name="Northwind Traders"), Organization(id=202, organization_name="Contoso Labs")])
+    for i in range(30):
+        db.add(BillingInvoice(organization_id=201 if i % 2 else 202, stripe_invoice_id=f"in_qa_{i}", amount_due_cents=1000,
+                              amount_paid_cents=1000 if i % 3 else 0, currency="USD" if i < 25 else "EUR",
+                              status="open" if i % 3 == 0 else "paid", created_at=datetime.utcnow()))
+    db.commit()
+
+    summary = {}
+    items, total = service.list_platform_invoices(db, limit=10, summary=summary)
+    assert total == 30 and len(items) == 10
+    usd = next(c for c in summary["by_currency"] if c["currency"] == "USD")
+    eur = next(c for c in summary["by_currency"] if c["currency"] == "EUR")
+    assert usd["billed_cents"] == 25 * 1000 and eur["billed_cents"] == 5 * 1000      # currencies are never added together
+    assert summary["open_count"] == 10
+
+    items, total = service.list_platform_invoices(db, search="northwind", limit=5)
+    assert total == 15 and all(i["organization_id"] == 201 for i in items)
+    items, total = service.list_platform_invoices(db, search="in_qa_29", limit=5)
+    assert total == 1

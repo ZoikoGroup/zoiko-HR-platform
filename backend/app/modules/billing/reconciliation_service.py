@@ -238,6 +238,11 @@ def resolve_reconciliation_case(
     ).first()
     if not case:
         raise ValueError(f"Reconciliation case {case_id} not found")
+    if case.status in (ReconciliationCaseStatus.RESOLVED, ReconciliationCaseStatus.DISMISSED):
+        from app.core.exceptions import BadRequestException
+
+        state = case.status.value if hasattr(case.status, "value") else str(case.status)
+        raise BadRequestException(f"Case #{case.id} is already {state} and cannot be resolved again.")
 
     case.status = ReconciliationCaseStatus.RESOLVED
     case.resolved_by = resolved_by

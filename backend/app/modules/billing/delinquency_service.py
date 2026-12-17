@@ -135,15 +135,27 @@ def open_case(
         db.refresh(case)
         return case
 
-    case = DelinquencyCase(
-        organization_id=organization_id,
-        status=DelinquencyCaseStatus.OPEN,
-        stage=DelinquencyStage.RECOVERY,
-        stripe_event_id=stripe_event_id,
-        failed_at=failed_at,
-        notes=notes,
+    # An organization keeps one case row (organization_id is unique). A new
+    # failure after an earlier case was recovered or closed starts a fresh
+    # episode on that same row instead of inserting a second one, which the
+    # unique index would refuse (and which used to fail the whole webhook).
+    case = (
+        db.query(DelinquencyCase)
+        .filter(DelinquencyCase.organization_id == organization_id)
+        .first()
     )
-    db.add(case)
+    if case is None:
+        case = DelinquencyCase(organization_id=organization_id)
+        db.add(case)
+    case.status = DelinquencyCaseStatus.OPEN
+    case.stage = DelinquencyStage.RECOVERY
+    case.stripe_event_id = stripe_event_id
+    case.failed_at = failed_at
+    case.recovered_at = None
+    case.terminated_at = None
+    case.retention_hold_until = None
+    case.notes = notes
+    case.updated_at = now_utc()
     db.commit()
     db.refresh(case)
     _log_billing_audit(
@@ -174,8 +186,12 @@ def _stage_already_notified(db: Session, case: DelinquencyCase) -> bool:
     for the case's current stage (dedup via the billing audit trail)."""
     from app.modules.billing.models import BillingAuditLog
 
-    return (
-        db.query(BillingAuditLog.id)
+    # One notice per stage per episode: a notice for an earlier stage (day 10)
+    # must not hold back the next one (day 20), and notices from an earlier,
+    # recovered episode on the same case row do not count.
+    episode = case.failed_at.isoformat() if case.failed_at else None
+    rows = (
+        db.query(BillingAuditLog.after)
         .filter(
             BillingAuditLog.organization_id == case.organization_id,
             BillingAuditLog.action == BillingAuditAction.DELINQUENCY_STAGE_CHANGED,
@@ -183,9 +199,15 @@ def _stage_already_notified(db: Session, case: DelinquencyCase) -> bool:
             BillingAuditLog.entity_id == case.id,
             BillingAuditLog.source == "delinquency_notification",
         )
-        .first()
-        is not None
+        .all()
     )
+    for (after,) in rows:
+        if not isinstance(after, dict) or after.get("stage") != case.stage.name:
+            continue
+        # Notices written before episodes were tagged carry no "episode".
+        if after.get("episode") in (None, episode):
+            return True
+    return False
 
 
 def run_delinquency_walk(db: Session, _now: datetime | None = None) -> dict:
@@ -214,6 +236,31 @@ def run_delinquency_walk(db: Session, _now: datetime | None = None) -> dict:
     return {"open_cases": len(open_cases), "advanced": advanced, "notified": notified}
 
 
+def _overdue_amounts(db: Session, organization_id: int) -> dict:
+    """What the organization owes right now: the unpaid balance of its open
+    invoices, in their currency. The notice used to print "unavailable"."""
+    from app.modules.billing.models import BillingInvoice
+
+    rows = (
+        db.query(BillingInvoice.currency, BillingInvoice.amount_due_cents, BillingInvoice.amount_paid_cents)
+        .filter(BillingInvoice.organization_id == organization_id, BillingInvoice.status == "open")
+        .all()
+    )
+    totals: dict[str, int] = {}
+    for currency, due, paid in rows:
+        owed = max(0, int(due or 0) - int(paid or 0))
+        if owed:
+            code = (currency or "USD").upper()
+            totals[code] = totals.get(code, 0) + owed
+    if not totals:
+        return {"currency": "", "overdue_amount": "See your latest invoice"}
+    if len(totals) == 1:
+        code, cents = next(iter(totals.items()))
+        return {"currency": code, "overdue_amount": f"{cents / 100:,.2f}"}
+    # Invoices in more than one currency: list each rather than add them up.
+    return {"currency": "", "overdue_amount": " + ".join(f"{c} {v / 100:,.2f}" for c, v in sorted(totals.items()))}
+
+
 def _dispatch_stage_notice(db: Session, case: DelinquencyCase) -> None:
     """Send the G4 delinquency notice for a case's current stage and record a
     dedup marker on the audit trail. Never sends financial detail to HR admins;
@@ -222,17 +269,26 @@ def _dispatch_stage_notice(db: Session, case: DelinquencyCase) -> None:
         from app.services.email_service import send_delinquency_notice
 
         days = max(0, int((now_utc() - case.failed_at).total_seconds() // 86400))
-        send_delinquency_notice(
+        result = send_delinquency_notice(
             db,
             case.organization_id,
             stage=case.stage.name,
             days_overdue=days,
-            amounts={"currency": "USD", "overdue_amount": "unavailable"},
+            amounts=_overdue_amounts(db, case.organization_id),
         )
     except Exception as e:
         logger.warning(
             "delinquency notice dispatch failed for org %d stage %s: %s",
             case.organization_id, case.stage, e,
+        )
+        return
+    if not (result or {}).get("sent"):
+        # Nothing went out (no billing contact, or mail is down). Leave the
+        # stage un-marked so tomorrow's walk tries again instead of the
+        # customer never hearing about this stage.
+        logger.warning(
+            "delinquency notice for org %d stage %s reached no one; will retry on the next walk",
+            case.organization_id, case.stage,
         )
         return
 
@@ -242,7 +298,11 @@ def _dispatch_stage_notice(db: Session, case: DelinquencyCase) -> None:
         entity_type="DelinquencyCase",
         entity_id=case.id,
         before=None,
-        after={"stage": case.stage.name, "notification_dispatched": True},
+        after={
+            "stage": case.stage.name,
+            "notification_dispatched": True,
+            "episode": case.failed_at.isoformat() if case.failed_at else None,
+        },
         source="delinquency_notification",
     ))
     db.commit()
@@ -290,8 +350,46 @@ def advance_case(db: Session, organization_id: int, _now: datetime | None = None
             },
         )
 
+    if stage == DelinquencyStage.DAY_45_TERMINATION:
+        # Every walk until Stripe confirms: a failed cancel is retried the next day.
+        _cancel_in_stripe(db, organization_id)
+
     db.refresh(case)
     return case
+
+
+def _cancel_in_stripe(db: Session, organization_id: int) -> None:
+    """Day 45: end the Stripe subscription too, so Stripe stops retrying the card
+    and stops raising new invoices for a service that has ended. The unpaid
+    invoices stay open (still owed), and an administrator can still sign in to
+    Billing & Plan and start a new subscription. Stripe then sends
+    customer.subscription.deleted, which marks the subscription ended here.
+    Never raises: a Stripe failure is logged and retried by the next walk."""
+    from app.modules.billing.models import ProviderRef
+    from app.modules.billing.stripe_client import get_stripe, stripe_enabled
+
+    ref = db.query(ProviderRef).filter(ProviderRef.organization_id == organization_id).first()
+    sub_id = ref.stripe_subscription_id if ref else None
+    if not sub_id or not stripe_enabled():
+        return
+    try:
+        stripe = get_stripe()
+        current = stripe.Subscription.retrieve(sub_id)
+        try:
+            status = current["status"]
+        except Exception:
+            status = getattr(current, "status", None)
+        if status in ("canceled", "incomplete_expired"):
+            return
+        stripe.Subscription.cancel(sub_id, invoice_now=False, prorate=False)
+        _log_billing_audit(
+            db, organization_id, BillingAuditAction.DELINQUENCY_TERMINATION_STARTED, "ProviderRef", ref.id,
+            after={"stripe_subscription_cancelled": sub_id},
+        )
+        logger.info("delinquency day 45: cancelled Stripe subscription %s for org %d", sub_id, organization_id)
+    except Exception as e:
+        logger.error("delinquency day 45: could not cancel Stripe subscription %s for org %d: %s",
+                     sub_id, organization_id, e)
 
 
 def _ensure_subscription_status(db: Session, organization_id: int, status: SubscriptionStatus) -> None:
@@ -325,6 +423,9 @@ def recover(
     if case is None:
         return None
 
+    # Restrictions start at day 10. When a case had reached them, the billing
+    # contacts were told so; tell them too once service is back.
+    was_restricted = case.stage != DelinquencyStage.RECOVERY
     case.status = DelinquencyCaseStatus.RECOVERED
     case.stage = DelinquencyStage.RECOVERY
     case.recovered_at = now_utc() if _now is None else _now
@@ -348,6 +449,16 @@ def recover(
         after={"recovered_at": case.recovered_at.isoformat(), "subscription_restored": not resolve_locally},
         stripe_event_id=stripe_event_id,
     )
+    if was_restricted:
+        try:
+            from app.services.email_service import send_delinquency_notice
+
+            send_delinquency_notice(
+                db, organization_id, stage="RECOVERED", days_overdue=0,
+                amounts={"currency": "", "overdue_amount": "0.00"},
+            )
+        except Exception as e:
+            logger.warning("delinquency recovered notice failed for org %d: %s", organization_id, e)
     return case
 
 

@@ -10,13 +10,7 @@ export const getOfferLetterPreflight = (id) => api.get(`${BASE}/offers/${id}/let
 // every prerequisite of the offer letter checked on its own (plan, entity, signatory, pack, template, clauses, approval), with fix links
 export const getOfferLetterReadiness = (id) => api.get(`${BASE}/offers/${id}/letter/readiness`);
 export const getOfferLetterDraftPreview = (id) => api.get(`${BASE}/offers/${id}/letter/draft-preview`, { timeoutMs: LETTER_TIMEOUT_MS });
-// one-step offer letter setup for a work country: employer, signatory, pack and the starter templates (organization admin)
-// Setup creates a jurisdiction pack, releases several templates and stores signed approval PDFs.
-// These operations can exceed the generic 20s API deadline when the document store is under load.
-export const getOfferLetterSetup = (country) => api.get(`${BASE}/offer-letter-setup`, {
-  params: country ? { country } : {}, timeoutMs: 60000,
-});
-export const runOfferLetterSetup = (body) => api.post(`${BASE}/offer-letter-setup`, body, { timeoutMs: 120000 });
+// Offer letters are set up only in Recruitment Settings → "Your offer letter" (the per-country setup panel was removed).
 export const approveOfferDocument = (id, comment = null) => api.post(`${BASE}/offers/${id}/approve`, { comment }, { timeoutMs: LETTER_TIMEOUT_MS });
 export const generateOfferLetter = (id) => api.post(`${BASE}/offers/${id}/letter`, {}, { timeoutMs: LETTER_TIMEOUT_MS });
 export const sendOfferLetter = (id) => api.post(`${BASE}/offers/${id}/letter/send`, {}, { timeoutMs: 180000 });

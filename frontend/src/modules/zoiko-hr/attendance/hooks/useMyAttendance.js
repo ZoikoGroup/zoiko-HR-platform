@@ -2,11 +2,15 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { keys } from "../../../../service/queryKeys";
 import {
-  endBreak, getMyAttendanceDay, getMyAttendanceMonth, getMyAttendanceToday, punchIn, punchOut, startBreak,
+  endBreak, getMyAttendanceDay, getMyAttendanceMonth, getMyAttendanceToday, getMyShift, punchIn, punchOut, startBreak,
 } from "../../../../service/attendanceService";
 
 export function useMyAttendanceToday() {
   return useQuery({ queryKey: keys.attendance.me.today(), queryFn: getMyAttendanceToday, refetchInterval: 5 * 60 * 1000 });
+}
+/** Just the shift (its own small request), so the shift panel shows even when today's attendance is slow. */
+export function useMyShift() {
+  return useQuery({ queryKey: keys.attendance.me.shift(), queryFn: getMyShift, staleTime: 5 * 60 * 1000 });
 }
 export function useMyAttendanceMonth(month) {
   // while another month loads the last one stays on screen (dimmed), so the page does not jump

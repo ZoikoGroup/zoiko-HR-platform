@@ -55,7 +55,7 @@ async function load(t, over = {}) {
     getRequisitions: async () => (over.requisitions ? over.requisitions() : { items: [] }),
     createCandidate: async (p) => { calls.create.push(p); if (over.createError) throw over.createError; return {}; },
     updateCandidate: async () => ({}), deleteCandidate: async () => ({}), updateCandidateStatus: async () => ({}),
-    parseCV: over.parse || (async () => ({})), getRegions: async () => ({ countries: [{ code: "IN", name: "India", currency: "INR" }], currencies: [] }), getBusinessFormats: async () => ({ countries: {}, default: null }), lookupBusiness: async () => ({}),
+    parseCV: over.parse || (async () => ({})), uploadCandidateResume: async () => ({}), getCandidateResumeFile: async () => new Blob([]), getRegions: async () => ({ countries: [{ code: "IN", name: "India", currency: "INR" }], currencies: [] }), getBusinessFormats: async () => ({ countries: {}, default: null }), lookupBusiness: async () => ({}),
   };
   t.mock.module("react-router-dom", { exports: {
     NavLink: ({ children }) => React.createElement("a", null, typeof children === "function" ? children({ isActive: false }) : children),
@@ -152,7 +152,7 @@ test("the candidates list shows phone, location and experience for each candidat
   const svc = {
     getCandidates: async () => ({ items: [CAND, { ...CAND, id: 6, name: "Bo Fresh", email: "bo@x.com", phone: null, location: null, experience: 0 }] }),
     getCandidateById: async () => null, getRequisitions: async () => ({ items: [] }),
-    createCandidate: async () => ({}), updateCandidate: async () => ({}), deleteCandidate: async () => ({}), updateCandidateStatus: async () => ({}), parseCV: async () => ({}), getRegions: async () => ({ countries: [{ code: "IN", name: "India", currency: "INR" }], currencies: [] }), getBusinessFormats: async () => ({ countries: {}, default: null }), lookupBusiness: async () => ({}),
+    createCandidate: async () => ({}), updateCandidate: async () => ({}), deleteCandidate: async () => ({}), updateCandidateStatus: async () => ({}), parseCV: async () => ({}), uploadCandidateResume: async () => ({}), getCandidateResumeFile: async () => new Blob([]), getRegions: async () => ({ countries: [{ code: "IN", name: "India", currency: "INR" }], currencies: [] }), getBusinessFormats: async () => ({ countries: {}, default: null }), lookupBusiness: async () => ({}),
   };
   t.mock.module("react-router-dom", { exports: { NavLink: ({ children }) => React.createElement("a", null, typeof children === "function" ? children({ isActive: false }) : children), useParams: () => ({}), useSearchParams: () => [new URLSearchParams()], useNavigate: () => () => {} } });
   t.mock.module("../src/components/HRPage.jsx", { exports: { default: ({ children }) => React.createElement("div", null, children) } });
@@ -174,7 +174,7 @@ test("the candidates list shows phone, location and experience for each candidat
 test("the candidate record shows every detail that was entered", async (t) => {
   const svc = {
     getCandidates: async () => ({ items: [] }), getCandidateById: async () => CAND, getRequisitions: async () => ({ items: [] }),
-    createCandidate: async () => ({}), updateCandidate: async () => ({}), deleteCandidate: async () => ({}), updateCandidateStatus: async () => ({}), parseCV: async () => ({}), getRegions: async () => ({ countries: [{ code: "IN", name: "India", currency: "INR" }], currencies: [] }), getBusinessFormats: async () => ({ countries: {}, default: null }), lookupBusiness: async () => ({}),
+    createCandidate: async () => ({}), updateCandidate: async () => ({}), deleteCandidate: async () => ({}), updateCandidateStatus: async () => ({}), parseCV: async () => ({}), uploadCandidateResume: async () => ({}), getCandidateResumeFile: async () => new Blob([]), getRegions: async () => ({ countries: [{ code: "IN", name: "India", currency: "INR" }], currencies: [] }), getBusinessFormats: async () => ({ countries: {}, default: null }), lookupBusiness: async () => ({}),
   };
   t.mock.module("react-router-dom", { exports: { NavLink: ({ children }) => React.createElement("a", null, typeof children === "function" ? children({ isActive: false }) : children), useParams: () => ({ id: "5" }), useSearchParams: () => [new URLSearchParams()], useNavigate: () => () => {} } });
   t.mock.module("../src/components/HRPage.jsx", { exports: { default: ({ children }) => React.createElement("div", null, children) } });
@@ -183,7 +183,7 @@ test("the candidate record shows every detail that was entered", async (t) => {
   render(React.createElement(Page));
   await settle();
   const text = document.body.textContent;
-  for (const want of ["ann@x.com", "+919876543210", "Pune", "5 yrs", "LinkedIn", "View resume", "Strong"]) assert.ok(text.includes(want), want);
+  for (const want of ["ann@x.com", "+919876543210", "Pune", "5 yrs", "LinkedIn", "Open link", "Strong"]) assert.ok(text.includes(want), want);
   assert.doesNotMatch(text, /No activity recorded/);
   // opening Edit shows the saved values
   fireEvent.click(screen.getByRole("button", { name: /Edit/ }));

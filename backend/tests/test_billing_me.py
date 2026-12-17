@@ -9,7 +9,7 @@ caller, so the routes are exercised end-to-end (routing, schema validation,
 Section 19 trimming, tenant scoping, RBAC) without a live database.
 
 Covers:
-  - GET  /billing/me/subscription    (full for super_admin/admin/billing_admin; trimmed for hr_admin only)
+  - GET  /billing/me/subscription    (full for super_admin/admin/billing_admin; HR Admin refused)
   - GET  /billing/me/entitlements
   - POST /billing/me/cancel
   - POST /billing/me/reactivate      (incl. payment-method gate)
@@ -116,20 +116,17 @@ class TestMeSubscription:
         assert body["committed_quantity"] is not None or True
         assert "status" in body and body["status"] is not None
 
-    def test_hr_admin_trimmed(self, db, client):
-        """HR Admin is view-only, non-decision-maker (Section 19) — trimmed."""
+    def test_hr_admin_cannot_open_billing(self, db, client):
+        """HR Admin BUG-4: Billing & Plan is the Organization Admin's; HR Admins are refused."""
         fx = tenants.enterprise_tenant(db)
         _as(client, "viewer@z", fx.org.id, role="hr_admin")
         r = client.get("/billing/me/subscription")
-        assert r.status_code == 200, r.text
-        body = r.json()
-        assert body["plan_code"] == "enterprise"
-        # Trimmed: no financial/billing detail (Section 19).
-        assert body["billing_classification"] is None
-        assert body["status"] is None
-        assert body["committed_quantity"] is None
-        assert body["service_start_at"] is None
-        assert body["price_catalog_version"] is None
+        assert r.status_code == 403, r.text
+        assert "organization admin" in r.json()["detail"]
+        assert client.get("/billing/me/pending-plan-change").status_code == 403
+        assert client.get("/billing/me/quotation-invoice/INV-1").status_code == 403
+        # what the plan includes is still readable, so plan-gated pages keep working
+        assert client.get("/billing/me/entitlements").status_code == 200
 
     def test_organization_admin_sees_full_detail(self, db, client):
         """Organization Admin ("admin") is an org decision-maker (Section 19,

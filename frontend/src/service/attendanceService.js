@@ -6,6 +6,7 @@ import { api } from "./api";
 
 // ── me ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 export const getMyAttendanceToday = () => api.get("/hr/me/attendance/today");
+export const getMyShift = () => api.get("/hr/me/attendance/shift");
 export const punchIn = () => api.post("/hr/me/attendance/punch-in", {});
 export const punchOut = (note) => api.post("/hr/me/attendance/punch-out", note ? { note } : {});
 export const startBreak = () => api.post("/hr/me/attendance/break/start", {});

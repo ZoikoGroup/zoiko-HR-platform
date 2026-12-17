@@ -11,7 +11,8 @@ import { formatDate as formatDateUtil } from "../../../utils/dateTime";
 import { STATUS_LABELS, cardActions, nowIn, pastScheduleErrors, statusOptions, validateInterviewForm } from "../../../utils/interviewFlow";
 import { searchQuery } from "./recruitmentRules";
 import SearchableSelect from "../../../components/SearchableSelect";
-import { matchTimeZone, timeZoneOptions, timeZoneShort } from "../../../utils/timeZones";
+import { isTimeZone, matchTimeZone, timeZoneOptions, timeZoneShort } from "../../../utils/timeZones";
+import { getOrganizationDetails } from "../../../service/orgAdminService";
 import { Avatar, AvatarStack, Card, DetailPanel, DetailSection, EmptyState, FilterSelect, KpiCard, KpiGrid, Pagination, PersonCell,
   PrimaryButton, QuickAction, RecruitmentLayout, SearchInput, SecondaryButton,SegmentTabs, StatusPill, Table, td, useInsights } from "./ui";
 
@@ -61,6 +62,19 @@ function StatusActionButton({ act, busy, disabled, onClick }) {
       <span>{busy ? "Saving…" : act.text}</span>
     </button>
   );
+}
+
+// BUG-14: the organization's standard time zone is the default for new interviews (the person's own when none is set).
+// Fetched once per page load and shared by every form.
+let orgZonePromise = null;
+function loadOrgTimeZone() {
+  if (!orgZonePromise) {
+    orgZonePromise = Promise.resolve()
+      .then(() => getOrganizationDetails())
+      .then((org) => { const z = org?.timezone || org?.data?.timezone || ""; return isTimeZone(z) ? z : ""; })
+      .catch(() => "");
+  }
+  return orgZonePromise;
 }
 
 const initForm = {
@@ -503,7 +517,7 @@ function ChosenCard({ name, sub, extra, onChange, changeLabel }) {
 }
 
 function ScheduleInterviewPanel({ editItem, form, setForm, setField, errors, setErrors, saveError, saving, candidates, people, interviews,
-  pickCandidate, isDirty, onClose, onSubmit, today }) {
+  pickCandidate, isDirty, onClose, onSubmit, today, defaultZone }) {
   const dialogRef = useRef(null);
   const editing = Boolean(editItem);
 
@@ -593,7 +607,8 @@ function ScheduleInterviewPanel({ editItem, form, setForm, setField, errors, set
     return at == null ? "" : new Date(at).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
   })();
   // BUG-9: readable zones ("(UTC+05:30) India Standard Time – Kolkata"), searchable, the person's own first
-  const zones = useMemo(() => timeZoneOptions({ extra: [form.timezone], at: new Date() }), [form.timezone]);
+  const zones = useMemo(() => timeZoneOptions({ extra: [form.timezone], at: new Date(), standard: defaultZone }), [form.timezone, defaultZone]);
+  const resetZone = defaultZone || BROWSER_TZ;
 
   // ── schedule check (the interviews already loaded on this page) ──
   const check = useMemo(() => {
@@ -755,10 +770,22 @@ function ScheduleInterviewPanel({ editItem, form, setForm, setField, errors, set
                   <label htmlFor="iv-tz" className={labelCls}>Time zone</label>
                   <div className="relative">
                     <Globe className="pointer-events-none absolute left-3 top-3 z-10 h-4 w-4 text-gray-400" aria-hidden="true" />
-                    <SearchableSelect id="iv-tz" value={form.timezone} onChange={(v) => setField("timezone", v)} options={zones} match={matchTimeZone}
-                      allowEmpty emptyLabel="Not specified" placeholder="Choose a time zone" listLabel="Time zones" listWidth={380}
+                    <SearchableSelect id="iv-tz" value={form.timezone} onChange={(v) => setField("timezone", v || resetZone)} options={zones} match={matchTimeZone}
+                      placeholder="Choose a time zone" listLabel="Time zones" listWidth={420}
                       searchLabel="Search time zones" searchPlaceholder="City, country, zone or offset (e.g. +5:30)"
                       invalid={!!err("timezone")} describedBy={localTime ? "iv-tz-local" : undefined} className={`${fieldLook(err("timezone"))} pl-9`} />
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                    <p className="text-xs text-gray-500" data-testid="iv-tz-default">
+                      {defaultZone
+                        ? (form.timezone === defaultZone ? "Your organization's default time zone." : `Your organization's default is ${timeZoneShort(defaultZone)}.`)
+                        : (form.timezone === BROWSER_TZ ? "Your own time zone. Set an organization time zone in My Organization to make it the default." : "")}
+                    </p>
+                    {form.timezone !== resetZone && (
+                      <button type="button" onClick={() => setField("timezone", resetZone)} className="text-xs font-medium text-blue-600 hover:underline">
+                        Reset to default
+                      </button>
+                    )}
                   </div>
                   {localTime && <p id="iv-tz-local" className="mt-1 text-xs text-gray-500">That is {localTime} in your time zone ({timeZoneShort(BROWSER_TZ)}).</p>}
                 </div>
@@ -954,6 +981,12 @@ export default function Interviews() {
   const [showModal, setShowModal] = useState(false);
   const [editItem, setEditItem] = useState(null);
   const [form, setForm] = useState({ ...initForm });
+  const [orgZone, setOrgZone] = useState("");
+  useEffect(() => {
+    let live = true;
+    loadOrgTimeZone().then((z) => { if (live) setOrgZone(z); });
+    return () => { live = false; };
+  }, []);
   const [candidates, setCandidates] = useState([]);
   const [people, setPeople] = useState([]);
   const [success, setSuccess] = useState("");
@@ -1111,7 +1144,7 @@ export default function Interviews() {
   const formStart = useRef("");                  // the form as it opened: closing a changed form asks first
   const isDirty = useCallback(() => JSON.stringify(form) !== formStart.current, [form]);
   const openCreate = () => {
-    const fresh = { ...initForm };
+    const fresh = { ...initForm, timezone: orgZone || BROWSER_TZ };
     formStart.current = JSON.stringify(fresh);
     setEditItem(null); setForm(fresh); setErrors({}); setSaveError(""); setShowModal(true);
   };
@@ -1131,7 +1164,7 @@ export default function Interviews() {
       interview_date: e.interview_date ? String(e.interview_date).split("T")[0] : "",
       start_time: e.start_time || "",
       end_time: e.end_time || "",
-      timezone: e.timezone || BROWSER_TZ,
+      timezone: e.timezone || orgZone || BROWSER_TZ,
       meeting_link: e.meeting_link || "",
       location: e.location || "",
       interviewer_id: e.interviewer_id ? String(e.interviewer_id) : "",
@@ -1558,7 +1591,7 @@ export default function Interviews() {
       {showModal && (
         <ScheduleInterviewPanel editItem={editItem} form={form} setForm={setForm} setField={setField} errors={errors} setErrors={setErrors}
           saveError={saveError} saving={saving} candidates={candidates} people={people} interviews={interviews} pickCandidate={pickCandidate}
-          isDirty={isDirty} onClose={() => setShowModal(false)} onSubmit={handleSave} today={today} />
+          isDirty={isDirty} onClose={() => setShowModal(false)} onSubmit={handleSave} today={today} defaultZone={orgZone} />
       )}
 
       {feedbackFor && (

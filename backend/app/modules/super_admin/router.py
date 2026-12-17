@@ -274,6 +274,34 @@ def create_organization(
     from app.modules.employee.models import Employee
     from app.modules.employee.schema import RegisterRequest
 
+    # The same field rules as self-registration (organization name, person name, industry, country, phone), answered
+    # per field so the form can mark each one; plus a real IANA time zone.
+    from app.core import field_rules
+    errors: dict = {}
+    cleaned: dict = {}
+    for field, rule, required in (("organization", "org_name", True), ("admin_name", "person_full_name", True),
+                                  ("industry", "industry", False), ("country", "country", False),
+                                  ("phone", "phone", False)):
+        value = getattr(body, field)
+        if value is None or not str(value).strip():
+            if required:
+                errors[field] = "This field is required."
+            continue
+        try:
+            cleaned[field] = field_rules.clean(rule, value, body.country if rule == "phone" else None)
+        except field_rules.FieldRuleError as exc:
+            errors[field] = str(exc)
+    if body.timezone and body.timezone.strip():
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+        try:
+            ZoneInfo(body.timezone.strip())
+            cleaned["timezone"] = body.timezone.strip()
+        except (ZoneInfoNotFoundError, ValueError):
+            errors["timezone"] = "Choose a time zone from the list, for example Asia/Kolkata."
+    field_rules.raise_if_errors(errors)
+    for field, value in cleaned.items():
+        setattr(body, field, value)
+
     try:
         email = str(TypeAdapter(EmailStr).validate_python(body.admin_email.strip()))
     except ValidationError:
@@ -591,7 +619,18 @@ def _consume_confirmation(db: Session, current_user, org_id: int, purpose, confi
             actor_email=current_user.email,
         )
     except ValueError as e:
-        raise BadRequestException(str(e))
+        raise BadRequestException(_CONFIRMATION_MESSAGES.get(str(e), "This confirmation is not valid. Start the action again."))
+
+
+# What the person sees when a confirmation cannot be used (the codes come from delinquency_service.confirm_token).
+_CONFIRMATION_MESSAGES = {
+    "confirmation_token_not_found": "This confirmation was not found. Start the action again.",
+    "confirmation_token_purpose_mismatch": "This confirmation was issued for a different action. Start the action again.",
+    "confirmation_token_already_used": "This confirmation has already been used. Start the action again to confirm it once more.",
+    "confirmation_token_expired": "This confirmation has expired. Start the action again.",
+    "confirmation_token_actor_mismatch": "This confirmation belongs to another administrator. Start the action yourself.",
+    "confirmation_token_invalid": "This confirmation is not valid. Start the action again.",
+}
 
 
 @router.post("/organizations/{org_id}/confirmation-tokens", summary="Mint a confirmation token for a destructive org action")

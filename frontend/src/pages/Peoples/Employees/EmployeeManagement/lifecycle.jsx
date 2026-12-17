@@ -1,31 +1,12 @@
 import { useState, useEffect } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import HRPage from "../../../../components/HRPage";
 import { getEmployeeLifecycle, confirmProbation, promoteEmployee, transferEmployee } from "../../../../service/employee";
 import { Clock, UserCheck, TrendingUp, AlertCircle, RefreshCw, FileText, Users, Building2, MapPin } from "lucide-react";
+import SubNav from "./EmployeeManagementTabs";
 
-const NAV_ITEMS = [
-  { label: "Dashboard", href: "/zoiko-hr/employee-management" },
-  { label: "Employees", href: "/zoiko-hr/employee-management/employees" },
-  { label: "Organization Structure", href: "/zoiko-hr/employee-management/organization" },
-  { label: "Employee Lifecycle", href: "/zoiko-hr/employee-management/lifecycle" },
-  { label: "Reports", href: "/zoiko-hr/employee-management/reports" },
-];
 
-function SubNav() {
-  return (
-    <div className="flex gap-1 overflow-x-auto pb-1 mb-6 border-b border-gray-100">
-      {NAV_ITEMS.map((item) => (
-        <NavLink key={item.href} to={item.href} end={item.href === "/zoiko-hr/employee-management"}
-          className={({ isActive }) =>
-            `whitespace-nowrap px-3 py-2 text-sm font-medium rounded-t-lg transition-colors ${isActive ? "text-blue-600 border-b-2 border-blue-600 bg-blue-50/50" : "text-gray-500 hover:text-gray-700 hover:bg-gray-50"}`
-          }>
-          {item.label}
-        </NavLink>
-      ))}
-    </div>
-  );
-}
+
 
 function LifecycleEvent({ event, onAction, actionLabel, actionColor }) {
   const navigate = useNavigate();

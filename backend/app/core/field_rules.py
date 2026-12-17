@@ -478,7 +478,17 @@ def _statutory(rule: str, value, country, label) -> str:
 FREE_TEXT = ("person_name", "person_full_name", "org_name", "org_unit", "job_title", "place_name", "address", "location",
              "work_pattern", "bank_name")
 RULES = (*FREE_TEXT, "language", "industry", "country", "state", "email", "phone", "postal_code", "org_registration", "tax_id_person",
-         "social_payroll_ref", "bank_account", "bank_routing")
+         "social_payroll_ref", "bank_account", "bank_routing", "bic")
+
+BIC_MESSAGE = "Enter a valid SWIFT / BIC code: 8 or 11 letters and digits, for example HDFCINBBXXX."
+
+
+def _bic(value) -> str:
+    """A SWIFT / BIC code (any country): bank (4 letters) + country (2 letters) + location (2) + optional branch (3)."""
+    compact = re.sub(r"[\s-]", "", str(value)).upper()
+    if not re.fullmatch(r"[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?", compact):
+        raise FieldRuleError(BIC_MESSAGE)
+    return compact
 
 
 def clean(rule: str, value, country=None, label: Optional[str] = None, *, id_key: Optional[str] = None):
@@ -507,6 +517,8 @@ def clean(rule: str, value, country=None, label: Optional[str] = None, *, id_key
         return _org_registration(value, country, id_key)
     if rule in ("tax_id_person", "social_payroll_ref", "bank_account", "bank_routing"):
         return _statutory(rule, value, country, label)
+    if rule == "bic":
+        return _bic(value)
     raise KeyError(rule)
 
 

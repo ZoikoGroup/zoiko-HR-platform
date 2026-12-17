@@ -352,7 +352,10 @@ def _record_rejection(doc: OnboardingDocument, actor, reason: Optional[str]) -> 
 def _tell_hire_returned(db, hire, doc) -> None:
     try:
         from app.modules.hr import onboarding_flow
-        onboarding_flow.notify_document_request(db, hire, [{"title": doc.title, "note": f"Rejected: {doc.rejection_reason}"}])
+        # an online form goes back for a correction (filled in again on the portal), not a document to upload
+        onboarding_flow.notify_document_request(db, hire, [{"title": doc.title, "action": "correct",
+                                                             "note": f"Returned for a correction: {doc.rejection_reason}"
+                                                             if doc.rejection_reason else "Returned for a correction"}])
     except Exception:
         logger.exception("could not tell new hire %s about the returned document", hire.id)
 

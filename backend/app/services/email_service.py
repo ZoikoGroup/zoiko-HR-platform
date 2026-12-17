@@ -761,6 +761,31 @@ def flush_email_queue(timeout: float = 30.0) -> bool:
     return not _EMAIL_QUEUE.unfinished_tasks
 
 
+# every place a template or subject names a person (organization, plan, document and file names are left as they are)
+PERSON_NAME_KEYS = ("first_name", "full_name", "recipient_name", "recipient_first_name", "candidate_name", "requester_name",
+                    "decider_name", "admin_name", "employee_name", "manager_name", "sender_name", "assignee_name", "author_name",
+                    "creator_name", "interviewer_name", "inviter_name", "hr_contact_name", "recorded_by")
+_TEXT_WITH_NAMES = ("subject", "heading", "intro", "message")
+
+
+def with_display_names(context: dict) -> dict:
+    """The context with people's names capitalised (HR Admin BUG-4), also where the subject or heading already has them."""
+    from app.core.person_names import display_name
+    out, changed = dict(context), {}
+    for key in PERSON_NAME_KEYS:
+        shown = display_name(out.get(key))
+        if shown != out.get(key):
+            changed[str(out[key]).strip()] = shown
+            out[key] = shown
+    for raw in sorted(changed, key=len, reverse=True):
+        if " " not in raw:
+            continue                                   # a single word may be an ordinary word of the sentence
+        for key in _TEXT_WITH_NAMES:
+            if isinstance(out.get(key), str):
+                out[key] = re.sub(rf"(?<!\w){re.escape(raw)}(?!\w)", lambda _m, v=changed[raw]: v, out[key])
+    return out
+
+
 def send_approval_email(
     email: str,
     template_name: str,
@@ -776,6 +801,7 @@ def send_approval_email(
 ) -> bool:
     """Queue (default) or immediately send an email. Returns True when it was queued or sent; the delivery result
     is recorded in the email delivery log either way. wait=True, or passing error_out, sends before returning."""
+    context = with_display_names(context)
     if wait or error_out is not None or not _async_enabled():
         return _send_approval_email_now(
             email, template_name, context, db=db, organization_id=organization_id, attachments=attachments,
@@ -1521,6 +1547,7 @@ def send_invoice_email(
     tax_amount: str = "",
     amount_paid: str = "",
     reference: str = "",
+    pay_url: str = "",
 ) -> bool:
     attachments = [(pdf_filename or f"{invoice_number}.pdf", pdf_bytes)] if pdf_bytes else None
     balance_due = balance_due or total_amount
@@ -1544,7 +1571,8 @@ def send_invoice_email(
         "organization_name": customer_name,
         "amount": balance_due,
         "payment_due_date": due_date,
-        "action_url": _login_url(),
+        # the provider's hosted page pays this invoice directly; signing in is the fallback
+        "action_url": pay_url or _login_url(),
     }, db=db, organization_id=organization_id, attachments=attachments)
 
 
@@ -1591,6 +1619,7 @@ def send_past_due_notice_email(
     currency: str = "USD",
     organization_id=None,
     db=None,
+    pay_url: str = "",
 ) -> bool:
     return send_approval_email(email, "past_due_notice.html", {
         "subject": f"Invoice {subscription_number} is overdue",
@@ -1604,7 +1633,7 @@ def send_past_due_notice_email(
         # past_due_notice.html variables
         "first_name": customer_name,
         "organization_name": customer_name,
-        "action_url": _login_url(),
+        "action_url": pay_url or _login_url(),  # the provider page pays the invoice directly
     }, db=db, organization_id=organization_id)
 
 
@@ -1647,9 +1676,10 @@ def send_plan_upgraded_email(
     currency: str = "USD",
     organization_id=None,
     db=None,
+    is_downgrade: bool = False,
 ) -> bool:
-    """Confirm to billing contacts that a plan change they paid for has been
-    applied. Sent once per completed Checkout Session / Stripe price change."""
+    """Confirm to billing contacts that a plan change has been applied: an upgrade they paid for, or a
+    downgrade they scheduled for the end of their billing period. Sent once per change."""
     amount_display = f"{currency} {amount}" if amount else ""
     return send_approval_email(email, "plan_upgraded.html", {
         "subject": f"Your Zoiko HR plan is now {new_plan_name}",
@@ -1666,7 +1696,41 @@ def send_plan_upgraded_email(
         "organization_name": customer_name,
         "plan_name": new_plan_name,
         "effective_date_local": effective_date,
+        "is_downgrade": is_downgrade,
         "action_url": _login_url(),
+    }, db=db, organization_id=organization_id)
+
+
+def send_subscription_cancellation_email(
+    email: str,
+    customer_name: str,
+    plan_name: str,
+    ends_on: str,
+    resumed: bool = False,
+    reason: str = "",
+    organization_id=None,
+    db=None,
+    ended: bool = False,
+) -> bool:
+    """Tell billing contacts a cancellation was scheduled for the end of the period, withdrawn, or has ended."""
+    if ended:
+        subject = "Your Zoiko HR subscription has ended"
+    elif resumed:
+        subject = f"Your Zoiko HR {plan_name} subscription will keep renewing"
+    else:
+        subject = f"Your Zoiko HR subscription ends on {ends_on}"
+    return send_approval_email(email, "subscription_cancellation.html", {
+        "subject": subject,
+        "login_url": _login_url(),
+        "action_url": _login_url(),
+        "customer_name": customer_name,
+        "first_name": customer_name,
+        "organization_name": customer_name,
+        "plan_name": plan_name or "Zoiko HR",
+        "ends_on": ends_on,
+        "resumed": resumed,
+        "ended": ended,
+        "reason": reason,
     }, db=db, organization_id=organization_id)
 
 
@@ -1712,10 +1776,13 @@ def send_employee_welcome_email(
     workspace_name: str = None,
     organization_id=None,
     db=None,
+    set_password_url: str = None,
+    set_password_expires: str = None,
 ) -> bool:
     if not workspace_name:
         workspace_name = _get_org_branding(organization_id, db=db).get("company_name") or ""
     return send_approval_email(email, "welcome.html", {
+        "set_password_url": set_password_url, "set_password_expires": set_password_expires,
         "subject": f"Welcome to {{{{company_name}}}}: your Zoiko HR account is ready",
         "employee_name": employee_name,
         "first_name": first_name or employee_name,
@@ -2108,7 +2175,14 @@ def send_delinquency_notice(db, organization_id: int, stage: str, days_overdue: 
         if sub:
             subscription_number = f"SUB-{sub.id:05d}"
             if sub.plan_code:
-                plan_name = str(sub.plan_code.value)
+                code = str(getattr(sub.plan_code, "value", sub.plan_code))
+                plan = (
+                    db.query(BillingPlan)
+                    .filter(BillingPlan.code == sub.plan_code)
+                    .order_by(BillingPlan.id.desc())
+                    .first()
+                )
+                plan_name = (getattr(plan, "name", None) or code.replace("_", " ").title())
     except Exception:
         pass
 

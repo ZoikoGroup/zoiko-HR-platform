@@ -479,20 +479,24 @@ def _title_match(line: str) -> bool:
 
 
 def _extract_position(text: str) -> Optional[str]:
+    from app.modules.hr.offer_letter_spots import reads_like_a_sentence
     for pattern in (
         r"(?im)^\s*(?:current\s+)?(?:position|designation|job\s*title|title|role|applied\s+for)\s*[:\-]\s*(.+)$",
         r"(?im)\b(?:position|designation|job\s*title|title|role)\s*[:\-]\s*([^\n]{3,80})",
     ):
         for match in re.finditer(pattern, text):
             candidate = _clean_title(match.group(1))
-            if candidate and len(candidate.split()) <= 10:
+            # "… a role - quality-focused QA team and grow as a Software Tester" is a sentence, not a job title (BUG-2)
+            if candidate and len(candidate.split()) <= 10 and not reads_like_a_sentence(candidate):
                 return candidate
     for line in _lines(text)[:40]:
         if len(line) > 80 or not _title_match(line) or _looks_like_section(line):
             continue
         if "@" in line or "http" in line.lower() or re.match(r"^[\d\s+().-]+$", line):
             continue
-        return _clean_title(line)
+        title = _clean_title(line)
+        if title and not reads_like_a_sentence(title):
+            return title
     return None
 
 

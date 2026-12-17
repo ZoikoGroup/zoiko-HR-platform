@@ -30,25 +30,26 @@ def _setup(db):
 
 START = (datetime.utcnow() + timedelta(days=1)).replace(microsecond=0)
 BASE = {"organization_id": 48, "campaign_or_contract_id": "CAMPAIGN-2026", "approver": "boss@zoiko.com",
-        "currency": "USD", "effective_start": START.isoformat(), "is_stackable": True}
+        "currency": "USD", "effective_start": START.isoformat(), "is_stackable": True,
+        "discount_type": "percent", "percent_off": 10}
 
 
-def test_approvers_are_active_super_admins_and_the_orgs_billing_admins(client, db):
+def test_approvers_are_the_active_super_admins_only(client, db):
     _setup(db); _as(client, "super_admin")
     emails = {a["email"] for a in client.get("/billing/discounts/approvers", params={"org_id": 48}).json()["list"]}
-    assert emails == {"boss@zoiko.com", "bill@acme.com"}
+    assert emails == {"boss@zoiko.com"}
 
 
 def test_random_approver_or_junk_campaign_is_refused(client, db):
     _setup(db); _as(client, "super_admin")
-    for approver in ["0*))*@)_*@", "Tester", "emp@acme.com", "bill@other.com", "gone@zoiko.com"]:
+    for approver in ["0*))*@)_*@", "Tester", "emp@acme.com", "bill@other.com", "bill@acme.com", "gone@zoiko.com"]:
         r = client.post("/billing/discounts", json={**BASE, "approver": approver})
         assert r.status_code == 422 and "approver" in r.text, (approver, r.text)
     for cid in ["0*))*@)_*@", "@@@", "-x"]:
         assert client.post("/billing/discounts", json={**BASE, "campaign_or_contract_id": cid}).status_code == 422, cid
-    r = client.post("/billing/discounts", json={**BASE, "approver": "Bill@Acme.com"})
+    r = client.post("/billing/discounts", json={**BASE, "approver": "Boss@Zoiko.com"})
     assert r.status_code == 200, r.text
-    assert r.json()["approver"] == "bill@acme.com"
+    assert r.json()["approver"] == "boss@zoiko.com"
 
 
 def test_a_discount_can_be_edited_but_an_expired_one_cannot(client, db):
@@ -56,10 +57,13 @@ def test_a_discount_can_be_edited_but_an_expired_one_cannot(client, db):
     d = client.post("/billing/discounts", json=BASE).json()
     end = (START + timedelta(days=30)).isoformat()
     r = client.put(f"/billing/discounts/{d['id']}", json={"effective_end": end, "package_eligibility": "advanced",
-                                                          "is_stackable": False, "approver": "bill@acme.com"})
+                                                          "is_stackable": False, "approver": "boss@zoiko.com",
+                                                          "discount_type": "amount", "amount_off": 25.5})
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["package_eligibility"] == "advanced" and body["is_stackable"] is False and body["approver"] == "bill@acme.com"
+    assert body["package_eligibility"] == "advanced" and body["is_stackable"] is False and body["approver"] == "boss@zoiko.com"
+    assert body["discount_type"] == "amount" and body["amount_off"] == 25.5 and body["value_label"] == "USD 25.50 off each invoice"
+    assert body["status"] == "Scheduled"
     assert client.put(f"/billing/discounts/{d['id']}", json={"approver": "Tester"}).status_code == 422
     r = client.put(f"/billing/discounts/{d['id']}", json={"effective_end": (START - timedelta(days=5)).isoformat()})
     assert r.status_code == 422 and "before the start" in r.text

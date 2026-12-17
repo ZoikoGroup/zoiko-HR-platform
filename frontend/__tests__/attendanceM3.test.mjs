@@ -55,6 +55,8 @@ function mockApi(t, over = {}) {
     endBreak: async () => structuredClone(WORKING),
     getMyAttendanceMonth: async (m) => { calls.months.push(m); return structuredClone(MONTH); },
     getMyAttendanceDay: async () => structuredClone(DAY),
+    // the shift panel's own request answers with the same shift as "today" (the page falls back to today's when it fails)
+    getMyShift: async () => { throw new Error("not used"); },        // most tests read the shift from "today"
     ...over,
   });
   if (!mocked.has(t)) {
@@ -361,4 +363,30 @@ test("step 7: Tab stays inside the open day panel", async (t) => {
   assert.equal(document.activeElement, close, "from the last control back to the first");
   fireEvent.keyDown(document.activeElement, { key: "Tab", shiftKey: true });
   assert.equal(document.activeElement, buttons.at(-1), "and the other way round");
+});
+
+test("BUG-1: the shift panel has its own request: it shows (with work days) even when today's attendance times out, and has Retry", async (t) => {
+  let shiftCalls = 0;
+  mockApi(t, {
+    getMyAttendanceToday: async () => { throw new Error("The server took too long to respond. Please try again."); },
+    getMyShift: async () => { shiftCalls++; return { shift: { ...structuredClone(IDLE).shift, working_days: ["mon", "tue", "wed", "thu", "fri"] },
+      timezone: "Asia/Kolkata", required_minutes: 480, next_shift_change: null, organization_working_days: ["mon", "tue", "wed", "thu", "fri"] }; },
+  });
+  await renderPage();
+  const card = screen.getByRole("region", { name: "My shift" });
+  assert.match(card.textContent, /Work days/);
+  assert.match(card.textContent, /Mon – Fri/);
+  assert.equal(shiftCalls, 1);
+});
+
+test("BUG-1: when the shift itself fails, the panel says so and Retry asks again", async (t) => {
+  let n = 0;
+  mockApi(t, { getMyShift: async () => { n++; if (n === 1) throw new Error("The server took too long to respond. Please try again."); return { shift: null, required_minutes: 480, organization_working_days: ["mon", "tue", "wed", "thu", "fri", "sat"] }; },
+    getMyAttendanceToday: async () => { throw new Error("slow"); } });
+  await renderPage();
+  assert.ok(screen.getByText("Your shift could not be loaded."));
+  fireEvent.click(within(screen.getByText("Your shift could not be loaded.").closest("[role=alert]")).getByRole("button", { name: /Retry/ }));
+  await settle();
+  assert.match(screen.getByRole("region", { name: "My shift" }).textContent, /No shift assigned yet/);
+  assert.match(screen.getByRole("region", { name: "My shift" }).textContent, /Mon – Sat/);
 });

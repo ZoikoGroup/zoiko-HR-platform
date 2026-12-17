@@ -304,8 +304,8 @@ def test_a_super_admin_cannot_create_an_organization_for_a_dummy_admin_address(e
     monkeypatch.setattr("app.services.email_service.send_registration_received", lambda *a, **k: True)
     monkeypatch.setattr("app.services.email_service.send_new_organization_created", lambda *a, **k: True)
     try:
-        for bad in ("owner@example.com", "owner@mailinator.com"):
-            r = env.post("/super-admin/organizations", json={"organization": f"Org {bad}", "admin_name": "Owner", "admin_email": bad})
+        for i, bad in enumerate(("owner@example.com", "owner@mailinator.com")):
+            r = env.post("/super-admin/organizations", json={"organization": f"Dummy Address Co {i + 1}", "admin_name": "Owner", "admin_email": bad})
             assert r.status_code == 400 and ("real email" in r.text.lower() or "disposable" in r.text.lower()), (bad, r.text)
         ok = env.post("/super-admin/organizations", json={"organization": "Acme Corp", "admin_name": "Owner", "admin_email": "owner@gmail.com"})
         assert ok.status_code == 201, ok.text
