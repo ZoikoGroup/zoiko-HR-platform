@@ -19,7 +19,7 @@ const MESSAGES = {
   ROLE_NOT_PERMITTED: "Only HR administrators and organization admins can run these steps.",
   NOT_FOUND: "This plan was not found.",
   PLAN_EXPIRED: "This plan expired. Ask the Copilot again for a fresh plan.",
-  RECORD_CHANGED: "The new hire's record changed since this plan was made. Ask the Copilot again for a fresh plan.",
+  RECORD_CHANGED: "The person's record changed since this plan was made. Ask the Copilot again for a fresh plan.",
   STALE_PLAN: "This plan changed since you opened it. It has been reloaded; check it again.",
   INVALID_STATE: "This plan can't do that in its current state.",
   ALREADY_RUNNING: "This plan is already running.",
@@ -28,6 +28,8 @@ const MESSAGES = {
   VALIDATION_FAILED: "Choose at least one step.",
   SUBJECT_NOT_FOUND: "That person was not found in your organization.",
   ONBOARDING_NOT_ACTIVE: "Onboarding for this person is no longer active.",
+  EXIT_NOT_APPROVED: "This exit is not approved, or it is already closed. Decide it in Offboarding → Exit Cases.",
+  FEATURE_NOT_IN_PLAN: "This is not part of your organization's plan.",
 };
 
 export function agentErrorText(e) {
@@ -41,6 +43,7 @@ const STOPS = {
   AGENT_NOT_RELEASED: "Stopped: workflow steps are not available on this server.",
   ROLE_NOT_PERMITTED: "Stopped: your role no longer allows these steps.",
   ONBOARDING_NOT_ACTIVE: "Stopped: onboarding for this person is no longer active.",
+  EXIT_NOT_APPROVED: "Stopped: the exit is no longer approved or open.",
   SUBJECT_NOT_FOUND: "Stopped: the person was not found any more.",
 };
 export const stopText = (code) => (code ? STOPS[code] || `Stopped (${code}).` : null);

@@ -147,7 +147,10 @@ _MY_PROFILE_RE = re.compile(
 _HANDOFF_RE = re.compile(
     r"\bspeak (to|with)\b.*\bhr\b|\btalk to a human\b|\bcontact hr\b"
     r"|\b(connect|transfer|put)\s+me\s+(to|with|through to)\b.*\bhr\b"
-    r"|\btalk to (a|someone|somebody) (from|in|at) hr\b|\breach (out to )?hr\b|\bescalate\b.*\bhr\b",
+    r"|\btalk to (a|someone|somebody) (from|in|at) hr\b|\breach (out to )?hr\b|\bescalate\b.*\bhr\b"
+    # "I want to talk to HR", "can I chat with someone in HR", "speak to a person": these went to the policy search
+    r"|\b(talk|speak|chat)\s+(to|with)\s+(hr|human\s+resources|(someone|somebody|a\s+person)\s+(from|in|at)\s+hr|"
+    r"a\s+(real\s+)?(person|human))\b",
     re.IGNORECASE,
 )
 _HEADCOUNT_RE = re.compile(
@@ -165,6 +168,76 @@ _DEPT_DIRECTORY_RE = re.compile(
     r"|\bmembers?\s+of\b|\blist\s+employees?\s+in\b|\bpeople\s+in\b"
     r"|\blist\s+(?:of\s+)?(?:employees?|people|staff|members?|managers?|team)\b"
     r"|\bshow\s+me\s+the\s+(?:list\s+of\s+)?(?:employees?|people|staff|members?|managers?|team)\b",
+    re.IGNORECASE,
+)
+# M7.2 HR reports (docs/privacy/m7_offboarding_reports_plan.md, Part B): figures the report screens already show, for HR
+# admins and organization admins. Only questions about the organization: "my leave", "am I late" stay personal.
+_HEADCOUNT_BY_DEPT_RE = re.compile(
+    r"\bheadcount\s+(?:by|per|across|for\s+each)\s+(?:department|dept|team)s?\b"
+    r"|\b(?:employees?|people|staff|headcount)\s+(?:by|per|in\s+each)\s+department\b"
+    r"|\bhow\s+many\s+(?:employees?|people|staff)\s+(?:are\s+|work\s+)?in\s+each\s+department\b"
+    r"|\bdepartment(?:-wise|\s+wise)?\s+(?:headcount|sizes?|strength)\b", re.IGNORECASE)
+_JOINERS_RE = re.compile(
+    r"\bnew\s+(?:joiners?|joinees?|hires?|starters?)\b|\bjoiners?\b"
+    r"|\bwho(?:'s|\s+is|\s+are)?\s+(?:joining|starting)\b|\bwho\s+(?:joins|starts)\b", re.IGNORECASE)
+_EXITS_RE = re.compile(
+    r"\bwho(?:'s|\s+is|\s+are)?\s+(?:leaving|exiting|resigning)\b|\bwho\s+(?:left|resigned)\b"
+    r"|\b(?:exits?|leavers?|resignations?|attrition)\s+(?:this|last|next)\s+(?:month|quarter|year)\b"
+    r"|\bhow\s+many\s+(?:exits?|leavers?|resignations?|people\s+(?:left|are\s+leaving|resigned))\b"
+    r"|\bleavers?\b|\bexit\s+(?:report|summary|count)\b|\b(?:why|reasons?)\b.{0,30}\b(?:leaving|left|exits?|resign\w*)\b",
+    re.IGNORECASE)
+_LEAVE_TAKEN_RE = re.compile(
+    r"\bleaves?\s+(?:taken|used|usage)\b|\bleaves?\s+by\s+type\b"
+    r"|\bleave\s+(?:report|summary|statistics|stats|breakdown)\b"
+    r"|\bhow\s+(?:much|many\s+days\s+of)\s+leave\s+(?:was|were|has\s+been|have\s+been)\s+taken\b", re.IGNORECASE)
+_ATTENDANCE_WEEK_RE = re.compile(
+    r"\battendance\s+(?:this\s+week|for\s+the\s+week|summary|report|overview|stats|statistics|numbers|figures|analytics)\b"
+    r"|\b(?:this\s+week'?s|weekly|team|company|org(?:anization)?(?:'s)?|overall|everyone'?s)\s+attendance\b"
+    r"|\bhow\s+many\s+(?:people|employees|staff)\s+(?:were|are|came|have\s+been)\s+(?:late|absent|on\s+time)\b"
+    r"|\bwho\s+(?:is|was|are|were|came)\s+(?:late|absent)\b"
+    r"|\b(?:late|absent)\s+(?:this\s+week|arrivals?\s+this\s+week)\b", re.IGNORECASE)
+_EXIT_REASON_RE = re.compile(r"\b(?:why|reasons?|causes?)\b", re.IGNORECASE)
+
+# "When is my birthday?" / "my date of birth": the asker's own profile. "Is there leave on my birthday" is a leave question.
+_MY_BIRTHDAY_RE = re.compile(
+    r"\bmy\s+(?:birthday|birth\s*date|date\s+of\s+birth|dob|d\.o\.b\.?)\b|\bwhen\s+was\s+i\s+born\b", re.IGNORECASE)
+
+# "my" / "I" make it personal, unless it is "my team" / "my company" (still a report)
+_PERSONAL_RE = re.compile(r"\b(?:am|was|did|have|do|will)\s+i\b|\bi(?:'m|\s+am|\s+was)\b|\bmy\b(?!\s+(?:team|company|organi[sz]ation|org|department|staff|people|reports))",
+                          re.IGNORECASE)
+
+
+_REPORT_NOT_POLICY_RE = re.compile(r"\b(?:polic(?:y|ies)|rules?|entitle\w*|eligib\w*|allowed|process|procedure|how\s+(?:do|can|to|long|many\s+(?:months|days)))\b",
+                                   re.IGNORECASE)
+
+
+def _hr_report_intent(text: str) -> str | None:
+    # "why are people leaving" is answered (with "exit reasons are not reported") even though it says "why"
+    if _EXITS_RE.search(text) and _EXIT_REASON_RE.search(text) and not _PERSONAL_RE.search(text):
+        return "hr_exits"
+    if _REPORT_NOT_POLICY_RE.search(text):          # "the leave policy for new joiners" is a policy question
+        return None
+    if _PERSONAL_RE.search(text):
+        return None
+    for pattern, intent in ((_HEADCOUNT_BY_DEPT_RE, "hr_headcount_by_department"), (_EXITS_RE, "hr_exits"),
+                            (_JOINERS_RE, "hr_joiners"), (_LEAVE_TAKEN_RE, "hr_leave_taken"),
+                            (_ATTENDANCE_WEEK_RE, "hr_attendance_week")):
+        if pattern.search(text):
+            return intent
+    return None
+
+
+# "Who is in my team?" is the asker's own reporting line, not a department literally named "my team".
+_MY_TEAM_RE = re.compile(
+    r"\bwho(?:'s| is| are)\s+(?:in|on)\s+my\s+team\b|\bwho\s+reports\s+to\s+me\b"
+    r"|\b(?:list|show(?:\s+me)?|who\s+are)\s+my\s+(?:team(?:\s+members)?|direct\s+reports|reportees)\b"
+    r"|^\s*my\s+(?:team(?:\s+members)?|direct\s+reports|reportees)\s*\??\s*$",
+    re.IGNORECASE,
+)
+# "List the departments", "what departments do we have": every department, not one called "departments"
+_DEPT_LIST_RE = re.compile(
+    r"\b(?:list|show(?:\s+me)?)\s+(?:all\s+)?(?:the\s+|our\s+)?departments\b|\bwhat\s+departments\b"
+    r"|\ball\s+(?:the\s+)?departments\b|\bhow\s+many\s+departments\b|\bwhich\s+departments\b",
     re.IGNORECASE,
 )
 _DEPT_CANDIDATE_STRIP_RES = [
@@ -267,8 +340,25 @@ def _extract_department_candidate(text: str) -> str:
 # through the evidence-required contract is exactly what produced the
 # "temporarily unavailable" replies: the model has no evidence to cite for
 # a greeting, so it doesn't reliably produce the required JSON shape.
-_GREETING_RE = re.compile(r"^\s*(hi|hello|hey|good\s*(morning|afternoon|evening)|yo|greetings)\b[\s!.,]*$", re.IGNORECASE)
+_GREETING_RE = re.compile(
+    r"^\s*(?=\S)((hi|hello|hey|hiya|good\s*(morning|afternoon|evening)|yo|greetings)"
+    r"(\s+(there|all|mira|zoiko|copilot|assistant))?\b[\s!.,]*)?"
+    r"(" + r"how\s+are\s+(you|u)(\s+(doing|today|there))*|how\s+r\s+u|how('s|\s+is)\s+it\s+going|how\s+have\s+you\s+been|"
+    r"how\s+do\s+you\s+do|hope\s+you('re|\s+are)\s+(well|good|doing\s+well)" + r")?[\s!.,?]*$",
+    re.IGNORECASE,
+)
+_HOW_ARE_YOU_RE = re.compile(r"\bhow\b|\bhope\s+you", re.IGNORECASE)
 _THANKS_RE = re.compile(r"^\s*(thanks?( you)?|thx|thank\s*u|much appreciated|appreciate it)\b[\s!.,]*$", re.IGNORECASE)
+# "What is Zoiko HR?" is about this product, not a company policy: answered by code, never improvised by the model
+# (it used to say "Your organization hasn't published a policy on this", list features that don't exist, and once
+# misspell the product's own name). Tolerates typos and mis-heard dictation ("Zyko HR", "Iko HR").
+_PRODUCT_NAME = r"(z\w{0,4}k[oa]|iko|eiko|aiko)(\s*(hr|one))?"
+_ABOUT_PRODUCT_RE = re.compile(
+    r"^\s*(what\s+is|what'?s|tell\s+me\s+(about|more\s+about)|explain|describe|what\s+can|what\s+does)\s+(the\s+)?"
+    + _PRODUCT_NAME + r"(\s+(app|application|platform|portal|software|system|tool))?(\s+(do|used\s+for|for))?"
+    r"([\s?!.,]+" + _PRODUCT_NAME + r")?[\s?!.,]*$",
+    re.IGNORECASE,
+)
 _ACK_RE = re.compile(r"^\s*(ok(ay)?|cool|great|nice|sounds good|got it|perfect|sure|alright)\b[\s!.,]*$", re.IGNORECASE)
 _FAREWELL_RE = re.compile(r"^\s*(bye|goodbye|see you|see ya|take care|good night)\b[\s!.,]*$", re.IGNORECASE)
 
@@ -373,7 +463,20 @@ _CHITCHAT_REPLIES = {
                      "- tell you your leave balance, leave request status, attendance, holidays and work details\n"
                      "- show you where any screen is in Zoiko HR\n"
                      "- help you book time off, or connect you with HR\n"
+                     "- for HR and organization admins: headcount by department, who joins or leaves this month, "
+                     "leave taken by type and attendance this week\n"
                      "What would you like to know?"),
+    "how_are_you": ("I'm doing well, thanks for asking! I'm here to help with HR and Zoiko HR: your company's policies, "
+                    "your leave and attendance, holidays, or where to find any screen. What can I do for you?"),
+    "about": ("Zoiko HR is the HR platform your organization uses to run its people processes in one place. Depending "
+              "on your role and your company's plan, you can:\n"
+              "- apply for leave, check your balance and see the holiday calendar\n"
+              "- record attendance and send time requests\n"
+              "- claim expenses and request travel\n"
+              "- find your documents, learning and performance reviews\n"
+              "- for HR teams and admins: manage employees, onboarding, offboarding and company settings\n"
+              "I'm the Zoiko HR Assistant inside it. Ask me about your company's policies, your own leave and "
+              "attendance, or where to find any screen."),
     "thanks": "You're welcome! Let me know if there's anything else I can help with.",
     "ack": "Got it — let me know if you need anything else.",
     "farewell": "Take care! Come back anytime you have an HR question.",
@@ -504,7 +607,9 @@ def classify_intent(text: str) -> str:
     for the general case."""
     text = _fix_typos(text)
     if _GREETING_RE.match(text):
-        return "chitchat:greeting"
+        return "chitchat:how_are_you" if _HOW_ARE_YOU_RE.search(text) else "chitchat:greeting"
+    if _ABOUT_PRODUCT_RE.match(text):
+        return "chitchat:about"
     if _THANKS_RE.match(text):
         return "chitchat:thanks"
     if _FAREWELL_RE.match(text):
@@ -534,6 +639,9 @@ def classify_intent(text: str) -> str:
         return "next_actions"
     if next_actions.person_name_in(text):
         return "person_status"
+    report = _hr_report_intent(text)
+    if report:
+        return report
     if _LEAVE_STATUS_RE.search(text):
         return "leave_status"
     if _is_leave_booking(text):
@@ -544,6 +652,8 @@ def classify_intent(text: str) -> str:
         return "navigation_help"
     if _SCREEN_NAME_QUESTION_RE.search(text) and not _POLICY_WORD_RE.search(text):
         return "navigation_help"
+    if _MY_BIRTHDAY_RE.search(text) and not re.search(r"\b(?:leave|holiday|off|polic(?:y|ies)|gift|bonus)\b", text, re.IGNORECASE):
+        return "my_profile"
     if _MY_PROFILE_RE.search(text):
         return "my_profile"
     if _HOLIDAYS_RE.search(text) and not re.search(r"\bpolicy\b", text, re.IGNORECASE):
@@ -554,6 +664,10 @@ def classify_intent(text: str) -> str:
         return "attendance_status"
     if _HANDOFF_RE.search(text):
         return "handoff_request"
+    if _MY_TEAM_RE.search(text):
+        return "my_team"
+    if _DEPT_LIST_RE.search(text):
+        return "department_directory"
     if _HEADCOUNT_RE.search(text):
         return "org_headcount"
     if _ROSTER_RE.search(text):
@@ -652,6 +766,12 @@ def process_turn(db: Session, turn: ChatTurn, employee, subject=None) -> ChatTur
         target_employee_id=getattr(subject, "id", None),
         scope_employee_ids=[subject.id] if subject is not employee and getattr(subject, "id", None) else (),
     )
+    if intent in tool_registry.HR_REPORT_INTENTS:
+        # same rights as the report screen (plan, Part B): HR admins and organization admins whose menu and plan have it
+        from app.modules.assistant.adapters.zoiko_hr import reports as hr_reports
+        if not (decision.allow and hr_reports.may_ask(db, employee, intent,
+                                                       lambda f: _unavailable_plan_features(db, turn.organization_id, f))):
+            return _finalize(db, turn, tool_registry.HR_REPORT_REFUSAL, AnswerType.NO_ANSWER, ConfidenceState.NO_RELIABLE_ANSWER)
     if not decision.allow:
         return _finalize(db, turn, tool_registry.REFUSAL, AnswerType.NO_ANSWER, ConfidenceState.NO_RELIABLE_ANSWER)
 
@@ -690,6 +810,14 @@ def process_turn(db: Session, turn: ChatTurn, employee, subject=None) -> ChatTur
         return _answer_employee_roster(db, turn)
     if intent == "department_directory":
         return _answer_department_directory(db, turn)
+    if intent in tool_registry.HR_REPORT_INTENTS:
+        _start_reading(db, turn)
+        from app.modules.assistant.adapters.zoiko_hr import reports as hr_reports
+        answer = hr_reports.answer(db, turn.organization_id, intent, turn.user_input_text)
+        return _data_answer(db, turn, answer)
+    if intent == "my_team":
+        _start_reading(db, turn)
+        return _data_answer(db, turn, hr_data.my_team(db, employee))
     if intent == "navigation_help":
         return _answer_navigation_help(db, turn, employee)
 
@@ -823,12 +951,23 @@ def _answer_person_status(db: Session, turn: ChatTurn, employee) -> ChatTurn:
 
 
 def _data_answer(db: Session, turn: ChatTurn, answer) -> ChatTurn:
-    """Record an adapter data answer (hr_data.DataAnswer) as the turn's answer, with its HR record as provenance."""
+    """Record an adapter data answer (hr_data.DataAnswer) as the turn's answer, with its HR record as provenance and a
+    button to the page in the asker's own menu that holds the same records (M7.3)."""
     provenance = ([{"source_type": ProvenanceSourceType.HR_RECORD, "hr_record_ref": answer.record_ref}]
                   if answer.record_ref else None)
     return _finalize(db, turn, answer.text,
                      AnswerType.GROUNDED if answer.found else AnswerType.NO_ANSWER,
-                     ConfidenceState.SUPPORTED if answer.found else ConfidenceState.NO_RELIABLE_ANSWER, provenance=provenance)
+                     ConfidenceState.SUPPORTED if answer.found else ConfidenceState.NO_RELIABLE_ANSWER, provenance=provenance,
+                     next_actions=_page_button(db, turn))
+
+
+def _page_button(db: Session, turn: ChatTurn) -> list[dict]:
+    """"Open <page>" for the page in the asker's own menu that holds what the answer read; none when their menu has no
+    such page or the organization's plan does not include it."""
+    screen = platform_guide.answer_screen(turn.intent, hr_data.role_of(db, turn.employee_id))
+    if screen is None or _unavailable_plan_features(db, turn.organization_id, {screen.get("plan_feature")} - {None}):
+        return []
+    return [platform_guide.open_button(screen)]
 
 
 def _start_reading(db: Session, turn: ChatTurn) -> None:
@@ -873,8 +1012,8 @@ def _answer_org_headcount(db: Session, turn: ChatTurn) -> ChatTurn:
 def _answer_department_directory(db: Session, turn: ChatTurn) -> ChatTurn:
     """Who's in a department: the department phrase is read here, the directory comes from the adapter."""
     _start_reading(db, turn)
-    return _data_answer(db, turn, hr_data.department_directory(db, turn.organization_id,
-                                                               _extract_department_candidate(turn.user_input_text)))
+    candidate = "" if _DEPT_LIST_RE.search(turn.user_input_text) else _extract_department_candidate(turn.user_input_text)
+    return _data_answer(db, turn, hr_data.department_directory(db, turn.organization_id, candidate))
 
 
 def _answer_employee_roster(db: Session, turn: ChatTurn) -> ChatTurn:
@@ -909,8 +1048,10 @@ def _answer_navigation_help(db: Session, turn: ChatTurn, employee=None) -> ChatT
     if screen and visible and not _SETUP_RE.search(turn.user_input_text):
         plan_states = _unavailable_plan_features(db, getattr(turn, "organization_id", None),
                                                  {screen.get("plan_feature")} - {None})
+        # the page itself is one click away, unless the organization's plan does not include it
+        button = [] if plan_states else [platform_guide.open_button(screen)]
         return _finalize(db, turn, platform_guide.describe(screen, visible, plan_states),
-                         AnswerType.GROUNDED, ConfidenceState.SUPPORTED)
+                         AnswerType.GROUNDED, ConfidenceState.SUPPORTED, next_actions=button)
     if guardrails.is_generation_enabled(db, turn.organization_id, employee_id=getattr(employee, "id", None)):
         turn.intent = "navigation_guide"
         turn.status = TurnStatus.GENERATING

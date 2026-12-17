@@ -142,9 +142,10 @@ REFUSALS = {
                          "findings or legal opinions). Please handle it with the right specialist.",
     "TYPE_NOT_REGISTERED": "This document type is not available for drafting.",
     "JURISDICTION_UNRESOLVED": "The employee's employing entity or work country is missing or does not match. Fix the "
-                               "employee record (User Management → Edit user → Work location & employer), then ask again.",
+                               "employee record in User Management → open the employee (View for organization admins, Edit for HR) → Work location & employer → Edit, then ask again.",
     "MISSING_FACTS": "Some required details are missing from the employee record.",
     "SUBJECT_RESTRICTED": "This employee has restricted processing of their data, so I can't draft about them.",
+    "SUBJECT_NOT_JOINING": "A joining / welcome letter or onboarding checklist is only for someone who is joining.",
     "NOT_FOUND": "That employee was not found.",
     "LIMIT_EXCEEDED": "A draft is already being prepared. Wait for it to finish, then ask again.",
     "DEPENDENCY_UNAVAILABLE": "A service is temporarily unavailable. Try again shortly.",
@@ -164,7 +165,7 @@ FAILURES = {
 
 
 # Which part of the employer / work-country record is wrong (draft_facts.JURISDICTION_PROBLEMS), and where to fix it
-_RECORD = "User Management → Edit user → Work location & employer"
+_RECORD = "User Management → open the employee (View for organization admins, Edit for HR) → Work location & employer → Edit"
 _ENTITIES = "Organization Admin → Legal Entities (an organization admin does this)"
 JURISDICTION_TEXT = {
     "no_employing_entity": f"No employing legal entity is set for this employee, and your organization has no active "
@@ -177,10 +178,19 @@ JURISDICTION_TEXT = {
 }
 
 
+NOT_JOINING_TEXT = {
+    "leaving": "This employee has an exit case, so an experience / service letter is probably what you need.",
+    "joined_earlier": "This employee joined more than 30 days ago. For someone already working here, an employment "
+                      "verification letter may be what you need.",
+}
+
+
 def refusal_text(code: str, fields=()) -> str:
     if code == "JURISDICTION_UNRESOLVED" and any(f in JURISDICTION_TEXT for f in fields):
         return " ".join(JURISDICTION_TEXT[f] for f in fields if f in JURISDICTION_TEXT) + " Then ask again."
     text = REFUSALS.get(code, "I couldn't prepare that draft.")
+    if code == "SUBJECT_NOT_JOINING":
+        return text + " " + NOT_JOINING_TEXT.get(fields[0] if fields else "", "")
     if code == "MISSING_FACTS" and fields:
         text += " Missing: " + ", ".join(FACT_LABELS.get(f, f.replace("_", " ")) for f in fields) + "."
     return text

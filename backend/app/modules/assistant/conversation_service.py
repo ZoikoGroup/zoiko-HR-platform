@@ -160,8 +160,11 @@ def create_and_process_turn(db: Session, conversation: ChatConversation, employe
     return orchestration_service.process_turn(db, turn, employee, subject=subject)
 
 
-def get_turn(db: Session, organization_id: int, turn_id: int) -> ChatTurn:
-    turn = db.query(ChatTurn).filter(ChatTurn.id == turn_id, ChatTurn.organization_id == organization_id).first()
+def get_turn(db: Session, organization_id: int, turn_id: int, *, employee_id: int) -> ChatTurn:
+    """The asker's own turn only. A colleague's turn (same organization, ids are sequential) is "not found": its question
+    and answer can hold that person's records, and streaming it would run their question under the caller's identity."""
+    turn = db.query(ChatTurn).filter(ChatTurn.id == turn_id, ChatTurn.organization_id == organization_id,
+                                     ChatTurn.employee_id == employee_id).first()
     if not turn:
         raise NotFoundException("Turn", turn_id)
     return turn

@@ -362,3 +362,49 @@ def guide_text() -> str:
         lines = [_line(s, 300) for s in items]
         parts.append(f"{head}. Available to {who}.\n" + "\n".join(lines))
     return "\n\n".join(parts)
+
+
+# ── "Open the page" buttons under an answer (M7.3) ──────────────────────────────────────────────────────────────────
+# For each answer read from HR records, the pages that hold the same facts, best first. The first one in the asker's own
+# menu becomes the button; none in their menu, no button. Only routes from this screen map are ever offered.
+_ANSWER_SCREENS = {
+    "leave_balance": ("/employee/leaves", "/zoiko-hr/ess/leave"),
+    "leave_status": ("/employee/leaves/history", "/zoiko-hr/ess/leave"),
+    "attendance_status": ("/employee/ess/attendance",),
+    "holidays": ("/zoiko-hr/attendance/holidays", "/employee/leaves/calendar"),
+    "my_profile": ("/employee/profile", "/zoiko-hr/ess/profile"),
+    "my_team": ("/zoiko-hr/employee-management/employees",),
+    "department_directory": ("/zoiko-hr/departments/list",),
+    "employee_roster": ("/zoiko-hr/employee-management/employees",),
+    "org_headcount": ("/zoiko-hr/employee-management/employees",),
+    "hr_headcount_by_department": ("/zoiko-hr/departments/reports",),
+    "hr_joiners": ("/zoiko-hr/onboarding/new-hires",),
+    "hr_exits": ("/zoiko-hr/offboarding/cases",),
+    "hr_leave_taken": ("/zoiko-hr/leave/reports",),
+    "hr_attendance_week": ("/zoiko-hr/attendance/analytics",),
+}
+
+
+# page names that only make sense with their section: "Calendar" -> "Leave Calendar", "Reports" -> "Leave Reports"
+_GENERIC_PAGE_NAMES = frozenset({"Calendar", "Reports", "Dashboard", "Settings", "Documents", "Structure", "Approvals",
+                                 "Analytics", "Requests", "Overview", "List"})
+
+
+def open_button(screen: dict) -> dict:
+    path = screen["path"]
+    if path[-1] in _GENERIC_PAGE_NAMES and len(path) > 1:
+        section = path[-2][:-1] if path[-2].endswith("s") and not path[-2].endswith("ss") else path[-2]
+        name = f"{section} {path[-1]}"            # "Departments" → "Department Reports"
+    else:
+        name = path[-1]
+    return {"type": "open_screen", "label": f"Open {name}", "route": screen["href"]}
+
+
+def answer_screen(intent: str | None, role: str | None) -> dict | None:
+    """The page for an answer about `intent` in the asker's menu, best first, or None."""
+    by_href = {s["href"]: s for s in screens()}
+    for href in _ANSWER_SCREENS.get(intent or "", ()):
+        screen = by_href.get(href)
+        if screen and visible_to(screen, role):
+            return screen
+    return None

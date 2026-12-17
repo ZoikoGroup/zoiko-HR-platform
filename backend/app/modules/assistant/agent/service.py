@@ -347,10 +347,12 @@ def cancel(db: Session, actor, plan_id: int) -> ChatAgentPlan:
 
 def serialize(db: Session, actor, plan: ChatAgentPlan) -> dict:
     g = registry.goal(plan.goal_id)
-    label = None
+    label, notes = None, []
     if g is not None:
         try:
-            label = g.label(g.resolve(db, actor, plan.subject_id))
+            subject = g.resolve(db, actor, plan.subject_id)
+            label = g.label(subject)
+            notes = list(g.notes(db, actor, subject)) if g.notes else []
         except registry.PlanBlocked:
             label = None
     titles = {s.step_id: s.title for s in (g.steps if g else ())}
@@ -358,6 +360,7 @@ def serialize(db: Session, actor, plan: ChatAgentPlan) -> dict:
     return {
         "id": plan.id, "goal_id": plan.goal_id, "goal_title": g.title if g else plan.goal_id,
         "subject_type": plan.subject_type, "subject_id": plan.subject_id, "subject_label": label,
+        "notes": notes,
         "state": plan.state, "fingerprint": plan.fingerprint if plan.state == PROPOSED else None,
         "etag": f'"p{plan.id}-v{plan.row_version}"', "stop_code": plan.stop_code,
         "expires_at": plan.expires_at.isoformat() if plan.expires_at else None,

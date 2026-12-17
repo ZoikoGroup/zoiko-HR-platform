@@ -187,3 +187,29 @@ def test_paths_without_a_ttl_are_never_cached(world):
         r = c.get("/hr/documents/1/file", headers=h)
         assert r.status_code == 200 and r.text == "file-body"
     assert not any("/file" in k for k in world["redis"].store)
+
+
+def test_write_invalidation_runs_off_the_event_loop(monkeypatch):
+    """Redis SCAN/DEL after a save are network round trips; on the event loop they paused every request on the worker."""
+    import threading
+
+    calls = []
+
+    class SpyRedis(FakeRedis):
+        def scan(self, cursor=0, match=None, count=None):
+            calls.append(threading.current_thread())
+            return super().scan(cursor, match, count)
+
+    monkeypatch.setattr(cache_middleware, "get_redis", lambda: SpyRedis())
+    app = FastAPI()
+    app.add_middleware(CacheMiddleware)
+    loop_threads = []
+
+    @app.post("/hr/departments")
+    async def create():
+        loop_threads.append(threading.current_thread())
+        return {"ok": True}
+
+    assert TestClient(app).post("/hr/departments", headers=_token("a@x.com", "hr_admin")).status_code == 200
+    assert calls, "a write to a cached area must invalidate"
+    assert all(t is not loop_threads[0] for t in calls)

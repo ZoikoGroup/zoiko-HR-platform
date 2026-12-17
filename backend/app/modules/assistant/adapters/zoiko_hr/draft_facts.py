@@ -81,6 +81,29 @@ def _leaving_date(db: Session, organization_id: int, employee_id: int):
     return case
 
 
+JOINING_WINDOW_DAYS = 30
+
+
+def not_joining(db: Session, organization_id: int, subject_id: int, today=None) -> str | None:
+    """Why this person is not someone joining, or None when they are: a joining / welcome letter or onboarding checklist
+    is for a person who starts in the future or started in the last JOINING_WINDOW_DAYS days, and is not on their way
+    out. "leaving" (an exit case not withdrawn or rejected) or "joined_earlier"."""
+    from app.modules.hr.offboarding.models import OffboardingCase
+    emp = db.query(Employee).filter(Employee.id == subject_id, Employee.organization_id == organization_id).first()
+    if emp is None:
+        return None                                    # the facts check answers "not found"
+    exiting = (db.query(OffboardingCase.id)
+               .filter(OffboardingCase.organization_id == organization_id, OffboardingCase.employee_id == emp.id,
+                       OffboardingCase.status.notin_(("withdrawn", "rejected", "cancelled")))
+               .first())
+    if exiting is not None:
+        return "leaving"
+    today = today or dt.date.today()
+    if emp.date_of_joining and emp.date_of_joining < today - dt.timedelta(days=JOINING_WINDOW_DAYS):
+        return "joined_earlier"
+    return None
+
+
 def resolve_jurisdiction(db: Session, organization_id: int, emp: Employee) -> dict:
     """The employing entity and work location from the employee record; blocks when they are missing or disagree.
 

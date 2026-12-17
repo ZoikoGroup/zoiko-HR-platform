@@ -166,7 +166,10 @@ def test_onboarding_section_counts_new_hires_tasks_documents_and_checklists(env)
     d = _get(env, "onboarding")
     k = d["kpis"]
     assert (k["active_new_hires"]["value"], k["preboarding_open"]["value"], k["documents_pending"]["value"]) == (1, 1, 1)
-    assert k["checklist_completion"]["value"] == 50.0 and k["completed"]["value"] == 1
+    # seen failing once in a full run (completed 0) and never reproduced: if it happens again, say what the screen saw
+    seen = [(h.candidate_name, h.status, h.completed_at) for h in db.query(OnboardingNewHire).all()]
+    assert k["checklist_completion"]["value"] == 50.0, k["checklist_completion"]
+    assert k["completed"]["value"] == 1, f"completed {k['completed']}; as_of {d.get('as_of')}; test today {TODAY}; hires {seen}"
     # every Onboarding card draws a line, the payroll forms card included (QA bug 8)
     assert all(isinstance(v.get("series"), list) and len(v["series"]) == 8 for v in k.values() if isinstance(v, dict)), k.keys()
     assert k["payroll_to_verify"]["window"] is None

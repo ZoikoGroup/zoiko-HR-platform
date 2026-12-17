@@ -26,3 +26,11 @@ test("actions without a safe in-app route are not shown", () => {
   assert.equal(screen.queryByRole("link"), null);
   cleanup();
 });
+
+test("an answer read from HR records offers its page: Open Leave Requests goes to that screen", () => {
+  show([{ type: "open_screen", label: "Open Leave Requests", route: "/zoiko-hr/leave/requests" }]);
+  const link = screen.getByText("Open Leave Requests").closest("a");
+  assert.equal(link.getAttribute("href"), "/zoiko-hr/leave/requests");
+  assert.ok(link.querySelector("svg"), "has its icon");
+  cleanup();
+});

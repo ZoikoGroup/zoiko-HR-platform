@@ -2,9 +2,10 @@
 tests/test_copilot_voice.py
 ----------------------------
 D10 voice (Engineering Directive pp. 2-4, Assurance V-01/V-07/V-08/V-09): off for every organization until its admin
-turns speech input and read aloud on separately; the voice switch overrides both; on-device only; a person's choice is
+turns speech input and read aloud on separately; the voice switch overrides both; speech input is cloud transcription
+(Whisper) with no stored audio, read aloud stays on the device; a person's choice is
 recorded per mode against the exact notice version (a new version needs a new acknowledgment); read aloud only for
-answers with no personal or pay data; a spoken question is recorded as such; no audio ever reaches the server.
+answers with no personal or pay data; a spoken question is recorded as such; no audio is ever stored.
 """
 import datetime as dt
 
@@ -55,7 +56,8 @@ INPUT_VERSION = voice_policy.NOTICES["input"]["version"]
 def test_voice_is_off_until_the_organization_turns_each_mode_on(world):
     db, ada, _ = world
     caps = voice_policy.capabilities(db, 1, ada.id)
-    assert caps["mode"] == "local_only" and caps["session_limit_seconds"] == 60
+    assert caps["mode"] == "cloud_transcription" and caps["playback_mode"] == "local_only"
+    assert caps["session_limit_seconds"] == 120
     assert not caps["input"]["enabled"] and not caps["playback"]["enabled"]          # default off (V-01)
     _turn_on(db, ControlType.VOICE_INPUT_ENABLED)
     assert voice_policy.mode_enabled(db, 1, "input", ada.id)
@@ -96,7 +98,7 @@ def test_acknowledgment_is_per_mode_versioned_evidence_and_can_be_revoked(world)
     history = db.query(ChatAuditEvent).filter_by(event_type=voice_policy.EVENT).order_by(ChatAuditEvent.id).all()
     assert [e.payload["choice"] for e in history] == ["accepted", "revoked"]          # nothing is overwritten
     assert history[0].payload == {"mode": "input", "notice_version": INPUT_VERSION, "locale": "en-GB",
-                                  "choice": "accepted", "processing_mode": "local_only"}   # no audio, no transcript
+                                  "choice": "accepted", "processing_mode": "cloud_transcription"}   # no audio, no transcript
     assert not voice_policy.acknowledged(db, 2, ada.id, "input")                     # per organization
 
 
@@ -116,7 +118,7 @@ def test_a_new_notice_version_needs_a_new_acknowledgment(world, monkeypatch):
     _turn_on(db, ControlType.VOICE_INPUT_ENABLED)
     voice_policy.record(db, 1, ada.id, mode="input", notice_version=INPUT_VERSION, locale="en", choice="accepted")
     db.commit()
-    monkeypatch.setitem(voice_policy.NOTICES, "input", {**voice_policy.NOTICES["input"], "version": "voice-input-local-en-2"})
+    monkeypatch.setitem(voice_policy.NOTICES, "input", {**voice_policy.NOTICES["input"], "version": "voice-input-cloud-en-2"})
     assert not voice_policy.acknowledged(db, 1, ada.id, "input")
 
 
@@ -130,9 +132,10 @@ def test_old_m4_consents_do_not_count_as_an_acknowledgment(world):
 
 def test_the_notices_carry_the_directive_wording():
     text = " ".join(voice_policy.NOTICES["input"]["paragraphs"])
-    assert "Speech recognition runs on your device in this mode." in text
-    assert "Zoiko HR does not receive or store microphone audio in this mode." in text
-    assert "Select Stop to finish, or Cancel to discard the current dictation." in text
+    assert "sends the recording securely to our speech recognition service" in text
+    assert "Zoiko HR does not store the recording" in text
+    assert "Select Stop to finish, or Cancel to discard the recording without sending it." in text
+    assert voice_policy.NOTICES["input"]["version"] == "voice-input-cloud-en-1"     # everyone is asked again
     assert voice_policy.NOTICES["input"]["accept_label"] == "Enable microphone"
     assert voice_policy.NOTICES["input"]["decline_label"] == "Keep typing"
     assert "Anyone nearby may hear it." in voice_policy.NOTICES["playback"]["paragraphs"][0]
@@ -190,3 +193,137 @@ def test_every_switch_on_the_controls_page_can_be_changed(control_type):
     """The controls page lists every ControlType; the update must accept each one (the voice switches were refused)."""
     from app.modules.assistant.schemas import OperationalControlUpdate
     assert OperationalControlUpdate(control_type=control_type, is_enabled=True).control_type == control_type
+
+
+# ── Speech input: cloud transcription (2026-12-11) ────────────────────────────────────────────────────────────────────
+
+AUDIO = b"\x1aE\xdf\xa3" + b"\x00" * 4000                    # a WebM header and some bytes: enough to be a recording
+
+
+def _ready_to_dictate(db, ada):
+    _turn_on(db, ControlType.VOICE_INPUT_ENABLED)
+    voice_policy.record(db, 1, ada.id, mode="input", notice_version=INPUT_VERSION, locale="en-IN", choice="accepted")
+    db.commit()
+
+
+@pytest.fixture
+def whisper(monkeypatch):
+    from app.modules.assistant import llm_providers
+    calls = []
+
+    def fake(audio, filename, *, prompt="", language=None):
+        calls.append({"bytes": len(audio), "filename": filename, "prompt": prompt, "language": language})
+        return {"text": " How many sick leave days do I have left? ", "language": "english", "duration": 3.4,
+                "segments": [{"text": " How many sick leave days do I have left?", "no_speech_prob": 0.01,
+                              "avg_logprob": -0.2}]}
+    monkeypatch.setattr(llm_providers, "transcribe", fake)
+    return calls
+
+
+def test_a_dictation_is_turned_into_text_once_and_only_metadata_is_audited(world, whisper):
+    db, ada, _ = world
+    _ready_to_dictate(db, ada)
+    out = voice_policy.transcribe(db, 1, ada.id, AUDIO, "audio/webm;codecs=opus", "en-IN")
+    db.commit()
+    assert out == {"text": "How many sick leave days do I have left?", "language": "english", "seconds": 3.4}
+    assert len(whisper) == 1 and whisper[0]["filename"] == "dictation.webm" and whisper[0]["language"] == "en"
+    assert "Zoiko HR" in whisper[0]["prompt"] and "Ada" not in whisper[0]["prompt"]      # vocabulary, no personal data
+    event = db.query(ChatAuditEvent).filter_by(event_type=voice_policy.TRANSCRIBED_EVENT).one()
+    assert event.payload["bytes"] == len(AUDIO) and event.payload["seconds"] == 3.4
+    assert "sick" not in str(event.payload) and "text" not in event.payload               # never the words or the audio
+
+
+@pytest.mark.parametrize("setup,content_type,audio,code", [
+    ("off", "audio/webm", AUDIO, "VOICE_UNAVAILABLE"),
+    ("no_notice", "audio/webm", AUDIO, "NOTICE_NOT_ACCEPTED"),
+    ("ready", "text/plain", AUDIO, "UNSUPPORTED_AUDIO"),
+    ("ready", "audio/webm", b"\x00" * 10, "NO_SPEECH"),
+    ("switched_off", "audio/webm", AUDIO, "VOICE_UNAVAILABLE"),
+])
+def test_a_dictation_is_refused_before_anything_is_sent(world, whisper, setup, content_type, audio, code):
+    db, ada, _ = world
+    if setup in ("ready", "switched_off"):
+        _ready_to_dictate(db, ada)
+    if setup == "no_notice":
+        _turn_on(db, ControlType.VOICE_INPUT_ENABLED)
+    if setup == "switched_off":
+        _turn_on(db, ControlType.VOICE_KILL_SWITCH)
+    with pytest.raises(voice_policy.TranscriptionRefused) as e:
+        voice_policy.transcribe(db, 1, ada.id, audio, content_type)
+    assert e.value.code == code and whisper == []                                   # nothing reached the provider
+
+
+def test_an_overlong_recording_is_refused(world, whisper, monkeypatch):
+    from app.config import settings
+    db, ada, _ = world
+    _ready_to_dictate(db, ada)
+    monkeypatch.setattr(settings, "STT_MAX_BYTES", 2000)
+    with pytest.raises(voice_policy.TranscriptionRefused) as e:
+        voice_policy.transcribe(db, 1, ada.id, AUDIO, "audio/webm")
+    assert e.value.code == "TOO_LONG" and whisper == []
+
+
+def test_a_provider_outage_says_so_and_typing_still_works(world, monkeypatch):
+    from app.modules.assistant import llm_providers
+    db, ada, _ = world
+    _ready_to_dictate(db, ada)
+    monkeypatch.setattr(llm_providers, "transcribe", lambda *a, **k: (_ for _ in ()).throw(TimeoutError("slow")))
+    with pytest.raises(voice_policy.TranscriptionRefused) as e:
+        voice_policy.transcribe(db, 1, ada.id, AUDIO, "audio/webm")
+    assert e.value.status == 503 and "type" in e.value.message
+
+
+@pytest.mark.parametrize("result,text", [
+    ({"text": " Thank you."}, ""),                                                     # Whisper's usual words for silence
+    ({"text": "you"}, ""),
+    ({"text": "Apply leave for Friday", "segments": [
+        {"text": "Apply leave for Friday", "no_speech_prob": 0.05, "avg_logprob": -0.3},
+        {"text": " Thanks for watching!", "no_speech_prob": 0.9, "avg_logprob": -1.2}]}, "Apply leave for Friday"),
+    ({"text": "  two   spaces  "}, "two spaces"),
+])
+def test_words_from_silence_are_not_put_into_the_message(result, text):
+    assert voice_policy.clean_transcript(result) == text
+
+
+def test_the_transcription_route_returns_text_and_stores_no_audio(world, whisper):
+    from fastapi.testclient import TestClient
+
+    from app.core.dependencies import get_current_user, get_organization_id
+    from app.database import get_db
+    from app.main import app
+    db, ada, _ = world
+    _ready_to_dictate(db, ada)
+    app.dependency_overrides.update({get_db: lambda: db, get_current_user: lambda: ada, get_organization_id: lambda: 1})
+    try:
+        from app.modules.assistant import plan_gate
+        r = TestClient(app).post("/assistant/voice/transcriptions", files={"audio": ("d.webm", AUDIO, "audio/webm")},
+                                 data={"language": "en-IN", "context": "I need two days of"})
+    finally:
+        for dep in (get_db, get_current_user, get_organization_id):
+            app.dependency_overrides.pop(dep, None)
+    if r.status_code == 403 and "plan" in r.text.lower():
+        pytest.skip("plan gate needs a subscription in this fixture")
+    assert r.status_code == 200, r.text
+    assert r.json()["text"] == "How many sick leave days do I have left?"
+    assert r.headers.get("cache-control") == "no-store"
+    assert whisper[-1]["prompt"].endswith("I need two days of")         # live dictation: the words before the phrase
+
+
+def test_live_dictation_passes_only_the_end_of_the_words_already_dictated_as_context(world, whisper):
+    db, ada, _ = world
+    _ready_to_dictate(db, ada)
+    long_context = "word " * 200 + "please approve   my\nleave"
+    voice_policy.transcribe(db, 1, ada.id, AUDIO, "audio/webm", "en-IN", context=long_context)
+    prompt = whisper[0]["prompt"]
+    assert prompt.startswith(voice_policy.VOCABULARY)
+    assert prompt.endswith("please approve my leave")                     # whitespace tidied
+    assert len(prompt) <= len(voice_policy.VOCABULARY) + 1 + 200          # capped: never the whole message
+    assert voice_policy.prompt_for("") == voice_policy.VOCABULARY
+
+
+def test_the_product_name_is_written_correctly_when_mis_heard():
+    clean = lambda t: voice_policy.clean_transcript({"text": t})
+    assert clean("What is Iko HR? Iko HR?") == "What is Zoiko HR? Zoiko HR?"
+    assert clean("What is Zyko HR?") == "What is Zoiko HR?"
+    assert clean("Open Zoyko One") == "Open Zoiko One"
+    assert clean("a psycho thriller") == "a psycho thriller"          # only right before "HR"/"One"

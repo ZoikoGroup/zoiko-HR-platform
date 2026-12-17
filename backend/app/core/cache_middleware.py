@@ -275,6 +275,41 @@ def _get_invalidation_prefixes(path: str) -> list[str]:
     return prefixes
 
 
+
+def _invalidate_after_write(redis_client, method: str, path: str, org_id) -> None:
+    """Drop cached reads a successful write made stale. Blocking Redis SCAN/DEL: called in a worker thread."""
+    lifecycle_org = _lifecycle_org_id(method, path)
+    if lifecycle_org is not None:
+        try:
+            cursor = 0
+            while True:
+                cursor, keys = redis_client.scan(cursor=cursor, match=f"resp:{lifecycle_org}:*", count=500)
+                if keys:
+                    redis_client.delete(*keys)
+                if cursor == 0:
+                    break
+        except Exception as exc:
+            logger.debug("[cache] org lifecycle invalidation failed for %s: %s", lifecycle_org, exc)
+    prefixes = _get_invalidation_prefixes(path)
+    if prefixes:
+        try:
+            for prefix in prefixes:
+                org_part = org_id if org_id is not None else "*"
+                # keys look like resp:{org}:{user}:{METHOD}:{path}:{hash}
+                pattern = f"resp:{org_part}:*:*:{prefix}*"
+                cursor = 0
+                while True:
+                    cursor, keys = redis_client.scan(
+                        cursor=cursor, match=pattern, count=200
+                    )
+                    if keys:
+                        redis_client.delete(*keys)
+                    if cursor == 0:
+                        break
+        except Exception as exc:
+            logger.debug("[cache] Invalidation failed for '%s': %s", path, exc)
+
+
 class CacheMiddleware(BaseHTTPMiddleware):
     """Middleware that caches GET responses and invalidates on writes.
 
@@ -348,36 +383,7 @@ class CacheMiddleware(BaseHTTPMiddleware):
         response = await call_next(request)
 
         if method in ("POST", "PUT", "PATCH", "DELETE") and response.status_code < 400:
-            lifecycle_org = _lifecycle_org_id(method, path)
-            if lifecycle_org is not None:
-                try:
-                    cursor = 0
-                    while True:
-                        cursor, keys = redis_client.scan(cursor=cursor, match=f"resp:{lifecycle_org}:*", count=500)
-                        if keys:
-                            redis_client.delete(*keys)
-                        if cursor == 0:
-                            break
-                except Exception as exc:
-                    logger.debug("[cache] org lifecycle invalidation failed for %s: %s", lifecycle_org, exc)
-            org_id = _extract_org_id(request)
-            prefixes = _get_invalidation_prefixes(path)
-            if prefixes:
-                try:
-                    for prefix in prefixes:
-                        org_part = org_id if org_id is not None else "*"
-                        # keys look like resp:{org}:{user}:{METHOD}:{path}:{hash}
-                        pattern = f"resp:{org_part}:*:*:{prefix}*"
-                        cursor = 0
-                        while True:
-                            cursor, keys = redis_client.scan(
-                                cursor=cursor, match=pattern, count=200
-                            )
-                            if keys:
-                                redis_client.delete(*keys)
-                            if cursor == 0:
-                                break
-                except Exception as exc:
-                    logger.debug("[cache] Invalidation failed for '%s': %s", path, exc)
+            # SCAN/DEL are network round trips: off the event loop, like the GET/SET above
+            await run_in_threadpool(_invalidate_after_write, redis_client, method, path, _extract_org_id(request))
 
         return response

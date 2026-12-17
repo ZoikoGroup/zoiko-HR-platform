@@ -1561,6 +1561,31 @@ def _leave_target(db: Session, record) -> dict:
 _NO_BALANCE_TYPES = (LeaveType.UNPAID, LeaveType.WORK_FROM_HOME)
 
 
+def _year_balance(db: Session, employee_id: int, org_id: int, leave_type, year: int) -> Optional[LeaveBalance]:
+    """The employee's balance of this leave type for that year. A leave in a year whose balance HR has not set up yet
+    (typically next January) is held to that year's allowance: the leave policy's days for the type, else last year's
+    total. The returned balance is not saved yet (id is None); the caller adds it when the leave is booked.
+    None only when the employee has never had a balance of this type, so the approver decides, as before."""
+    found = db.query(LeaveBalance).filter(
+        LeaveBalance.employee_id == employee_id, LeaveBalance.organization_id == org_id,
+        LeaveBalance.leave_type == leave_type, LeaveBalance.year == year,
+    ).first()
+    if found:
+        return found
+    earlier = db.query(LeaveBalance).filter(
+        LeaveBalance.employee_id == employee_id, LeaveBalance.organization_id == org_id,
+        LeaveBalance.leave_type == leave_type, LeaveBalance.year < year,
+    ).order_by(LeaveBalance.year.desc()).first()
+    if earlier is None:
+        return None
+    code = getattr(leave_type, "value", leave_type)
+    cfg = db.query(LeaveTypeConfig).filter(LeaveTypeConfig.organization_id == org_id,
+                                           LeaveTypeConfig.code == code).first()
+    total = cfg.default_days_per_year if cfg is not None else earlier.total_days
+    return LeaveBalance(employee_id=employee_id, organization_id=org_id, leave_type=earlier.leave_type,
+                        total_days=total or 0, used_days=0, pending_days=0, year=year)
+
+
 def check_leave_application(db: Session, data: LeaveRequestCreate, org_id: int) -> int:
     """Refuses an application that cannot be right (dates, reason, an employee outside the organization, clashes with
     another request, more days than are left) with a message the person can act on; returns the number of days."""
@@ -1595,10 +1620,7 @@ def check_leave_application(db: Session, data: LeaveRequestCreate, org_id: int) 
         )
 
     if data.leave_type not in _NO_BALANCE_TYPES:
-        balance = db.query(LeaveBalance).filter(
-            LeaveBalance.employee_id == data.employee_id, LeaveBalance.organization_id == org_id,
-            LeaveBalance.leave_type == data.leave_type, LeaveBalance.year == data.start_date.year,
-        ).first()
+        balance = _year_balance(db, data.employee_id, org_id, data.leave_type, data.start_date.year)
         if balance:
             left = (balance.total_days or 0) - (balance.used_days or 0) - (balance.pending_days or 0)
             if days > left:
@@ -1628,14 +1650,11 @@ def create_leave_request(db: Session, data: LeaveRequestCreate, org_id: int, act
     db.commit()
     db.refresh(record)
 
-    balance = db.query(LeaveBalance).filter(
-        LeaveBalance.employee_id == data.employee_id,
-        LeaveBalance.organization_id == org_id,
-        LeaveBalance.leave_type == data.leave_type,
-        LeaveBalance.year == data.start_date.year,
-    ).first()
+    balance = _year_balance(db, data.employee_id, org_id, data.leave_type, data.start_date.year)
     if balance:
-        balance.pending_days += days
+        if balance.id is None:          # first leave of a new year: that year's balance starts now
+            db.add(balance)
+        balance.pending_days = (balance.pending_days or 0) + days
         db.commit()
 
     _activity_record(

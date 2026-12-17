@@ -65,6 +65,8 @@ means "no restriction on this axis," never "block everyone").
 import json
 import logging
 
+import anyio
+
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.core.cache import get_cached, set_cached
@@ -220,6 +222,12 @@ class EntitlementMiddleware:
         set_cached(key, exists, ttl=_SUB_EXISTS_TTL_SECONDS)
         return exists
 
+    def _decide(self, org_id: int, key: str):
+        """(in_scope, entitlement result or None), with a session of its own. Runs in a worker thread."""
+        with self.session_factory() as db:
+            in_scope = self._is_org_in_scope(db, org_id)
+            return in_scope, (check_entitlement(db, org_id, key) if in_scope else None)
+
     def _is_org_in_scope(self, db, org_id: int) -> bool:
         """Org-level staged rollout: empty list means no org-level
         restriction (every org enforced, subject to _is_enforced's key
@@ -255,9 +263,11 @@ class EntitlementMiddleware:
         # outside the staged billing scope, the route will open its own DB session;
         # keeping this connection checked out across that await can double the
         # connection demand per request and exhaust the pool under normal UI fan-out.
-        with self.session_factory() as db:
-            in_scope = self._is_org_in_scope(db, org_id)
-            result = check_entitlement(db, org_id, matched_key) if in_scope else None
+        #
+        # The check runs in a worker thread: it is blocking database work (a pool checkout that can wait up to
+        # HR_DB_POOL_TIMEOUT, then queries). On the event loop it froze every request on the worker, including
+        # ones that only needed to send a finished response, which is what made dashboards stall for 20 s+.
+        in_scope, result = await anyio.to_thread.run_sync(self._decide, org_id, matched_key)
 
         if not in_scope:
             await self.app(scope, receive, send)
