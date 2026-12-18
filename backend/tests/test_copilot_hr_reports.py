@@ -101,6 +101,9 @@ def ask(db, who, text):
     ("Who is joining this month?", "hr_joiners"),
     ("new joiners next month", "hr_joiners"),
     ("new hires this month", "hr_joiners"),
+    ("who joined this month", "hr_joiners"),
+    ("Who has joined this month?", "hr_joiners"),
+    ("who started last month", "hr_joiners"),
     ("Who is leaving this month?", "hr_exits"),
     ("exits this quarter", "hr_exits"),
     ("how many resignations this quarter", "hr_exits"),
@@ -109,6 +112,7 @@ def ask(db, who, text):
     ("leave report for this month", "hr_leave_taken"),
     ("attendance this week", "hr_attendance_week"),
     ("how many people were late this week", "hr_attendance_week"),
+    ("who started work late this week", "hr_attendance_week"),
     ("weekly attendance summary", "hr_attendance_week"),
 ])
 def test_report_questions_are_recognised(text, intent):
@@ -118,6 +122,9 @@ def test_report_questions_are_recognised(text, intent):
 @pytest.mark.parametrize("text", [
     "Am I on leave today?", "my attendance this week", "How many leave days do I have?", "is my leave approved",
     "what is the leave policy for new joiners", "what is the exit process", "when is my last working day",
+    "when did I join", "what date did I start",
+    "who started this leave request", "who joined the sales team", "who started the onboarding for Ada",
+    "who has started their exit interview", "who joined late to the meeting", "who started using the app",
 ])
 def test_personal_and_policy_questions_are_not_reports(text):
     assert orch.classify_intent(text) not in tool_registry.HR_REPORT_INTENTS
@@ -200,6 +207,17 @@ def test_at_most_ten_names_then_the_screen(world):
     assert "Joining this month (12)" in text
     assert "| Name | Position | Joins |" in text                         # more than three rows: a table (plan §3)
     assert text.count("| Hire") == 10 and "…and 2 more on the screen." in text
+
+
+def test_joined_this_month_is_the_joining_report_and_earlier_months_point_to_the_screen(world):
+    db, p = world
+    day = dt.date(2030, 3, 10)
+    db.add(OnboardingNewHire(organization_id=1, candidate_name="Early March", email="em@x.example.com",
+                             position="Analyst", joining_date=dt.date(2030, 3, 2), status="joined"))
+    db.commit()
+    assert "Early March" in reports.joiners(db, 1, "who joined this month", today=day).text
+    text = reports.joiners(db, 1, "who joined last month", today=day).text
+    assert "covers this month and next month" in text and "Early March" not in text
 
 
 def test_leaving_this_month_names_the_person_and_last_day_never_the_reason(world):

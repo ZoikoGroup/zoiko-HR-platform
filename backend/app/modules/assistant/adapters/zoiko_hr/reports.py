@@ -142,13 +142,16 @@ def headcount_by_department(db: Session, organization_id: int) -> DataAnswer:
 def joiners(db: Session, organization_id: int, question: str, today: datetime.date) -> DataAnswer:
     """The joining report: new hires (not cancelled) joining this month, or next month when asked."""
     from app.modules.hr.models import OnboardingNewHire as H
+    ref = f"onboarding_new_hires:organization_id={organization_id}"
+    if re.search(r"\b(?:last|previous)\s+(?:month|year|quarter)\b", question or "", re.I):
+        return DataAnswer("The joining report covers this month and next month. Earlier joiners are under "
+                          "Onboarding → New Hires.", True, ref)
     nxt = bool(re.search(r"\bnext\s+month\b", question or "", re.I))
     start, end = _month(today, 1 if nxt else 0)
     label = "next month" if nxt else "this month"
     rows = (db.query(H).filter(H.organization_id == organization_id, H.status != "cancelled", H.is_deleted.isnot(True),
                                H.joining_date >= start, H.joining_date <= end)
             .order_by(H.joining_date, H.candidate_name).all())
-    ref = f"onboarding_new_hires:organization_id={organization_id}"
     if not rows:
         return DataAnswer(f"No one is joining {label} ({start:%B %Y}).", True, ref)
     lines = [f"- {h.candidate_name} ({h.position}), {h.joining_date:%d %b}" for h in rows]

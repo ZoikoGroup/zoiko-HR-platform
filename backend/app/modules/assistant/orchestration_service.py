@@ -179,7 +179,11 @@ _HEADCOUNT_BY_DEPT_RE = re.compile(
     r"|\bdepartment(?:-wise|\s+wise)?\s+(?:headcount|sizes?|strength)\b", re.IGNORECASE)
 _JOINERS_RE = re.compile(
     r"\bnew\s+(?:joiners?|joinees?|hires?|starters?)\b|\bjoiners?\b"
-    r"|\bwho(?:'s|\s+is|\s+are)?\s+(?:joining|starting)\b|\bwho\s+(?:joins|starts)\b", re.IGNORECASE)
+    r"|\bwho(?:'s|\s+is|\s+are)?\s+(?:joining|starting)\b|\bwho\s+(?:joins|starts)\b"
+    # past tense only with a time window right after it: "who started work late", "who started this leave request",
+    # "who joined the sales team" are not the joining report
+    r"|\bwho(?:\s+(?:has|have))?\s+(?:joined|started)\s+(?:recently\b|(?:in\s+)?(?:this|last|next|the\s+(?:last|past))"
+    r"\s+(?:\w+\s+)?(?:weeks?|months?|quarters?|years?)\b)", re.IGNORECASE)
 _EXITS_RE = re.compile(
     r"\bwho(?:'s|\s+is|\s+are)?\s+(?:leaving|exiting|resigning)\b|\bwho\s+(?:left|resigned)\b"
     r"|\b(?:exits?|leavers?|resignations?|attrition)\s+(?:this|last|next)\s+(?:month|quarter|year)\b"

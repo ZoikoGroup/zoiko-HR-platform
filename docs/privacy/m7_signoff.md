@@ -77,8 +77,9 @@ needs all three sign-offs below (decision 5: the same three as M6 and D9).
 
 | Suite | Date | Result |
 |---|---|---|
-| Backend, full (4 shards) | 2026-12-18 | |
-| Frontend, full | 2026-12-18 | |
+| Backend, full (4 shards) | 2026-12-18 | 4,723 passed, 29 skipped, 4 failed. Shards 1–3 all passed (1188 / 1188 / 1185 passed, 1 / 1 / 4 skipped); shard 4: 1162 passed, 23 skipped, 4 failed. The 4 failures were all in `test_copilot_next_actions_copilot_work.py`, a test-setup fault, not a product fault: the test drafts expired 60 minutes after the tests were *collected*, and shard 4 took 2 h 15 min. The expiry is now set when each test builds its data; the file re-run: 9 passed |
+| Frontend, full | 2026-12-18 | 1813 of 1813 passed |
+| Copilot, assistant and drafting suites, after the "who joined" fix | 2026-12-18 | 671 passed (5 batches); routing tests for the tightened pattern: 35 passed |
 
 ---
 
