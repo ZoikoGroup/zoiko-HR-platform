@@ -330,3 +330,14 @@ def test_a_big_headcount_breakdown_is_a_table_with_small_departments_still_merge
     text = reports.headcount_by_department(db, 1).text
     assert "| Department | People |" in text and "| Engineering | 6 |" in text and "| Ops | 5 |" in text
     assert "Sales" not in text and "| Smaller departments (under 5 each) | 6 |" in text
+
+
+def test_reports_keep_working_when_the_ai_allowance_is_used_up(world, monkeypatch):
+    """The figures come from code, not the model, so a used-up daily AI allowance never blocks them (plan Part B)."""
+    from app.modules.assistant import analytics_service
+    db, p = world
+    monkeypatch.setattr(analytics_service, "budget_status", lambda db, org: {"exhausted": True})
+    for question in QUESTIONS:
+        intent, text, _ = ask(db, p["hana"], question)
+        assert intent in tool_registry.HR_REPORT_INTENTS, question
+        assert "limit" not in text.lower() and text != tool_registry.HR_REPORT_REFUSAL, (question, text)
