@@ -174,3 +174,9 @@ About **7 working days**. Each part is committed separately on `ravi-changes`; p
   expired), or with selected steps that did not complete (only when the agent is on). Names and titles only, never draft
   text or failure messages. With nothing unfinished it is listed as checked. Opening AI Drafts puts the section first.
   Tests: `backend/tests/test_copilot_next_actions_copilot_work.py` (9).
+- **M7.4 done.** Report answers with more than three rows come as a simple table (`reports._rows`: header, rule, at
+  most 10 rows, then "…and N more on the screen"; a `|` inside a name cannot break the table); three or fewer stay a
+  list. The chat draws the table as plain React elements (`AnswerText.jsx`, never HTML from the answer); read aloud, a
+  row is its cells. The plan panel shows the plan's notes as "Still for you to handle (the Copilot does not do these)",
+  and an offboarding plan says the Copilot does not decide exits and never closes the case. Tests:
+  `frontend/__tests__/answerTextTables.test.mjs` (4), `agentPlanPanel.test.mjs` (+2), `backend/tests/test_copilot_hr_reports.py` (+3).

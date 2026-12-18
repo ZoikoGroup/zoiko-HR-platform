@@ -198,7 +198,8 @@ def test_at_most_ten_names_then_the_screen(world):
     db.commit()
     text = reports.joiners(db, 1, "who is joining this month", today=day).text
     assert "Joining this month (12)" in text
-    assert text.count("- Hire") == 10 and "…and 2 more on the screen." in text
+    assert "| Name | Position | Joins |" in text                         # more than three rows: a table (plan §3)
+    assert text.count("| Hire") == 10 and "…and 2 more on the screen." in text
 
 
 def test_leaving_this_month_names_the_person_and_last_day_never_the_reason(world):
@@ -297,3 +298,35 @@ def test_no_other_organizations_records_ever_count(world):
     for question in QUESTIONS:
         _, text, _ = ask(db, p["hana"], question)
         assert "Otto" not in text and "Olga" not in text, question
+
+
+# ── M7.4: more than three rows come as a simple table, three or fewer as a list ─────────────────────────────────────
+def test_three_rows_or_fewer_stay_a_list():
+    text = reports._rows(["- a", "- b", "- c"], ("X", "Y"), [("a", 1), ("b", 2), ("c", 3)])
+    assert text == "- a\n- b\n- c" and "|" not in text
+
+
+def test_more_than_three_rows_are_a_table_and_a_pipe_in_a_name_cannot_break_it():
+    rows = [("Ann", "Dev"), ("Ben|Evil", "QA"), ("Cal", "Ops"), ("Dee", "HR")]
+    text = reports._rows([], ("Name", "Team"), rows)
+    lines = text.split("\n")
+    assert lines[0] == "| Name | Team |" and lines[1] == "|---|---|" and len(lines) == 6
+    assert "| Ben/Evil | QA |" in text                                    # every row keeps exactly two cells
+
+
+def test_a_big_headcount_breakdown_is_a_table_with_small_departments_still_merged(world):
+    db, p = world
+    for i, name in enumerate(("Ops", "Finance", "Legal")):
+        d = Department(name=name, code=f"D-x{i}", organization_id=1)
+        db.add(d)
+        db.commit()
+        for j in range(5):
+            e = Employee(email=f"{name}{j}@org1.example.com", hashed_password="x", employee_code=f"X-{name}-{j}",
+                         role=UserRole.EMPLOYEE, first_name=f"{name}{j}", last_name="User", job_title="Staff",
+                         employment_type=EmploymentType.FULL_TIME, status=EmployeeStatus.ACTIVE,
+                         date_of_joining=dt.date(2024, 1, 5), organization_id=1, department_id=d.id)
+            db.add(e)
+    db.commit()
+    text = reports.headcount_by_department(db, 1).text
+    assert "| Department | People |" in text and "| Engineering | 6 |" in text and "| Ops | 5 |" in text
+    assert "Sales" not in text and "| Smaller departments (under 5 each) | 6 |" in text

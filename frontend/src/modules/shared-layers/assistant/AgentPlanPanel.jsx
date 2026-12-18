@@ -30,6 +30,11 @@ const RESULT_LINK = {
   prepare_experience_letter: { to: "/zoiko-hr/documents/ai-drafts", label: "AI Drafts" },
 };
 
+// a line under the title, per goal: what the plan is for and what it never does
+const GOAL_NOTE = {
+  coordinate_offboarding: "For an approved exit only: the Copilot does not decide exits, and it never closes the case. Final settlement and closing stay with HR.",
+};
+
 const RESULT_STATE = {
   done: { icon: CheckCircle2, cls: "text-emerald-600", text: "Done" },
   skipped: { icon: MinusCircle, cls: "text-slate-500", text: "Already done elsewhere" },
@@ -114,6 +119,7 @@ export default function AgentPlanPanel({ planId }) {
         <span className="shrink-0 rounded-full bg-[var(--zhr-action-secondary)] px-2 py-0.5 text-[10px] font-bold uppercase text-[var(--zhr-text-secondary)]">{plan.state.replace(/_/g, " ")}</span>
       </div>
 
+      {GOAL_NOTE[plan.goal_id] && <p className="mb-2 text-[11px] text-[var(--zhr-text-muted)]">{GOAL_NOTE[plan.goal_id]}</p>}
       {isOpen && <p className="mb-2 text-xs text-[var(--zhr-text-secondary)]">Nothing has been done yet. Choose the steps to run, then confirm.</p>}
       {OVER[plan.state] && <p role="status" className="mb-2 text-xs font-semibold text-amber-700">{OVER[plan.state]}{plan.state !== "blocked" && plan.state !== "cancelled" ? " Ask the Copilot again for a fresh plan." : ""}</p>}
 
@@ -154,6 +160,14 @@ export default function AgentPlanPanel({ planId }) {
         })}
       </ul>
 
+      {Array.isArray(plan.notes) && plan.notes.length > 0 && (
+        <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2">
+          <p className="text-[11px] font-bold text-amber-900">Still for you to handle (the Copilot does not do these)</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-amber-900">
+            {plan.notes.map((n, i) => <li key={i}>{String(n)}</li>)}
+          </ul>
+        </div>
+      )}
       {stop && <p role="status" className="mt-3 text-xs font-semibold text-amber-700">{stop}</p>}
       {plan.state === "completed" && plan.stop_code !== "NOTHING_TO_DO" && (
         <p role="status" className="mt-3 flex items-center gap-1.5 text-xs font-semibold text-emerald-600"><CheckCircle2 className="h-4 w-4" aria-hidden="true" /> All chosen steps are done.</p>
