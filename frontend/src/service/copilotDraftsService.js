@@ -20,6 +20,10 @@ export const decideDraft = (draft, decision, extra = {}) =>
     decision, revision_id: draft.revision.id, content_hash: draft.revision.content_hash, ...extra,
   }, ifMatch(draft.etag));
 export const cancelDraft = (draft, reason) => api.post(`${base}/${draft.id}/cancel`, reason ? { reason } : {}, ifMatch(draft.etag));
+// the optional Legal review step: which types need it and who the Legal reviewers are (organization admins change it)
+export const getReviewSettings = () => api.get(`${base}/review-settings`);
+export const saveReviewSettings = (types, reviewerIds) =>
+  api.put(`${base}/review-settings`, { types, reviewer_ids: reviewerIds });
 export const handoffDraft = (draft) => api.post(`${base}/${draft.id}/handoff`, {}, ifMatch(draft.etag));
 
 // One-step onboarding document setup (backend app/modules/hr/onboarding_letter_setup.py): an organization admin releases the
@@ -49,6 +53,8 @@ const MESSAGES = {
   STALE_REVISION: "The draft changed since you opened it. It has been reloaded; review the latest version.",
   SOURCE_CHANGED: "The employee record changed since this was approved. The draft was updated with the current details and needs a fresh review.",
   SEPARATION_OF_DUTIES: "Someone other than the requester (and the last editor) has to review this draft.",
+  LEGAL_REVIEW_REQUIRED: "This kind of draft also needs a Legal reviewer's approval. A named Legal reviewer has to approve it next.",
+  ALREADY_APPROVED: "You have already approved this revision. A second, different person has to approve it.",
   INVALID_STATE: "This action is not possible in the draft's current state.",
   LOCKED_FIELD: "Facts from the employee record cannot be edited here. Change the record instead.",
   RESTRICTED_TERM: "The text contains something a Category A draft may not contain (pay, amounts, dates not given in the request, or restricted content).",

@@ -228,6 +228,11 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 ## `chat_operational_controls` (default PLATFORM_META; most sensitive column rank 0)
 - **PLATFORM_META**: `id`, `organization_id`, `control_type`, `is_enabled`, `updated_by`, `updated_at`
 
+## `chat_outbox_events` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
+- **PLATFORM_META**: `id`, `organization_id`
+- **PERSONAL_BASIC**: `event_id`, `correlation_id`, `policy_decision_id`
+- **PERSONAL_CONFIDENTIAL**: `event_type`, `schema_version`, `resource_ref`, `actor_ref`, `resource_version`, `outcome`, `attributes`, `occurred_at`
+
 ## `chat_privacy_requests` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`
 - **PERSONAL_CONFIDENTIAL**: `employee_id`, `request_type`, `status`, `completed_at`

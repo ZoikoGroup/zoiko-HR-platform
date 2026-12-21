@@ -142,7 +142,12 @@ def record(db: Session, organization_id: int, employee_id: int, *, mode: str, no
             raise StaleNotice(notice_version)
     payload = {"mode": mode, "notice_version": notice_version, "locale": (locale or "")[:35], "choice": choice,
                "processing_mode": INPUT_PROCESSING if mode == INPUT else PLAYBACK_PROCESSING}
-    audit_service.record(db, organization_id, EVENT, "employee", employee_id, employee_id, payload)
+    row = audit_service.record(db, organization_id, EVENT, "employee", employee_id, employee_id, payload)
+    # IMP-10: VoicePreferenceChanged in the same transaction (mode, choice and notice version only)
+    from app.modules.assistant import outbox
+    outbox.publish(db, organization_id, outbox.VOICE_PREFERENCE_CHANGED, resource_ref=f"voice_preference:{employee_id}",
+                   actor_id=employee_id, outcome=choice, policy_decision_id=f"chat_audit_events:{row.id}",
+                   attributes={"mode": mode, "choice": choice, "notice_version": notice_version})
     return payload
 
 

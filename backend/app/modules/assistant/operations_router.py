@@ -72,8 +72,37 @@ def set_control(
     control.updated_by = current_user.id
     db.flush()
 
-    audit_service.record(db, organization_id, "operational_control_changed", "chat_operational_control",
-                          control.id, current_user.id, {"control_type": control_type.value, "is_enabled": payload.is_enabled})
+    row = audit_service.record(db, organization_id, "operational_control_changed", "chat_operational_control",
+                               control.id, current_user.id, {"control_type": control_type.value, "is_enabled": payload.is_enabled})
+    # IMP-10: a kill switch turned on, or an opt-in turned off, takes a capability away: PolicyRevoked, same transaction
+    revokes = control_type.value.endswith("_kill_switch") == bool(payload.is_enabled)
+    if revokes:
+        from app.modules.assistant import outbox
+        outbox.publish(db, organization_id, outbox.POLICY_REVOKED, resource_ref=f"chat_operational_control:{control.id}",
+                       actor_id=current_user.id, outcome="switched_on" if payload.is_enabled else "switched_off",
+                       policy_decision_id=f"chat_audit_events:{row.id}", attributes={"control_type": control_type.value,
+                                                                                    "scope": "organization"})
     db.commit()
     db.refresh(control)
     return {"control_type": control.control_type.value, "is_enabled": control.is_enabled, "updated_at": control.updated_at}
+
+
+@operations_router.get("/events")
+def copilot_events(
+    after: int = 0,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_admin),
+    organization_id: int = Depends(get_organization_id),
+):
+    """IMP-10: this organization's Copilot events (draft lifecycle, voice preference, policy revoked), oldest first, after
+    the `after` cursor. Consumers de-duplicate by event_id and replay from any cursor. Metadata only. The organization's
+    own admins and HR admins only: platform staff have no standing access (support goes through a just-in-time grant)."""
+    from fastapi.responses import JSONResponse
+
+    from app.core.exceptions import ForbiddenException
+    from app.modules.assistant import outbox
+    role = getattr(current_user.role, "value", current_user.role)
+    if role not in ("admin", "hr_admin"):
+        raise ForbiddenException("Only this organization's admins can read its Copilot events.")
+    return JSONResponse(outbox.read(db, organization_id, after=after, limit=limit), headers={"Cache-Control": "no-store"})
