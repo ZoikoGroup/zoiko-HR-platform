@@ -7,7 +7,7 @@ of the same revision by two different people, at least one of them a Legal revie
 neither approver may be the requester or the last editor, any rejection ends the draft, and an edit supersedes every
 approval. With no Legal reviewer named, such a draft cannot complete approval (fail closed).
 
-Stored in organization_configs through work_settings (keys copilot.legal_review_types and copilot.legal_reviewers).
+Stored in organization_configs through the Zoiko HR adapter (adapters/zoiko_hr/draft_review_settings.py) (keys copilot.legal_review_types and copilot.legal_reviewers).
 """
 from __future__ import annotations
 
@@ -31,8 +31,8 @@ def _role(user) -> str:
 
 
 def types_requiring(db: Session, organization_id: int) -> set[str]:
-    from app.modules.hr import work_settings
-    return set(_split(work_settings.get(db, organization_id, TYPES_KEY)))
+    from app.modules.assistant.adapters.zoiko_hr import draft_review_settings as store
+    return set(_split(store.get(db, organization_id, TYPES_KEY)))
 
 
 def required(db: Session, organization_id: int, type_id: str) -> bool:
@@ -42,8 +42,8 @@ def required(db: Session, organization_id: int, type_id: str) -> bool:
 def reviewer_ids(db: Session, organization_id: int) -> set[int]:
     """The named Legal reviewers who are still active HR admins or organization admins of this organization."""
     from app.modules.employee.models import Employee, EmployeeStatus
-    from app.modules.hr import work_settings
-    ids = {int(x) for x in _split(work_settings.get(db, organization_id, REVIEWERS_KEY)) if x.isdigit()}
+    from app.modules.assistant.adapters.zoiko_hr import draft_review_settings as store
+    ids = {int(x) for x in _split(store.get(db, organization_id, REVIEWERS_KEY)) if x.isdigit()}
     if not ids:
         return set()
     rows = (db.query(Employee).filter(Employee.organization_id == organization_id, Employee.id.in_(ids),
@@ -123,11 +123,10 @@ def save_settings(db: Session, actor, *, types: list[str], reviewer_ids_in: list
     organization admins of this organization are refused (422), never silently dropped."""
     from fastapi import HTTPException
 
+    from app.modules.assistant.adapters.zoiko_hr import draft_review_settings as store
     from app.modules.assistant.drafting import registry
-    from app.modules.doc_templates import access
     from app.modules.employee.models import Employee, EmployeeStatus
-    from app.modules.hr import work_settings
-    access.require_org_admin(actor)
+    store.require_org_admin(actor)
     bad = [t for t in types if t not in registry.TYPES or registry.TYPES[t].category != registry.CATEGORY_A]
     if bad:
         raise HTTPException(422, f"Not a draft type that can be prepared: {', '.join(sorted(bad))}.")
@@ -139,8 +138,8 @@ def save_settings(db: Session, actor, *, types: list[str], reviewer_ids_in: list
         missing = [i for i in wanted if i not in ok]
         if missing:
             raise HTTPException(422, "Legal reviewers must be active HR admins or organization admins of this organization.")
-    work_settings.save(db, actor, {"legal_review_types": ",".join(sorted(set(types))),
-                                   "legal_reviewers": ",".join(str(i) for i in wanted)}, "copilot")
+    store.save(db, actor, {"legal_review_types": ",".join(sorted(set(types))),
+                                   "legal_reviewers": ",".join(str(i) for i in wanted)})
     from app.modules.assistant import audit_service
     audit_service.record(db, actor.organization_id, "draft_review_settings_changed", "organization", actor.organization_id,
                          actor.id, {"types": sorted(set(types)), "reviewer_count": len(wanted)})
