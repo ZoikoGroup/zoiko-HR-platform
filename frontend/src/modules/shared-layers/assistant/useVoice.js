@@ -310,6 +310,8 @@ export function useVoiceInput({ onText, sessionLimitSeconds = 120, transcribe = 
 export function speakableText(text) {
   return (text || "")
     .replace(/```[\s\S]*?```/g, " ")
+    .replace(/^\s*\|(\s*:?-{3,}:?\s*\|)+\s*$/gm, "")                       // a table's rule line
+    .replace(/^\s*\|(.*)\|\s*$/gm, (_, row) => row.split("|").map((c) => c.trim()).filter(Boolean).join(", "))
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/[*_`#>]+/g, "")
     .replace(/^\s*[-•]\s+/gm, "")

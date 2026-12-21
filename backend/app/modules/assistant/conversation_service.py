@@ -81,6 +81,9 @@ _NO_MODEL_INTENTS = frozenset({
     "org_headcount", "employee_roster", "department_directory", "book_leave",
     "document_refused", "document_actions", "template_explain", "next_actions", "person_status",
     "agent_plan",                        # M6: the plan is built by code from the record, never by the model
+    "my_team",
+    # M7.2 reports: figures come from code (plan Part B), so they keep working when the AI allowance is used up
+    "hr_headcount_by_department", "hr_joiners", "hr_exits", "hr_leave_taken", "hr_attendance_week",
 })
 
 

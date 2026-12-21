@@ -118,3 +118,23 @@ test("a plan whose record changed says to ask again", async (t) => {
   assert.match(screen.getByRole("alert").textContent, /record changed/);
   cleanup();
 });
+
+test("an offboarding plan says the Copilot does not decide or close exits, and lists what HR still handles", async (t) => {
+  const plan = { ...PLAN, id: 11, goal_id: "coordinate_offboarding", goal_title: "Coordinate the offboarding",
+    subject_label: "Sam Leaving (EX-0001)",
+    notes: ["2 clearance tasks have no owner: Laptop return, Badge", "Final settlement is not paid yet"],
+    steps: [step("refresh_assets", "Update the asset return list")] };
+  await renderPanel(t, { plan });
+  assert.ok(screen.getByText(/does not decide exits, and it never closes the case/));
+  assert.ok(screen.getByText(/Still for you to handle/));
+  assert.ok(screen.getByText("Final settlement is not paid yet"));
+  assert.ok(screen.getByText(/2 clearance tasks have no owner/));
+  cleanup();
+});
+
+test("an onboarding plan without notes shows neither", async (t) => {
+  await renderPanel(t);
+  assert.equal(screen.queryByText(/Still for you to handle/), null);
+  assert.equal(screen.queryByText(/does not decide exits/), null);
+  cleanup();
+});
