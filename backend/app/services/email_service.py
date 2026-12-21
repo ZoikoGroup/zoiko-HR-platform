@@ -1229,6 +1229,24 @@ def send_candidate_status_update(email, candidate_name, position, organization_n
     }, db=db, organization_id=organization_id)
 
 
+def send_careers_application_received(email, candidate_name, position, organization_name, db=None, organization_id=None):
+    """Tell someone who applied on the careers page that their application arrived."""
+    return send_approval_email(email, "careers_application_received.html", {
+        "subject": f"We've received your application for {position} | {organization_name}",
+        "candidate_name": candidate_name, "position": position, "organization_name": organization_name,
+    }, db=db, organization_id=organization_id)
+
+
+def send_careers_new_application(email, recipient_name, candidate_name, candidate_email, position, organization_name,
+                                 candidates_url, repeat=False, db=None, organization_id=None):
+    """Tell the job's hiring contact that someone applied (or applied again) on the careers page."""
+    return send_approval_email(email, "careers_new_application.html", {
+        "subject": f"{'Repeat application' if repeat else 'New application'}: {position}",
+        "recipient_name": recipient_name, "candidate_name": candidate_name, "candidate_email": candidate_email,
+        "position": position, "organization_name": organization_name, "repeat": repeat, "candidates_url": candidates_url,
+    }, db=db, organization_id=organization_id)
+
+
 def send_offer_letter(email, candidate_name, position, organization_name, employment_type_label, remuneration_label,
                       remuneration_display, start_date_display=None, equity=None, entity_name=None, db=None,
                       organization_id=None, sender=None):
@@ -1271,7 +1289,7 @@ def send_requisition_approval_request(email, admin_name, requester_name, title_t
 
 
 def send_requisition_decision(email, requester_name, title_text, department, approved, decider_name, requisitions_url,
-                              db=None, organization_id=None, organization_name=None, sender=None):
+                              db=None, organization_id=None, organization_name=None, sender=None, reason=None):
     """Tell whoever submitted a job requisition that it was approved or rejected. `sender` (the person who decided) signs
     it and receives the replies."""
     decision = "Approved" if approved else "Rejected"
@@ -1281,6 +1299,7 @@ def send_requisition_decision(email, requester_name, title_text, department, app
                    f"{_subject_safe(organization_name) or 'Zoiko HR'}",
         "requester_name": requester_name, "title_text": title_text, "department": department, "approved": approved,
         "decision_label": decision, "decider_name": decider_name, "requisitions_url": requisitions_url,
+        "reason": (reason or "").strip() or None,
         **sender_context(sender),
     }, db=db, organization_id=organization_id)
 

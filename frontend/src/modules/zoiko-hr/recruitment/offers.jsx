@@ -1,4 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
+import { fetchAllPages } from "../../../service/fetchAllPages";
+import OnboardingSetupNotice from "../onboarding/OnboardingSetupNotice";
 import { createPortal } from "react-dom";
 import { placeMenu } from "../../../utils/menuPlacement";
 import { NavLink, useNavigate, useSearchParams } from "react-router-dom";
@@ -363,9 +365,9 @@ export default function OfferManagement({ mode = "all" }) {
     setLoading(true);
     setLoadError(null);
     Promise.all([
-      getOffers({ per_page: 100 }),
-      getCandidates({ per_page: 100 }).catch(() => ({ items: [] })),
-      typeof hrApi.getRequisitions === "function" ? hrApi.getRequisitions({ per_page: 100 }).catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
+      fetchAllPages(getOffers),
+      fetchAllPages(getCandidates).catch(() => ({ items: [] })),
+      typeof hrApi.getRequisitions === "function" ? fetchAllPages(hrApi.getRequisitions).catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
       typeof hrApi.getDepartments === "function" ? hrApi.getDepartments().catch(() => []) : Promise.resolve([]),
       typeof hrApi.getHrEmployees === "function"
         ? hrApi.getHrEmployees({ per_page: 200, status: "active", include_all_roles: true }).catch(() => ({ items: [] }))
@@ -976,6 +978,7 @@ export default function OfferManagement({ mode = "all" }) {
         />
       )}>
         <div className="space-y-6">
+          <OnboardingSetupNotice />
           {actionError && (
             <div className="flex items-center gap-2 break-words rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
               <AlertCircle className="h-4 w-4 shrink-0" /> {actionError}

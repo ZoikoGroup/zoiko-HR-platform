@@ -218,6 +218,7 @@ const products = {
         { label: "Recruitment",        icon: UserPlus, children: [
           { label: "Dashboard",              href: "/zoiko-hr/recruitment",              icon: LayoutDashboard, featureKey: "hr.recruitment.core" },
           { label: "Job Requisitions",       href: "/zoiko-hr/recruitment/job-requisitions", icon: Briefcase, featureKey: "hr.recruitment.core" },
+          { label: "Careers Page",           href: "/zoiko-hr/recruitment/careers",       icon: Globe, featureKey: "hr.recruitment.core", excludeRoles: [ROLES.MANAGER] },
           { label: "Candidates",             href: "/zoiko-hr/recruitment/candidates",    icon: Users, featureKey: "hr.recruitment.core" },
           { label: "Interviews",             href: "/zoiko-hr/recruitment/interviews",    icon: Calendar, featureKey: "hr.recruitment.core" },
           { label: "Offer Management",       href: "/zoiko-hr/recruitment/offers",        icon: FileCheck2, featureKey: "hr.recruitment.core" },

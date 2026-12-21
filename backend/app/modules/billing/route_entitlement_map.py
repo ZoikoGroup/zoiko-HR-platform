@@ -255,6 +255,10 @@ ROUTE_ENTITLEMENT_MAP: dict[tuple[str, str], str] = {
     **_r("POST", "/hr/recruitment/candidates", "hr.recruitment.core"),
     **_r("GET", "/hr/recruitment/interviews", "hr.recruitment.core"),
     **_r("POST", "/hr/recruitment/offers", "hr.recruitment.core"),
+    **_r("GET", "/hr/recruitment/careers", "hr.recruitment.core"),
+    **_r("PUT", "/hr/recruitment/careers/site", "hr.recruitment.core"),
+    **_r("GET", "/hr/recruitment/requisitions/{req_id}/careers-posting", "hr.recruitment.core"),
+    **_r("PUT", "/hr/recruitment/requisitions/{req_id}/careers-posting", "hr.recruitment.core"),
 
     # hr.travel.core
     **_r("GET", "/hr/travel", "hr.travel.core"),

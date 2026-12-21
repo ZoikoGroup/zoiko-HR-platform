@@ -1,12 +1,14 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from "react";
+import { fetchAllPages } from "../../../service/fetchAllPages";
 import { createPortal } from "react-dom";
 import { placeMenu } from "../../../utils/menuPlacement";
 import { NavLink, useSearchParams } from "react-router-dom";
 import {
   Plus, Briefcase, FileClock, Users, UserCheck, PauseCircle, MoreHorizontal, Eye, Edit2, Send, XCircle, Trash2, ShieldCheck,
   AlertCircle, CheckCircle2, X, Loader2, Building2, MapPin, UserRound, Flag, CalendarDays, Wallet, Download, Pause, Play, ThumbsDown,
-  Search, FileText,
+  Search, FileText, Globe,
 } from "lucide-react";
+import CareersPostingDialog from "./CareersPostingDialog";
 import {
   getRequisitions, createRequisition, updateRequisition, deleteRequisition, approveRequisition, rejectRequisition, submitRequisition,
   holdRequisition, resumeRequisition, closeRequisition, getCandidates,
@@ -79,12 +81,13 @@ function ageDays(value) {
 function allowed(r) {
   return {
     submit: r.status === "draft",
-    approve: r.status === "draft" || r.status === "pending",
+    approve: r.status === "pending",               // a draft is submitted first; the server refuses it otherwise
     reject: r.status === "draft" || r.status === "pending",
     hold: r.status === "open",
     resume: r.status === "on_hold",
     close: r.status === "open" || r.status === "on_hold",
     edit: r.status !== "closed",
+    careers: r.status === "open" || r.status === "on_hold",   // publish on / manage its careers page job
     remove: !r.candidate_count,
   };
 }
@@ -191,7 +194,7 @@ function RequisitionDetail({ r, managerName, onClose, items = [] }) {
     if (tab !== "candidates" || cands.items || cands.loading) return;
     let live = true;
     setCands({ items: null, loading: true, error: "" });
-    getCandidates({ requisition_id: r.id, per_page: 50 })
+    fetchAllPages(getCandidates, { requisition_id: r.id })
       .then((res) => live && setCands({ items: Array.isArray(res) ? res : res?.items || res?.data || [], loading: false, error: "" }))
       .catch((e) => live && setCands({ items: [], loading: false, error: e?.message || "Candidates could not be loaded." }));
     return () => { live = false; };
@@ -927,6 +930,7 @@ export default function JobRequisitions() {
   const [busyId, setBusyId] = useState(null);
   const [busyAction, setBusyAction] = useState(null);
   const [authorizationFor, setAuthorizationFor] = useState(null);
+  const [careersFor, setCareersFor] = useState(null);
   const [authorizationData, setAuthorizationData] = useState(null);
   const [authorizationBusy, setAuthorizationBusy] = useState(false);
   const [authorizationError, setAuthorizationError] = useState("");
@@ -934,7 +938,7 @@ export default function JobRequisitions() {
   const load = useCallback(() => {
     setLoading(true);
     setError(null);
-    getRequisitions({ per_page: 100 }).then((reqs) => {
+    fetchAllPages(getRequisitions).then((reqs) => {
       const list = Array.isArray(reqs) ? reqs : reqs?.items || reqs?.data || [];
       setRequisitions(list);
     }).catch((err) => {
@@ -1052,7 +1056,12 @@ export default function JobRequisitions() {
   const actionsFor = (r) => ({
     submit: (label) => act(r, submitRequisition, "Submitted for approval. Admins were emailed.", undefined, label),
     approve: (label) => act(r, approveRequisition, "Requisition approved and open for candidates.", undefined, label),
-    reject: (label) => act(r, rejectRequisition, "Requisition rejected.", "Reject this requisition?", label),
+    reject: (label) => {
+      const reason = typeof window !== "undefined" ? window.prompt(`Why is "${r.title}" not approved? The reason is sent to the person who raised it.`) : null;
+      if (reason === null) return;
+      if (!reason.trim()) { setActionError("Give a reason to reject the requisition."); return; }
+      act(r, (id) => rejectRequisition(id, reason.trim()), "Requisition rejected. The reason was sent to the person who raised it.", undefined, label);
+    },
     hold: (label) => act(r, holdRequisition, "Requisition put on hold.", undefined, label),
     resume: (label) => act(r, resumeRequisition, "Requisition reopened.", undefined, label),
     close: (label) => act(r, closeRequisition, "Requisition closed.", "Close this requisition? It will stop accepting candidates.", label),
@@ -1067,6 +1076,7 @@ export default function JobRequisitions() {
     return [
       { label: "Authorization", title: "View the hiring authorization record", icon: ShieldCheck, onClick: () => showAuthorization(r) },
       can.edit && { label: "Edit", title: "Edit this requisition", icon: Edit2, onClick: () => openEdit(r) },
+      can.careers && { label: "Careers page", title: "Publish this job on your careers page, or share it on LinkedIn", icon: Globe, onClick: () => setCareersFor(r) },
       can.submit && { label: "Submit", title: "Submit for approval", icon: Send, onClick: () => a.submit("Submit"), busy: busyAction === "Submit" },
       can.approve && { label: "Approve", title: "Approve and open for candidates", icon: CheckCircle2, onClick: () => a.approve("Approve"), primary: true, busy: busyAction === "Approve" },
       can.reject && { label: "Reject", title: "Reject this requisition", icon: ThumbsDown, onClick: () => a.reject("Reject"), danger: true, busy: busyAction === "Reject" },
@@ -1261,6 +1271,8 @@ export default function JobRequisitions() {
           </Card>
         </WithDetail>
       </div>
+
+      {careersFor && <CareersPostingDialog requisition={careersFor} onClose={() => setCareersFor(null)} />}
 
       {authorizationFor && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">

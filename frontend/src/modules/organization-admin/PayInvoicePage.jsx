@@ -47,10 +47,51 @@ export default function PayInvoicePage() {
     load();
   }, [load]);
 
+  // Back from Stripe: confirm the Checkout Session with the server. Stripe's webhook may never reach the
+  // server, and without this call the payment was never recorded, so a paying organization stayed on the free
+  // evaluation. The endpoint is idempotent, so a webhook that also arrives changes nothing.
+  const [confirming, setConfirming] = useState(false);
+  const [paid, setPaid] = useState(false);
+  const confirmPayment = useCallback((sessionId, organizationId, attempt = 0) => {
+    setConfirming(true);
+    billingService.confirmCheckoutSession({ organization_id: organizationId, checkout_session_id: sessionId })
+      .then((res) => {
+        if (res?.status === "confirmed") {
+          setConfirming(false);
+          setPaid(true);
+          notify(res?.message || "Payment confirmed. Your plan is now active.", "success");
+          load();
+        } else if (res?.status === "pending" && attempt < 8) {
+          setTimeout(() => confirmPayment(sessionId, organizationId, attempt + 1), 1500);
+        } else {
+          setConfirming(false);
+          notify(res?.message || "Your payment is still being processed. Refresh this page in a minute.",
+            res?.status === "pending" ? "success" : "error");
+          load();
+        }
+      })
+      .catch((err) => {
+        setConfirming(false);
+        notify(err?.message || "We could not confirm your payment yet. Refresh this page in a minute.", "error");
+      });
+  }, [load]);
+
+  const returnSessionId = searchParams.get("payment") === "success" ? searchParams.get("session_id") : null;
+  const returnOrgId = invoice?.organization_id;
+  useEffect(() => {
+    if (!returnSessionId || !returnOrgId) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("payment");
+    next.delete("session_id");
+    setSearchParams(next, { replace: true });
+    confirmPayment(returnSessionId, returnOrgId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [returnSessionId, returnOrgId]);
+
   useEffect(() => {
     const paymentStatus = searchParams.get("payment");
-    if (paymentStatus === "success") {
-      notify("Payment completed successfully! Your plan is now active.", "success");
+    if (paymentStatus === "success" && !searchParams.get("session_id")) {
+      notify("Payment received. Your plan will update in a moment.", "success");
       searchParams.delete("payment");
       setSearchParams(searchParams, { replace: true });
     } else if (paymentStatus === "cancelled") {
@@ -85,11 +126,11 @@ export default function PayInvoicePage() {
       .finally(() => setPaying(false));
   };
 
-  if (loading) {
+  if (loading || confirming) {
     return (
       <div className="font-['Inter',system-ui,sans-serif] space-y-6">
         <div className="text-center py-20 text-[13px] flex items-center justify-center gap-2" style={{ color: INK_SOFT }}>
-          <Loader2 className="w-4 h-4 animate-spin" /> Loading invoice...
+          <Loader2 className="w-4 h-4 animate-spin" /> {confirming ? "Confirming your payment..." : "Loading invoice..."}
         </div>
       </div>
     );
@@ -165,7 +206,20 @@ export default function PayInvoicePage() {
           <span className="text-2xl font-extrabold" style={{ color: INK }}>{invoice.amount_display}</span>
         </div>
 
-        {alreadyAccepted ? (
+        {paid ? (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 text-[12.5px] rounded-xl p-3" style={{ background: "#ECFDF5", color: "#065F46" }}>
+              <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+              Paid. Your plan is active and the free evaluation has ended.
+            </div>
+            <button
+              onClick={() => navigate("/organization-admin/billing-and-plan")}
+              className="w-full py-3 px-4 rounded-xl text-[13.5px] font-bold cursor-pointer bg-blue-600 hover:bg-blue-700 text-white shadow-sm"
+            >
+              View your plan
+            </button>
+          </div>
+        ) : alreadyAccepted ? (
           <button
             onClick={handlePay}
             disabled={paying}

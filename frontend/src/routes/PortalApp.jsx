@@ -64,6 +64,7 @@ const ZoikoHROnboardingChecklists = lazyRoute(() => import("../modules/zoiko-hr/
 const ZoikoHROnboardingSettings = lazyRoute(() => import("../modules/zoiko-hr/onboarding/settings.jsx"));
 const ZoikoHRDocsSetupWizard = lazyRoute(() => import("../modules/zoiko-hr/onboarding/docs-setup/DocsSetupWizard.jsx"));
 const RecruitmentSettings = lazyRoute(() => import("../modules/zoiko-hr/recruitment/settings.jsx"));
+const CareersPageSettings = lazyRoute(() => import("../modules/zoiko-hr/recruitment/careers-page.jsx"));
 // Offboarding module (HR and organisation admins)
 const OffboardingDashboard = lazyRoute(() => import("../modules/zoiko-hr/offboarding/dashboard.jsx"));
 const OffboardingCases = lazyRoute(() => import("../modules/zoiko-hr/offboarding/cases.jsx"));
@@ -297,6 +298,7 @@ const routeOverrides = {
   "/zoiko-hr/recruitment": <RecruitmentDashboard />,
   // Recruitment → Settings (privacy, retention, offer approval): HR and organisation admins
   "/zoiko-hr/recruitment/settings": <RecruitmentSettings />,
+  "/zoiko-hr/recruitment/careers": <CareersPageSettings />,
   "/zoiko-hr/onboarding": <ZoikoHROnboardingDashboard />,
   "/zoiko-hr/onboarding/new-hires": <ZoikoHROnboardingNewHires />,
   "/zoiko-hr/onboarding/pre-onboarding": <ZoikoHROnboardingPreOnboarding />,

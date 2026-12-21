@@ -578,6 +578,15 @@ offboarding_routers = _safe_import(lambda: [
 ], "hr.offboarding")
 for _r in offboarding_routers or []:
     app.include_router(_r)
+# Careers page: HR settings and postings (/hr/recruitment/careers, /hr/recruitment/requisitions/{id}/careers-posting) and the
+# public page with its apply form (/public/careers/...). Mounted before recruitment_router.
+careers_routers = _safe_import(lambda: [
+    __import__("app.modules.hr.careers", fromlist=["x"]).router,
+    __import__("app.modules.hr.careers", fromlist=["x"]).posting_router,
+    __import__("app.modules.hr.careers", fromlist=["x"]).public_router,
+], "hr.careers")
+for _r in careers_routers or []:
+    app.include_router(_r)
 # Leave → Leave Policy: upload the leave policy / handbook, AI drafts the set-up, HR reviews and applies (/hr/leaves/policy)
 leave_policy_router = _safe_import(lambda: __import__("app.modules.hr.leave_policy", fromlist=["x"]).router, "hr.leave_policy")
 if leave_policy_router is not None:

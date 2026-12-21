@@ -357,6 +357,10 @@ class Settings(BaseSettings):
     DOC_SIGN_OTP_TTL_MINUTES: int = Field(default=10, validation_alias="HR_DOC_SIGN_OTP_TTL_MINUTES")
     DOC_SIGN_OTP_MAX_ATTEMPTS: int = Field(default=5, validation_alias="HR_DOC_SIGN_OTP_MAX_ATTEMPTS")
 
+    # Careers page apply form: Cloudflare Turnstile (a free CAPTCHA). Both blank = no CAPTCHA (rate limiting and a hidden
+    # honeypot field still apply). Get the pair at dash.cloudflare.com > Turnstile, for the frontend's domain.
+    TURNSTILE_SITE_KEY: str = Field(default="", validation_alias=AliasChoices("HR_TURNSTILE_SITE_KEY", "TURNSTILE_SITE_KEY"))
+    TURNSTILE_SECRET_KEY: str = Field(default="", validation_alias=AliasChoices("HR_TURNSTILE_SECRET_KEY", "TURNSTILE_SECRET_KEY"))
     # ── Sign in with Google (app/modules/employee/google_auth.py) ───────────────
     # Blank = the "Continue with Google" button says it is not set up. Register {API_BASE_URL}/auth/google/callback as an
     # authorized redirect URI in the Google Cloud console (or set GOOGLE_REDIRECT_URI to the exact address registered there).

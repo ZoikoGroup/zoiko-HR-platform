@@ -1,0 +1,14 @@
+{% extends "_layouts/base.html" %}
+{% import "_layouts/_components.html" as ui with context %}
+{% set title = "We've received your application" %}
+{% set preheader = "Thank you for applying for " ~ position ~ " at " ~ organization_name ~ "." %}
+{% set badge = "Application received" %}
+{% set badge_tone = "info" %}
+{% set footer_reason %}You are receiving this because you applied for a job at {{ organization_name }} on its careers page.{% endset %}
+{% block content %}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">We've received your application</h1>
+{{ ui.greeting(candidate_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">Thank you for applying for the <strong class="dm-text-strong" style="{{ S.strong }}">{{ position }}</strong> role at {{ organization_name }}. Your application and CV have reached our hiring team.</p>
+{% call ui.next_steps() %}We'll review your application and, if your experience is a good match, contact you to arrange a first conversation. We aim to get back to every applicant, whatever the outcome. You don't need to apply again: if anything changes, just reply to this email.{% endcall %}
+{{ ui.signoff() }}
+{% endblock %}

@@ -298,6 +298,11 @@ def _extra(key):
     return lambda ctx: ctx.extra.get(key)
 
 
+def _website(url):
+    import re as _re
+    return _re.sub(r"^https?://", "", (url or "").strip(), flags=_re.I).rstrip("/") or None
+
+
 def _sig(party):
     return lambda ctx: ctx.signatures.get(party)
 
@@ -311,15 +316,25 @@ register("org.logo", "Organization logo", "image", L.PERSONAL_BASIC, lambda c: _
 register("employer.legal_name", "Employer legal name", "text", L.PERSONAL_BASIC,
          lambda c: _attr(c.entity, "legal_name") or _profile_value(c, "legal_name"),
          "Example Employer Ltd")
-register("employer.trading_name", "Employer trading name", "text", L.PERSONAL_BASIC, lambda c: _attr(c.entity, "trading_name"),
+register("employer.trading_name", "Employer trading name", "text", L.PERSONAL_BASIC,
+         lambda c: (_attr(c.entity, "trading_name") or _profile_value(c, "short_name")
+                    or _attr(c.organization, "display_name", "organization_name") or _attr(c.entity, "legal_name")
+                    or _profile_value(c, "legal_name")),
          "Example")
+# the company's contacts as its Company Profile lists them (an uploaded offer letter prints its own company's: they become these)
+register("employer.phone", "Company phone", "text", L.PERSONAL_BASIC, lambda c: _profile_value(c, "phone"), "+44 20 0000 0000")
+register("employer.email", "Company e-mail", "text", L.PERSONAL_BASIC,
+         lambda c: _profile_value(c, "general_email") or _profile_value(c, "hr_contact_email"), "hello@example.com")
+register("employer.website", "Company website", "text", L.PERSONAL_BASIC, lambda c: _website(_profile_value(c, "website")),
+         "www.example.com")
 register("employer.registered_address", "Employer registered address", "text", L.PERSONAL_BASIC,
          lambda c: _entity_address(c) or _profile_address(c),
          "1 Sample Street, Sample City, 00000, United Kingdom")
 register("employer.registration_label", "Employer registration type", "text", L.PERSONAL_BASIC, _registration_label,
          "Company number")
 register("employer.registration_number", "Employer registration number", "text", L.PERSONAL_BASIC,
-         lambda c: _attr(c.entity, "registration_number"), "00000000")
+         lambda c: (_attr(c.entity, "registration_number") or _profile_value(c, "cin")
+                    or _profile_value(c, "other_registration_number")), "00000000")
 register("employer.signatory_name", "Authorised signatory name", "text", L.PERSONAL_BASIC,
          lambda c: _full_name(_signatory_employee(c)) if c.signatory is not None else _profile_value(c, "signatory_name"),
          "Sam Signatory")

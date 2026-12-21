@@ -157,6 +157,20 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 - **PLATFORM_META**: `id`, `organization_id`, `commercial_state`, `worker_commercial_category`, `billing_inclusion_rule_version`, `effective_start`, `effective_end`, `updated_at`
 - **PERSONAL_BASIC**: `employee_id`
 
+## `careers_applications` (default TENANT_CUSTOMER; most sensitive column rank 3)
+- **PLATFORM_META**: `id`, `organization_id`, `created_at`
+- **PERSONAL_BASIC**: `posting_id`, `requisition_id`, `candidate_id`
+- **TENANT_CUSTOMER**: `name`, `email`, `phone`, `resume_file_name`, `repeat`, `consent_at`, `privacy_url`, `source`, `ip_address`, `user_agent`
+
+## `careers_postings` (default TENANT_CUSTOMER; most sensitive column rank 3)
+- **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
+- **PERSONAL_BASIC**: `requisition_id`
+- **TENANT_CUSTOMER**: `slug`, `published`, `published_at`, `description`, `location`, `work_mode`, `range_min`, `range_max`, `range_currency`, `range_period`, `views`
+
+## `careers_sites` (default TENANT_CUSTOMER; most sensitive column rank 3)
+- **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
+- **TENANT_CUSTOMER**: `slug`, `enabled`, `headline`, `intro`, `privacy_url`
+
 ## `chat_action_evidence` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`
 - **PERSONAL_BASIC**: `workflow_id`

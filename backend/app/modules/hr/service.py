@@ -3593,7 +3593,7 @@ def update_new_hire(db: Session, new_hire_id: int, data: OnboardingNewHireUpdate
     new_hire = get_new_hire_by_id(db, new_hire_id, organization_id)
     previous_status = new_hire.status
 
-    update_data = data.model_dump(exclude_unset=True, exclude={"tenant_id", "force_complete"})
+    update_data = data.model_dump(exclude_unset=True, exclude={"tenant_id", "force_complete", "force_reason"})
     for required in ("candidate_name", "email", "position", "status", "joining_status"):
         if required in update_data and update_data[required] is None:
             update_data.pop(required)
@@ -3602,10 +3602,18 @@ def update_new_hire(db: Session, new_hire_id: int, data: OnboardingNewHireUpdate
         raise BadRequestException("Onboarding is completed; edit the employee record instead.")
     _check_hire_links(db, update_data, organization_id)
     completing = update_data.get("status") == "completed" and previous_status != "completed"
-    if completing and not data.force_complete:
+    skipped: list = []                                 # what a forced completion went past (recorded below)
+    if completing:
         blockers = onboarding_flow.completion_blockers(db, new_hire)
-        if blockers:
+        if blockers and not data.force_complete:
             raise BadRequestException("Onboarding cannot be completed yet: " + "; ".join(blockers) + ".")
+        if blockers:
+            if not (data.force_reason or "").strip():
+                from fastapi import HTTPException
+                raise HTTPException(422, {"code": "FORCE_REASON_REQUIRED",
+                                          "message": "Give a reason for completing onboarding with these items still open: "
+                                                     + "; ".join(blockers) + "."})
+            skipped = blockers
     restore = {f: getattr(new_hire, f) for f in set(update_data) | {"completed_at", "joining_status", "portal_token_hash",
                                                                      "portal_token_enc"} if hasattr(new_hire, f)}
     if "email" in update_data and str(update_data["email"]).lower() != str(new_hire.email or "").lower():
@@ -3640,6 +3648,14 @@ def update_new_hire(db: Session, new_hire_id: int, data: OnboardingNewHireUpdate
             "an admin activates it in User Management.",
             organization_id,
         )
+        if skipped:                                    # a forced completion is never mistaken for a normal one
+            who = " ".join(x for x in (getattr(actor, "first_name", None), getattr(actor, "last_name", None)) if x) or "An admin"
+            log_onboarding_activity(
+                db, new_hire.id, "Onboarding completed with open items",
+                f"{who} completed onboarding for {new_hire.candidate_name} with items still open ({'; '.join(skipped)}). "
+                f"Reason: {data.force_reason.strip()}", organization_id)
+            logger.warning("onboarding of new hire %s force-completed by %s with open items: %s", new_hire.id,
+                           getattr(actor, "id", None), skipped)
         onboarding_flow.notify_completed(db, new_hire, employee)
         try:
             from app.modules.hr import onboarding_package
@@ -3652,6 +3668,13 @@ def update_new_hire(db: Session, new_hire_id: int, data: OnboardingNewHireUpdate
             onboarding_documents.on_onboarding_completed(db, new_hire, employee, actor)   # HR-ONB-004/-022, -020, -010/-011
         except Exception:
             db.rollback()
+            logger.exception("completion records (HR-ONB-004/-020/-010) for new hire %s could not be created", new_hire.id)
+            try:
+                log_onboarding_activity(db, new_hire.id, "Completion records not created",
+                                        "Onboarding is complete, but its completion records could not be created. "
+                                        "Ask support to check the server log.", organization_id)
+            except Exception:
+                db.rollback()
     if update_data.get("email") and (restore.get("email") or "").strip().lower() != str(update_data["email"]).strip().lower():
         _move_pending_account_email(db, new_hire, restore.get("email"), organization_id)
     if update_data.get("status") == "cancelled" and previous_status != "cancelled":

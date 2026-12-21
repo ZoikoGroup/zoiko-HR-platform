@@ -162,7 +162,8 @@ PREFIX_DEFAULTS: list[tuple[str, Level]] = [
     ("billing_", L.PLATFORM_META),            # Zoiko's own subscription billing for the tenant (NOT the tenant's own finance)
     ("commercial_", L.PLATFORM_META),
     ("chat_", L.PERSONAL_CONFIDENTIAL),
-    ("recruitment_", L.TENANT_CUSTOMER),      # applicants and candidates are the tenant's customers/contacts
+    ("recruitment_", L.TENANT_CUSTOMER),
+    ("careers_", L.TENANT_CUSTOMER),          # the public careers page, its job postings and the applications they bring      # applicants and candidates are the tenant's customers/contacts
     ("onboarding_", L.PERSONAL_CONFIDENTIAL),
     ("learning_", L.PERSONAL_BASIC),
     ("travel_", L.PERSONAL_CONFIDENTIAL),

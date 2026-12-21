@@ -413,9 +413,9 @@ def portal_acknowledge(request: Request, token: str, document_id: int, data: Opt
                                               OnboardingDocument.is_deleted == False).first()  # noqa: E712
     if doc is None:
         raise HTTPException(404, "Document not found.")
+    from app.core.client_ip import get_client_ip    # the person's own address, not the load balancer's
     onboarding_package.acknowledge(db, hire, doc, text_version=(data or {}).get("text_version") or "",
-                                   ip=request.client.host if request.client else None,
-                                   user_agent=request.headers.get("user-agent"))
+                                   ip=get_client_ip(request), user_agent=request.headers.get("user-agent"))
     return onboarding_flow.portal_view(db, hire)
 
 
@@ -470,8 +470,10 @@ def portal_form_save(request: Request, token: str, category: str, data: dict = B
 @limiter.limit("20/minute")
 def portal_form_submit(request: Request, token: str, category: str, data: dict = Body(...), db: Session = Depends(get_db)):
     from app.modules.hr import onboarding_package_forms as FORMS
+    from app.core.client_ip import get_client_ip
     hire = onboarding_flow.hire_for_token(db, token)
-    FORMS.submit(db, hire, category, (data or {}).get("answers"))
+    FORMS.submit(db, hire, category, (data or {}).get("answers"), ip=get_client_ip(request),
+                 user_agent=request.headers.get("user-agent"))
     return onboarding_flow.portal_view(db, hire)
 
 

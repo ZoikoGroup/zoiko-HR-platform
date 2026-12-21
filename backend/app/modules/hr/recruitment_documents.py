@@ -419,10 +419,17 @@ OFFER_FIELD_SOURCES = (
     ("offer.", "This offer", "edit_offer", None),
     ("employer.signatory", "Set up offer letters (authorised signatory)", "setup_offer_letters", None),
     ("employer.hr_contact", "Your user profile (you prepare the letter)", None, "/organization-admin/organization"),
+    ("employer.phone", "Company Profile", None, "/zoiko-hr/onboarding/settings#company-profile"),
+    ("employer.email", "Company Profile", None, "/zoiko-hr/onboarding/settings#company-profile"),
+    ("employer.website", "Company Profile", None, "/zoiko-hr/onboarding/settings#company-profile"),
+    ("employer.registration_number", "Company Profile", None, "/zoiko-hr/onboarding/settings#company-profile"),
     ("employer.", "Set up offer letters (employing legal entity)", "setup_offer_letters", None),
 )
 # filled by the system when the letter is generated, never asked for
 OFFER_SYSTEM_FIELDS = {"document.date", "offer.reference", "offer.response_deadline", "document.number"}
+# the company's contacts an uploaded letter prints in its letterhead / footer: worth filling in (Company Profile), but a
+# letter is not held back for them - an empty one is simply left off the page
+OFFER_COMPANY_OPTIONAL = {"employer.phone", "employer.email", "employer.website", "employer.registration_number"}
 
 
 def _printed_fields(blocks) -> tuple[set, set]:
@@ -465,7 +472,8 @@ def offer_letter_missing_details(db, actor, offer: RecruitmentOffer, canonical_i
         toks = own_printed                                          # wording tokens and details mapped onto its design
         printed, guarded = set(toks), set()
         # the organisation's own letter prints each of these in its sentences: none may be left blank when it is sent
-        contract = {"required": [k for k in toks if k not in OFFER_SYSTEM_FIELDS], "optional": []}
+        contract = {"required": [k for k in toks if k not in OFFER_SYSTEM_FIELDS and k not in OFFER_COMPANY_OPTIONAL],
+                    "optional": [k for k in toks if k in OFFER_COMPANY_OPTIONAL]}
     ctx = fields.FieldContext(db=db, organization=actor.organization, subject_type="candidate", subject=candidate,
                               entity=_letter_entity(db, actor, offer), requester=actor, canonical_id=canonical_id,
                               source=offer, language="en", sample=False)
@@ -503,7 +511,31 @@ def offer_letter_missing_details(db, actor, offer: RecruitmentOffer, canonical_i
                         "action": action, "href": href})
     if own_blocks is not None:
         out += _letter_problems(db, actor, offer, canonical_id, printed)
+        out += _employer_signature_gap(db, actor.organization_id)
     return out
+
+
+SIGNATURE_HREF = "/zoiko-hr/onboarding/settings#offer-package"
+
+
+def _employer_signature_gap(db, organization_id: int) -> list:
+    """The organisation's own letter has a block where the company signs ("Sincerely," above the signatory's name, or an
+    "Authorised signatory" line): the authorised signatory's signature is printed there before the letter is sent, so it
+    is required. Upload it in Onboarding Settings › Offer package."""
+    from app.modules.hr import offer_letter_template as own_letter
+    try:
+        if not own_letter.needs_employer_signature(own_letter.active_template(db, organization_id)):
+            return []
+        from app.modules.hr import onboarding_package
+        if onboarding_package.signature_bytes(db, organization_id):
+            return []
+    except Exception:
+        logger.warning("offer letter: the employer signature check failed for org %s", organization_id, exc_info=True)
+        return []
+    return [{"key": "employer.signature", "label": "Authorised signatory's signature", "level": "required",
+             "where": "Onboarding Settings › Offer package", "action": None, "href": SIGNATURE_HREF,
+             "detail": "Your offer letter has a signing block for the company. Upload the signatory's signature so it is "
+                       "signed before it goes to the candidate."}]
 
 
 def _letter_problems(db, actor, offer: RecruitmentOffer, canonical_id: str, printed: set) -> list:
@@ -1303,6 +1335,7 @@ def request_withdrawal(db, actor, offer: RecruitmentOffer, data: dict) -> Genera
     db.commit()
     if not offer.candidate_id:
         offer.status = OfferStatus.WITHDRAWN                   # nobody to notify: an internal draft is simply withdrawn
+        _release_candidate(db, offer)
         db.commit()
         return None
     return doc_service.generate(db, actor, canonical_id=WITHDRAWAL, subject_type="candidate", subject_id=offer.candidate_id,
@@ -1362,6 +1395,12 @@ def on_offer_executed(db, doc):
     onboarding_flow.send_offer_accepted_welcome(db, db.get(RecruitmentOffer, offer.id) or offer, deferred_mail=held)
 
 
+def _release_candidate(db, offer) -> bool:
+    """The candidate goes back to Interview when this offer ended without a hire (recruitment_service)."""
+    from app.modules.hr import recruitment_service
+    return recruitment_service.release_candidate_after_offer(db, offer)
+
+
 def on_offer_declined(db, doc):
     from app.modules.doc_templates.signing import signatures
     from app.modules.hr import recruitment_notify
@@ -1374,6 +1413,7 @@ def on_offer_declined(db, doc):
     declined = next((s for s in signatures(db, doc) if s.decision == "DECLINED"), None)
     offer.status = OfferStatus.REJECTED                        # shown as "Declined"
     offer.decline_reason = getattr(declined, "decline_reason", None)
+    _release_candidate(db, offer)
     db.commit()
     recruitment_notify.notify_offer_outcome(db, offer, accepted=False)
 
@@ -1387,6 +1427,7 @@ def on_offer_expired(db, doc):
         return
     if offer.status in (OfferStatus.PENDING, OfferStatus.APPROVED, OfferStatus.COUNTERED):
         offer.status = OfferStatus.EXPIRED
+        _release_candidate(db, offer)
         db.commit()
 
 
@@ -1411,6 +1452,7 @@ def on_withdrawal_issued(db, doc):
         except HTTPException:
             db.rollback()
     offer.status = OfferStatus.WITHDRAWN
+    _release_candidate(db, offer)
     db.commit()
 
 

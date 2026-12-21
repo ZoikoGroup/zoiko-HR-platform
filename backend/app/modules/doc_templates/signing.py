@@ -356,8 +356,10 @@ def _finalize(db, doc: GeneratedDocument) -> None:
     sigs = [s for s in signatures(db, doc) if s.decision == "SIGNED"]
     cert = governance.to_pdf(governance.certificate_record(db, doc, sigs, now, org), org, entity)
     original = storage.get_store().get(doc.pdf_path)
+    stamped = False
     try:                                   # each signature on its own line, above the signer's printed name (a copy: the
         original = renderer.stamp_signatures(original, _signature_marks(sigs))      # issued file and its hash are untouched)
+        stamped = True
     except Exception:
         logger.exception("signatures could not be placed on the signature lines of document %s", doc.id)
     try:                                   # signer-completed schedules (the affidavit's Schedule A) sit before the certificate
@@ -366,8 +368,10 @@ def _finalize(db, doc: GeneratedDocument) -> None:
     except Exception:
         schedule = None
     body = renderer.append_pdf(original, schedule) if schedule else original
-    try:                                   # the signatures as given (drawn image / typed name), before the evidence certificate
-        body = renderer.append_pdf(body, governance.signature_page_pdf(doc, sigs, org))
+    try:                                   # the signatures as given (drawn image / typed name), before the evidence certificate,
+        from app.modules.hr.offer_letter_signing import anchored_parties  # unless each is already on its own line
+        if not stamped or not {s.signer_party for s in sigs} <= anchored_parties(original):
+            body = renderer.append_pdf(body, governance.signature_page_pdf(doc, sigs, org))
     except Exception:
         logger.exception("signature page could not be rendered for document %s", doc.id)
     executed = renderer.append_pdf(body, cert)

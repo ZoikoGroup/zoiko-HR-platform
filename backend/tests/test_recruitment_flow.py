@@ -103,7 +103,12 @@ def test_interview_invites_candidate_and_interviewer_with_a_calendar_file_and_tr
     invites = [m for m in env.sent if m["template"] == "interview_scheduled.html"]
     assert {m["to"] for m in invites} == {"sam@mail.com", "lead@acme.com"}
     ics = invites[0]["attachments"][0][1]
-    assert "BEGIN:VCALENDAR" in ics and "DTSTART;TZID=Asia/Kolkata:" in ics
+    assert "BEGIN:VCALENDAR" in ics
+    # 10:00 in India is 04:30 UTC: written in UTC, every calendar shows it in its own zone without a VTIMEZONE block
+    assert f"DTSTART:{FUTURE.replace('-', '')}T043000Z" in ics and f"DTEND:{FUTURE.replace('-', '')}T053000Z" in ics
+    assert "ORGANIZER;" in ics and "mailto:sam@mail.com" in ics and "mailto:lead@acme.com" in ics, "organiser and attendees"
+    seq = int(ics.split("SEQUENCE:")[1].split("\r\n")[0])
+    assert seq > 100000, "the sequence only grows (minutes since 2024), so a reschedule always replaces the event"
     assert _ok(env.c.get(f"/hr/recruitment/candidates/{cand['id']}"))["status"] == "interview"
 
     moved = _ok(env.c.put(f"/hr/recruitment/interviews/{iv['id']}", json={"interview_date": LATER}))
@@ -370,3 +375,90 @@ def test_admins_hr_and_the_interviewer_see_the_interview_in_their_notifications(
     before = len(_bell(env, env.admin))
     _ok(env.c.put(f"/hr/recruitment/interviews/{iv['id']}", json={"location": "Room 2"}))
     assert len(_bell(env, env.admin)) == before
+
+
+# ── real-world fixes: lists, sign-off, offers that end, files, invites ─────────────────────────────────────────────────────
+
+def test_unchecked_recruitment_endpoints_are_gone(env):
+    """Offer approvals, interview feedback and applications were written as given (an approval could be recorded in someone
+    else's name); the app never used them, so they no longer exist."""
+    assert env.c.post("/hr/recruitment/offer-approvals", json={"offer_id": 1, "approver_id": 2, "status": "approved"}).status_code in (404, 405)
+    assert env.c.post("/hr/recruitment/interview-feedback", json={"interview_id": 1}).status_code in (404, 405)
+    assert env.c.post("/hr/recruitment/applications", json={"candidate_id": 1}).status_code in (404, 405)
+    assert env.c.put("/hr/recruitment/applications/1/status", json={"status": "x"}).status_code in (404, 405)
+    assert env.c.get("/hr/recruitment/analytics/summary").status_code in (404, 405)
+
+
+def test_requisition_sign_off_needs_someone_else_a_submitted_request_and_a_reason_to_reject(env):
+    mk = lambda status: _ok(env.c.post("/hr/recruitment/requisitions", json={"title": "QA Engineer", "department": "Eng", "openings": 1,
+                                                                            "priority": "medium", "status": status}))
+    req = mk("pending")                                          # raised by HR
+    r = env.c.put(f"/hr/recruitment/requisitions/{req['id']}/approve")
+    assert r.status_code == 403 and "SEPARATION_OF_DUTIES" in r.text   # another admin exists: HR cannot approve their own
+    draft = mk("draft")
+    env.who["user"] = env.admin
+    r = env.c.put(f"/hr/recruitment/requisitions/{draft['id']}/approve")
+    assert r.status_code == 400 and "Submit" in r.text           # a draft is submitted before it is approved
+    assert env.c.put(f"/hr/recruitment/requisitions/{req['id']}/reject").status_code == 422          # no reason
+    assert env.c.put(f"/hr/recruitment/requisitions/{req['id']}/reject", json={"comment": "  "}).status_code == 422
+    env.sent.clear()
+    out = _ok(env.c.put(f"/hr/recruitment/requisitions/{req['id']}/reject", json={"comment": "No budget this quarter"}))
+    assert out["status"] in ("rejected", "closed")
+    mail = [m for m in env.sent if m["template"] == "requisition_decision.html"]
+    assert mail and mail[0]["to"] == "hr@acme.com" and mail[0]["ctx"].get("reason") == "No budget this quarter"
+
+
+def test_a_lone_admin_can_still_approve_their_own_requisition(env):
+    from app.modules.employee.models import Employee
+    for e in (env.hr, env.interviewer):                          # only one admin left in the organisation
+        env.db.get(Employee, e.id).is_active = False
+    env.db.commit()
+    env.who["user"] = env.admin
+    req = _ok(env.c.post("/hr/recruitment/requisitions", json={"title": "Ops Lead", "department": "Eng", "openings": 1,
+                                                                "priority": "low", "status": "pending"}))
+    assert _ok(env.c.put(f"/hr/recruitment/requisitions/{req['id']}/approve"))["status"] == "open"
+
+
+def test_a_rejected_or_withdrawn_offer_puts_the_candidate_back_in_the_pipeline(env):
+    from app.modules.hr.models import RecruitmentCandidate, RecruitmentOffer
+    from app.modules.hr import recruitment_service as RS
+    cand = _ok(env.c.post("/hr/recruitment/candidates", json={"name": "Sam", "email": "sam@mail.com", "position": "Dev"}))
+    row = env.db.get(RecruitmentCandidate, cand["id"])
+    row.status = "offer"
+    a = RecruitmentOffer(organization_id=1, candidate_id=row.id, candidate_name="Sam", position="Dev", status="pending")
+    b = RecruitmentOffer(organization_id=1, candidate_id=row.id, candidate_name="Sam", position="Dev", status="pending")
+    env.db.add_all([a, b])
+    env.db.commit()
+    a.status = "rejected"
+    RS.release_candidate_after_offer(env.db, a)
+    env.db.commit()
+    assert str(env.db.get(RecruitmentCandidate, row.id).status).lower().endswith("offer")   # another offer is still live
+    b.status = "withdrawn"
+    RS.release_candidate_after_offer(env.db, b)
+    env.db.commit()
+    assert str(env.db.get(RecruitmentCandidate, row.id).status).lower().endswith("interview")
+
+
+def test_deleting_a_candidate_deletes_their_cv_file(env, tmp_path):
+    from app.modules.hr.models import RecruitmentCandidate
+    cv = tmp_path / "sam_cv.pdf"
+    cv.write_bytes(b"%PDF-1.4 cv")
+    cand = _ok(env.c.post("/hr/recruitment/candidates", json={"name": "Sam", "email": "sam@mail.com", "position": "Dev"}))
+    env.db.get(RecruitmentCandidate, cand["id"]).resume_file_path = str(cv)
+    env.db.commit()
+    assert env.c.delete(f"/hr/recruitment/candidates/{cand['id']}").status_code == 200
+    assert not cv.exists()
+
+
+def test_interview_invite_names_organizer_and_attendees_and_uses_utc():
+    from types import SimpleNamespace
+    from app.modules.hr import recruitment_notify as N
+    iv = SimpleNamespace(id=7, interview_date=date(2030, 1, 15), start_time="10:00", end_time="09:00", timezone="Asia/Kolkata",
+                         interview_type="video", meeting_link="https://meet.example.com/x", location=None, candidate_name="Sam",
+                         position="Dev", interviewer="Lee T", notes=None, round_name=None, status="scheduled",
+                         candidate=SimpleNamespace(name="Sam", position="Dev", email="sam@example.com"))
+    ics = N.interview_ics(iv, "Acme", attendees=[("sam@example.com", "Sam", True), ("lead@example.com", "Lee T", False)],
+                          organizer_email="hr@example.com")
+    text = ics.decode() if isinstance(ics, bytes) else ics
+    assert "ORGANIZER" in text and "mailto:sam@example.com" in text and "mailto:lead@example.com" in text
+    assert "DTSTART:20300115T043000Z" in text and "DTEND:20300115T053000Z" in text   # end before start: one hour

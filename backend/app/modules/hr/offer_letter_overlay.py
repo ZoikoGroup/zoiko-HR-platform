@@ -37,11 +37,24 @@ SANS_FONTS = ("C:/Windows/Fonts/arial.ttf", "/usr/share/fonts/truetype/liberatio
               "/System/Library/Fonts/Supplemental/Arial.ttf")
 
 
-def sans_font_path() -> str:
+def sans_font_path(bold: bool = False) -> str:
     for path in SANS_FONTS:
+        if bold:
+            path = path.replace("arial.ttf", "arialbd.ttf").replace("Arial.ttf", "Arial Bold.ttf").replace("-Regular", "-Bold")
         if Path(path).exists():
             return path
-    return str(FONT_DIR / "NotoSans-Regular.ttf")                       # a long value may shrink to this share of the detail's size, then it wraps
+    noto = FONT_DIR / ("NotoSans-Bold.ttf" if bold else "NotoSans-Regular.ttf")
+    return str(noto if noto.exists() else FONT_DIR / "NotoSans-Regular.ttf")
+
+
+def _start_x(slot: dict, i: int, width: float) -> float:
+    """Where output line i starts: flush right / centred as the template set that line, else on the detail's own start."""
+    ln = slot["lines"][0]
+    if slot.get("align") == "right" and i == 0:
+        return ln["x1"] - width
+    if slot.get("align") == "center" and i == 0:
+        return (ln["x0"] + ln["x1"]) / 2 - width / 2
+    return _x_of(slot, i)                       # a long value may shrink to this share of the detail's size, then it wraps
 
 
 # ── reading the template ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -60,13 +73,46 @@ def layout_from_image(data: bytes) -> dict:
     img.load()
     img = img.convert("RGB")
     d = pt.image_to_data(img, lang=langs, output_type=pytesseract.Output.DICT)
+    words = _ocr_words(d, 0, "")
+    # light text on a dark band (a coloured footer with the address): read it again with the colours turned round
+    for y0, y1 in _dark_bands(img):
+        from PIL import ImageOps
+        crop = ImageOps.invert(img.crop((0, y0, img.width, y1)))
+        band = _ocr_words(pt.image_to_data(crop, lang=langs, output_type=pytesseract.Output.DICT), y0, f"band{y0}-")
+        if band:
+            words = [w for w in words if not (y0 <= (w["y0"] + w["y1"]) / 2 <= y1)] + band
+    return {"kind": "image", "pages": [{"w": img.width, "h": img.height, "words": words}]}
+
+
+def _ocr_words(d: dict, dy: int, prefix: str) -> list:
     words = []
     for i, text in enumerate(d["text"]):
         if not str(text).strip() or float(d["conf"][i]) < 0:
             continue
-        words.append({"t": text, "x0": d["left"][i], "y0": d["top"][i], "x1": d["left"][i] + d["width"][i],
-                      "y1": d["top"][i] + d["height"][i], "line": f'{d["block_num"][i]}-{d["par_num"][i]}-{d["line_num"][i]}'})
-    return {"kind": "image", "pages": [{"w": img.width, "h": img.height, "words": words}]}
+        words.append({"t": text, "x0": d["left"][i], "y0": d["top"][i] + dy, "x1": d["left"][i] + d["width"][i],
+                      "y1": d["top"][i] + d["height"][i] + dy,
+                      "line": f'{prefix}{d["block_num"][i]}-{d["par_num"][i]}-{d["line_num"][i]}'})
+    return words
+
+
+def _dark_bands(img) -> list[tuple[int, int]]:
+    """Row ranges of a picture that are a dark band across the page (where light text is printed)."""
+    gray = img.convert("L")
+
+    w, h = gray.size
+    small = gray.resize((max(1, w // 4), h))
+    px = small.load()
+    sw = small.size[0]
+    dark = [sum(px[x, y] for x in range(sw)) / sw < 110 for y in range(h)]
+    out, start = [], None
+    for y, is_dark in enumerate(dark + [False]):
+        if is_dark and start is None:
+            start = y
+        elif not is_dark and start is not None:
+            if y - start >= 18:
+                out.append((start, y))
+            start = None
+    return out
 
 
 def layout_from_pdf(data: bytes) -> dict:
@@ -129,38 +175,98 @@ def slots(layout: dict, mappings: list[dict], *, line_size: str = "max") -> list
             by_line.setdefault(w["line"], []).append(i)
         claimed: set = set()
         right = max((w["x1"] for w in words), default=page["w"])
+        left = min((w["x0"] for w in words), default=0)
+        # first every detail's own words (longest first, a word belongs to one detail) …
+        placed = []
         for m in ordered:
-            needle_words = str(m["text"]).split()
             for run in _find(words, m["text"]):
                 if claimed & set(run):
                     continue
                 if str(m.get("field") or "").startswith("keep|") and _on_hand_line(words, by_line, run):
                     continue                             # "Date: ____" beside a signature is the signer's own to fill
                 claimed |= set(run)
-                lines = []
-                for key in dict.fromkeys(words[i]["line"] for i in run):
-                    in_line = [i for i in run if words[i]["line"] == key]
-                    line_words = by_line[key]
-                    first, last = words[in_line[0]], words[in_line[-1]]
-                    lines.append({"key": key, "x0": first["x0"], "y0": min(words[i]["y0"] for i in line_words),
-                                  "x1": max(words[i]["x1"] for i in line_words), "y1": max(words[i]["y1"] for i in line_words),
-                                  "end": last["x1"], "size": pick([words[i]["y1"] - words[i]["y0"] for i in line_words])})
-                tail = [i for i in by_line[lines[-1]["key"]] if i > run[-1]]
-                claimed |= set(tail)                     # the rest of the line is written again after the value
-                trailing = _edges(words[run[-1]]["t"], needle_words[-1], True)
-                rest = " ".join(words[i]["t"] for i in tail)
-                prefix = _edges(words[run[0]]["t"], needle_words[0], False)
-                before = " ".join([words[i]["t"] for i in by_line[lines[0]["key"]] if i < run[0]] + ([prefix] if prefix else []))
-                field, own = _spot_field(m, before, bool(trailing.strip() or rest))
-                widest = max(ln["end"] - ln["x0"] for ln in lines)
-                others = [words[i] for i in by_line[lines[0]["key"]] if i not in run and len(_norm(words[i]["t"])) >= 3]
-                out.append({"page": p_no, "field": field, "own": own, "before": before, "lines": lines, "sample": m["text"],
-                            "others": others, "prefix": prefix,
-                            "suffix": (trailing + (" " + rest if rest else "")).strip() if (trailing or rest) else "",
-                            "glue": bool(trailing) and not trailing[:1].isspace(),
-                            # a value that took several lines keeps about the same shape; one line may run to the margin
-                            "right": right if len(lines) == 1 else min(right, lines[0]["x0"] + widest * 1.15)})
+                placed.append((m, run))
+        starts = {run[0] for _m, run in placed}
+        in_runs = {i for _m, run in placed for i in run}
+        # … then the rest of each line up to the next detail on it, written again after the value
+        for m, run in sorted(placed, key=lambda mr: mr[1][0]):
+            needle_words = str(m["text"]).split()
+            lines = []
+            for key in dict.fromkeys(words[i]["line"] for i in run):
+                in_line = [i for i in run if words[i]["line"] == key]
+                line_words = by_line[key]
+                first, last = words[in_line[0]], words[in_line[-1]]
+                lines.append({"key": key, "x0": first["x0"], "y0": min(words[i]["y0"] for i in line_words),
+                              "x1": max(words[i]["x1"] for i in line_words), "y1": max(words[i]["y1"] for i in line_words),
+                              "end": last["x1"], "size": pick([words[i]["y1"] - words[i]["y0"] for i in line_words]),
+                              "line_x0": min(words[i]["x0"] for i in line_words)})
+            tail, stop = [], None
+            for i in by_line[lines[-1]["key"]]:
+                if i <= run[-1]:
+                    continue
+                if i in starts or i in in_runs:
+                    stop = words[i]
+                    break
+                tail.append(i)
+            if stop is not None:                         # the next detail on the line: this one ends before it
+                lines[-1]["x1"] = max([words[i]["x1"] for i in tail] + [last["x1"]]) if tail else words[run[-1]]["x1"]
+            trailing = _edges(words[run[-1]]["t"], needle_words[-1], True)
+            rest = " ".join(words[i]["t"] for i in tail)
+            prefix = _edges(words[run[0]]["t"], needle_words[0], False)
+            before_ids = [i for i in by_line[lines[0]["key"]] if i < run[0]]
+            before = " ".join([words[i]["t"] for i in before_ids] + ([prefix] if prefix else []))
+            field, own = _spot_field(m, before, bool(trailing.strip() or rest))
+            widest = max(ln["end"] - ln["x0"] for ln in lines)
+            others = [words[i] for i in by_line[lines[0]["key"]] if i not in run and len(_norm(words[i]["t"])) >= 3]
+            ln0 = lines[0]
+            align = "left"
+            if len(lines) == 1 and not before_ids and stop is None:
+                if ln0["x0"] > page["w"] * 0.4 and right - ln0["x1"] < max(6.0, page["w"] * 0.012):
+                    align = "right"                      # a line set flush right (a letterhead's name and contacts)
+                elif ln0["x0"] > page["w"] * 0.15 and abs((ln0["x0"] + ln0["x1"]) / 2 - page["w"] / 2) < page["w"] * 0.015:
+                    align = "center"
+            limit = (stop["x0"] - max(4.0, ln0["size"] * 0.4)) if stop is not None else right
+            out.append({"page": p_no, "field": field, "own": own, "before": before, "lines": lines, "sample": m["text"],
+                        "others": others, "prefix": prefix, "align": align, "run": [words[i] for i in run],
+                        "_start": run[0], "_stop": words.index(stop) if stop is not None else None,
+                        "label_only": bool(before_ids) and len(before) <= 30 and not (trailing.strip() or rest) and stop is None,
+                        "suffix": (trailing + (" " + rest if rest else "")).strip() if (trailing or rest) else "",
+                        "glue": bool(trailing) and not trailing[:1].isspace(),
+                        # a value that took several lines keeps about the same shape; one line may run to the margin
+                        "right": limit if len(lines) == 1 else min(limit, lines[0]["x0"] + widest * 1.15),
+                        "left": left})
+        _chain(out, p_no)
     return out
+
+
+def _chain(out: list, p_no: int) -> None:
+    """Details that share a line ("+91 80 … | careers@…", "starts on 2 March and pays INR …") are written as one run of
+    text from the first one's start: each value takes the room it needs and the words between them move along."""
+    by_start = {s["_start"]: s for s in out if s["page"] == p_no}
+    for s in [s for s in out if s["page"] == p_no]:
+        nxt = by_start.get(s.get("_stop")) if s.get("_stop") is not None else None
+        if nxt is None or len(s["lines"]) != 1 or len(nxt["lines"]) != 1 or nxt.get("merged"):
+            continue
+        nxt["merged"] = True                             # drawn as part of the line that starts before it
+        s["next"] = nxt
+    for s in [s for s in out if s["page"] == p_no and s.get("next") and not s.get("merged")]:
+        last = s
+        while last.get("next"):
+            last = last["next"]
+        s["lines"][0]["x1"] = max(s["lines"][0]["x1"], last["lines"][0]["x1"])
+        s["right"] = max(s["right"], last["right"])
+        s["label_only"] = False
+
+
+def chain_text(slot: dict, value_of_slot: Callable[[dict], str]) -> tuple[str, bool]:
+    """(the whole run of text from this detail to the end of its line, whether any detail in it changed)."""
+    parts, changed, cur = [], False, slot
+    while cur is not None:
+        value = value_of_slot(cur)
+        changed = changed or not _same(value, cur["sample"])
+        parts.append(_assemble(cur, value))
+        cur = cur.get("next")
+    return " ".join(p for p in parts if p), changed
 
 
 def _spot_field(m: dict, before: str, more_follows: bool) -> tuple[str, Optional[str]]:
@@ -257,50 +363,101 @@ def _same(value: str, sample: str) -> bool:
     return _norm(value) == _norm(sample)
 
 
-def render_image(data: bytes, layout: dict, mappings: list[dict], value_of: Callable[[str], str]) -> list:
-    """The picture with every detail replaced: a list of one PIL image."""
+_CASED_FIELDS = ("employer.", "candidate.full_name", "candidate.first_name", "employment.position_title")
+
+
+def _cased(value: str, sample: str, field: str) -> str:
+    """A detail written in capitals in the template ("ACME INDUSTRIES", "PRIYA SHARMA") is written in capitals again."""
+    letters = [c for c in str(sample or "") if c.isalpha()]
+    if value and len(letters) >= 3 and str(sample).isupper() and str(field or "").startswith(_CASED_FIELDS):
+        return value.upper()
+    return value
+
+
+def render_image(data: bytes, layout: dict, mappings: list[dict], value_of: Callable[[str], str],
+                 logo: Optional[bytes] = None, org_name: str = "") -> list:
+    """The picture with every detail replaced and the sample's logo replaced by the organisation's: a list of one image."""
     from PIL import Image, ImageDraw, ImageFont, ImageStat
     img = Image.open(io.BytesIO(data))
     img.load()
     img = img.convert("RGB")
     draw = ImageDraw.Draw(img)
     font_path = sans_font_path()
+    bold_path = sans_font_path(bold=True)
 
-    def font(px: float):
+    def font(px: float, bold: bool = False):
         try:
-            return ImageFont.truetype(font_path, max(6, int(round(px))))
+            return ImageFont.truetype(bold_path if bold else font_path, max(6, int(round(px))))
         except Exception:
             return ImageFont.load_default()
 
-    def px_for(sample_words: list) -> Optional[float]:
-        """The font size at which Noto Sans prints these words as wide as the template does."""
+    gray = img.convert("L")
+
+    def ink_width(w: dict, word: str) -> float:
+        """The word's letters' real width on the page (recognised boxes stop short of their soft edges), without
+        punctuation glued to it ("Reddy," → "Reddy")."""
+        x0, y0, x1, y1 = int(w["x0"]), int(w["y0"]), int(w["x1"]), int(w["y1"])
+        if word != re.sub(r"[^\w]", "", w["t"]) or x1 - x0 < 6:
+            return w["x1"] - w["x0"]
+        crop = gray.crop((max(0, x0 - 4), y0, min(gray.width, x1 + 4), y1 + 1))
+        cw, ch = crop.size
+        px = crop.load()
+        bg = max(px[0, ch // 2], px[cw - 1, ch // 2])
+        cols = [x for x in range(cw) if any(abs(px[x, y] - bg) > 40 for y in range(ch))]
+        return (cols[-1] - cols[0] + 1) if cols else w["x1"] - w["x0"]
+
+    def weight(sample_words: list) -> Optional[float]:
+        """How much of the words' boxes is ink: bold type fills more of its box than regular."""
+        shares = []
+        for w in sample_words:
+            if len(_norm(w["t"])) < 3:
+                continue
+            box = gray.crop((int(w["x0"]), int(w["y0"]), int(w["x1"]) + 1, int(w["y1"]) + 1))
+            px = list(box.getdata())
+            if len(px) < 20:
+                continue
+            bg = median(px)
+            shares.append(sum(1 for v in px if abs(v - bg) > 90) / len(px))
+        return median(shares) if shares else None
+
+    def px_for(sample_words: list, bold: bool = False) -> Optional[float]:
+        """The font size at which the drawing font prints these words as wide as the template does (ink to ink: the
+        recognised word boxes are tight around the letters, so the font's side bearings are left out too)."""
         ratios = []
         for w in sample_words:
             word = re.sub(r"[^\w]", "", w["t"])
             if len(word) < 3:
                 continue
-            at100 = draw.textlength(word, font=font(100))
-            box = w["x1"] - w["x0"]
+            l, _t, r, _b = draw.textbbox((0, 0), word, font=font(100, bold))
+            at100 = r - l
+            box = ink_width(w, word)
             if at100 > 0 and box > 0:
                 ratios.append(100 * box / at100)
         return median(ratios) if ratios else None
 
     page_words = [w for w in layout["pages"][0]["words"] if len(_norm(w["t"])) >= 4]
     page_px = px_for(page_words)
+    page_weight = weight(page_words[:80])
+    if layout["pages"][0].get("logos"):
+        from app.modules.hr import offer_letter_company as C
+        C.draw_image_logos(img, layout["pages"][0]["logos"], logo, org_name, font_path)
+    def value_of_slot(sl):
+        return _cased(_slot_value(sl, value_of), sl["sample"], sl["field"])
     for slot in slots(layout, mappings):
-        value = _slot_value(slot, value_of)
-        if _same(value, slot["sample"]):
+        if slot.get("merged"):
+            continue                                              # written with the detail before it on its line
+        value = value_of_slot(slot)
+        whole, changed = chain_text(slot, value_of_slot) if slot.get("next") else (None, not _same(value, slot["sample"]))
+        if not changed:
             continue                                              # the same words: leave the page untouched
+        bare = not value.strip() and slot.get("label_only")       # "CIN" with nothing to print: the label goes too
+        own_weight = weight(slot.get("run") or [])
+        bold = bool(own_weight and page_weight and own_weight > page_weight * 1.3)
         ink = (35, 35, 35)
         for ln in slot["lines"]:
             pad = max(2, int(ln["size"] * 0.18))
-            box = (max(0, int(ln["x0"]) - pad), max(0, int(ln["y0"]) - pad),
+            box = (max(0, int(ln["line_x0"] if bare else ln["x0"]) - pad), max(0, int(ln["y0"]) - pad),
                    min(img.width, int(ln["x1"]) + pad), min(img.height, int(ln["y1"]) + pad))
-            inside = img.crop(box).convert("L")
-            dark = sorted(inside.getdata())[: max(1, inside.width * inside.height // 12)]
-            if dark:
-                level = int(median(dark))
-                ink = (level, level, level) if level < 120 else ink
             ring = Image.new("RGB", (1, 1))
             try:                                                  # the paper's colour just around the words
                 strip = img.crop((box[0], max(0, box[1] - pad * 2), box[2], box[1]))
@@ -308,25 +465,43 @@ def render_image(data: bytes, layout: dict, mappings: list[dict], value_of: Call
             except Exception:
                 pass
             paper = tuple(int(c) for c in ImageStat.Stat(ring).median) if ring.width and ring.height else (255, 255, 255)
+            # the words' own colour: the pixels least like the paper (dark text on white, white text on a dark band)
+            inside = list(img.crop(box).getdata())
+            if inside:
+                far = sorted(inside, key=lambda c: -sum(abs(c[k] - paper[k]) for k in range(3)))[: max(1, len(inside) // 12)]
+                level = tuple(int(median(c[k] for c in far)) for k in range(3))
+                if sum(abs(level[k] - paper[k]) for k in range(3)) > 120:
+                    ink = level
+                elif sum(paper) < 300:
+                    ink = (245, 245, 245)
             draw.rectangle(box, fill=paper)
-        text = _assemble(slot, value)
+        if bare:
+            continue
+        text = whole if whole is not None else _assemble(slot, value)
         # the size of the words around the detail (its own line, else the page's body text), else from its height
-        px = px_for(slot.get("others") or []) or page_px or median(ln["size"] for ln in slot["lines"]) * 1.1
-        size, lines = _fit(text, slot, lambda s, z: draw.textlength(s, font=font(z)), px)
-        f = font(size)
+        # the sample's own words at this spot tell its size best; then the words around them; then the page's text
+        px = (px_for(slot.get("run") or [], bold) or (px_for(slot["others"]) if len(slot.get("others") or []) >= 2 else None)
+              or page_px or median(ln["size"] for ln in slot["lines"]) * 1.1)
+        size, lines = _fit(text, slot, lambda s, z: draw.textlength(s, font=font(z, bold)), px)
+        f = font(size, bold)
         step = (slot["lines"][1]["y0"] - slot["lines"][0]["y0"]) if len(slot["lines"]) > 1 else size * 1.45
         others = slot.get("others") or []
         # the template's own words on the line give its baseline (most words have no descender: their bottom is it)
         base0 = median(w["y1"] for w in others) if others else slot["lines"][0]["y1"] - size * 0.2
         for i, line in enumerate(lines):
             y = base0 + (_line_y(slot, i, step, "y1") - slot["lines"][0]["y1"]) if i else base0
-            draw.text((_x_of(slot, i), y), line, font=f, fill=ink, anchor="ls")
+            draw.text((_start_x(slot, i, draw.textlength(line, font=f)), y), line, font=f, fill=ink, anchor="ls")
     return [img]
 
 
-def render_pdf_template(data: bytes, layout: dict, mappings: list[dict], value_of: Callable[[str], str]) -> bytes:
+def render_pdf_template(data: bytes, layout: dict, mappings: list[dict], value_of: Callable[[str], str],
+                        logo: Optional[bytes] = None, org_name: str = "") -> bytes:
     import fitz
     doc = fitz.open(stream=data, filetype="pdf")
+    from app.modules.hr import offer_letter_company as C
+    for p_no, page_layout in enumerate(layout.get("pages") or []):
+        if page_layout.get("logos") and p_no < len(doc):            # the sample's logo first: then its text
+            C.draw_pdf_logos(doc[p_no], page_layout["logos"], logo, org_name)
     todo = slots(layout, mappings, line_size="median")
     by_page: dict = {}
     for s in todo:
@@ -334,34 +509,48 @@ def render_pdf_template(data: bytes, layout: dict, mappings: list[dict], value_o
     for p_no, items in by_page.items():
         page = doc[p_no]
         writes = []
+        def value_of_slot(sl):
+            return _cased(_slot_value(sl, value_of), sl["sample"], sl["field"])
         for slot in items:
-            value = _slot_value(slot, value_of)
-            if _same(value, slot["sample"]):
+            if slot.get("merged"):
+                continue                                          # written with the detail before it on its line
+            value = value_of_slot(slot)
+            whole, changed = chain_text(slot, value_of_slot) if slot.get("next") else (None, not _same(value, slot["sample"]))
+            if not changed:
                 continue
-            colour, own_size = (0.12, 0.12, 0.12), None
-            try:                                                  # the detail's own text colour and font size
-                for b in page.get_text("dict", clip=fitz.Rect(*[slot["lines"][0][k] for k in ("x0", "y0", "x1", "y1")]))["blocks"]:
+            colour, own_size, bold = (0.12, 0.12, 0.12), None, False
+            run0 = (slot.get("run") or [None])[0]
+            clip = (fitz.Rect(run0["x0"], run0["y0"], run0["x1"], run0["y1"]) if run0 else
+                    fitz.Rect(*[slot["lines"][0][k] for k in ("x0", "y0", "x1", "y1")]))
+            try:                                                  # the detail's own text colour, size and weight
+                for b in page.get_text("dict", clip=clip)["blocks"]:
                     for line in b.get("lines", []):
                         for span in line.get("spans", []):
+                            if not span.get("text", "").strip():
+                                continue
                             c = span.get("color", 0)
                             colour = ((c >> 16 & 255) / 255, (c >> 8 & 255) / 255, (c & 255) / 255)
                             own_size = span.get("size") or None
+                            bold = bool(span.get("flags", 0) & 16) or "bold" in str(span.get("font", "")).lower()
                             raise StopIteration
             except StopIteration:
                 pass
+            bare = not value.strip() and slot.get("label_only")
             for ln in slot["lines"]:
-                page.add_redact_annot(fitz.Rect(ln["x0"] - 0.5, ln["y0"], ln["x1"] + 0.5, ln["y1"]), fill=False)
-            writes.append((slot, value, colour, own_size))
+                page.add_redact_annot(fitz.Rect((ln["line_x0"] if bare else ln["x0"]) - 0.5, ln["y0"], ln["x1"] + 0.5, ln["y1"]), fill=False)
+            if not bare:
+                writes.append((slot, whole if whole is not None else _assemble(slot, value), colour, own_size,
+                               "hebo" if bold else "helv"))
         page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE)
-        for slot, value, colour, own_size in writes:
-            text = _assemble(slot, value)
+        for slot, text, colour, own_size, face in writes:
             base = own_size or median(ln["size"] for ln in slot["lines"]) * 0.86     # the PDF's own size, when it says
-            size, lines = _fit(text, slot, lambda s, z: fitz.get_text_length(s, fontname="helv", fontsize=z), base)
+            size, lines = _fit(text, slot, lambda s, z: fitz.get_text_length(s, fontname=face, fontsize=z), base)
             step = (slot["lines"][1]["y0"] - slot["lines"][0]["y0"]) if len(slot["lines"]) > 1 else size * 1.4
             for i, line in enumerate(lines):
                 base_y = _line_y(slot, i, step, "y1")
                 lift = (slot["lines"][0]["y1"] - slot["lines"][0]["y0"]) * 0.22
-                page.insert_text((_x_of(slot, i), base_y - lift), line, fontname="helv", fontsize=size, color=colour)
+                width = fitz.get_text_length(line, fontname=face, fontsize=size)
+                page.insert_text((_start_x(slot, i, width), base_y - lift), line, fontname=face, fontsize=size, color=colour)
     out = doc.tobytes(garbage=3, deflate=True)
     doc.close()
     return out
@@ -411,12 +600,12 @@ def html_of(images: list, title: str) -> str:
 
 
 def render(kind: str, data: bytes, layout: dict, mappings: list[dict], value_of: Callable[[str], str],
-           title: str = "Offer letter") -> tuple[bytes, str]:
-    """(PDF, HTML) of the template with every confirmed detail replaced by `value_of(field)`."""
+           title: str = "Offer letter", logo: Optional[bytes] = None, org_name: str = "") -> tuple[bytes, str]:
+    """(PDF, HTML) of the template with every confirmed detail replaced by `value_of(field)` and its logo by `logo`."""
     if kind == "image":
-        images = render_image(data, layout, mappings, value_of)
+        images = render_image(data, layout, mappings, value_of, logo, org_name)
         return _images_to_pdf(images, title), html_of(images, title)
-    pdf = render_pdf_template(data, layout, mappings, value_of)
+    pdf = render_pdf_template(data, layout, mappings, value_of, logo, org_name)
     return pdf, html_of(_pdf_page_images(pdf), title)
 
 
@@ -607,27 +796,49 @@ def docx_spots(data: bytes, mappings: list[dict]) -> list[dict]:
     return found
 
 
-def render_docx(data: bytes, mappings: list[dict], value_of: Callable[[str], str]) -> bytes:
-    """The Word file with every confirmed detail replaced by its value (formatting, header, footer and images kept)."""
+def render_docx(data: bytes, mappings: list[dict], value_of: Callable[[str], str], logo: Optional[bytes] = None,
+                org_name: str = "", replace_logos: bool = True) -> bytes:
+    """The Word file with every confirmed detail replaced by its value (formatting, header, footer and images kept) and its
+    logo replaced by the organisation's."""
     import docx
     from app.modules.hr import onboarding_docx_master as M
     doc = docx.Document(io.BytesIO(data))
+    if replace_logos:
+        from app.modules.hr import offer_letter_company as C
+        try:
+            C.replace_docx_logos(doc, logo, org_name)
+        except Exception:
+            logger.warning("offer letter: the Word sample's logo could not be replaced", exc_info=True)
     fill_spots(doc, mappings, value_of)                  # bracketed spots and empty labelled cells, each from its place
     paragraphs = list(M._paragraphs(doc))
+    # every detail is first marked, then written: a value is never replaced again by a shorter detail inside it
+    # ("Zoiko Industries Pvt. Ltd." → the organisation's name, which may itself contain the sample's short name "Zoiko")
+    marks: dict = {}
+
+    def mark(text: str) -> str:
+        key = f"\ue000{len(marks)}\ue001"
+        marks[key] = text
+        return key
     ordered = sorted([m for m in mappings if m.get("field") and m.get("field") != "__remove__" and str(m.get("text") or "").strip()],
                      key=lambda m: len(str(m["text"])), reverse=True)
     from app.modules.hr.offer_letter_template import _HAND
     for m in ordered:
         needle, value = " ".join(str(m["text"]).split()), value_of(m["field"]) or ""
-        if _same(value, needle):
+        value = _cased(value, needle, m["field"])
+        if _same(value, needle):                         # unchanged, but kept from a shorter detail inside it
+            for p in paragraphs:
+                _replace_in_paragraph(p, needle, mark(value or needle))
             continue
         hit = False
         blank_line = str(m["field"]).startswith("keep|")
+
+        def written(before, after, f=m["field"], n=needle):
+            text, eaten = S.written(f, before, after, value_of)
+            return mark(_cased(text, n, f)), eaten
         for p in paragraphs:
             if blank_line and _HAND.search(p.text or ""):
                 continue                                 # "Date: ____" beside a signature is the signer's own to fill
-            if _replace_in_paragraph(p, needle, value if blank_line else
-                                     (lambda before, after, f=m["field"]: S.written(f, before, after, value_of))):
+            if _replace_in_paragraph(p, needle, mark(value) if blank_line else written):
                 hit = True
                 _drop_if_bare_label(p, not value)
         if hit or ", " not in needle:
@@ -640,12 +851,16 @@ def render_docx(data: bytes, mappings: list[dict], value_of: Callable[[str], str
                 seen += [t for t in (_norm(w) for w in (paragraphs[j].text or "").split()) if t]
                 j += 1
             if seen == target and j - i > 1:
-                M._set_text(paragraphs[i], value)
+                M._set_text(paragraphs[i], mark(value))
                 for extra in paragraphs[i + 1:j]:
                     el = extra._element
                     if el.getparent() is not None:
                         el.getparent().remove(el)
                 break
+    for p in list(M._paragraphs(doc)):                   # the marks become the values
+        text = "".join(r.text for r in p.runs) if p.runs else (p.text or "")
+        for key in [k for k in marks if k in text]:
+            _replace_in_paragraph(p, key, marks[key])
     _complete_leftovers(doc, value_of)
     buf = io.BytesIO()
     doc.save(buf)
@@ -704,9 +919,10 @@ def _drop_if_bare_label(p, emptied: bool) -> None:
             el.getparent().remove(el)
 
 
-def render_word(data: bytes, mappings: list[dict], value_of: Callable[[str], str], title: str = "Offer letter") -> Optional[tuple]:
+def render_word(data: bytes, mappings: list[dict], value_of: Callable[[str], str], title: str = "Offer letter",
+                logo: Optional[bytes] = None, org_name: str = "") -> Optional[tuple]:
     """(PDF, HTML) of a Word template filled with the details, or None when no converter is available."""
-    pdf = docx_to_pdf(render_docx(data, mappings, value_of))
+    pdf = docx_to_pdf(render_docx(data, mappings, value_of, logo, org_name))
     if not pdf:
         return None
     return pdf, html_of(_pdf_page_images(pdf), title)

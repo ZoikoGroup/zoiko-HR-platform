@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { fetchAllPages } from "../../../service/fetchAllPages";
 import { NavLink, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Users, Plus, Search, AlertCircle, Mail, Phone, MapPin, Calendar, Briefcase, ExternalLink, ArrowLeft, ChevronLeft, ChevronRight, Edit2, Eye, Trash2, Clock, User, UserPlus, X, Upload, CloudUpload, Sparkles, FileText, Loader2, CheckCircle2 } from "lucide-react";
 import { Avatar, Card, KpiCard, KpiGrid, PersonCell, PrimaryButton, RecruitmentLayout, SecondaryButton, StatusPill, th, useInsights } from "./ui";
@@ -142,7 +143,8 @@ export default function Candidates() {
   const [search, setSearch] = useState("");
   // BUG-61: the dashboard cards open this list already filtered (?status=active | hired | …)
   const [statusFilter, setStatusFilter] = useState(() => (CANDIDATE_STATUS_FILTERS.includes(searchParams.get("status")) ? searchParams.get("status") : ""));
-  const [sourceFilter, setSourceFilter] = useState("");
+  // ?source=careers (the careers page and its emails link here): applicants who came from the careers page
+  const [sourceFilter, setSourceFilter] = useState(() => (searchParams.get("source") === "careers" ? "Careers page" : searchParams.get("source") || ""));
   const [requisitionFilter, setRequisitionFilter] = useState(searchParams.get("requisition_id") || "");
   const [page, setPage] = useState(1);
   const [showModal, setShowModal] = useState(false);
@@ -174,7 +176,7 @@ export default function Candidates() {
     if (id) {
       Promise.all([
         getCandidateById(id),
-        getRequisitions({ per_page: 100 }).catch(() => ({ items: [] })),
+        fetchAllPages(getRequisitions).catch(() => ({ items: [] })),
       ]).then(([d, reqs]) => {
         if (!d) { setError("Candidate not found"); return; }
         setCandidate(d);
@@ -185,8 +187,8 @@ export default function Candidates() {
       }).finally(() => setLoading(false));
     } else {
       Promise.all([
-        getCandidates({ per_page: 100 }),
-        getRequisitions({ per_page: 100 }).catch(() => ({ items: [] })),
+        fetchAllPages(getCandidates),
+        fetchAllPages(getRequisitions).catch(() => ({ items: [] })),
       ]).then(([d, reqs]) => {
         setCandidates(Array.isArray(d) ? d : d?.items || d?.data || []);
         setRequisitions(Array.isArray(reqs) ? reqs : reqs?.items || reqs?.data || []);
@@ -232,7 +234,7 @@ export default function Candidates() {
   // requisitions are re-read whenever the form opens and when the tab regains focus, so one created a moment ago
   // (on the Job Requisitions page or in another tab) is offered straight away
   const refreshRequisitions = useCallback(() => {
-    getRequisitions({ per_page: 100 })
+    fetchAllPages(getRequisitions)
       .then((reqs) => setRequisitions(Array.isArray(reqs) ? reqs : reqs?.items || reqs?.data || []))
       .catch(() => {});
   }, []);

@@ -426,11 +426,46 @@ def _design_values(ctx) -> tuple:
     return token_value, field_value
 
 
-def _draw(kind: str, data: bytes, master: dict, token_value, field_value, title: str) -> Optional[dict]:
-    """{"pdf", "docx"?}: the uploaded file (Word or PDF) with every detail filled on its own design, nothing left blank."""
+def swap_docx_logos(data: bytes, logo: Optional[bytes], org_name: str = "") -> bytes:
+    """The Word file with the logo pictures in its header / footer (letterhead) replaced by the organisation's logo. Kept
+    as it is when the organisation has not uploaded a logo: an organisation's own file already carries its own logo."""
+    if not logo:
+        return data
+    try:
+        import docx
+        from app.modules.hr import offer_letter_company as CO
+        doc = docx.Document(io.BytesIO(data))
+        if not CO.replace_docx_logos(doc, logo, org_name):
+            return data
+        buf = io.BytesIO()
+        doc.save(buf)
+        return buf.getvalue()
+    except Exception:
+        logger.warning("the Word design's logo could not be replaced", exc_info=True)
+        return data
+
+
+def _pdf_logos(data: bytes, layout: dict, logo: Optional[bytes]) -> dict:
+    """The layout with where the PDF's own logo sits on each page (drawn over with the organisation's logo)."""
+    if not logo:
+        return layout
+    try:
+        from app.modules.hr import offer_letter_company as CO
+        layout = {**layout, "pages": [dict(p) for p in layout.get("pages") or []]}
+        for page, logos in zip(layout["pages"], CO.pdf_logos(data)):
+            page["logos"] = logos
+    except Exception:
+        logger.warning("the PDF design's logo could not be located", exc_info=True)
+    return layout
+
+
+def _draw(kind: str, data: bytes, master: dict, token_value, field_value, title: str,
+          logo: Optional[bytes] = None, org_name: str = "") -> Optional[dict]:
+    """{"pdf", "docx"?}: the uploaded file (Word or PDF) with every detail filled on its own design, nothing left blank,
+    and its letterhead logo replaced by the organisation's own (when one is uploaded)."""
     from app.modules.hr import offer_letter_overlay as O
     if kind == "docx":
-        filled, _left = fill(data, token_value, master.get("replacements"))
+        filled, _left = fill(swap_docx_logos(data, logo, org_name), token_value, master.get("replacements"))
         filled = O.fill_leftovers(filled, field_value, token_value)
         pdf = O.docx_to_pdf(filled)
         if not pdf:
@@ -438,7 +473,7 @@ def _draw(kind: str, data: bytes, master: dict, token_value, field_value, title:
         out = {"pdf": pdf, "docx": filled}
     else:
         from app.modules.hr import offer_letter_template as T
-        layout = master.get("layout") or O.layout_from_pdf(data)
+        layout = _pdf_logos(data, master.get("layout") or O.layout_from_pdf(data), logo)
         if not any(page.get("words") for page in layout.get("pages") or []):
             return None                                # a scan: no text to fill in
         lines = [b["text"] for b in T._visual_lines(layout)]
@@ -452,7 +487,7 @@ def _draw(kind: str, data: bytes, master: dict, token_value, field_value, title:
                 return field_value(key)
             v = token_value(key)
             return "" if v is None else str(v).replace("**", "")
-        made = O.render("pdf", data, layout, mappings, value, title=title)
+        made = O.render("pdf", data, layout, mappings, value, title=title, logo=logo, org_name=org_name)
         if not made:
             return None
         out = {"pdf": made[0]}
@@ -469,7 +504,9 @@ def render_design(db, ctx, title: str = "Document") -> Optional[dict]:
             return None
         kind, m = found
         token_value, field_value = _design_values(ctx)
-        return _draw(kind, storage.get_store().get(m["key"]), m, token_value, field_value, title)
+        name = str(token_value("company.short_name") or token_value("company.legal_name") or "")
+        return _draw(kind, storage.get_store().get(m["key"]), m, token_value, field_value, title,
+                     logo=getattr(ctx, "logo_png", None), org_name=name)
     except Exception:
         logger.exception("the organisation's design could not be used for %s", (ctx.source or {}).get("canonical_id"))
         return None
@@ -490,7 +527,7 @@ def example_value(key: str, organization_name: str = "") -> str:
 
 
 def preview_file(data: bytes, media_type: str, replacements: list, title: str, organization_name: str = "",
-                 known: Optional[dict] = None) -> Optional[bytes]:
+                 known: Optional[dict] = None, logo: Optional[bytes] = None) -> Optional[bytes]:
     """The PDF of an uploaded template (Word or PDF) drawn on its own design, or None (a scanned PDF, or a file that cannot
     be read). `known` are real values (the organisation's own details, BUG-33); everything else is an example new hire's."""
     known = known or {}
@@ -513,7 +550,8 @@ def preview_file(data: bytes, media_type: str, replacements: list, title: str, o
             onb = OFFER_TO_ONBOARDING.get(field, field)
             v = known.get(onb) or example_value(onb, organization_name)
             return f"{label} {v}".strip() if label else v
-        made = _draw(kind, data, {"replacements": replacements}, token_value, field_value, title)
+        made = _draw(kind, data, {"replacements": replacements}, token_value, field_value, title,
+                     logo=logo, org_name=organization_name)
         return made["pdf"] if made else None
     except Exception:
         logger.exception("the set-up preview of %s could not be drawn", title)

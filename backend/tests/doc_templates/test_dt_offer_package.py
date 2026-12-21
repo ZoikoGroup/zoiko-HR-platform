@@ -436,14 +436,14 @@ def test_a_completion_that_cannot_create_the_employee_leaves_the_hire_as_it_was(
     def refuse(*a, **k):
         raise BadRequestException("Your plan has no free seats.")
     monkeypatch.setattr(service, "_create_employee_from_onboarding", refuse)
-    r = world.put("a_admin", f"/hr/onboarding/new-hires/{h.id}", json={"status": "completed", "force_complete": True})
+    r = world.put("a_admin", f"/hr/onboarding/new-hires/{h.id}", json={"status": "completed", "force_complete": True, "force_reason": "Starts Monday; HR will chase the rest."})
     assert r.status_code == 400 and "seats" in r.text
     world.db.expire_all()
     hire = world.db.get(OnboardingNewHire, h.id)
     assert hire.status == "in_progress" and hire.completed_at is None and hire.employee_id is None, "not stranded as completed"
     assert world.client.get(f"/public/onboarding/{token}").status_code == 200, "the portal link still works"
     monkeypatch.undo()
-    r = world.put("a_admin", f"/hr/onboarding/new-hires/{h.id}", json={"status": "completed", "force_complete": True})
+    r = world.put("a_admin", f"/hr/onboarding/new-hires/{h.id}", json={"status": "completed", "force_complete": True, "force_reason": "Starts Monday; HR will chase the rest."})
     assert r.status_code == 200 and r.json()["status"] == "completed", "HR can complete once the cause is fixed"
 
 

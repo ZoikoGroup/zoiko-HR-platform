@@ -29,7 +29,6 @@ from fastapi import HTTPException
 from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException
 
 
-
 logger = logging.getLogger("zoiko.recruitment")
 
 def get_recruitment_dashboard(db: Session, organization_id: Optional[int] = None) -> dict:
@@ -263,6 +262,10 @@ def delete_requisition(db: Session, req_id: int, organization_id: Optional[int] 
     if getattr(req, "candidate_count", 0):
         raise BadRequestException(
             f"{req.candidate_count} candidate(s) are linked to this requisition. Close it instead, or unlink them first.")
+    from app.modules.hr.models import CareersApplication, CareersPosting
+    db.query(CareersApplication).filter(CareersApplication.requisition_id == req.id) \
+        .update({CareersApplication.requisition_id: None, CareersApplication.posting_id: None}, synchronize_session=False)
+    db.query(CareersPosting).filter(CareersPosting.requisition_id == req.id).delete(synchronize_session=False)
     db.delete(req)
     db.commit()
 
@@ -284,9 +287,25 @@ def submit_requisition(db: Session, req_id: int, organization_id: Optional[int] 
     return req
 
 
-def _decide_requisition(db: Session, req: RecruitmentRequisition, actor, comment: Optional[str]) -> None:
-    # The decision itself keeps today's rule (any admin). Separation of duties is enforced on the HR-HIR-001 authorization
-    # record: when the decider also raised the requisition, the record stays PENDING_APPROVAL until someone else approves it.
+def _other_deciders(db: Session, req: RecruitmentRequisition, actor) -> int:
+    """How many active admins / HR admins of the organisation, other than `actor`, could decide this requisition."""
+    from app.modules.employee.models import Employee, UserRole
+    return (db.query(Employee.id)
+            .filter(Employee.organization_id == req.organization_id, Employee.is_active.is_(True),
+                    Employee.role.in_([UserRole("admin"), UserRole("hr_admin")]),
+                    Employee.id != getattr(actor, "id", None))
+            .count())
+
+
+def _decide_requisition(db: Session, req: RecruitmentRequisition, actor, comment: Optional[str],
+                        approving: bool = False) -> None:
+    """Who decided, when and why. Separation of duties: the person who raised a requisition does not approve it while
+    anyone else in the organisation can (an organisation with a single admin is never locked out). The HR-HIR-001
+    authorization record keeps its own rule as well."""
+    if approving and actor is not None and req.created_by and req.created_by == getattr(actor, "id", None) \
+            and _other_deciders(db, req, actor):
+        raise HTTPException(403, {"code": "SEPARATION_OF_DUTIES",
+                                  "message": "You raised this requisition, so another admin or HR admin must approve it."})
     req.decided_by = getattr(actor, "id", None)
     req.decided_at = datetime.utcnow()
     req.decision_comment = (comment or "").strip()[:2000] or None
@@ -295,9 +314,13 @@ def _decide_requisition(db: Session, req: RecruitmentRequisition, actor, comment
 def approve_requisition(db: Session, req_id: int, organization_id: Optional[int] = None, actor=None,
                         comment: Optional[str] = None) -> RecruitmentRequisition:
     req = get_requisition_by_id(db, req_id, organization_id)
-    _decide_requisition(db, req, actor, comment)
-    req = _move_requisition(db, req, {RequisitionStatus.DRAFT, RequisitionStatus.PENDING}, RequisitionStatus.OPEN,
-                            "Requisition must be in DRAFT or PENDING status to approve")
+    if req.status != RequisitionStatus.PENDING:
+        raise BadRequestException("Only a requisition submitted for approval can be approved. Submit the draft first."
+                                  if req.status == RequisitionStatus.DRAFT else
+                                  "Only a requisition awaiting approval can be approved.")
+    _decide_requisition(db, req, actor, comment, approving=True)
+    req = _move_requisition(db, req, {RequisitionStatus.PENDING}, RequisitionStatus.OPEN,
+                            "Only a requisition awaiting approval can be approved.")
     notify.notify_requisition_decision(db, req, True, actor)
     _requisition_record(db, req, actor)
     return req
@@ -306,6 +329,11 @@ def approve_requisition(db: Session, req_id: int, organization_id: Optional[int]
 def reject_requisition(db: Session, req_id: int, organization_id: Optional[int] = None, actor=None,
                        comment: Optional[str] = None) -> RecruitmentRequisition:
     req = get_requisition_by_id(db, req_id, organization_id)
+    if req.status not in (RequisitionStatus.DRAFT, RequisitionStatus.PENDING):
+        raise BadRequestException("Only a requisition awaiting approval can be rejected. Close an open one instead.")
+    if not (comment or "").strip():
+        raise HTTPException(422, {"code": "REASON_REQUIRED",
+                                  "message": "Give a reason for rejecting the requisition: it is sent to the person who raised it."})
     _decide_requisition(db, req, actor, comment)
     req = _move_requisition(db, req, {RequisitionStatus.DRAFT, RequisitionStatus.PENDING}, RequisitionStatus.CLOSED,
                             "Only a requisition awaiting approval can be rejected. Close an open one instead.")
@@ -511,9 +539,12 @@ def get_candidates(
     status: Optional[RecruitmentCandidateStatus] = None,
     position: Optional[str] = None,
     requisition_id: Optional[int] = None,
+    source: Optional[str] = None,
 ) -> dict:
     per_page = min(per_page, 100)
     query = db.query(RecruitmentCandidate)
+    if source:                                          # "careers" = applied from the careers page
+        query = query.filter(func.lower(RecruitmentCandidate.source) == ("careers page" if source == "careers" else source.lower()))
 
     if organization_id:
         query = query.filter(RecruitmentCandidate.organization_id == organization_id)
@@ -725,6 +756,28 @@ def update_candidate(db: Session, candidate_id: int, data: CandidateUpdate, orga
     return candidate
 
 
+def _remove_stored_files(db: Session, paths, organization_id: Optional[int]) -> int:
+    """Delete uploaded files from disk once their records are gone (a data-deletion request covers the files too). A file
+    another record still points at, or one filed under another organisation, is left alone. Never raises."""
+    import os
+    from app.core.privacy.files import belongs_to_tenant
+    from app.modules.hr import file_storage
+    removed = 0
+    for raw in {p for p in paths if p}:
+        try:
+            still_used = (db.query(RecruitmentCandidate.id).filter(RecruitmentCandidate.resume_file_path == raw).first()
+                          or db.query(RecruitmentDocument.id).filter(RecruitmentDocument.file_path == raw).first())
+            if still_used or not belongs_to_tenant(raw, organization_id):
+                continue
+            path = file_storage.resolve_stored_file(raw)
+            if path:
+                os.remove(path)
+                removed += 1
+        except Exception:
+            logger.warning("recruitment file %s could not be removed", raw, exc_info=True)
+    return removed
+
+
 def delete_candidate(db: Session, candidate_id: int, organization_id: Optional[int] = None) -> dict:
     """Delete the candidate and everything recruitment holds for them: interviews (and their feedback), offers (and their
     approvals), uploaded documents and applications, in one transaction. Refused only once the candidate has an onboarding
@@ -745,6 +798,7 @@ def delete_candidate(db: Session, candidate_id: int, organization_id: Optional[i
         q = db.query(model).filter(model.candidate_id == candidate.id)
         return q.filter(model.organization_id == candidate.organization_id) if hasattr(model, "organization_id") else q
 
+    files = [candidate.resume_file_path] + [p for (p,) in scoped(RecruitmentDocument).with_entities(RecruitmentDocument.file_path).all()]
     interview_ids = [i for (i,) in scoped(RecruitmentInterview).with_entities(RecruitmentInterview.id).all()]
     offer_ids = [o for (o,) in scoped(RecruitmentOffer).with_entities(RecruitmentOffer.id).all()]
     removed = {"interviews": len(interview_ids), "offers": len(offer_ids)}
@@ -762,11 +816,14 @@ def delete_candidate(db: Session, candidate_id: int, organization_id: Optional[i
             db.query(RecruitmentOffer).filter(RecruitmentOffer.id.in_(offer_ids)).delete(synchronize_session=False)
         removed["documents"] = scoped(RecruitmentDocument).delete(synchronize_session=False)
         removed["applications"] = scoped(RecruitmentApplication).delete(synchronize_session=False)
+        from app.modules.hr.models import CareersApplication       # what they sent from the careers page goes with them
+        removed["careers_applications"] = scoped(CareersApplication).delete(synchronize_session=False)
         db.delete(candidate)
         db.commit()
     except Exception:
         db.rollback()
         raise
+    removed["files"] = _remove_stored_files(db, files, organization_id or candidate.organization_id)   # the CV and uploads too
     logger.info("candidate %s deleted (org %s) with %s", candidate_id, candidate.organization_id, removed)
     return removed
 
@@ -1423,6 +1480,33 @@ def accept_offer(db: Session, offer_id: int, organization_id: Optional[int] = No
     return offer
 
 
+LIVE_OFFER_STATUSES = (OfferStatus.DRAFT, OfferStatus.PENDING, OfferStatus.APPROVED, OfferStatus.COUNTERED,
+                       OfferStatus.ACCEPTED)
+
+
+def release_candidate_after_offer(db: Session, offer: RecruitmentOffer) -> bool:
+    """An offer that ended without a hire (declined, expired, withdrawn or rejected) puts its candidate back in the
+    pipeline at Interview, so HR can make a new offer or reject them, and the pipeline and hiring numbers stay true.
+    Only a candidate still at Offer with no other live offer moves; a hired or rejected candidate is never touched.
+    The caller commits. True when the candidate moved."""
+    if not offer.candidate_id:
+        return False
+    cand = db.get(RecruitmentCandidate, offer.candidate_id)
+    if cand is None or cand.organization_id != offer.organization_id or cand.status != RecruitmentCandidateStatus.OFFER:
+        return False
+    other = (db.query(RecruitmentOffer.id)
+             .filter(RecruitmentOffer.candidate_id == cand.id, RecruitmentOffer.id != offer.id,
+                     RecruitmentOffer.organization_id == offer.organization_id,
+                     RecruitmentOffer.status.in_(LIVE_OFFER_STATUSES))
+             .first())
+    if other is not None:
+        return False                                   # another offer (an amendment, a re-offer) is still live
+    cand.status = RecruitmentCandidateStatus.INTERVIEW
+    logger.info("candidate %s back at Interview: offer %s ended as %s", cand.id, offer.id,
+                getattr(offer.status, "value", offer.status))
+    return True
+
+
 def reject_offer(db: Session, offer_id: int, organization_id: Optional[int] = None) -> RecruitmentOffer:
     offer = get_offer_by_id(db, offer_id, organization_id)
     if offer.document_id:
@@ -1430,6 +1514,7 @@ def reject_offer(db: Session, offer_id: int, organization_id: Optional[int] = No
     if offer.status not in (OfferStatus.PENDING, OfferStatus.APPROVED, OfferStatus.COUNTERED):
         raise BadRequestException("Only a sent offer can be declined. Withdraw a draft instead.")
     offer.status = OfferStatus.REJECTED
+    release_candidate_after_offer(db, offer)
     db.commit()
     db.refresh(offer)
     notify.notify_offer_outcome(db, offer, accepted=False)
@@ -1443,6 +1528,7 @@ def withdraw_offer(db: Session, offer_id: int, organization_id: Optional[int] = 
     if offer.status not in (OfferStatus.DRAFT, OfferStatus.PENDING, OfferStatus.APPROVED, OfferStatus.COUNTERED):
         raise BadRequestException("Offer cannot be withdrawn in its current status")
     offer.status = OfferStatus.WITHDRAWN
+    release_candidate_after_offer(db, offer)
     db.commit()
     db.refresh(offer)
     return offer
@@ -1482,23 +1568,15 @@ def delete_document(db: Session, document_id: int, organization_id: Optional[int
     doc = db.query(RecruitmentDocument).filter(*filter_args).first()
     if not doc:
         raise NotFoundException("RecruitmentDocument", document_id)
+    path, org_id = doc.file_path, doc.organization_id
     db.delete(doc)
     db.commit()
+    _remove_stored_files(db, [path], org_id)
 
 
 # ════════════════════════════════════════════════════════════════════════════
 # APPLICATIONS
 # ════════════════════════════════════════════════════════════════════════════
-
-def create_application(db: Session, data: ApplicationCreate, organization_id: Optional[int] = None) -> RecruitmentApplication:
-    app = RecruitmentApplication(**data.model_dump())
-    if organization_id:
-        app.organization_id = organization_id
-    db.add(app)
-    db.commit()
-    db.refresh(app)
-    return app
-
 
 def get_applications(db: Session, organization_id: Optional[int] = None,
                      candidate_id: Optional[int] = None,
@@ -1519,32 +1597,9 @@ def get_applications(db: Session, organization_id: Optional[int] = None,
     return legacy_list(query, "/hr/recruitment/applications")
 
 
-def update_application_status(db: Session, application_id: int, status: str, organization_id: Optional[int] = None) -> RecruitmentApplication:
-    filter_args = [RecruitmentApplication.id == application_id]
-    if organization_id:
-        filter_args.append(RecruitmentApplication.organization_id == organization_id)
-    app = db.query(RecruitmentApplication).filter(*filter_args).first()
-    if not app:
-        raise NotFoundException("RecruitmentApplication", application_id)
-    app.status = status
-    db.commit()
-    db.refresh(app)
-    return app
-
-
 # ════════════════════════════════════════════════════════════════════════════
 # INTERVIEW FEEDBACK
 # ════════════════════════════════════════════════════════════════════════════
-
-def create_interview_feedback(db: Session, data: InterviewFeedbackCreate, organization_id: Optional[int] = None) -> RecruitmentInterviewFeedback:
-    fb = RecruitmentInterviewFeedback(**data.model_dump())
-    if organization_id:
-        fb.organization_id = organization_id
-    db.add(fb)
-    db.commit()
-    db.refresh(fb)
-    return fb
-
 
 def get_interview_feedback_list(db: Session, interview_id: int, organization_id: Optional[int] = None) -> list[RecruitmentInterviewFeedback]:
     filter_args = [RecruitmentInterviewFeedback.interview_id == interview_id]
@@ -1557,16 +1612,6 @@ def get_interview_feedback_list(db: Session, interview_id: int, organization_id:
 # OFFER APPROVALS
 # ════════════════════════════════════════════════════════════════════════════
 
-def create_offer_approval(db: Session, data: OfferApprovalCreate, organization_id: Optional[int] = None) -> RecruitmentOfferApproval:
-    approval = RecruitmentOfferApproval(**data.model_dump())
-    if organization_id:
-        approval.organization_id = organization_id
-    db.add(approval)
-    db.commit()
-    db.refresh(approval)
-    return approval
-
-
 def get_offer_approvals(db: Session, offer_id: int, organization_id: Optional[int] = None) -> list[RecruitmentOfferApproval]:
     filter_args = [RecruitmentOfferApproval.offer_id == offer_id]
     if organization_id:
@@ -1578,34 +1623,3 @@ def get_offer_approvals(db: Session, offer_id: int, organization_id: Optional[in
 # ANALYTICS
 # ════════════════════════════════════════════════════════════════════════════
 
-def get_recruitment_analytics_summary(db: Session, organization_id: Optional[int] = None) -> dict:
-    candidate_filter = [True]
-    requisition_filter = [True]
-    interview_filter = [True]
-    offer_filter = [True]
-    application_filter = [True]
-    if organization_id:
-        candidate_filter = [RecruitmentCandidate.organization_id == organization_id]
-        requisition_filter = [RecruitmentRequisition.organization_id == organization_id]
-        interview_filter = [RecruitmentInterview.organization_id == organization_id]
-        offer_filter = [RecruitmentOffer.organization_id == organization_id]
-        application_filter = [RecruitmentApplication.organization_id == organization_id]
-    total_candidates = db.query(RecruitmentCandidate).filter(*candidate_filter).count()
-    total_requisitions = db.query(RecruitmentRequisition).filter(*requisition_filter).count()
-    total_interviews = db.query(RecruitmentInterview).filter(*interview_filter).count()
-    total_offers = db.query(RecruitmentOffer).filter(*offer_filter).count()
-    total_hired = db.query(RecruitmentOffer).filter(
-        RecruitmentOffer.status == OfferStatus.ACCEPTED, *offer_filter
-    ).count()
-    return {
-        "total_candidates": total_candidates,
-        "total_requisitions": total_requisitions,
-        "total_interviews": total_interviews,
-        "total_offers": total_offers,
-        "total_hired": total_hired,
-        "conversion_rates": {
-            "application_to_interview": (total_interviews / total_applications * 100) if (total_applications := db.query(RecruitmentApplication).filter(*application_filter).count()) > 0 else 0,
-            "interview_to_offer": (total_offers / total_interviews * 100) if total_interviews > 0 else 0,
-            "offer_to_hire": (total_hired / total_offers * 100) if total_offers > 0 else 0,
-        }
-    }

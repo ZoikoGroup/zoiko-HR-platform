@@ -17,6 +17,7 @@ import {
 import EmployeePageShell from "../../../../components/employee/EmployeePageShell";
 import EmployeeStatusBadge from "../../../../components/employee/EmployeeStatusBadge";
 import DocumentActionsWidget from "../../../../components/documents/DocumentActionsWidget";
+import MyOnboardingTasks from "../../../../modules/zoiko-hr/onboarding/MyOnboardingTasks";
 import { kpiTheme, toneFromClass, KPI_CARD, KPI_ICON, KPI_LABEL, KPI_VALUE, KPI_HINT, KPI_GLOW } from "../../../../components/ui/kpiTheme";
 import {
   getMyProfile,
@@ -257,6 +258,8 @@ export default function EssDashboard() {
         )}
 
         <DocumentActionsWidget />
+        {/* onboarding tasks HR assigned to this employee (IT, facilities, buddy …): the task e-mail links here */}
+        <MyOnboardingTasks hideWhenEmpty />
 
         {/* KPI cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">

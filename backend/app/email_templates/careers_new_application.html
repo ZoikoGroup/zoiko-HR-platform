@@ -1,0 +1,19 @@
+{% extends "_layouts/base.html" %}
+{% import "_layouts/_components.html" as ui with context %}
+{% set title = ("Repeat application: " if repeat else "New application: ") ~ position %}
+{% set preheader = candidate_name ~ (" applied again for " if repeat else " applied for ") ~ position ~ " from the careers page." %}
+{% set badge = "Careers page" %}
+{% set badge_tone = "info" %}
+{% set footer_reason %}You are receiving this because you are the hiring contact for {{ position }} at {{ organization_name }}.{% endset %}
+{% block content %}
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">{% if repeat %}{{ candidate_name }} applied again{% else %}New application for {{ position }}{% endif %}</h1>
+{{ ui.greeting(recipient_name) }}
+<p class="t-body dm-text-body" style="{{ S.p }}">{% if repeat %}{{ candidate_name }} sent another application for <strong class="dm-text-strong" style="{{ S.strong }}">{{ position }}</strong> from the careers page. It was added to their existing candidate record, so there is no duplicate.{% else %}{{ candidate_name }} applied for <strong class="dm-text-strong" style="{{ S.strong }}">{{ position }}</strong> from the careers page. They are in Candidates at Applied, with their CV attached.{% endif %}</p>
+{% call ui.details() %}
+{{ ui.detail_row("Candidate", candidate_name, first=True) }}
+{{ ui.detail_row("Email", candidate_email) }}
+{{ ui.detail_row("Job", position) }}
+{% endcall %}
+{{ ui.button(candidates_url, "Review applications") }}
+{{ ui.link_fallback(candidates_url) }}
+{% endblock %}

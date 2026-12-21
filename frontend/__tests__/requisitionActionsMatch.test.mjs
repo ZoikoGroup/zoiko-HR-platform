@@ -63,7 +63,7 @@ test("the row menu and the Quick Actions list the same actions for every status"
   fireEvent.click(screen.getByRole("button", { name: "Actions for Draft Role" }));
   await settle(2);
   assert.deepEqual(labels(screen.getByRole("menu"), "[role=menuitem]"),
-    ["View details", "Authorization", "Edit", "Submit", "Approve", "Reject", "Delete"]);
+    ["View details", "Authorization", "Edit", "Submit", "Reject", "Delete"]);   // a draft is submitted before it can be approved
   fireEvent.keyDown(document, { key: "Escape" });
   await settle(2);
   fireEvent.click(screen.getByRole("button", { name: "Actions for Closed Role" }));

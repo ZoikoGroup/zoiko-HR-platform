@@ -181,6 +181,10 @@ def delete_requisition(
     return {"message": f"Requisition {req_id} has been deleted successfully."}
 
 
+class RequisitionDecisionBody(BaseModel):
+    comment: Optional[str] = None
+
+
 @recruitment_router.put(
     "/requisitions/{req_id}/approve",
     response_model=RequisitionResponse,
@@ -189,10 +193,12 @@ def delete_requisition(
 )
 def approve_requisition(
     req_id: int,
+    body: Optional[RequisitionDecisionBody] = Body(None),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_admin),
 ):
-    return recruitment_service.approve_requisition(db, req_id, current_user.organization_id, actor=current_user)
+    return recruitment_service.approve_requisition(db, req_id, current_user.organization_id, actor=current_user,
+                                                   comment=(body.comment if body else None))
 
 
 @recruitment_router.put(
@@ -203,10 +209,13 @@ def approve_requisition(
 )
 def reject_requisition(
     req_id: int,
+    body: Optional[RequisitionDecisionBody] = Body(None),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_admin),
 ):
-    return recruitment_service.reject_requisition(db, req_id, current_user.organization_id, actor=current_user)
+    """The reason is required and is sent to the person who raised the requisition."""
+    return recruitment_service.reject_requisition(db, req_id, current_user.organization_id, actor=current_user,
+                                                  comment=(body.comment if body else None))
 
 
 @recruitment_router.put(
@@ -264,8 +273,10 @@ def list_candidates(
     status: Optional[RecruitmentCandidateStatus] = Query(None, description="Filter by status"),
     position: Optional[str] = Query(None, description="Filter by position"),
     requisition_id: Optional[int] = Query(None, description="Filter by linked requisition ID"),
+    source: Optional[str] = Query(None, max_length=100, description="Filter by source; 'careers' = applied from the careers page"),
 ):
-    return recruitment_service.get_candidates(db, current_user.organization_id, page, per_page, search, status, position, requisition_id)
+    return recruitment_service.get_candidates(db, current_user.organization_id, page, per_page, search, status, position, requisition_id,
+                                              source=source)
 
 
 @recruitment_router.post(
@@ -752,20 +763,6 @@ def delete_document(
 # APPLICATIONS
 # ════════════════════════════════════════════════════════════════════════════
 
-@recruitment_router.post(
-    "/applications",
-    response_model=ApplicationResponse,
-    status_code=status.HTTP_201_CREATED,
-    summary="Create an application",
-)
-def create_application(
-    data: ApplicationCreate,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_admin),
-):
-    return recruitment_service.create_application(db, data, current_user.organization_id)
-
-
 @recruitment_router.get(
     "/applications",
     response_model=list[ApplicationResponse] | Page[ApplicationResponse],
@@ -783,37 +780,9 @@ def list_applications(
                                                 page=page, per_page=per_page)
 
 
-@recruitment_router.put(
-    "/applications/{application_id}/status",
-    response_model=ApplicationResponse,
-    summary="Update application status",
-)
-def update_application_status(
-    application_id: int,
-    data: CandidateStatusUpdate,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_admin),
-):
-    return recruitment_service.update_application_status(db, application_id, data.status.value, current_user.organization_id)
-
-
 # ════════════════════════════════════════════════════════════════════════════
-# INTERVIEW FEEDBACK
+# INTERVIEW FEEDBACK (read only: feedback is given through the interview scorecard)
 # ════════════════════════════════════════════════════════════════════════════
-
-@recruitment_router.post(
-    "/interview-feedback",
-    response_model=InterviewFeedbackResponse,
-    status_code=status.HTTP_201_CREATED,
-    summary="Create interview feedback",
-)
-def create_interview_feedback(
-    data: InterviewFeedbackCreate,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_admin),
-):
-    return recruitment_service.create_interview_feedback(db, data, current_user.organization_id)
-
 
 @recruitment_router.get(
     "/interviews/{interview_id}/feedback",
@@ -829,22 +798,8 @@ def list_interview_feedback(
 
 
 # ════════════════════════════════════════════════════════════════════════════
-# OFFER APPROVALS
+# OFFER APPROVALS (read only: approvals are recorded by POST /offers/{id}/approve, never written directly)
 # ════════════════════════════════════════════════════════════════════════════
-
-@recruitment_router.post(
-    "/offer-approvals",
-    response_model=OfferApprovalResponse,
-    status_code=status.HTTP_201_CREATED,
-    summary="Create an offer approval",
-)
-def create_offer_approval(
-    data: OfferApprovalCreate,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_admin),
-):
-    return recruitment_service.create_offer_approval(db, data, current_user.organization_id)
-
 
 @recruitment_router.get(
     "/offers/{offer_id}/approvals",
@@ -857,18 +812,3 @@ def list_offer_approvals(
     current_user=Depends(get_recruitment_reader),
 ):
     return recruitment_service.get_offer_approvals(db, offer_id, current_user.organization_id)
-
-
-# ════════════════════════════════════════════════════════════════════════════
-# ANALYTICS
-# ════════════════════════════════════════════════════════════════════════════
-
-@recruitment_router.get(
-    "/analytics/summary",
-    summary="Get recruitment analytics summary",
-)
-def get_recruitment_analytics_summary(
-    db: Session = Depends(get_db),
-    current_user=Depends(get_recruitment_reader),
-):
-    return recruitment_service.get_recruitment_analytics_summary(db, current_user.organization_id)
