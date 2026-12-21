@@ -28,6 +28,7 @@ const RegistrationSuccessPage = lazyRoute(() => import("./pages/auth/Registratio
 const ContactPage = lazyRoute(() => import("./pages/public/ContactPage"));
 const CandidateSignPage = lazyRoute(() => import("./pages/public/CandidateSignPage.jsx"));
 const VerifyDocumentPage = lazyRoute(() => import("./pages/public/VerifyDocumentPage.jsx"));
+const CareersPage = lazyRoute(() => import("./pages/public/CareersPage.jsx"));
 
 const PortalApp = lazyRoute(() => import("./routes/PortalApp"));
 
@@ -65,6 +66,10 @@ export default function App() {
         {/* Candidate e-signature (single-use link) and public document verification: no app shell, no sign-in. */}
         <Route path="/sign/:token" element={<CandidateSignPage />} />
         <Route path="/verify/:documentNumber" element={<VerifyDocumentPage />} />
+        {/* A company's public careers page, its job pages (with the apply form) and the candidate privacy notice. */}
+        <Route path="/careers/:slug" element={<CareersPage />} />
+        <Route path="/careers/:slug/jobs/:jobSlug" element={<CareersPage />} />
+        <Route path="/careers/:slug/privacy" element={<CareersPage view="privacy" />} />
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/hr-products" element={<HrProductsPage />} />
         <Route path="/request-pricing" element={<RequestPricingPage />} />

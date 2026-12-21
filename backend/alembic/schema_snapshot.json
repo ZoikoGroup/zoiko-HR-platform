@@ -1,5 +1,5 @@
 {
- "head": "0c9a1e7d4b52",
+ "head": "c4a7e2d9b1f3",
  "schema": {
   "allowances": {
    "allowance_type": "VARCHAR(100) NOT NULL",
@@ -567,6 +567,53 @@
    "organization_id": "INTEGER NOT NULL",
    "updated_at": "DATETIME",
    "worker_commercial_category": "VARCHAR NOT NULL"
+  },
+  "careers_applications": {
+   "candidate_id": "INTEGER",
+   "consent_at": "DATETIME NOT NULL",
+   "created_at": "DATETIME NOT NULL",
+   "email": "VARCHAR(255) NOT NULL",
+   "id": "INTEGER NOT NULL",
+   "ip_address": "VARCHAR(64)",
+   "name": "VARCHAR(150) NOT NULL",
+   "organization_id": "INTEGER NOT NULL",
+   "phone": "VARCHAR(50)",
+   "posting_id": "INTEGER",
+   "privacy_url": "VARCHAR(500)",
+   "repeat": "BOOLEAN NOT NULL",
+   "requisition_id": "INTEGER",
+   "resume_file_name": "VARCHAR(255)",
+   "source": "VARCHAR(100)",
+   "user_agent": "VARCHAR(400)"
+  },
+  "careers_postings": {
+   "created_at": "DATETIME NOT NULL",
+   "description": "TEXT",
+   "id": "INTEGER NOT NULL",
+   "location": "VARCHAR(150)",
+   "organization_id": "INTEGER NOT NULL",
+   "published": "BOOLEAN NOT NULL",
+   "published_at": "DATETIME",
+   "range_currency": "VARCHAR(3)",
+   "range_max": "NUMERIC(14, 2)",
+   "range_min": "NUMERIC(14, 2)",
+   "range_period": "VARCHAR(10)",
+   "requisition_id": "INTEGER NOT NULL",
+   "slug": "VARCHAR(120) NOT NULL",
+   "updated_at": "DATETIME",
+   "views": "INTEGER NOT NULL",
+   "work_mode": "VARCHAR(20)"
+  },
+  "careers_sites": {
+   "created_at": "DATETIME NOT NULL",
+   "enabled": "BOOLEAN NOT NULL",
+   "headline": "VARCHAR(200)",
+   "id": "INTEGER NOT NULL",
+   "intro": "TEXT",
+   "organization_id": "INTEGER NOT NULL",
+   "privacy_url": "VARCHAR(500)",
+   "slug": "VARCHAR(60) NOT NULL",
+   "updated_at": "DATETIME"
   },
   "chat_action_evidence": {
    "created_at": "DATETIME",

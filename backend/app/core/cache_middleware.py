@@ -166,6 +166,8 @@ _WRITE_INVALIDATION = [
     (r"/public/documents/sign", "/hr/onboarding"),
     # the new hire's portal (details, forms, acknowledgements) changes what HR's onboarding and package screens show
     (r"/public/onboarding", "/hr/onboarding"),
+    # an application from the careers page adds a candidate: Recruitment's lists and counts must show it at once
+    (r"/public/careers", "/hr/recruitment"),
     (r"/hr/learning", "/hr/learning"),
     (r"/hr/recruitment", "/hr/recruitment"),
     (r"/hr/workforce", "/hr/workforce"),
@@ -185,6 +187,8 @@ _WRITE_INVALIDATION = [
     # Any billing write (checkout confirm, plan change, payment) must drop the
     # cached billing/overview and subscription reads for the org immediately.
     (r"/billing", "/billing"),
+    # ...and the organization reads that show the plan and the free-evaluation countdown (dashboard banner).
+    (r"/billing", "/hr/organization"),
 ]
 
 

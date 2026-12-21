@@ -50,6 +50,11 @@ SENDER_SAMPLES = [
         organization_name="Acme Corp", cleared=True, interview_type_label="Video call", date_display="Thu, Oct 22, 2026",
         rating=4, recorded_by="Alex Admin", candidate_emailed=True, review_url=f"{APP}/zoiko-hr/recruitment/interviews",
         organization_id=42)),
+    ("send_careers_application_received", dict(
+        email="sam@acme.test", candidate_name="Sam Rivera", position="Backend Engineer", organization_name="Acme Corp")),
+    ("send_careers_new_application", dict(
+        email="hr@acme.test", recipient_name="Hana", candidate_name="Sam Rivera", candidate_email="sam@acme.test",
+        position="Backend Engineer", organization_name="Acme Corp", candidates_url=f"{APP}/zoiko-hr/recruitment/candidates?source=careers")),
     ("send_candidate_status_update", dict(
         email="sam@acme.test", candidate_name="Sam Rivera", position="Backend Engineer", organization_name="Acme Corp",
         status_label="Under review", is_rejection=False, organization_id=42)),

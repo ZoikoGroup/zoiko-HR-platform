@@ -6,7 +6,7 @@
 import { useEffect, useId, useState } from "react";
 import { NavLink } from "react-router-dom";
 import { getStoredUser } from "../../../service/api";
-import { ArrowDownRight, ArrowUpRight, Briefcase, SlidersHorizontal, Calendar, ChevronDown, ChevronRight, FileCheck2, LayoutDashboard, Search, Send,
+import { ArrowDownRight, ArrowUpRight, Briefcase, Globe, SlidersHorizontal, Calendar, ChevronDown, ChevronRight, FileCheck2, LayoutDashboard, Search, Send,
   Users, X } from "lucide-react";
 import { useCachedLoad } from "../../../hooks/useCachedLoad";
 import { KPI_CARD, KPI_GLOW, KPI_ICON, KPI_LABEL, KPI_VALUE, kpiTheme } from "../../../components/ui/kpiTheme";
@@ -14,6 +14,7 @@ import { KPI_CARD, KPI_GLOW, KPI_ICON, KPI_LABEL, KPI_VALUE, kpiTheme } from "..
 export const NAV_ITEMS = [
   { label: "Dashboard", href: "/zoiko-hr/recruitment", icon: LayoutDashboard },
   { label: "Job Requisitions", href: "/zoiko-hr/recruitment/job-requisitions", icon: Briefcase },
+  { label: "Careers Page", href: "/zoiko-hr/recruitment/careers", icon: Globe, hrOnly: true },
   { label: "Candidates", href: "/zoiko-hr/recruitment/candidates", icon: Users },
   { label: "Interviews", href: "/zoiko-hr/recruitment/interviews", icon: Calendar },
   { label: "Offer Management", href: "/zoiko-hr/recruitment/offers", icon: FileCheck2 },

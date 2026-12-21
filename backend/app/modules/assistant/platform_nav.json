@@ -604,7 +604,21 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Awaiting an organization admin's decision · Compensation & Budget · What the position is, who it reports into and how many people you need. · Location & timing · Where the hire will work and when you would like them to start. · The person who owns this hire and signs off on candidates. · Yearly pay range per hire. Leave blank if the budget is not set yet. · Shown to candidates on the posting. Be specific about the work and what success looks like. · View the hiring authorization record · Edit this requisition · Submit for approval · Approve and open for candidates · Reject this requisition · Put this requisition on hold · Reopen this requisition · Close this requisition"
+   "about": "Awaiting an organization admin's decision · Compensation & Budget · What the position is, who it reports into and how many people you need. · Location & timing · Where the hire will work and when you would like them to start. · The person who owns this hire and signs off on candidates. · Yearly pay range per hire. Leave blank if the budget is not set yet. · Shown to candidates on the posting. Be specific about the work and what success looks like. · View the hiring authorization record · Edit this requisition · Publish this job on your careers page, or share it on LinkedIn · Submit for approval · Approve and open for candidates · Reject this requisition · Put this requisition on hold"
+  },
+  {
+   "section": "PRODUCTS",
+   "path": [
+    "Zoiko HR",
+    "Recruitment",
+    "Careers Page"
+   ],
+   "href": "/zoiko-hr/recruitment/careers",
+   "roles": [
+    "hr_admin",
+    "admin"
+   ],
+   "about": "Publish open jobs on a public page, share them on LinkedIn and take applications online. · Review applications from the careers page · Jobs on the careers page · Open jobs not on the careers page · Open careers page · Your careers page · Not set up yet · Publish an open requisition below (or from Job Requisitions › ⋯ › Careers page) to put it on your careers page. · Every open requisition is published. New ones appear here once they're approved. · Careers page is public · Turn off to hide the page and every job on it at once. · Lowercase letters, numbers and hyphens. Changing it breaks links you've already shared. · About the company · Privacy notice link"
   },
   {
    "section": "PRODUCTS",
@@ -1506,7 +1520,7 @@
     "employee",
     "manager"
    ],
-   "about": "Employee Self Service · Your personal overview for today. · Apply for Leave · Some parts of this page could not be loaded, so a few numbers may be missing. · Leave, travel and expense requests · My Leave Requests · Your latest requests and what was decided · You have not applied for any leave yet. · Your dashboard could not be loaded. · Personal overview for today. Everything you need for your workday. · Open my pending requests · Open the holiday and leave calendar · Apply for time off · Submit a claim · Plan a business trip · Details and bank info · Documents to action · Nothing is waiting for you. · Could not load your documents."
+   "about": "Employee Self Service · Your personal overview for today. · Apply for Leave · Some parts of this page could not be loaded, so a few numbers may be missing. · Leave, travel and expense requests · My Leave Requests · Your latest requests and what was decided · You have not applied for any leave yet. · Your dashboard could not be loaded. · Personal overview for today. Everything you need for your workday. · Open my pending requests · Open the holiday and leave calendar · Apply for time off · Submit a claim · Plan a business trip · Details and bank info · Documents to action · Nothing is waiting for you. · Could not load your documents. · My onboarding tasks"
   },
   {
    "section": "MY WORKSPACE",
