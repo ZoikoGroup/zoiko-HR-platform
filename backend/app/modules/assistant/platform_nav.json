@@ -1426,7 +1426,6 @@
    ],
    "href": "/zoiko-hr/workforce-planning/reports",
    "roles": [
-    "manager",
     "hr_admin"
    ],
    "about": "Generate and export workforce analytics reports · ITEMS_PER_PAGE && ("

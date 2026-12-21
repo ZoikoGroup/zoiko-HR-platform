@@ -4,6 +4,11 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
+    # Security headers (CSP, HSTS, nosniff, X-Frame-Options, Referrer-Policy, Permissions-Policy) live in ONE file,
+    # frontend/nginx-security-headers.conf, which the image renders to this path (see Dockerfile). nginx's add_header
+    # is not inherited by a location that sets its own add_header, so every such location includes it again.
+    include /etc/nginx/conf.d/snippets/security-headers.conf;
+
     # Compress text responses. The build also emits .gz (and .br) next to every
     # text asset; gzip_static serves the precompressed file so no compression
     # work happens per request, while the settings below remain the fallback for
@@ -23,16 +28,19 @@ server {
     }
 
     location = /index.html {
+        include /etc/nginx/conf.d/snippets/security-headers.conf;
         add_header Cache-Control "no-cache";
     }
 
     # Vite fingerprints everything under /assets/, so it can be cached for a year.
     location /assets/ {
+        include /etc/nginx/conf.d/snippets/security-headers.conf;
         add_header Cache-Control "public, max-age=31536000, immutable";
     }
 
     # Logos / icons in public/ are not fingerprinted: a week, then revalidate.
     location ~* \.(?:svg|png|jpg|jpeg|webp|ico|woff2?)$ {
+        include /etc/nginx/conf.d/snippets/security-headers.conf;
         add_header Cache-Control "public, max-age=604800";
     }
 }

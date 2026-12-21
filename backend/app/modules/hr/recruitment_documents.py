@@ -1176,7 +1176,7 @@ def resend_offer_letter(db: Session, actor, offer: RecruitmentOffer) -> Generate
     candidate = db.get(RecruitmentCandidate, offer.candidate_id) if offer.candidate_id else None
     if candidate is None or not (candidate.email or "").strip():
         raise HTTPException(409, "The linked candidate needs an email address before the offer can be resent.")
-    from app.modules.doc_templates import signing, notify, fields
+    from app.modules.doc_templates import signing, notify, fields, state
     doc.recipient_email = candidate.email
     doc.recipient_name = fields._full_name(candidate)
     raw, expires = signing.issue_candidate_token(db, doc)

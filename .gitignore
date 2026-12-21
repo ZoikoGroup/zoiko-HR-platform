@@ -11,3 +11,13 @@ dist/
 build/
 *.log
 out.txt
+
+# Database dumps and data exports hold real accounts (password hashes, addresses): never commit them.
+backup_*.json
+*.dump
+*.sql.gz
+
+# one-off probes and logs (never commit: they have held tokens and personal addresses)
+*_probe*.mjs
+ci-log*.txt
+swp.txt

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useNavigate } from "react-router-dom";
 import {
   Building2,
   Users,
@@ -41,6 +41,7 @@ function MetricCard({ title, value, subtitle, icon: Icon, tone = "blue", badge, 
 }
 
 export default function DepartmentDashboard() {
+  const navigate = useNavigate();
   const { departments, loading, refreshing, error, lastUpdated, refresh } = useDepartmentData();
 
   const stats = useMemo(() => {

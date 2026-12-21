@@ -187,7 +187,6 @@ def dashboard_stats(db: Session = Depends(get_db), _=Depends(get_current_super_a
             created_at=o.created_at,
         )
 
-    from app.core.privacy.minimise import suppress
     return DashboardStats(
         total_organizations=len(orgs),
         active_organizations=_count_org(OrganizationStatus.ACTIVE),
@@ -1297,13 +1296,31 @@ def list_email_logs(
 
 # ── Public health probe (no auth) ─────────────────────────────────────────────
 @router.get("/health", include_in_schema=False, summary="Readiness probe")
-def health(db: Session = Depends(get_db)):
+def health(strict: bool = False, db: Session = Depends(get_db)):
+    """Readiness: the database must answer (else 503). Redis is reported too: "ok", "down", or "off" (not configured).
+    The app keeps working without Redis (caches fall back), so by default a Redis outage reports {"status": "degraded"}
+    with 200 — the deploy probe must not roll back a release over a cache blip. Monitoring calls ?strict=1, which turns
+    a configured-but-down Redis into a 503 so it pages someone. No secrets or hostnames are returned."""
     try:
         db.execute(text("SELECT 1"))
     except Exception as exc_info:
         logger.error("Health check DB connectivity failed: %s", exc_info)
         raise ZoikoException(503, "SERVICE_UNAVAILABLE", "Database unreachable") from exc_info
-    return {"status": "ok"}
+
+    from app.config import settings as _settings
+    if not _settings.REDIS_URL:
+        redis_state = "off"
+    else:
+        from app.core.redis_client import ping as _redis_ping
+        redis_state = "ok" if _redis_ping() else "down"
+    if redis_state == "down":
+        logger.error("Health check: Redis is configured but does not answer PING")
+        if strict:
+            raise ZoikoException(503, "SERVICE_UNAVAILABLE", "Cache (Redis) unreachable")
+    return {
+        "status": "degraded" if redis_state == "down" else "ok",
+        "checks": {"database": "ok", "redis": redis_state},
+    }
 
 
 @router.get("/cache-stats", summary="Redis response cache stats", tags=["Super Admin"])

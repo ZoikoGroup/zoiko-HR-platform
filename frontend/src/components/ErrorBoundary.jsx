@@ -1,5 +1,7 @@
 import { Component } from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
+import { reportError } from "../lib/monitoring";
+import { isChunkLoadError, reloadOnceForNewDeploy } from "../lib/chunkRecovery";
 
 export default class ErrorBoundary extends Component {
   constructor(props) {
@@ -12,7 +14,10 @@ export default class ErrorBoundary extends Component {
   }
 
   componentDidCatch(error, errorInfo) {
+    // A page chunk that vanished in a deploy: reload once to pick up the new build instead of showing the error.
+    if (isChunkLoadError(error) && reloadOnceForNewDeploy()) return;
     console.error("ErrorBoundary caught:", error, errorInfo);
+    reportError(error, errorInfo?.componentStack);
   }
 
   // A page boundary clears itself when the route changes (resetKey = the pathname), so an error on one page does not

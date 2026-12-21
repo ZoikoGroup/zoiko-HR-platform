@@ -12,6 +12,7 @@ Role model (lowest number = highest privilege):
   employee       4  self-service (ESS) only
 """
 
+from datetime import datetime
 from typing import Optional
 
 from fastapi import Depends, Query, Request
@@ -162,12 +163,27 @@ def get_current_user(
     # we reuse the old, more specific "session outdated" message instead of the
     # generic "not found", at the cost of one extra query on auth failures only.
     jwt_org_id = payload.get("organization_id")
-    q = db.query(Employee).options(joinedload(Employee.organization))
+    sid = payload.get("sid")
+    session_state = None
+    if sid:
+        # The token's session rides on the same query (outer join on its primary key), so checking that it is still
+        # live (app/core/privacy/sessions.py) costs no extra round trip on the hot path.
+        from sqlalchemy import and_
+        from app.modules.employee.models import AuthSession
+        q = (db.query(Employee, AuthSession.id, AuthSession.revoked_at, AuthSession.expires_at)
+             .outerjoin(AuthSession, and_(AuthSession.id == sid, AuthSession.employee_id == Employee.id)))
+    else:
+        q = db.query(Employee)
+    q = q.options(joinedload(Employee.organization))
     if jwt_org_id is None:
         q = q.filter(Employee.email == email, Employee.organization_id.is_(None))
     else:
         q = q.filter(Employee.email == email, Employee.organization_id == jwt_org_id)
-    user = q.execution_options(include_deleted=True).first()
+    row = q.execution_options(include_deleted=True).first()
+    if sid and row is not None:
+        user, session_state = row[0], row[1:]
+    else:
+        user = row
 
     if user is None:
         alt = db.query(Employee).filter(Employee.email == email).first()
@@ -201,6 +217,13 @@ def get_current_user(
     from app.core.security import token_predates_password_change
     if token_predates_password_change(payload, user):
         raise UnauthorizedException("Your password was changed. Please log in again.")
+
+    # The session this token belongs to must still be live: logout, a reused refresh token or an ended session stops the
+    # access token now, not when it expires (app/core/privacy/sessions.py). Loaded with the user above.
+    if sid:
+        found_id, revoked_at, expires_at = session_state
+        if found_id is None or revoked_at is not None or expires_at is None or expires_at <= datetime.utcnow():
+            raise UnauthorizedException("Your session has ended. Please sign in again.")
 
     if not getattr(user, "is_active", True):
         raise UnauthorizedException("Your account has been deactivated.")             # a leaver's token stops working now, not at expiry

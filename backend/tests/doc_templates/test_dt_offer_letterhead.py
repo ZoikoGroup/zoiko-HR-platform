@@ -186,6 +186,11 @@ def test_an_unsent_letter_from_before_the_letterhead_is_replaced_when_hr_opens_t
     issued = world.db.get(GeneratedDocument, world.get("a_hr", f"/hr/recruitment/offers/{o['id']}/document").json()["letter"]["id"])
     assert issued.status == "ISSUED" and LD.HTML_MARK.encode() in doc_service.file_bytes(issued, "html")
     assert "+1-800-484-5574" in _text(doc_service.file_bytes(issued, "pdf"))
+    # resending the letter mails a fresh link and records it (it used to fail after the mail went out: `state` was not imported)
+    resent = world.post("a_hr", f"/hr/recruitment/offers/{o['id']}/letter/resend")
+    assert resent.status_code == 200, resent.text
+    world.db.expire_all()
+    assert world.db.get(GeneratedDocument, issued.id).delivered_via == "email"
 
 
 def test_sending_an_old_design_letter_sends_it_on_the_letterhead_and_sent_letters_are_never_replaced(world, monkeypatch):

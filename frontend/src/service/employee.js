@@ -173,4 +173,3 @@ export const contactHR = (topic, message) => api.post("/hr/employees/me/contact-
 // HR EMPLOYEES LIST (for manager/employee lookups)
 // ════════════════════════════════════════════════════════════════════════════
 
-export const getHrEmployees = (params = {}) => api.get("/hr/employees", { params });

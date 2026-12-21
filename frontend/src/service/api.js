@@ -134,8 +134,9 @@ export async function apiRequest(path, { method = "GET", body, headers = {}, aut
     headers: finalHeaders,
     body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
     signal: finalSignal,
-    // "include" only where a route needs its own cookie (the support-grant capability); everything else stays bearer-only
-    ...(credentials ? { credentials } : {}),
+    // "include" only where a route needs its own cookie: the support-grant capability, and /auth/* where the server may keep
+    // the refresh token in an HttpOnly cookie (HR_REFRESH_COOKIE; path /auth). Everything else stays bearer-only.
+    ...(credentials ? { credentials } : isAuthPath(path) ? { credentials: "include" } : {}),
   }).catch((e) => {
     if (e?.name === "TimeoutError") throw createApiError("The server took too long to respond. Please try again.", 0);
     // Employee BUG-7: a request the browser could not complete surfaced as the bare "Failed to fetch". Say what happened
@@ -241,17 +242,25 @@ export async function refreshSession() {
   return result.ok;
 }
 
+function isAuthPath(path) {
+  const p = path.startsWith("http") ? path.slice(API_BASE_URL.length) : path;
+  return p.startsWith("/auth/");
+}
+
 async function refreshAccessToken() {
+  // Each refresh token works once: the reply carries the next one (stored below). With the server keeping it in an
+  // HttpOnly cookie instead (HR_REFRESH_COOKIE), nothing is stored here and the cookie alone is sent.
   const refreshToken = getRefreshToken();
-  if (!refreshToken) {
+  if (!refreshToken && !getAccessToken()) {
     return { ok: false, invalidSession: true, reason: "missing_refresh_token" };
   }
 
   try {
     const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh_token: refreshToken }),
+      headers: refreshToken ? { "Content-Type": "application/json" } : {},
+      body: refreshToken ? JSON.stringify({ refresh_token: refreshToken }) : undefined,
+      credentials: "include",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     }).catch((e) => {
       if (e?.name === "TimeoutError") return { ok: false, invalidSession: false, reason: "refresh_timeout" };
@@ -263,7 +272,7 @@ async function refreshAccessToken() {
         ok: false,
         invalidSession: true,
         status: res.status,
-        reason: "refresh_rejected",
+        reason: refreshToken ? "refresh_rejected" : "missing_refresh_token",
       };
     }
 

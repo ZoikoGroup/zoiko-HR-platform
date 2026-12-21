@@ -1,0 +1,13 @@
+# Lint run by CI (lint job). Deliberately narrow: only rules that find real bugs (syntax errors, undefined names, a name
+# silently redefined, broken comparisons), so every finding is worth fixing. Widen it one rule at a time.
+target-version = "py312"
+extend-exclude = [".venv", "venv", "alembic/versions"]
+
+[lint]
+select = ["E9", "F63", "F7", "F82", "F811"]
+
+[lint.per-file-ignores]
+# columns named `date` on purpose
+"app/modules/hr/models.py" = ["F811"]
+# pytest fixtures imported and then taken as parameters look like redefinitions
+"tests/**" = ["F811"]

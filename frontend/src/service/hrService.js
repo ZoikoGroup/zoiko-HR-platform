@@ -176,22 +176,11 @@ export const getHrEmployees = async (params = {}) => {
     }
   }
 };
-export const getTravel = (employeeId) => api.get(`/hr/travel${employeeId ? `?employee_id=${employeeId}` : ''}`);
-export const getTravelById = (id) => api.get(`/hr/travel/${id}`);
-export const createTravel = (payload) => api.post("/hr/travel", payload);
-export const updateTravel = (id, payload) => api.put(`/hr/travel/${id}`, payload);
-export const deleteTravel = (id) => api.delete(`/hr/travel/${id}`);
 
-export const getMyProfile = () => api.get("/hr/employees/me");
-export const updateMyProfile = (payload) => api.put("/hr/employees/me", payload);
 
 export const getMyLeave = (employeeId) => api.get(`/hr/leaves${employeeId ? `?employee_id=${employeeId}` : ''}`);
 export const getMyAttendanceLegacy = (employeeId) => api.get(`/hr/attendance${employeeId ? `?employee_id=${employeeId}` : ''}`);
 
-export const getEss = (employeeId) => api.get(`/hr/ess${employeeId ? `?employee_id=${employeeId}` : ''}`);
-export const createEss = (payload) => api.post("/hr/ess", payload);
-export const updateEss = (id, payload) => api.put(`/hr/ess/${id}`, payload);
-export const deleteEss = (id) => api.delete(`/hr/ess/${id}`);
 
 // Tasks belong to a new hire (onboarding record), not to an employee account.
 export const getOnboardingTasks = (newHireId) => api.get(`/hr/onboarding/preboarding-tasks${newHireId ? `?new_hire_id=${newHireId}` : ''}`);
@@ -398,7 +387,6 @@ export const updateMaintenance = (assetId, maintId, payload) => api.put(`/hr/ass
 export const resolveMaintenance = (assetId, maintId, payload) => api.put(`/hr/assets/${assetId}/maintenance/${maintId}/resolve`, payload);
 
 export const getAssetRequests = (params = {}) => api.get("/hr/assets/requests", { params });
-export const createAssetRequest = (payload) => api.post("/hr/assets/requests", payload);
 export const approveAssetRequest = (reqId, payload) => api.put(`/hr/assets/requests/${reqId}/approve`, payload);
 export const rejectAssetRequest = (reqId) => api.put(`/hr/assets/requests/${reqId}/reject`);
 // payload: { asset_id } — the available asset handed to the requester (the server assigns it in the same step)
@@ -673,9 +661,6 @@ export const getAttendanceDashboard = (params = {}) => api.get("/hr/attendance/d
 // ── Attendance Records ────────────────────────────────────────────────────
 export const getAttendanceRecords = (params = {}) => api.get("/hr/attendance/records", { params });
 export const getAttendanceRecordById = (id) => api.get(`/hr/attendance/records/${id}`);
-export const createAttendanceRecord = (payload) => api.post("/hr/attendance/records", payload);
-export const updateAttendanceRecord = (id, payload) => api.put(`/hr/attendance/records/${id}`, payload);
-export const deleteAttendanceRecord = (id) => api.delete(`/hr/attendance/records/${id}`);
 
 // ── Shifts ────────────────────────────────────────────────────────────────
 export const getShifts = (params = {}) => api.get("/hr/attendance/shifts", { params });

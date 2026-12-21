@@ -371,7 +371,9 @@ def portal_url(token: str) -> str:
 
 
 def issue_portal_link(db: Session, hire: OnboardingNewHire, send: bool = True) -> dict:
-    """A fresh link. Older valid links remain active until expired. Emails it to the new hire when send=True."""
+    """A fresh link that REPLACES every older one: only the newest link opens the portal. That is what lets HR take back a
+    link sent to the wrong address (resend, or revoke_portal_link). E-mails that should not change the link the new hire
+    already has use current_portal_url() instead. Emails it to the new hire when send=True."""
     if hire.status not in ACTIVE_STATUSES:
         raise BadRequestException("A pre-onboarding link can only be sent while onboarding is active.")
     settings = get_settings(db, hire.organization_id)
@@ -381,17 +383,8 @@ def issue_portal_link(db: Session, hire: OnboardingNewHire, send: bool = True) -
     if hire.joining_date:
         expires = max(expires, datetime.combine(hire.joining_date, datetime.min.time()) + timedelta(days=7))
 
-    # Preserve previous token hash so any already emailed links continue working
     new_hash = _hash(token)
-    details = dict(hire.profile_details or {})
-    token_hashes = list(details.get("_token_hashes") or [])
-    if hire.portal_token_hash and hire.portal_token_hash not in token_hashes:
-        token_hashes.append(hire.portal_token_hash)
-    if new_hash not in token_hashes:
-        token_hashes.append(new_hash)
-    details["_token_hashes"] = token_hashes
-    hire.profile_details = details
-
+    _forget_old_links(hire)
     hire.portal_token_hash = new_hash
     try:
         from app.core.crypto import encrypt_secret
@@ -424,23 +417,34 @@ def issue_portal_link(db: Session, hire: OnboardingNewHire, send: bool = True) -
     return {"url": portal_url(token), "expires_at": expires, "email_sent": sent}
 
 
+def _forget_old_links(hire: OnboardingNewHire) -> None:
+    """Drop the list of older link hashes an earlier version kept (it let every link ever sent keep working)."""
+    details = dict(hire.profile_details or {})
+    if "_token_hashes" in details:
+        details.pop("_token_hashes", None)
+        hire.profile_details = details
+
+
+def revoke_portal_link(db: Session, hire: OnboardingNewHire) -> None:
+    """Stop the current link working at once (sent to the wrong address, or no longer wanted). HR can send a new one."""
+    _forget_old_links(hire)
+    hire.portal_token_hash = None
+    hire.portal_token_enc = None
+    hire.portal_expires_at = None
+    db.commit()
+    from app.modules.hr.service import log_onboarding_activity
+    log_onboarding_activity(db, hire.id, "Pre-onboarding link revoked",
+                            f"The pre-onboarding link for {hire.candidate_name} was revoked.", hire.organization_id)
+
+
 def hire_for_token(db: Session, token: str) -> OnboardingNewHire:
     if not token or len(token) < 20:
         raise NotFoundException("Pre-onboarding link")
     target_hash = _hash(token)
+    # one indexed lookup of the current link only: an older link stops working when a new one is issued
     hire = (db.query(OnboardingNewHire)
             .filter(OnboardingNewHire.portal_token_hash == target_hash, OnboardingNewHire.is_deleted == False)  # noqa: E712
             .first())
-    if hire is None:
-        # Check active new hires for token hash in history list
-        active_candidates = (db.query(OnboardingNewHire)
-                             .filter(OnboardingNewHire.is_deleted == False, OnboardingNewHire.status.in_(ACTIVE_STATUSES))
-                             .all())
-        for candidate in active_candidates:
-            token_list = (candidate.profile_details or {}).get("_token_hashes") or []
-            if target_hash in token_list:
-                hire = candidate
-                break
 
     if hire is None or hire.portal_expires_at is None or hire.portal_expires_at < datetime.utcnow() \
             or hire.status not in ACTIVE_STATUSES:

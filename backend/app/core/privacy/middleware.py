@@ -76,7 +76,9 @@ class PrivacyContextMiddleware:
             return await self.app(scope, receive, send)
 
         # honour an upstream request id when it looks sane, otherwise make one
-        cid = (_header(scope, b"x-request-id") or "")[:64]
+        # one id per request: the outer request-id layer (app/core/observability.py) has already chosen it, so the privacy
+        # audit, the logs and the X-Request-ID header all name the same request
+        cid = (scope.get("state") or {}).get("request_id") or (_header(scope, b"x-request-id") or "")[:64]
         if not cid or not all(c.isalnum() or c in "-_" for c in cid):
             cid = ctx.new_correlation_id()
         scope.setdefault("state", {})["correlation_id"] = cid

@@ -60,6 +60,7 @@ TABLES: dict[str, Level] = {
     "employee_lifecycle": L.PERSONAL_CONFIDENTIAL,
     "employee_reporting": L.PERSONAL_BASIC,
     "security_action_tokens": L.SECRET,
+    "auth_sessions": L.SECRET, "auth_throttles": L.SECRET,   # sign-in sessions (refresh-token ids, IP, browser) and lockout counters
     # money
     "employee_compensations": L.FINANCIAL, "employee_benefits": L.FINANCIAL, "benefits": L.FINANCIAL, "allowances": L.FINANCIAL,
     "pay_grades": L.FINANCIAL, "compensation_bands": L.FINANCIAL, "salary_components": L.FINANCIAL, "salary_revisions": L.FINANCIAL,

@@ -716,13 +716,20 @@ def _build_message(rendered: RenderedEmail, attachments=None) -> MIMEMultipart:
 #
 # One SMTP delivery takes several seconds (connect, TLS, login, send), and a request such as registration sends
 # five emails. Sent inside the request that took ~25 s, longer than the browser's 20 s timeout, so people were
-# told "the server took too long" for an account that had in fact been created. Request code now only queues the
-# message; a single worker thread sends them in order. Anything that needs the outcome (a workflow step passes
-# error_out, callers can pass wait=True) still sends immediately.
+# told "the server took too long" for an account that had in fact been created. Request code now renders the
+# message and writes it to the durable outbox (app/services/email_outbox.py, table email_outbox) in its own short
+# transaction; the email worker thread of the process wakes up and sends it within seconds, and the background-job
+# leader sweeps the outbox for retries and for rows a stopped process left behind. A crash, restart or deploy no
+# longer loses queued mail. Anything that needs the outcome (a workflow step passes error_out, callers can pass
+# wait=True) still sends immediately.
+#
+# _enqueue_email(job) still runs an arbitrary callable on the worker thread (used by document shares, whose state is
+# kept in their own tables); such jobs are in memory only.
 
 _EMAIL_QUEUE: "queue.Queue" = queue.Queue()
 _email_worker = None
 _email_worker_lock = threading.Lock()
+_outbox_kick_pending = threading.Event()
 
 
 def _async_enabled() -> bool:
@@ -753,12 +760,71 @@ def _enqueue_email(job) -> None:
     _EMAIL_QUEUE.put(job)
 
 
+def _drain_outbox_job() -> None:
+    _outbox_kick_pending.clear()  # cleared first: a message written while this runs queues another pass
+    drain_outbox()
+
+
+def _kick_outbox() -> None:
+    """Wake this process's email worker to send what is due in the outbox (at most one pass waiting at a time)."""
+    if not _outbox_kick_pending.is_set():
+        _outbox_kick_pending.set()
+        _enqueue_email(_drain_outbox_job)
+
+
 def flush_email_queue(timeout: float = 30.0) -> bool:
-    """Wait (up to timeout seconds) for queued emails to be sent, e.g. at shutdown. True when the queue drained."""
+    """Wait (up to timeout seconds) for this process's queued work to finish, e.g. at shutdown. True when it drained.
+    Messages are durable in the outbox, so whatever is not sent by then is sent later (by the leader's sweep)."""
     deadline = time.monotonic() + timeout
     while _EMAIL_QUEUE.unfinished_tasks and time.monotonic() < deadline:
         time.sleep(0.2)
     return not _EMAIL_QUEUE.unfinished_tasks
+
+
+_SMTP_5XX = re.compile(r"^\w+ \| SMTP 5\d\d\b")  # as written by _smtp_error_text: "<Error> | SMTP <code> | <text>"
+
+
+def _is_permanent_outbox_error(error: str) -> bool:
+    """A 5xx refusal (recipient, sender or content) that a later retry will not fix. Authentication and TLS-trust failures
+    are configuration problems: they are retried (minutes apart), so the mail goes out once the settings are fixed."""
+    error = str(error or "")
+    if error.startswith(("SMTPAuthenticationError", "SSLCertVerificationError")):
+        return False
+    return bool(_SMTP_5XX.match(error))
+
+
+def outbox_send(row: dict) -> tuple:
+    """Send one claimed outbox row. Returns (error, permanent); error "" when sent. Records a successful send in the
+    delivery log (failures are recorded once, when final: outbox_final_failure)."""
+    smtp = _get_smtp_settings()
+    if not smtp.get("host"):
+        return "SMTP is not configured (no host)", False
+    error = _deliver_via_smtp(smtp, row["envelope_from"], row["to_address"], row["message"] or "")
+    if error:
+        return error, _is_permanent_outbox_error(error)
+    logger.info(f"[email] Sent to {row['to_address']} | template={row.get('template_name')}")
+    _log_email_delivery(
+        email=row["to_address"], template_name=row.get("template_name") or "", subject=row.get("subject"), status="sent",
+        organization_id=row.get("org_id"), context_data=row.get("log_context") or {},
+    )
+    return "", False
+
+
+def outbox_final_failure(row: dict, error: str) -> None:
+    """A message that will not be retried again: delivery log entry, and a bounced address marked on the profile."""
+    _log_email_delivery(
+        email=row["to_address"], template_name=row.get("template_name") or "", subject=row.get("subject"), status="failed",
+        error_message=error, organization_id=row.get("org_id"), context_data=row.get("log_context") or {},
+    )
+    from app.modules.hr import email_status
+    if email_status.is_recipient_bounce(error):
+        email_status.mark_bounced(None, row.get("org_id"), row["to_address"])
+
+
+def drain_outbox(max_rows=None) -> int:
+    """Send every due outbox row (any process's), one claimed row at a time. Returns how many were handled."""
+    from app.services import email_outbox
+    return email_outbox.drain(outbox_send, on_final_failure=outbox_final_failure, max_rows=max_rows)
 
 
 # every place a template or subject names a person (organization, plan, document and file names are left as they are)
@@ -808,16 +874,50 @@ def send_approval_email(
             from_email_override=from_email_override, from_display_name_override=from_display_name_override,
             template_body=template_body, error_out=error_out,
         )
-    snapshot = dict(context)  # the caller's dict may change after we return
-    _enqueue_email(lambda: _send_approval_email_now(
-        email, template_name, snapshot, db=None, organization_id=organization_id, attachments=attachments,
+    return _queue_approval_email(
+        email, template_name, dict(context), organization_id=organization_id, attachments=attachments,
         from_email_override=from_email_override, from_display_name_override=from_display_name_override,
-        template_body=template_body, error_out=None,
-    ))
+        template_body=template_body,
+    )
+
+
+def _queue_approval_email(email, template_name, context, organization_id=None, attachments=None, from_email_override=None,
+                          from_display_name_override=None, template_body=None) -> bool:
+    """Render now and write the finished message to the durable outbox. Rendering runs outside the request's privacy
+    context and with its own sessions, exactly as the old worker thread did (it never saw the caller's session). If the
+    outbox cannot be written (database unavailable), the message is sent from memory as before rather than dropped."""
+    import contextvars
+
+    def _render():
+        return _compose_email(
+            email, template_name, context, db=None, organization_id=organization_id, attachments=attachments,
+            from_email_override=from_email_override, from_display_name_override=from_display_name_override,
+            template_body=template_body,
+        )
+
+    composed = contextvars.Context().run(_render)
+    if composed is None:
+        return False
+    msg, envelope_from, subject, _smtp = composed
+    try:
+        from app.services import email_outbox
+        email_outbox.enqueue(
+            to_address=email, envelope_from=envelope_from, message=msg.as_string(), subject=subject,
+            template_name=template_name, org_id=organization_id, log_context=email_outbox.log_context_of(context),
+        )
+    except Exception as e:
+        logger.warning(f"[email] Could not write to the outbox ({type(e).__name__}); sending from memory instead")
+        _enqueue_email(lambda: _send_approval_email_now(
+            email, template_name, context, db=None, organization_id=organization_id, attachments=attachments,
+            from_email_override=from_email_override, from_display_name_override=from_display_name_override,
+            template_body=template_body, error_out=None,
+        ))
+        return True
+    _kick_outbox()
     return True
 
 
-def _send_approval_email_now(
+def _compose_email(
     email: str,
     template_name: str,
     context: dict,
@@ -827,14 +927,9 @@ def _send_approval_email_now(
     from_email_override=None,
     from_display_name_override=None,
     template_body: str = None,
-    error_out: list = None,
-) -> bool:
-    """Send an email via SMTP with delivery audit logging. On a delivery failure the reason is appended to
-    `error_out` when a list is passed.
-
-    A missing template or an unrendered variable fails the send (logged and
-    recorded as `failed`) — no fallback HTML is ever sent in its place.
-    """
+):
+    """Render and build the complete message. Returns (message, envelope_from, subject, smtp settings), or None when the template is
+    missing or does not render (logged and recorded as `failed`)."""
     try:
         rendered = render_email(template_name, context, organization_id=organization_id, db=db, template_body=template_body)
     except Exception as e:
@@ -850,7 +945,7 @@ def _send_approval_email_now(
             context_data=context,
             db=db,
         )
-        return False
+        return None
 
     subject = rendered.subject
     branding = rendered.branding or {}
@@ -875,7 +970,36 @@ def _send_approval_email_now(
     msg["To"] = to_email
     if reply_to:
         msg["Reply-To"] = reply_to
+    return msg, envelope_from, subject, smtp
 
+
+def _send_approval_email_now(
+    email: str,
+    template_name: str,
+    context: dict,
+    db=None,
+    organization_id=None,
+    attachments=None,
+    from_email_override=None,
+    from_display_name_override=None,
+    template_body: str = None,
+    error_out: list = None,
+) -> bool:
+    """Send an email via SMTP with delivery audit logging. On a delivery failure the reason is appended to
+    `error_out` when a list is passed.
+
+    A missing template or an unrendered variable fails the send (logged and
+    recorded as `failed`) — no fallback HTML is ever sent in its place.
+    """
+    composed = _compose_email(
+        email, template_name, context, db=db, organization_id=organization_id, attachments=attachments,
+        from_email_override=from_email_override, from_display_name_override=from_display_name_override,
+        template_body=template_body,
+    )
+    if composed is None:
+        return False
+    msg, envelope_from, subject, smtp = composed
+    to_email = email
     error = _deliver_via_smtp(smtp, envelope_from, to_email, msg)
     if error:
         if error_out is not None:
@@ -1291,18 +1415,6 @@ def send_onboarding_documents_submitted(email, recipient_name, candidate_name, p
         "recipient_name": recipient_name, "candidate_name": candidate_name, "position": position,
         "organization_name": organization_name, "documents": list(documents or []), "review_url": review_url,
         "joining_date_display": joining_date_display,
-    }, db=db, organization_id=organization_id)
-
-
-def send_onboarding_submissions_digest(email, recipient_name, candidate_name, position, organization_name, items,
-                                       review_url, db=None, organization_id=None):
-    """The throttled digest HR gets when a new hire hands anything back (upload, form, signature, acknowledgement).
-    items: [{"title", "status"}]. One mail per hire per 10 minutes; no answers or bank values are included."""
-    return send_approval_email(email, "onboarding_submissions_digest.html", {
-        "subject": f"{_subject_safe(candidate_name)} sent back onboarding documents to review | "
-                   f"{_subject_safe(organization_name) or 'Zoiko HR'}",
-        "recipient_name": recipient_name, "candidate_name": candidate_name, "position": position,
-        "organization_name": organization_name, "items": list(items or []), "review_url": review_url,
     }, db=db, organization_id=organization_id)
 
 

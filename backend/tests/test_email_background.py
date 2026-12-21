@@ -1,5 +1,6 @@
-"""Requests must not wait on SMTP: emails are queued and sent in order by a background worker."""
+"""Requests must not wait on SMTP: emails are written to the durable outbox and sent in order by a background worker."""
 
+import email
 import threading
 import time
 
@@ -9,13 +10,28 @@ from app.services import email_service as es
 
 
 @pytest.fixture
-def slow_smtp(monkeypatch):
+def outbox_table():
+    from app.database import engine
+    from app.services.email_outbox import EmailOutbox
+
+    EmailOutbox.__table__.create(bind=engine, checkfirst=True)
+    with engine.begin() as conn:
+        conn.execute(EmailOutbox.__table__.delete())
+    yield
+    with engine.begin() as conn:
+        conn.execute(EmailOutbox.__table__.delete())
+
+
+@pytest.fixture
+def slow_smtp(monkeypatch, outbox_table):
     sent = []
     gate = threading.Event()
 
     def deliver(smtp, envelope_from, to_email, msg):
         gate.wait(2)
         time.sleep(0.05)
+        if isinstance(msg, str):            # the outbox sends the stored MIME text unchanged
+            msg = email.message_from_string(msg)
         sent.append((to_email, str(msg["Subject"])))
         return None
 
@@ -63,16 +79,17 @@ def test_wait_true_and_error_out_still_send_before_returning(slow_smtp):
 
 def test_one_failing_message_does_not_stop_the_queue(slow_smtp, monkeypatch):
     sent, gate = slow_smtp
-    real = es._send_approval_email_now
+    real = es._deliver_via_smtp
     calls = []
 
-    def flaky(email, *a, **k):
+    def flaky(smtp, envelope_from, email, msg):
         calls.append(email)
         if email.startswith("bad"):
             raise RuntimeError("boom")
-        return real(email, *a, **k)
+        return real(smtp, envelope_from, email, msg)
 
-    monkeypatch.setattr(es, "_send_approval_email_now", flaky)
+    # the worker now sends rendered messages from the outbox: a sender that raises stands in for a broken message
+    monkeypatch.setattr(es, "_deliver_via_smtp", flaky)
     ctx = {"subject": "s", "organization_name": "Acme", "action_url": "https://app.zoikohr.com/login"}
     for who in ("bad@example.test", "good@example.test"):
         es.send_approval_email(who, "registration_received.html", ctx)

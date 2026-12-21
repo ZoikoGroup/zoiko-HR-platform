@@ -339,20 +339,6 @@ function AsyncPreview({ kind, blob, filename }) {
     );
   }
 
-  if (state.kind === HTML) {
-    return (
-      <iframe
-        src={url}
-        title={filename}
-        data-testid="preview-html"
-        sandbox=""
-        referrerPolicy="no-referrer"
-        className="w-full border border-doc-border dark:border-[#334155] rounded-lg bg-white"
-        style={{ height: "72vh" }}
-      />
-    );
-  }
-
   return (
     <div className="space-y-2">
       <pre

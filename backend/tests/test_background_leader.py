@@ -1,4 +1,5 @@
-"""Background jobs run in exactly one process: always for a single worker, by advisory lock for several."""
+"""Background jobs run in exactly one process: on PostgreSQL by advisory lock, whatever the worker count says; a process
+that loses keeps watching and takes over when the leader goes away."""
 
 import pytest
 
@@ -47,13 +48,25 @@ def _clean(monkeypatch):
     for name in ("HR_BACKGROUND_JOBS", "WEB_CONCURRENCY", "HR_WORKERS"):
         monkeypatch.delenv(name, raising=False)
     yield
+    leader.stop_leadership_watch()
+    if leader._watch_thread is not None:
+        leader._watch_thread.join(2)
+    leader._watch_thread = None
     leader._held_connection = None
 
 
-def test_a_single_process_deploy_always_leads_without_touching_the_database():
-    e = _Engine(answers=(False,))  # even a held lock must not matter: there is nothing to elect
+def test_postgres_always_elects_even_when_no_worker_count_is_set():
+    # The Docker image starts two workers without exporting WEB_CONCURRENCY, and several one-worker containers each
+    # look like a single worker: skipping the lock there made every process run every scheduled job.
+    e = _Engine(answers=(False,))
+    assert leader.acquire_background_leadership(e, wait_seconds=0, sleep=lambda s: None) is False
+    assert e.conns and all(c.closed for c in e.conns)
+
+
+def test_with_no_worker_count_the_first_process_still_takes_the_lock():
+    e = _Engine(answers=(True,))
     assert leader.acquire_background_leadership(e) is True
-    assert e.conns == []
+    assert e.conns[0].closed is False
 
 
 def test_sqlite_is_always_the_leader(monkeypatch):
@@ -95,3 +108,64 @@ def test_the_operator_can_force_jobs_on_or_off(monkeypatch):
     monkeypatch.setenv("HR_BACKGROUND_JOBS", "on")
     monkeypatch.setenv("WEB_CONCURRENCY", "3")
     assert leader.acquire_background_leadership(_Engine(answers=(False,))) is True
+
+
+def test_a_probe_connection_is_closed_when_the_lock_query_fails():
+    class _BadConn(_Conn):
+        def exec_driver_sql(self, *_a, **_k):
+            raise RuntimeError("connection dropped")
+
+    class _BadEngine(_Engine):
+        def connect(self):
+            conn = _BadConn(False)
+            self.conns.append(conn)
+            return conn
+
+    e = _BadEngine()
+    assert leader.acquire_background_leadership(e) is False
+    assert e.conns[0].closed is True
+
+
+def test_a_standby_process_takes_over_when_the_leader_goes_away():
+    import threading
+    elected = threading.Event()
+    e = _Engine(answers=(False, False, True))  # the leader lets go on the third look
+    assert leader.watch_for_leadership(e, elected.set, poll_seconds=0.01) is True
+    try:
+        assert elected.wait(5), "the standby never took over"
+        assert leader._held_connection is e.conns[-1] and e.conns[-1].closed is False
+    finally:
+        leader.stop_leadership_watch()
+
+
+def test_nothing_to_watch_for_when_jobs_are_forced_or_on_sqlite(monkeypatch):
+    called = []
+    assert leader.watch_for_leadership(_Engine("sqlite"), lambda: called.append(1), poll_seconds=0.01) is False
+    monkeypatch.setenv("HR_BACKGROUND_JOBS", "off")
+    assert leader.watch_for_leadership(_Engine(), lambda: called.append(1), poll_seconds=0.01) is False
+    assert called == []
+
+
+def test_the_watcher_stops_on_shutdown_without_electing():
+    import time
+    called = []
+    e = _Engine(answers=(False,))
+    assert leader.watch_for_leadership(e, lambda: called.append(1), poll_seconds=0.01) is True
+    leader.stop_leadership_watch()
+    leader._watch_thread.join(2)
+    assert not leader._watch_thread.is_alive() and called == []
+    time.sleep(0.05)
+    assert called == []
+
+
+def test_startup_and_takeover_run_the_same_leader_work():
+    # main.py hands one function to both paths, so a process that takes over later starts every job the startup leader
+    # would have: the scheduler, the integrations worker and support-access maintenance.
+    import inspect
+    import app.main as main
+    work = inspect.getsource(main._start_leader_work)
+    for job in ("start_scheduler()", "start_worker()", "start_support_scheduler()", "ensure_catalogue()"):
+        assert job in work, job
+    life = inspect.getsource(main.lifespan)
+    assert "watch_for_leadership(_engine, _start_leader_work)" in life
+    assert "start_scheduler()" not in life, "leader-only work must not be started outside _start_leader_work"

@@ -113,7 +113,7 @@ class SecurityActionToken(Base):
 
     id              = Column(Integer, primary_key=True, index=True)
     email           = Column(String(255), nullable=False, index=True)
-    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=True, index=True)
     purpose         = Column(CaseInsensitiveEnum(SecurityActionPurpose), nullable=False)
     token_hash      = Column(String(64), nullable=False)
     expires_at      = Column(DateTime, nullable=False)
@@ -121,6 +121,40 @@ class SecurityActionToken(Base):
     created_at      = Column(DateTime, server_default=func.now())
     # What the token is for when a purpose can have several live tokens per address (document_sign: "generated_document:<id>").
     reference       = Column(String(100), nullable=True, index=True)
+
+
+class AuthSession(Base):
+    """One signed-in session (app/core/privacy/sessions.py). Its id travels in both the access and the refresh token as
+    `sid`, so ending the session (logout, a reused refresh token, a password or role change) stops both at once. The
+    refresh token is rotated on every use: only `refresh_jti` is accepted, plus `previous_refresh_jti` for a few seconds
+    after a rotation (two browser tabs refreshing together). No organization_id column on purpose: sessions are looked
+    up by id before any tenant is known, and belong to the account, not to the tenant's data."""
+    __tablename__ = "auth_sessions"
+
+    id                   = Column(String(43), primary_key=True)
+    employee_id          = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True)
+    refresh_jti          = Column(String(43), nullable=False)
+    previous_refresh_jti = Column(String(43), nullable=True)
+    rotated_at           = Column(DateTime, nullable=True)
+    created_at           = Column(DateTime, nullable=False, default=datetime.utcnow)
+    last_used_at         = Column(DateTime, nullable=True)
+    expires_at           = Column(DateTime, nullable=False)               # absolute end, however often it is refreshed
+    revoked_at           = Column(DateTime, nullable=True, index=True)
+    revoke_reason        = Column(String(40), nullable=True)
+    ip_address           = Column(String(64), nullable=True)
+    user_agent           = Column(String(255), nullable=True)
+
+
+class AuthThrottle(Base):
+    """Failed sign-in / code attempts per account (not per IP): app/core/privacy/throttle.py. `key` is e.g.
+    "login:<normalised email>" or "otp:<normalised email>"; the address is stored hashed so the table holds no e-mail."""
+    __tablename__ = "auth_throttles"
+
+    key               = Column(String(80), primary_key=True)
+    failures          = Column(Integer, nullable=False, default=0)
+    window_started_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    locked_until      = Column(DateTime, nullable=True)
+    updated_at        = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 
 class Employee(Base):

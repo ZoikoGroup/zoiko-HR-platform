@@ -261,6 +261,8 @@ export const ROLE_DISALLOWED_PREFIXES = {
     // the Offboarding module is HR's; a manager decides a direct report's resignation in Offboarding Tasks
     "/zoiko-hr/offboarding",
     "/zoiko-hr/workforce-planning/job-descriptions",
+    // workforce reports and their exports (one is the succession pipeline) are HR-only on the server
+    "/zoiko-hr/workforce-planning/reports",
     "/zoiko-hr/compensation/approvals",
     "/zoiko-hr/employee-management/reports",
     "/zoiko-hr/learning/reports",

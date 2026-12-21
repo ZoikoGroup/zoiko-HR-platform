@@ -246,8 +246,8 @@ def delete_role_profile(slug: str, db: Session = Depends(get_db), user=Depends(g
 
 
 @router.post("/package/logo", summary="Upload the company logo printed on every package document")
-async def upload_logo(file: UploadFile = File(...), db: Session = Depends(get_db), user=Depends(get_current_admin)):
-    data = await file.read(onboarding_package.LOGO_MAX_BYTES + 1)
+def upload_logo(file: UploadFile = File(...), db: Session = Depends(get_db), user=Depends(get_current_admin)):
+    data = file.file.read(onboarding_package.LOGO_MAX_BYTES + 1)
     return onboarding_package.save_logo(db, user, data)
 
 
@@ -265,8 +265,8 @@ def delete_logo(db: Session = Depends(get_db), user=Depends(get_current_admin)):
 
 
 @router.post("/package/signature", summary="Upload the authorised signatory's signature printed in the employer's signature cell")
-async def upload_signature(file: UploadFile = File(...), db: Session = Depends(get_db), user=Depends(get_current_admin)):
-    data = await file.read(onboarding_package.LOGO_MAX_BYTES + 1)
+def upload_signature(file: UploadFile = File(...), db: Session = Depends(get_db), user=Depends(get_current_admin)):
+    data = file.file.read(onboarding_package.LOGO_MAX_BYTES + 1)
     return onboarding_package.save_signature(db, user, data)
 
 

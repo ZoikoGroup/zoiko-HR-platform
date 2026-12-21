@@ -34,7 +34,6 @@ from app.modules.hr.models import (
     RequestStatus, LeaveType, AttendanceStatus,
     Designation,
     EmployeeProfile, EmployeeReporting, EmployeeLifecycle, EmployeeHistory,
-    EmployeeProfile, EmployeeReporting, EmployeeLifecycle, EmployeeHistory,
     TravelApproval, TravelExpense, TravelReceipt, TravelPolicy, TravelSetting,
     HrDocument, HrDocumentStatus,
 )
@@ -97,25 +96,14 @@ from app.core.exceptions import (
     NotFoundException, AlreadyExistsException,
     UnauthorizedException, BadRequestException
 )
-from app.modules.employee.service import (
-    login_employee, register_enterprise,
-    _generate_temp_password, _role_to_default_title,
-    derive_employee_id_prefix,
-    create_organization_user, get_organization_users, get_organization_user,
-    update_organization_user, deactivate_organization_user, activate_organization_user,
-    reset_user_password,
-    create_employee, get_all_employees, get_employees,
-    get_employee_by_id, update_employee, deactivate_employee,
-    get_employee_dashboard,
-    get_employee_profile, create_employee_profile, update_employee_profile,
-    get_employee_reporting, create_employee_reporting, update_employee_reporting,
-    get_employee_lifecycle, create_employee_lifecycle_event, update_employee_lifecycle_event,
-    get_employee_history, create_employee_history_entry,
-    get_org_chart,
-    change_manager, confirm_probation, promote_employee, transfer_employee,
-    resign_employee, exit_employee,
-    get_employee_reports, export_employee_reports,
-)
+# Only what this module does not define itself. It used to import ~35 more names from employee/service.py and then define
+# its own functions with the same names further down, so the imports were silently replaced: the definitions below are
+# what runs (several delegate to employee/service.py; others are separate HR-side versions).
+from app.modules.employee.service import register_enterprise, derive_employee_id_prefix
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:  # names used only in quoted annotations below
+    from app.modules.hr.schemas import (UserCreateRequest, UserUpdateRequest, DepartmentSettingsData,
+                                        DesignationSettingsData)
 
 
 # Predefined role-based permissions
@@ -170,50 +158,7 @@ from app.modules.employee import identity  # noqa: E402
 from app.modules.employee.ownership import filter_ids  # noqa: E402  (performance lists scoped to a team)
 
 
-def refresh_access_token(db: Session, refresh_token_str: str) -> dict:
-    from app.modules.hr.schemas import TokenResponse
-    payload = decode_access_token(refresh_token_str)
-    if not payload or "id" not in payload:
-        raise UnauthorizedException("Invalid or expired refresh token.")
-    employee = db.query(Employee).filter(Employee.id == payload["id"]).first()
-    if not employee or not employee.is_active:
-        raise UnauthorizedException("Employee not found or inactive.")
 
-    if employee.organization_id:
-        from app.modules.billing import service as billing_service
-        org = db.query(Organization).filter(Organization.id == employee.organization_id).first()
-        if org and org.status in (OrganizationStatus.ACTIVE, OrganizationStatus.APPROVED):
-            block_reason = billing_service.evaluation_access_block_reason(db, employee.organization_id)
-            role_val = getattr(employee.role, "value", employee.role)
-            if block_reason and not (
-                role_val in billing_service.BILLING_RECOVERY_ROLES
-                and billing_service.billing_recovery_possible(db, employee.organization_id)
-            ):
-                raise UnauthorizedException(block_reason)
-
-    # Re-fetch org for org_code
-    from app.modules.hr.models import Organization as HrOrganization
-    org_obj = None
-    if employee.organization_id:
-        org_obj = db.query(HrOrganization).filter(HrOrganization.id == employee.organization_id).first()
-    org_code = org_obj.organization_code if org_obj else None
-    role_val = employee.role.value if hasattr(employee.role, "value") else str(employee.role)
-
-    new_token = create_access_token(data={
-        "sub": employee.email,
-        "role": role_val,
-        "id": employee.id,
-        "organization_id": employee.organization_id,
-        "permissions": ROLE_PERMISSIONS.get(role_val, []),
-        "tenant_id": str(employee.organization_id) if employee.organization_id else None,
-        "organization_code": org_code,
-    })
-    return {
-        "access_token": new_token,
-        "token_type": "bearer",
-        "refresh_token": refresh_token_str,
-        "employee": employee,
-    }
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -272,7 +217,6 @@ def create_organization_user(
     temp_password = _generate_temp_password()
     role = data.role
 
-    from app.core.code_generation import generate_employee_code
     new_employee_code = generate_employee_code(db, organization_id=target_org)
 
     employee = Employee(
@@ -710,7 +654,6 @@ def create_employee(db: Session, data: EmployeeCreate, organization_id: Optional
     if data.department_id:
         get_department_by_id(db, data.department_id, organization_id)
 
-    from app.core.code_generation import generate_employee_code
 
     employee_data = data.model_dump(exclude={"password"})
     employee = Employee(
@@ -3492,7 +3435,6 @@ def create_pending_employee_for_hire(db: Session, new_hire: OnboardingNewHire, o
     Best effort: accepting the offer never fails because of this. Returns the employee, or None when none was created."""
     from app.modules.employee.models import Employee as EmpModel, EmployeeStatus, UserRole
     from app.core.security import hash_password
-    from app.core.code_generation import generate_employee_code
     import secrets
 
     if new_hire is None or not (new_hire.email or "").strip() or new_hire.employee_id:
@@ -3579,7 +3521,6 @@ def _create_employee_from_onboarding(db: Session, new_hire: OnboardingNewHire, o
     """
     from app.modules.employee.models import Employee as EmpModel, EmployeeStatus, UserRole
     from app.core.security import hash_password
-    from app.core.code_generation import generate_employee_code
     import secrets
 
     existing = _hire_account(db, new_hire, organization_id)
