@@ -284,6 +284,8 @@ def _run_letter(db, actor, case, key) -> dict:
                             purpose=f"Experience letter for exit {case.case_number}", idempotency_key=key[:100])
     except drafting.DraftError as e:
         db.rollback()
+        if e.code == "DRAFT_EXISTS" and e.draft is not None:   # one is already open for this person: that one is the result
+            return {"draft_id": e.draft.id}
         raise ActionRefused(draft_intents.refusal_text(e.code, e.fields)) from e
     if d.state == "failed":
         raise ActionRefused(f"The draft could not be prepared: {draft_intents.FAILURES.get(d.failure_code, d.failure_code)}.")

@@ -139,3 +139,36 @@ def test_the_same_turn_never_creates_a_second_draft(world, model):  # noqa: F811
     first = draft_intents.prepare(db, p["hr"], 99, "Prepare a welcome letter for Joiner")
     again = draft_intents.prepare(db, p["hr"], 99, "Prepare a welcome letter for Joiner")
     assert first.draft_ids == again.draft_ids and db.query(ChatDraft).count() == 1
+
+
+def test_asking_again_points_to_the_open_draft_instead_of_making_a_second(chat, world, model):
+    db, p = world
+    chat("hr", "Prepare a welcome letter for Joiner")
+    first = db.query(ChatDraft).one()
+    first.state = "in_review"                                                       # submitted, waiting for a reviewer
+    db.commit()
+    _, answer = chat("hr", "prepare a welcome letter for Joiner")
+    assert db.query(ChatDraft).count() == 1 and len(model.calls) == 1               # no second draft, no second model call
+    assert "already" in answer.answer_text and "waiting for review" in answer.answer_text
+    assert answer.next_actions == [{"type": "open_draft", "label": "Open in AI Drafts",
+                                    "route": f"/zoiko-hr/documents/ai-drafts?draft={first.id}"}]
+
+
+@pytest.mark.parametrize("state", ["rejected", "canceled", "failed", "expired"])
+def test_a_closed_draft_does_not_stop_a_new_one(chat, world, model, state):
+    db, p = world
+    chat("hr", "Prepare a welcome letter for Joiner")
+    db.query(ChatDraft).one().state = state
+    db.commit()
+    _, answer = chat("hr", "Prepare a welcome letter for Joiner")
+    assert db.query(ChatDraft).count() == 2 and answer.answer_text.startswith("I've prepared the draft.")
+
+
+def test_the_api_refuses_a_second_open_draft_and_names_the_first(world, model):  # noqa: F811
+    from app.modules.assistant.drafting import service
+    db, p = world
+    model.reply = _reply({"welcome_message": WELCOME, "first_day_notes": "Arrive at 9."})
+    first = service.create(db, p["hr"], type_id="welcome_letter", subject_employee_id=p["joiner"].id)
+    with pytest.raises(service.DraftError) as e:
+        service.create(db, p["hr"], type_id="welcome_letter", subject_employee_id=p["joiner"].id)
+    assert (e.value.status, e.value.code, e.value.draft.id) == (409, "DRAFT_EXISTS", first.id)

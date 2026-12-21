@@ -26,6 +26,24 @@ from app.modules.assistant.models import ChatDraft, ChatDraftDecision, ChatDraft
 
 _PURPOSE = b"zoiko-hr-copilot-draft-v1"
 _LIVE_GENERATION = (S.REQUESTED.value, S.GENERATING.value)
+# a draft of the same type for the same person that is still open: a second one is not made while it is
+_OPEN = (S.REQUESTED.value, S.GENERATING.value, S.DRAFT.value, S.IN_REVIEW.value, S.APPROVED_FOR_HANDOFF.value)
+
+
+def open_draft_for(db: Session, organization_id: int, type_id: str, subject_employee_id: int) -> ChatDraft | None:
+    """The open draft of this type about this person (being written, in review, or approved and not yet handed off)."""
+    rows = (db.query(ChatDraft).filter(ChatDraft.organization_id == organization_id, ChatDraft.type_id == type_id,
+                                       ChatDraft.subject_employee_id == subject_employee_id,
+                                       ChatDraft.state.in_(_OPEN))
+            .order_by(ChatDraft.id.desc()).all())
+    now = _now()
+    for d in rows:
+        if d.expires_at and d.expires_at < now:
+            continue
+        if d.state == S.APPROVED_FOR_HANDOFF.value and d.handoff_reference:
+            continue
+        return d
+    return None
 REJECT_REASONS = frozenset({"inaccurate", "out_of_scope", "tone", "missing_information", "not_needed", "other"})
 
 
@@ -232,6 +250,10 @@ def create(db: Session, user, *, type_id: str, subject_employee_id: int | None =
             if prior.request_hash != request_hash:
                 raise DraftError(409, "IDEMPOTENCY_CONFLICT")
             return prior
+    if subject_employee_id:
+        existing = open_draft_for(db, org, dt_.type_id, subject_employee_id)
+        if existing is not None:
+            raise DraftError(409, "DRAFT_EXISTS", fields=[existing.state], draft=existing)
     f = _resolve_facts(db, org, dt_, subject_employee_id)    # blocks on missing facts / jurisdiction before any model call
     if dt_.for_joiners:                                       # a welcome letter for someone joining, not a long-time employee
         why = facts_mod.not_joining(db, org, subject_employee_id)

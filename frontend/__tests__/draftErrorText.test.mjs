@@ -23,3 +23,7 @@ test("someone employed for a while: suggests an employment verification letter",
 test("other refusals are unchanged", () => {
   assert.match(draftErrorText({ code: "MISSING_FACTS", fields: ["job_title"] }), /Missing: /);
 });
+
+test("an open draft already exists: open it instead of starting a second", () => {
+  assert.match(draftErrorText({ code: "DRAFT_EXISTS", fields: ["in_review"], draft_id: 7 }), /already an open draft/);
+});
