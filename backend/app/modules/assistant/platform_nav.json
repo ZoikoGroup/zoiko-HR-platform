@@ -182,7 +182,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "AI-assisted draft preview · Edit the text · Revisions (oldest first) · First drafts of low-risk HR documents, reviewed and approved by people before anything is issued. · Drafting is off · Names, job title and dates come from the employee record, never from the AI. · Add your employing legal entity first (Recruitment → Offer Management → Set up offer letters). · An organization admin can release these from the platform's starter wording. Ask one to open this draft and choose \"Set up onboarding documents\". · Release onboarding documents · 0 && draft.content && ( · Saving creates a new revision. Any review or approval of the earlier revision no longer counts. · Save as new revision"
+   "about": "AI-assisted draft preview · Edit the text · Revisions (oldest first) · First drafts of low-risk HR letters. People review and approve them before anything is issued. · Drafting is off · Names, job title and dates come from the employee record, never from the AI. · Add your employing legal entity first (Recruitment → Offer Management → Set up offer letters). · An organization admin can release these from the platform's starter wording. Ask one to open this draft and choose \"Set up onboarding documents\". · Release onboarding documents · Submit for review · Hand off to Generated documents · Check every fact against the record and the wording against policy before approving."
   },
   {
    "section": "PRODUCTS",

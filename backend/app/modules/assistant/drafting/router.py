@@ -60,6 +60,8 @@ def _problem(e: DraftError) -> JSONResponse:
             "title": _TITLES.get(e.status, "Error"), "status": e.status, "code": e.code}
     if e.fields:
         body["fields"] = e.fields
+    if e.code == "DRAFT_EXISTS" and e.draft is not None:
+        body["draft_id"] = e.draft.id                  # the open draft to go to instead (same organization, HR only)
     headers = dict(_NO_STORE)
     if e.status == 429:
         headers["Retry-After"] = "30"

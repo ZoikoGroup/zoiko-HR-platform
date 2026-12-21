@@ -42,6 +42,7 @@ const MESSAGES = {
   SUBJECT_NOT_JOINING: "A joining / welcome letter or onboarding checklist is only for someone who is joining.",
   NOT_FOUND: "That draft or employee was not found.",
   LIMIT_EXCEEDED: "A draft is already being prepared. Wait for it to finish, then try again.",
+  DRAFT_EXISTS: "There is already an open draft of this document for this person. Open it from the list instead of starting a new one; to start again, cancel that draft first.",
   IDEMPOTENCY_CONFLICT: "This request was already sent with different details. Start a new draft.",
   PRECONDITION_REQUIRED: "Please reload the draft and try again.",
   STALE_VERSION: "Someone changed this draft in the meantime. It has been reloaded; check it and try again.",

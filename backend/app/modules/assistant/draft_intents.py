@@ -148,6 +148,7 @@ REFUSALS = {
     "SUBJECT_NOT_JOINING": "A joining / welcome letter or onboarding checklist is only for someone who is joining.",
     "NOT_FOUND": "That employee was not found.",
     "LIMIT_EXCEEDED": "A draft is already being prepared. Wait for it to finish, then ask again.",
+    "DRAFT_EXISTS": "There is already an open draft of this document for this person.",
     "DEPENDENCY_UNAVAILABLE": "A service is temporarily unavailable. Try again shortly.",
 }
 FACT_LABELS = {
@@ -176,6 +177,18 @@ JURISDICTION_TEXT = {
     "cross_border": f"The employee's employing legal entity is in a different country from their work country. I can't "
                     f"draft for cross-border employees yet. If one of them is wrong, correct it in {_RECORD}.",
 }
+
+
+# where the open draft is (DRAFT_EXISTS): open it rather than start a second one
+DRAFT_EXISTS_STATE = {
+    "requested": "being prepared", "generating": "being prepared", "draft": "being edited",
+    "in_review": "waiting for review", "approved_for_handoff": "approved, not yet handed off to Documents",
+}
+
+
+def draft_exists_text(title: str, state: str) -> str:
+    return (f"There is already a **{title}** draft for this person, {DRAFT_EXISTS_STATE.get(state, 'still open')}. "
+            f"Open it in AI Drafts instead of starting a new one. To start again, cancel that draft first.")
 
 
 NOT_JOINING_TEXT = {
@@ -220,7 +233,7 @@ def prepare(db: Session, user, turn_id: int, text: str) -> Outcome:
     else:
         subject = Subject()
 
-    made, lines = [], []
+    made, lines, existing = [], [], []
     for type_id in type_ids:
         title = registry.TYPES[type_id].title
         try:
@@ -228,6 +241,13 @@ def prepare(db: Session, user, turn_id: int, text: str) -> Outcome:
                                purpose=text[:500], idempotency_key=f"chat-turn-{turn_id}-{type_id}")
         except DraftError as e:
             db.rollback()
+            if e.code == "DRAFT_EXISTS" and e.draft is not None:
+                text = draft_exists_text(title, e.fields[0] if e.fields else "")
+                if len(type_ids) == 1:
+                    return Outcome(text, draft_ids=(e.draft.id,))
+                existing.append(e.draft.id)
+                lines.append(f"- **{title}**: not prepared again. {text}")
+                continue
             restricted = e.code in ("POLICY_DENIED", "CATEGORY_B_DISABLED", "CATEGORY_C_DENIED", "TYPE_NOT_REGISTERED")
             if len(type_ids) == 1:
                 return Outcome(refusal_text(e.code, e.fields), restricted=restricted)
@@ -240,13 +260,13 @@ def prepare(db: Session, user, turn_id: int, text: str) -> Outcome:
             lines.append(f"- **{title}**: draft ready.")
 
     if not made:
-        return Outcome("I couldn't prepare a draft:\n" + "\n".join(lines))
+        return Outcome("I couldn't prepare a draft:\n" + "\n".join(lines), draft_ids=tuple(existing))
     head = ("I've prepared the draft." if len(type_ids) == 1 else "Here's what I prepared:")
     body = "" if len(type_ids) == 1 else "\n" + "\n".join(lines)
     tail = ("\n\nIt is marked **AI-ASSISTED DRAFT — NOT APPROVED FOR ISSUE**. Open it in AI Drafts to check every fact, "
             "edit the wording and submit it for review. Someone other than you has to approve it, and nothing is "
             "issued, sent or signed from here.")
-    return Outcome(head + body + tail, draft_ids=tuple(made))
+    return Outcome(head + body + tail, draft_ids=tuple(made) + tuple(existing))
 
 
 def next_actions(draft_ids) -> list[dict]:
