@@ -2029,8 +2029,11 @@ def save_onboarding_settings(data: OnboardingSettingsUpdate, db: Session = Depen
 
 @hr_router.post("/onboarding/settings/reset", summary="Clear all onboarding settings and start from fresh defaults")
 def reset_onboarding_settings(db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
+    from app.modules.doc_templates import access
     from app.modules.hr import onboarding_reset
-    return onboarding_reset.reset(db, current_user.organization_id)
+    # It also removes who may see bank details and every checklist template: an organisation admin's decision, recorded.
+    access.require_org_admin(current_user)
+    return onboarding_reset.reset(db, current_user.organization_id, actor=current_user)
 
 
 def _welcome_preview(db: Session, current_user, data) -> tuple[str, dict]:
@@ -2048,12 +2051,14 @@ def _welcome_preview(db: Session, current_user, data) -> tuple[str, dict]:
     signature = (data.welcome_signature or "").strip() or WM.DEFAULT_WELCOME_SIGNATURE
     hr_name, hr_email = onboarding_flow._hr_contact(db, org_id)
     auto = settings.auto_send_portal_invite if data.auto_send_portal_invite is None else data.auto_send_portal_invite
+    # the link lasts what "Link valid for" says (typed, not yet saved, or saved), not a fixed 30 days
+    days = int(data.portal_link_days or settings.portal_link_days or 30)
     portal = f"{onboarding_flow.app_base() or 'https://app.zoikohr.com'}/onboarding-portal/sample-link"
     ctx = {
         "first_name": WM.SAMPLE_VALUES["employee_first_name"], "organization_name": company,
         "position": WM.SAMPLE_VALUES["position"], "start_date_display": WM.SAMPLE_VALUES["start_date"],
         "manager_name": WM.SAMPLE_VALUES["manager_name"], "accepted_on_display": f"{date.today().day} {date.today():%B %Y}",
-        "portal_url": portal if auto else None, "expires_display": "30 days from today" if auto else None,
+        "portal_url": portal if auto else None, "expires_display": f"{days} days from today" if auto else None,
         "signed_letter_in_portal": True, "welcome_blocks": rendered["blocks"], "welcome_signature": signature,
         "next_steps": [{"title": "Confirm your personal details", "detail": "Check your contact details, address and emergency contact."},
                        {"title": "Upload 2 documents", "detail": "ID proof, Bank details"}],

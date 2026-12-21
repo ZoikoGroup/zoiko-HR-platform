@@ -182,10 +182,12 @@ def save(db, actor, data: dict) -> dict:
             raise HTTPException(422, f"Unknown clause {', '.join(unknown)}.")
         current = P.get_config(db, actor.organization_id)
         clauses = {k: dict(v) for k, v in (current.get("clauses") or {}).items() if isinstance(v, dict)}
+        who = " ".join(x for x in (getattr(actor, "first_name", None), getattr(actor, "last_name", None)) if x) \
+            or getattr(actor, "email", None) or f"user #{actor.id}"
         for k, text in wording.items():
             clauses[k] = {**clauses.get(k, {}), "text": text, "not_applicable": False,
                           "counsel_reference": clauses.get(k, {}).get("counsel_reference")
-                          or "Entered by the organisation admin in Settings › Missing details"}
+                          or f"Entered by {who} in Settings › Missing details"}
         payload = dict(package)
         if wording:
             payload["clauses"] = clauses

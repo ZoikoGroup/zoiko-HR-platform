@@ -28,7 +28,7 @@ import CompanyProfileSettings from "./CompanyProfileSettings";
 import OnboardingProfilesSettings from "./OnboardingProfilesSettings";
 import { PrimaryButton, SecondaryButton } from "../recruitment/ui";
 import OnboardingLayout from "./OnboardingLayout";
-import { SettingsCard, SettingsSaveContext, useSectionHash } from "./settingsUi";
+import { SettingsCard, SettingsSaveContext, useSectionHash, SETTINGS_SAVED_EVENT, useIsOrgAdmin } from "./settingsUi";
 import { DocsSetupHero, QuickJump, SectionHeader, useScrollSpy } from "./settingsDecor";
 import WelcomeMessageEditor, { DEFAULT_PLACEHOLDERS, SIGNATURE_MAX, WELCOME_MAX, unknownPlaceholders } from "./WelcomeMessageEditor";
 
@@ -168,7 +168,8 @@ function ClearAllDialog({ open, busy, onCancel, onConfirm }) {
             <p id="clear-all-warning" className="mt-1 text-sm text-gray-600">
               This resets this organisation's onboarding setup to fresh defaults: automation and welcome message,
               company profile, engagement and role profiles, custom fields, package documents and rules, document
-              automation, countersigners, portal forms, upload categories, finance viewers and docs-setup history.
+              automation, countersigners, portal forms, upload categories, checklist templates, finance viewers
+              (who may see bank details) and docs-setup history. Only an organisation admin can do this, and it is recorded.
             </p>
           </div>
         </div>
@@ -264,7 +265,7 @@ export default function OnboardingSettings() {
     return () => clearInterval(timer);
   }, [location.hash, location.key]);
 
-  // sections saved by the header buttons (the company profile) register here
+  // every card with its own unsaved edits registers here: the header Save / Discard and the leave warning cover them all
   const registry = useRef({});
   const [sectionDirty, setSectionDirty] = useState({});
   const saveCtx = useMemo(() => ({
@@ -304,6 +305,14 @@ export default function OnboardingSettings() {
     return () => { mounted = false; };
   }, [reloadKey]);
 
+  // any card's own Save re-checks the setup score and Missing details
+  useEffect(() => {
+    const on = () => setCheckKey((k) => k + 1);
+    window.addEventListener(SETTINGS_SAVED_EVENT, on);
+    return () => window.removeEventListener(SETTINGS_SAVED_EVENT, on);
+  }, []);
+
+  const isOrgAdmin = useIsOrgAdmin();
   const automationDirty = !loading && JSON.stringify(form) !== JSON.stringify(saved);
   const anyDirty = automationDirty || Object.values(sectionDirty).some(Boolean);
 
@@ -376,7 +385,7 @@ export default function OnboardingSettings() {
       if (automationDirty && !(await saveAutomation())) failed.push("New-hire automation");
       for (const [id, dirty] of Object.entries(sectionDirty)) {
         const section = registry.current[id];
-        if (dirty && section && !(await section.save())) failed.push(id === "company-profile" ? "Company profile" : id);
+        if (dirty && section && !(await section.save())) failed.push(section.label?.() || id);
       }
     } finally {
       setSaving(false);
@@ -405,7 +414,8 @@ export default function OnboardingSettings() {
       setErrors({});
       setSectionDirty({});
       setBanner({ type: "warning", text: "All onboarding details were cleared. Fresh default settings are now loaded. New hires and issued documents were not touched." });
-      setReloadKey((k) => k + 1);       // remounts every settings card so it loads the fresh defaults
+      setReloadKey((k) => k + 1);
+      setCheckKey((k) => k + 1);        // the setup score re-checks fresh (it was cached from before the reset)       // remounts every settings card so it loads the fresh defaults
     } catch (err) {
       setBanner({ type: "error", text: err?.message || "The onboarding settings could not be cleared." });
     } finally {
@@ -418,9 +428,11 @@ export default function OnboardingSettings() {
 
   const actions = !loading && !loadError ? (
     <>
-      <SecondaryButton icon={Trash2} onClick={() => setConfirmReset(true)} disabled={saving || resetting}>
-        {resetting ? "Clearing…" : "Clear all details"}
-      </SecondaryButton>
+      {isOrgAdmin !== false && (
+        <SecondaryButton icon={Trash2} onClick={() => setConfirmReset(true)} disabled={saving || resetting}>
+          {resetting ? "Clearing…" : "Clear all details"}
+        </SecondaryButton>
+      )}
       <SecondaryButton onClick={discardAll} disabled={!anyDirty || saving}>Discard changes</SecondaryButton>
       <PrimaryButton icon={Check} onClick={saveAll} disabled={!anyDirty || saving}>{saving ? "Saving…" : "Save changes"}</PrimaryButton>
     </>
@@ -479,8 +491,10 @@ export default function OnboardingSettings() {
           )}
 
           {/* 1. where you stand, and what is still missing (each item links to its field below) */}
-          <SetupStatusCard key={`status-${valuesKey}`} refreshKey={checkKey} />
-          <MissingDetailsCard key={`gaps-${valuesKey}`} compact refreshKey={checkKey} />
+          <SetupStatusCard refreshKey={checkKey} />
+          {/* Missing details stays mounted (it shows its own "Saved"); the cards whose values it just changed reload */}
+          <MissingDetailsCard compact refreshKey={checkKey}
+            onSaved={() => { setValuesKey((k) => k + 1); setCheckKey((k) => k + 1); }} />
           {/* 2. who the employer is, and the kinds of people it engages */}
           <CompanyProfileSettings key={`profile-${valuesKey}`} />
           <OnboardingProfilesSettings />
@@ -555,7 +569,7 @@ export default function OnboardingSettings() {
               <FieldError msg={errors.portal_link_days} />
             </div>
             <WelcomeMessageEditor message={form.welcome_message} signature={form.welcome_signature}
-              autoInvite={form.auto_send_portal_invite} errors={errors}
+              autoInvite={form.auto_send_portal_invite} linkDays={form.portal_link_days} errors={errors}
               onMessage={(v) => set("welcome_message", v)} onSignature={(v) => set("welcome_signature", v)}
               defaultMessage={welcomeDefaults.message} defaultSignature={welcomeDefaults.signature}
               placeholders={welcomeDefaults.placeholders} />

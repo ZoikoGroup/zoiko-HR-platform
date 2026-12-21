@@ -3,6 +3,7 @@
  * saved by the page header's "Save changes" / "Discard changes" register themselves with useSettingsSection.
  */
 import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { AuthContext } from "../../../context/AuthContext";
 
 // ── jumping to a section or field of a settings page ────────────────────────────────────────────────────────────────
 // Plain browser hash changes (no router hooks), so a card works the same inside or outside a router. Going to the hash the
@@ -46,20 +47,37 @@ export function SectionLink({ as: LinkComponent, to, children, onClick, ...rest 
   );
 }
 
+/** true / false for the signed-in user's organisation-admin role; null when unknown (no auth provider, e.g. in tests). */
+export function useIsOrgAdmin() {
+  const auth = useContext(AuthContext);
+  const role = auth?.role || auth?.user?.role;
+  return role ? role === "admin" : null;
+}
+
 export const SettingsSaveContext = createContext(null);
+
+// A card saved something: the setup score and "Missing details" re-check (fresh) instead of showing what was missing before.
+export const SETTINGS_SAVED_EVENT = "zhr:onboarding-settings-saved";
+export function announceSettingsSaved() {
+  if (typeof window === "undefined") return;
+  try {
+    window.dispatchEvent(new window.Event(SETTINGS_SAVED_EVENT));
+  } catch { /* only a refresh hint: never let it fail a save */ }
+}
 
 /**
  * Register a section with the page's Save / Discard buttons. `save` resolves to true when it saved (or had nothing to
  * save) and false when it failed (the section shows its own errors). Returns true when the page owns saving, so the
  * section can hide its own buttons.
  */
-export function useSettingsSection(id, { dirty, save, discard }) {
+export function useSettingsSection(id, { dirty, save, discard, label }) {
   const ctx = useContext(SettingsSaveContext);
-  const handlers = useRef({ save, discard });
-  handlers.current = { save, discard };
+  const handlers = useRef({ save, discard, label });
+  handlers.current = { save, discard, label };
   useEffect(() => {
     if (!ctx) return undefined;
-    ctx.register(id, { save: () => handlers.current.save(), discard: () => handlers.current.discard() });
+    ctx.register(id, { save: () => handlers.current.save(), discard: () => handlers.current.discard(),
+      label: () => handlers.current.label || id });
     return () => ctx.unregister(id);
   }, [ctx, id]);
   useEffect(() => { ctx?.report(id, !!dirty); }, [ctx, id, dirty]);

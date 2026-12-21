@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { Loader2, PenLine, Plus, Trash2 } from "lucide-react";
 import { SecondaryButton } from "../recruitment/ui";
 import { addCountersigner, getCountersigners, removeCountersigner } from "../../../service/onboardingSetupService";
-import { SettingsCard } from "./settingsUi";
+import { SettingsCard, announceSettingsSaved } from "./settingsUi";
 
 const inputCls = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100";
 
@@ -33,6 +33,7 @@ export default function CountersignSettings() {
       setData(await addCountersigner({ employee_id: Number(form.employee_id), title: form.title.trim() }));
       setForm({ employee_id: "", title: "" });
       setMsg({ tone: "ok", text: "Countersigner added. Documents waiting for one can now be sent." });
+      announceSettingsSaved();
     } catch (e) {
       setMsg({ tone: "error", text: e?.message || "The countersigner could not be added." });
     } finally {

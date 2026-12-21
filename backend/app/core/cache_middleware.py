@@ -291,8 +291,14 @@ def invalidate_org_reads(org_id: Optional[int], prefix: str) -> None:
         logger.debug("[cache] invalidation failed for org %s '%s': %s", org_id, prefix, exc)
 
 
+# POSTs that only render something (a preview, a test e-mail to yourself) change no data: they must not empty the cache.
+_READ_ONLY_POSTS = (r"^/hr/onboarding/settings/welcome-(preview|test)/?$",)
+
+
 def _get_invalidation_prefixes(path: str) -> list[str]:
     """Return the cache key prefixes to invalidate for a given write path."""
+    if any(re.match(p, path) for p in _READ_ONLY_POSTS):
+        return []
     prefixes = []
     for pattern, prefix in _WRITE_INVALIDATION:
         if re.match(pattern, path):

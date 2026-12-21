@@ -124,7 +124,48 @@ def get_settings(db: Session, organization_id: int) -> OnboardingSettings:
         db.add(row)
         db.commit()
         db.refresh(row)
+    elif prune_stale_settings(db, organization_id, row):
+        db.commit()
+        db.refresh(row)
     return row
+
+
+def _live_template_ids(db: Session, organization_id: int, ids) -> set:
+    if not ids:
+        return set()
+    return {i for (i,) in db.query(OnboardingChecklist.id).filter(
+        OnboardingChecklist.id.in_(list(ids)), OnboardingChecklist.organization_id == organization_id,
+        OnboardingChecklist.onboarding_new_hire_id.is_(None), OnboardingChecklist.is_deleted == False).all()}  # noqa: E712
+
+
+def prune_stale_settings(db: Session, organization_id: int, row: OnboardingSettings = None) -> bool:
+    """Drop from the saved settings what no longer exists: an upload category switched off or removed, a checklist template
+    deleted. Left in, it was invisible on the Settings page (only live ones are listed, so it could not be unticked), every
+    automation Save was refused because of it, and starting a new hire's onboarding failed and rolled back: no documents
+    were requested and the pre-onboarding link was never e-mailed. True when something was removed (the caller commits)."""
+    from app.modules.hr import onboarding_org_settings as OS
+    if row is None:
+        row = db.query(OnboardingSettings).filter(OnboardingSettings.organization_id == organization_id).first()
+        if row is None:
+            return False
+    changed = False
+    cats = list(row.required_document_categories or [])
+    if cats:
+        active = OS.active_keys(db, organization_id)
+        kept = [c for c in cats if c in active]
+        if kept != cats:
+            row.required_document_categories = kept
+            changed = True
+    ids = [int(i) for i in (row.auto_template_ids or [])]
+    if ids:
+        live = _live_template_ids(db, organization_id, ids)
+        kept_ids = [i for i in ids if i in live]
+        if kept_ids != ids:
+            row.auto_template_ids = kept_ids
+            changed = True
+    if changed:
+        logger.info("onboarding settings for organization %s: removed categories/templates that no longer exist", organization_id)
+    return changed
 
 
 def update_settings(db: Session, organization_id: int, data: dict) -> OnboardingSettings:
@@ -139,18 +180,23 @@ def update_settings(db: Session, organization_id: int, data: dict) -> Onboarding
         data["welcome_signature"] = (data["welcome_signature"] or "").strip() or WM.DEFAULT_WELCOME_SIGNATURE
     if "auto_template_ids" in data and data["auto_template_ids"] is not None:
         ids = sorted({int(i) for i in data["auto_template_ids"]})
-        found = {i for (i,) in db.query(OnboardingChecklist.id).filter(
+        found = _live_template_ids(db, organization_id, ids)
+        # The organisation's own template deleted since the page loaded: dropped quietly (it can't be unticked any more).
+        deleted = {i for (i,) in db.query(OnboardingChecklist.id).filter(
             OnboardingChecklist.id.in_(ids), OnboardingChecklist.organization_id == organization_id,
-            OnboardingChecklist.onboarding_new_hire_id.is_(None), OnboardingChecklist.is_deleted == False).all()}  # noqa: E712
-        if found != set(ids):
+            OnboardingChecklist.onboarding_new_hire_id.is_(None), OnboardingChecklist.is_deleted == True).all()}  # noqa: E712
+        if set(ids) - found - deleted:
             raise BadRequestException("One of the selected checklist templates no longer exists.")
-        data["auto_template_ids"] = ids
+        data["auto_template_ids"] = [i for i in ids if i in found]
     if "required_document_categories" in data and data["required_document_categories"] is not None:
         from app.modules.hr import onboarding_org_settings as OS
-        active = OS.active_keys(db, organization_id)        # the organisation's own upload categories
-        bad = [c for c in data["required_document_categories"] if c not in active]
+        known = OS.category_map(db, organization_id)        # the organisation's own upload categories, switched off ones too
+        bad = [c for c in data["required_document_categories"] if c not in known]
         if bad:
             raise BadRequestException(f"Unknown document categories: {', '.join(bad)}.")
+        # a category switched off since the page loaded is dropped quietly rather than refusing the whole Save
+        data["required_document_categories"] = [c for c in dict.fromkeys(data["required_document_categories"])
+                                                 if known[c].active]
     for field, value in data.items():
         if value is not None:
             setattr(row, field, value)
@@ -658,7 +704,12 @@ def start_onboarding(db: Session, hire: OnboardingNewHire) -> None:
                 db.rollback()
                 logger.warning("auto checklist %s could not be assigned to new hire %s", template_id, hire.id)
         if settings.required_document_categories:
-            request_documents(db, hire, list(settings.required_document_categories), notify=False)
+            try:
+                request_documents(db, hire, list(settings.required_document_categories), notify=False)
+            except Exception:
+                # never let a document request stop the pre-onboarding link below from going out
+                db.rollback()
+                logger.exception("requesting documents failed for new hire %s", hire.id)
         if settings.auto_send_portal_invite and hire.email and hire.status in ACTIVE_STATUSES:
             # on an offer acceptance the link goes out in the one offer-accepted welcome e-mail instead
             issue_portal_link(db, hire, send=not _INVITE_DEFERRED.get())

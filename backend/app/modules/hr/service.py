@@ -3879,6 +3879,10 @@ def delete_checklist(db: Session, checklist_id: int, organization_id: int) -> No
         raise NotFoundException("OnboardingChecklist", checklist_id)
     checklist.is_deleted = True
     db.commit()
+    if checklist.onboarding_new_hire_id is None:               # a template: it also leaves "Assign automatically"
+        from app.modules.hr import onboarding_flow
+        if onboarding_flow.prune_stale_settings(db, organization_id):
+            db.commit()
 
 def assign_checklist_template(db: Session, new_hire_id: int, template_id: int, organization_id: int) -> OnboardingChecklist:
     template = db.query(OnboardingChecklist).filter(OnboardingChecklist.id == template_id, OnboardingChecklist.is_deleted == False,

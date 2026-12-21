@@ -63,14 +63,21 @@ def signature_image(signature_id: int, db: Session = Depends(get_db), user=Depen
 
 @router.get("/package/settings", summary="Offer package settings, clause library and documents")
 def get_settings(db: Session = Depends(get_db), user=Depends(get_current_admin)):
-    return onboarding_package.settings_view(db, user.organization_id)
+    return _with_rights(onboarding_package.settings_view(db, user.organization_id), user)
+
+
+def _with_rights(view: dict, user) -> dict:
+    from app.modules.doc_templates import access
+    # approving or discarding wording proposed by "Set up docs" is an organisation admin's (decide_pending_clause); the
+    # page shows that button only to them, instead of letting an HR admin press it and get a refusal
+    return {**view, "can_decide_clauses": access.role_of(user) == "admin"}
 
 
 @router.put("/package/settings", summary="Save offer package settings and counsel clause wording")
 def put_settings(data: dict = Body(...), db: Session = Depends(get_db), user=Depends(get_current_admin)):
     # applies to documents generated from now on; documents already sent are final and never change
     onboarding_package.save_config(db, user, data)
-    return onboarding_package.settings_view(db, user.organization_id)
+    return _with_rights(onboarding_package.settings_view(db, user.organization_id), user)
 
 
 @router.get("/package/documents", summary="The organisation's package: documents, modes, audiences and template versions")
@@ -154,6 +161,13 @@ def get_request_categories(db: Session = Depends(get_db), user=Depends(get_curre
 def add_request_category(data: dict = Body(...), db: Session = Depends(get_db), user=Depends(get_current_admin)):
     from app.modules.hr import onboarding_org_settings as OS
     OS.create_category(db, user, data)
+    return OS.categories_view(db, user.organization_id)
+
+
+@router.put("/request-categories/order", summary="Put the document request categories in this order (one save)")
+def put_request_category_order(data: dict = Body(...), db: Session = Depends(get_db), user=Depends(get_current_admin)):
+    from app.modules.hr import onboarding_org_settings as OS
+    OS.reorder_categories(db, user, (data or {}).get("ids") or [])
     return OS.categories_view(db, user.organization_id)
 
 

@@ -234,15 +234,46 @@ def _used(db, organization_id: int, key: str) -> bool:
                                                   OnboardingDocument.category == key).first() is not None
 
 
-def ser_category(db, r: OrgDocumentRequestCategory) -> dict:
+def _used_keys(db, organization_id: int, keys) -> set:
+    """Which of these categories any document has used: one query for the whole list (was one query per category)."""
+    from app.modules.hr.models import OnboardingDocument
+    keys = list(keys)
+    if not keys:
+        return set()
+    return {k for (k,) in db.query(OnboardingDocument.category).filter(
+        OnboardingDocument.organization_id == organization_id, OnboardingDocument.category.in_(keys)).distinct().all()}
+
+
+def ser_category(db, r: OrgDocumentRequestCategory, used: Optional[bool] = None) -> dict:
     return {"id": r.id, "key": r.key, "label": r.label, "description": r.description, "required_by_default": r.required_by_default,
             "accepted_types": list(r.accepted_types or DEFAULT_TYPES), "max_size_mb": r.max_size_mb, "sort_order": r.sort_order,
-            "active": r.active, "is_system": r.is_system, "used": _used(db, r.organization_id, r.key)}
+            "active": r.active, "is_system": r.is_system,
+            "used": _used(db, r.organization_id, r.key) if used is None else used}
 
 
 def categories_view(db, organization_id: int) -> dict:
-    return {"categories": [ser_category(db, r) for r in categories(db, organization_id)], "file_types": list(FILE_TYPES),
+    rows = categories(db, organization_id)
+    used = _used_keys(db, organization_id, [r.key for r in rows])
+    return {"categories": [ser_category(db, r, r.key in used) for r in rows], "file_types": list(FILE_TYPES),
             "max_size_mb": MAX_SIZE_MB}
+
+
+def reorder_categories(db, actor, ids: list) -> None:
+    """Put the categories in this order in one transaction. Moving one used to be two separate saves that swapped
+    sort_order: equal values meant nothing moved, and a failure between them left the order half-swapped."""
+    from app.modules.doc_templates import access
+    access.require_hr(actor)
+    try:
+        ids = [int(i) for i in ids]
+    except (TypeError, ValueError):
+        raise HTTPException(422, "ids must be a list of category ids.")
+    rows = {r.id: r for r in categories(db, actor.organization_id)}
+    if len(set(ids)) != len(ids) or set(ids) != set(rows):
+        raise HTTPException(422, "Send every category of the organisation once, in the new order.")
+    for n, i in enumerate(ids):
+        rows[i].sort_order = (n + 1) * 10
+    db.commit()
+    _audit(db, actor, "onboarding_upload_categories_reordered", {"order": [rows[i].key for i in ids]})
 
 
 def _clean_category(data: dict, partial: bool) -> dict:
@@ -323,8 +354,17 @@ def update_category(db, actor, category_id: int, data: dict) -> OrgDocumentReque
     for k, v in _clean_category(data or {}, partial=True).items():
         setattr(r, k, v)
     db.commit()
+    if not r.active:
+        _forget_in_settings(db, actor.organization_id)
     _audit(db, actor, "onboarding_upload_category_changed", {"key": r.key, "changed": sorted((data or {}).keys())})
     return r
+
+
+def _forget_in_settings(db, organization_id: int) -> None:
+    """A category switched off or removed also leaves "Documents requested" (onboarding_flow.prune_stale_settings)."""
+    from app.modules.hr import onboarding_flow
+    if onboarding_flow.prune_stale_settings(db, organization_id):
+        db.commit()
 
 
 def delete_category(db, actor, category_id: int) -> dict:
@@ -335,10 +375,12 @@ def delete_category(db, actor, category_id: int) -> dict:
     if r.is_system or _used(db, actor.organization_id, r.key):
         r.active = False
         db.commit()
+        _forget_in_settings(db, actor.organization_id)
         _audit(db, actor, "onboarding_upload_category_deactivated", {"key": r.key})
         return {"deleted": False, "deactivated": True}
     db.delete(r)
     db.commit()
+    _forget_in_settings(db, actor.organization_id)
     _audit(db, actor, "onboarding_upload_category_deleted", {"key": r.key})
     return {"deleted": True, "deactivated": False}
 

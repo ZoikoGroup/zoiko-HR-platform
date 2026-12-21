@@ -4,9 +4,10 @@
  * standard categories can be renamed but their keys stay.
  */
 import { useState } from "react";
+import { useSettingsSection, announceSettingsSaved } from "./settingsUi";
 import { ArrowDown, ArrowUp, Loader2, Plus, Save, Trash2 } from "lucide-react";
 import { PrimaryButton, SecondaryButton, StatusPill } from "../recruitment/ui";
-import { addRequestCategory, deleteRequestCategory, updateRequestCategory } from "../../../service/docsSetupService";
+import { addRequestCategory, deleteRequestCategory, updateRequestCategory, reorderRequestCategories } from "../../../service/docsSetupService";
 
 const inputCls = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100";
 
@@ -22,12 +23,19 @@ function CategoryRow({ c, index, count, fileTypes, maxMb, onSaved, onMove, onMes
     try {
       onSaved(await updateRequestCategory(c.id, { ...form, max_size_mb: Number(form.max_size_mb) }));
       onMessage({ tone: "ok", text: `${form.label} saved.` });
+      announceSettingsSaved();
+      return true;
     } catch (e) {
       onMessage({ tone: "error", text: e?.message || "The category could not be saved." });
+      return false;
     } finally {
       setBusy(false);
     }
   };
+
+  useSettingsSection(`upload-category-${c.id}`, { dirty, label: `Upload category "${c.label}"`, save,
+    discard: () => setForm({ label: c.label, description: c.description || "", accepted_types: c.accepted_types,
+      max_size_mb: c.max_size_mb, required_by_default: c.required_by_default, active: c.active }) });
 
   const remove = async () => {
     const used = c.used || c.is_system;
@@ -72,10 +80,6 @@ function CategoryRow({ c, index, count, fileTypes, maxMb, onSaved, onMove, onMes
             <input id={`rc-max-${c.id}`} type="number" min={1} max={maxMb} className={`${inputCls} w-24`} value={form.max_size_mb}
               onChange={(e) => setForm((f) => ({ ...f, max_size_mb: e.target.value }))} />
           </div>
-          <label className="inline-flex items-center gap-1.5 pb-2 text-sm text-gray-700">
-            <input type="checkbox" className="accent-blue-600" checked={form.required_by_default}
-              onChange={(e) => setForm((f) => ({ ...f, required_by_default: e.target.checked }))} />Requested by default
-          </label>
           <label className="inline-flex items-center gap-1.5 pb-2 text-sm text-gray-700">
             <input type="checkbox" className="accent-blue-600" checked={form.active} onChange={(e) => setForm((f) => ({ ...f, active: e.target.checked }))} />Active
           </label>
@@ -123,9 +127,10 @@ export default function RequestCategoriesSettings({ view, onChange }) {
   const move = async (i, d) => {
     const j = i + d;
     if (j < 0 || j >= cats.length) return;
+    const ids = cats.map((c) => c.id);
+    [ids[i], ids[j]] = [ids[j], ids[i]];
     try {
-      await updateRequestCategory(cats[i].id, { sort_order: cats[j].sort_order });
-      onChange(await updateRequestCategory(cats[j].id, { sort_order: cats[i].sort_order }));
+      onChange(await reorderRequestCategories(ids));        // the whole order in one save
     } catch (e) {
       setMsg({ tone: "error", text: e?.message || "The order could not be changed." });
     }
