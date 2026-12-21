@@ -41,8 +41,8 @@ Object.defineProperty(navigator, "mediaDevices", {
 const { speakableText, useVoiceInput, localVoiceFor, recordingType } = await import("../src/modules/shared-layers/assistant/useVoice.js");
 const { default: Composer } = await import("../src/modules/shared-layers/assistant/Composer.jsx");
 
-function Harness({ onText, transcribe, sessionLimitSeconds = 120 }) {
-  const voice = useVoiceInput({ onText, transcribe, sessionLimitSeconds });
+function Harness({ onText, transcribe, sessionLimitSeconds = 120, lockMic }) {
+  const voice = useVoiceInput({ onText, transcribe, sessionLimitSeconds, ...(lockMic ? { lockMic } : {}) });
   return h("div", null,
     h("button", { onClick: () => voice.start("Book") }, "mic"),
     h("button", { onClick: voice.stop }, "stop"),
@@ -56,7 +56,7 @@ const state = () => screen.getByTestId("state").textContent;
 const error = () => screen.getByTestId("error").textContent;
 
 /** `replies` are returned in order, one per uploaded phrase (a function may throw). */
-function setup({ replies = ["two days of sick leave"], slow = 0, sessionLimitSeconds = 120 } = {}) {
+function setup({ replies = ["two days of sick leave"], slow = 0, sessionLimitSeconds = 120, lockMic } = {}) {
   mic.allow = true; mic.level = 0.2; mic.tracksStopped = 0;
   const seen = [];
   const uploads = [];
@@ -68,7 +68,7 @@ function setup({ replies = ["two days of sick leave"], slow = 0, sessionLimitSec
     if (typeof reply === "function") return reply();
     return { text: reply };
   };
-  render(h(Harness, { onText: (t, info) => seen.push([t, info.cancelled]), transcribe, sessionLimitSeconds }));
+  render(h(Harness, { onText: (t, info) => seen.push([t, info.cancelled]), transcribe, sessionLimitSeconds, lockMic }));
   return { seen, uploads };
 }
 
@@ -215,4 +215,110 @@ test("the mic shows only when speech input is offered, with a timer while listen
   rerender(h(Composer, { ...base, voice: { ...voice, status: "transcribing", active: true } }));
   assert.match(screen.getByRole("status").textContent, /Adding your last words/);
   assert.equal(screen.getByLabelText("Stop dictation").disabled, true);
+});
+
+// ── V-14: one dictation at a time across tabs ──────────────────────────────────────────────────────────────────────
+const { acquireMicLock, LOCK_NAME } = await import("../src/modules/shared-layers/assistant/micLock.js");
+
+function countingLock({ free = true } = {}) {
+  const lock = { held: 0, taken: 0 };
+  lock.fn = async () => {
+    if (!free || lock.held) return null;
+    lock.held += 1; lock.taken += 1;
+    let done = false;
+    return () => { if (!done) { done = true; lock.held -= 1; } };
+  };
+  return lock;
+}
+
+test("V-14: when another tab is dictating, the mic says so, records nothing and typing goes on", async () => {
+  const lock = countingLock({ free: false });
+  const { uploads } = setup({ lockMic: lock.fn });
+  fireEvent.click(screen.getByText("mic"));
+  await wait(50);
+  assert.match(error(), /already on in another Zoiko HR tab/);
+  assert.equal(state(), "idle");
+  assert.equal(mic.tracksStopped, 0);                 // the microphone was never opened
+  assert.equal(uploads.length, 0);
+});
+
+test("V-14: the lock is held while dictating and released by Stop, Cancel and a blocked microphone", async () => {
+  const lock = countingLock();
+  setup({ replies: ["hello"], lockMic: lock.fn });
+  fireEvent.click(screen.getByText("mic"));
+  await wait(700);
+  assert.equal(lock.held, 1);
+  fireEvent.click(screen.getByText("stop"));
+  await wait(100);
+  assert.equal(state(), "idle");
+  assert.equal(lock.held, 0);
+
+  fireEvent.click(screen.getByText("mic"));
+  await wait(300);
+  assert.equal(lock.held, 1);
+  fireEvent.click(screen.getByText("cancel"));
+  await wait(20);
+  assert.equal(lock.held, 0);
+
+  mic.allow = false;
+  fireEvent.click(screen.getByText("mic"));
+  await wait(20);
+  assert.match(error(), /Microphone access is blocked/);
+  assert.equal(lock.held, 0);
+  assert.equal(lock.taken, 3);
+});
+
+test("V-14: unmounting the assistant mid-dictation releases the lock", async () => {
+  const lock = countingLock();
+  setup({ lockMic: lock.fn });
+  fireEvent.click(screen.getByText("mic"));
+  await wait(300);
+  assert.equal(lock.held, 1);
+  cleanup();
+  assert.equal(lock.held, 0);
+});
+
+function memoryStorage() {
+  const m = new Map();
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
+}
+
+test("V-14 lock: without Web Locks a renewed lease in storage lets only one tab dictate", async () => {
+  const storage = memoryStorage();
+  const first = await acquireMicLock({ locks: null, storage });
+  assert.equal(typeof first, "function");
+  assert.equal(await acquireMicLock({ locks: null, storage }), null);   // a second tab is refused
+  first();
+  assert.equal(storage.getItem(LOCK_NAME), null);
+  const again = await acquireMicLock({ locks: null, storage });
+  assert.equal(typeof again, "function");
+  again();
+});
+
+test("V-14 lock: a lease left by a closed tab lapses and can be taken", async () => {
+  const storage = memoryStorage();
+  storage.setItem(LOCK_NAME, JSON.stringify({ owner: "closed-tab", until: Date.now() - 1 }));
+  const release = await acquireMicLock({ locks: null, storage });
+  assert.equal(typeof release, "function");
+  release();
+});
+
+test("V-14 lock: Web Locks are used when present, and with no way to coordinate voice is refused", async () => {
+  let held = false;
+  const locks = {
+    request(name, opts, cb) {
+      assert.equal(name, LOCK_NAME);
+      assert.equal(opts.ifAvailable, true);
+      if (held) return Promise.resolve(cb(null));
+      held = true;
+      return Promise.resolve(cb({ name })).then(() => { held = false; });
+    },
+  };
+  const first = await acquireMicLock({ locks, storage: null });
+  assert.equal(typeof first, "function");
+  assert.equal(await acquireMicLock({ locks, storage: null }), null);
+  first();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(held, false);
+  assert.equal(await acquireMicLock({ locks: null, storage: null }), null);
 });

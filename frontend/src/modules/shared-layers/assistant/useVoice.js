@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { transcribeSpeech } from "../../../service/assistantService";
+import { acquireMicLock } from "./micLock";
 
 /**
  * D10 voice.
@@ -39,6 +40,7 @@ const MESSAGES = {
   SecurityError: "Microphone access is blocked. Allow it in your browser's site settings to use voice.",
   NotFoundError: "No microphone was found.",
   NotReadableError: "The microphone is being used by another app. Close it and try again.",
+  busy: "Voice is already on in another Zoiko HR tab. Stop it there first, or keep typing.",
   silence: "I didn't hear anything. Try again, a little closer to the microphone.",
   no_words: "I couldn't make out any words. Try again, or type your question.",
   generic: "Voice input stopped. You can try again or type your question.",
@@ -67,7 +69,7 @@ const IDLE_ROLLOVER_MS = 10000;   // quiet with no speech: start a fresh phrase 
  * status: idle → starting → listening → transcribing (finishing the last phrase after Stop) → idle.
  * Without a level meter (no AudioContext) the whole dictation is one phrase, transcribed after Stop.
  */
-export function useVoiceInput({ onText, sessionLimitSeconds = 120, transcribe = transcribeSpeech }) {
+export function useVoiceInput({ onText, sessionLimitSeconds = 120, transcribe = transcribeSpeech, lockMic = acquireMicLock }) {
   const [status, setStatus] = useState("idle");
   const [error, setError] = useState(null);
   const [level, setLevel] = useState(0);
@@ -79,6 +81,8 @@ export function useVoiceInput({ onText, sessionLimitSeconds = 120, transcribe = 
   onTextRef.current = onText;
   const transcribeRef = useRef(transcribe);
   transcribeRef.current = transcribe;
+  const lockRef = useRef(lockMic);
+  lockRef.current = lockMic;
 
   const release = (r) => {
     if (!r) return;
@@ -86,6 +90,8 @@ export function useVoiceInput({ onText, sessionLimitSeconds = 120, transcribe = 
     if (r.limit) clearTimeout(r.limit);
     try { r.stream?.getTracks().forEach((t) => t.stop()); } catch { /* already stopped */ }
     try { r.audioCtx?.close(); } catch { /* already closed */ }
+    try { r.unlock?.(); } catch { /* already released */ } // another tab may dictate now
+    r.unlock = null;
   };
 
   /** End the dictation now. Words already in the box stay; anything still being transcribed is dropped. */
@@ -134,21 +140,27 @@ export function useVoiceInput({ onText, sessionLimitSeconds = 120, transcribe = 
     const live = () => sessionRef.current === session;
     typedRef.current = existing;
     setStatus("starting");
+    // V-14: one dictation across all tabs; without a lock, voice is refused rather than overlapping
+    let unlock = null;
+    try { unlock = await lockRef.current(); } catch { unlock = null; }
+    if (!live()) { unlock?.(); return; }
+    if (!unlock) { setError(MESSAGES.busy); setStatus("idle"); return; }
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
       });
     } catch (e) {
+      unlock();
       if (live()) { setError(MESSAGES[e?.name] || MESSAGES.generic); setStatus("idle"); }
       return;
     }
-    if (!live()) { stream.getTracks().forEach((t) => t.stop()); return; }
+    if (!live()) { unlock(); stream.getTracks().forEach((t) => t.stop()); return; }
 
     const type = recordingType();
     const r = {
       stream, timers: [], discard: false, stopping: false, controllers: new Set(), seg: null, measured: false,
-      text: "", pending: 0, heardAny: false, queue: Promise.resolve(),
+      text: "", pending: 0, heardAny: false, queue: Promise.resolve(), unlock,
     };
     recRef.current = r;
 
