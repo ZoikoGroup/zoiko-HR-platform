@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 from app.modules.assistant.adapters.zoiko_hr import actions as _actions
+from app.modules.assistant.adapters.zoiko_hr import agent_followups as _agent_followups
 from app.modules.assistant.adapters.zoiko_hr import agent_offboarding as _agent_offboarding
 from app.modules.assistant.adapters.zoiko_hr import agent_onboarding as _agent_onboarding
+from app.modules.assistant.adapters.zoiko_hr import agent_records as _agent_records
 from app.modules.assistant.adapters.zoiko_hr import person_status as _person_status
 from app.modules.assistant.adapters.zoiko_hr import work_items as _work_items
 
@@ -12,7 +14,9 @@ class ZoikoHrAdapter:
     name = "zoiko_hr"
     actions = _actions.ACTIONS              # workflow_type -> ActionSpec, run by assistant/action_service.py
     # goal_id -> agent.registry.GoalSpec, run by assistant/agent/service.py
-    agent_goals = {**_agent_onboarding.GOALS, **_agent_offboarding.GOALS}
+    agent_goals = {**_agent_onboarding.GOALS, **_agent_offboarding.GOALS, **_agent_followups.GOALS, **_agent_records.GOALS}
+    # goals about the whole organization: the subject is the requester's own organization, no name is asked for
+    organization_goals = _agent_followups.ORGANIZATION_GOALS
 
     def work_items(self, db, user, page_route=None):
         return _work_items.collect(db, user, page_route)
@@ -25,7 +29,8 @@ class ZoikoHrAdapter:
 
     def find_agent_subject(self, db, goal_id, organization_id, name):
         """(subject id, None) or (None, what to say) for an agent goal's subject named in the chat."""
-        finder = {"prepare_onboarding": _agent_onboarding.find, "coordinate_offboarding": _agent_offboarding.find}[goal_id]
+        finder = {"prepare_onboarding": _agent_onboarding.find, "coordinate_offboarding": _agent_offboarding.find,
+                  "update_employee_record": _agent_records.find}.get(goal_id, _agent_followups.find)
         return finder(db, organization_id, name)
 
 

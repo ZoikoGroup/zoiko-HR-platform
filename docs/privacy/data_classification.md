@@ -188,7 +188,7 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 ## `chat_draft_decisions` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`
 - **PERSONAL_BASIC**: `draft_id`, `revision_id`, `reviewer_id`
-- **PERSONAL_CONFIDENTIAL**: `decision`, `reviewer_role`, `content_hash`, `artifact_hash`, `reason_code`, `note_enc`, `superseded_at`
+- **PERSONAL_CONFIDENTIAL**: `decision`, `reviewer_role`, `review_stage`, `content_hash`, `artifact_hash`, `reason_code`, `note_enc`, `superseded_at`
 
 ## `chat_draft_revisions` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`

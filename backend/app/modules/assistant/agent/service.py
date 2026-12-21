@@ -240,6 +240,9 @@ def _finish_step(db: Session, step_id: int, **values) -> ChatAgentStep:
     return step
 
 
+MAX_REFERENCES = 500          # ids kept per list: the organization-wide goals use them to remind about an item once a day
+
+
 def _references(result) -> dict:
     """Only small references are kept from a step's result (ids, types, counts), never free text."""
     out = {}
@@ -247,7 +250,7 @@ def _references(result) -> dict:
         if isinstance(v, bool) or isinstance(v, int) or (isinstance(v, str) and len(v) <= 80):
             out[str(k)[:40]] = v
         elif isinstance(v, list) and all(isinstance(x, int) for x in v):
-            out[str(k)[:40]] = v[:50]
+            out[str(k)[:40]] = v[:MAX_REFERENCES]
     return out
 
 

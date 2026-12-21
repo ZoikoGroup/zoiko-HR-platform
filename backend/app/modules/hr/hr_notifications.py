@@ -57,6 +57,8 @@ EVENTS = {
     "document.retention_due": ("document", "Retention period ended", "The retention period ended for {title}. Review them before anything is removed."),
     "document.weekly_digest": ("document", "Weekly documents summary", "This week: {title}. Open Approval Workflow for details."),
     "onboarding.tasks_assigned": ("onboarding", "Onboarding tasks assigned", "You have new onboarding tasks to complete."),
+    "onboarding.task_overdue": ("onboarding", "Onboarding task overdue", "“{title}” is overdue."),
+    "probation.review_overdue": ("performance", "Probation review overdue", "{title} was due on {date}."),
     # onboarding package automation (to the organisation's admins and HR admins); {title} = "<n> document(s) for <hire>"
     "onboarding.documents_ready": ("onboarding", "Documents ready to send", "{title} are prepared. Review and send them in Onboarding › Documents."),
     "onboarding.documents_sent": ("onboarding", "Documents sent automatically", "{title} were sent automatically."),

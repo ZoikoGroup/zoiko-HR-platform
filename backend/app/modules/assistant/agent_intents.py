@@ -8,6 +8,10 @@ first, so nobody else can use this to look up new hires' or leavers' names.
 "Prepare the onboarding documents / checklist for Jane" stays an AI-assisted draft (draft_intents): this only matches
 onboarding as a whole. Offboarding matches only someone else's exit ("for Sam", "Sam's exit"): an employee asking about
 their own resignation never reaches the agent.
+
+Organization-wide goals need no name: "Send reminders for overdue tasks", "Escalate overdue work" / "escalate delays",
+"Chase pending approvals" / "remind the approvers". "Update the employee record for Jane" (or "Update Jane's record")
+fills empty fields from onboarding after HR confirms; "update my profile" is the employee's own and never reaches it.
 """
 from __future__ import annotations
 
@@ -27,9 +31,21 @@ _OFFBOARDING_RE = re.compile(
     r"(?!\s+(documents?|docs|letters?|interviews?|emails?|forms?))", re.I)
 _POSSESSIVE_RE = re.compile(r"\b(?P<name>[A-Z][\w-]+(?:\s+[A-Z][\w-]+)?)['’]s\s+(offboarding|exit)\b")
 _OWN_RE = re.compile(r"\b(my|our)\s+(own\s+)?(offboarding|exit|resignation)\b", re.I)
+_APPROVALS_RE = re.compile(r"\b(chase|nudge|remind|follow\s*up(\s+on)?|push)\b[\w\s']{0,25}?\b(approvals?|approvers?)\b", re.I)
+_DELAYS_RE = re.compile(r"\b(escalate|escalation)\b[\w\s']{0,25}?\b(delays?|delayed|overdue|late|stuck|exceptions?)\b"
+                        r"|\b(escalate|flag)\s+(the\s+|all\s+)?(delays?|exceptions?)\b", re.I)
+_REMINDERS_RE = re.compile(r"\b(send|run|do|start|chase)\b[\w\s']{0,20}?\b(reminders?|overdue\s+(tasks?|work|reviews?))\b"
+                           r"|\bremind\s+(everyone|people|the\s+(owners|assignees|team|reviewers))\b", re.I)
+_REMIND_ME_RE = re.compile(r"\bremind\s+me\b|\bmy\s+reminders?\b", re.I)
+_RECORD_RE = re.compile(r"\b(update|complete|fill\s*(in|out)?|fix)\b[\w\s']{0,25}?\b(employee\s+)?(records?|profile|details)\b", re.I)
+_RECORD_POSSESSIVE_RE = re.compile(r"\b(?P<name>[A-Z][\w-]+(?:\s+[A-Z][\w-]+)?)['’]s\s+(employee\s+)?(records?|profile|details)\b")
+_OWN_RECORD_RE = re.compile(r"\b(my|our)\s+(own\s+)?(employee\s+)?(records?|profile|details)\b", re.I)
 _HOW_RE = re.compile(r"\b(how|where)\s+(do|can|would|should|to)\b|\bwhat\s+is\b", re.I)
 
-GOAL_FOR = {"onboarding": "prepare_onboarding", "offboarding": "coordinate_offboarding"}
+GOAL_FOR = {"onboarding": "prepare_onboarding", "offboarding": "coordinate_offboarding", "reminders": "send_reminders",
+            "delays": "escalate_delays", "approvals": "chase_approvals", "record": "update_employee_record"}
+EXAMPLES = {"coordinate_offboarding": "\"Coordinate the offboarding for Sam Lee\"",
+            "update_employee_record": "\"Update the employee record for Jane Smith\""}
 
 REFUSALS = {
     "AGENT_NOT_RELEASED": "Running workflow steps from the Copilot is not available on this server yet.",
@@ -46,6 +62,15 @@ def requested_goal(text: str) -> str | None:
         return None
     if _ONBOARDING_RE.search(t):
         return GOAL_FOR["onboarding"]
+    if _APPROVALS_RE.search(t):
+        return GOAL_FOR["approvals"]
+    if _DELAYS_RE.search(t):
+        return GOAL_FOR["delays"]
+    if _REMINDERS_RE.search(t) and not _REMIND_ME_RE.search(t):
+        return GOAL_FOR["reminders"]
+    if _RECORD_RE.search(t) and not _OWN_RECORD_RE.search(t) and (
+            _RECORD_POSSESSIVE_RE.search(t) or re.search(r"\bfor\s+[A-Z]", t)):
+        return GOAL_FOR["record"]
     if _OWN_RE.search(t):
         return None
     if _POSSESSIVE_RE.search(t) and re.search(_VERB, t, re.I):
@@ -60,7 +85,7 @@ def _subject_name(text: str) -> str | None:
     name = draft_intents._name_in(text)
     if name:
         return name
-    m = _POSSESSIVE_RE.search(text or "")
+    m = _POSSESSIVE_RE.search(text or "") or _RECORD_POSSESSIVE_RE.search(text or "")
     if not m:
         return None
     words = m.group("name").split()
@@ -116,14 +141,16 @@ def prepare(db: Session, user, turn_id: int, text: str) -> Outcome:
     code = policy.denial(db, user.organization_id, user)            # first: nobody else learns any names
     if code:
         return Outcome(REFUSALS.get(code, REFUSALS["ROLE_NOT_PERMITTED"]), restricted=True)
-    name = _subject_name(text)
-    if not name:
-        example = ("\"Coordinate the offboarding for Sam Lee\"" if goal_id == GOAL_FOR["offboarding"]
-                   else "\"Prepare the onboarding for Jane Smith\"")
-        return Outcome(f"Who is it for? Ask again with the person's name, for example {example}.")
-    subject_id, ask = ADAPTER.find_agent_subject(db, goal_id, user.organization_id, name)
-    if subject_id is None:
-        return Outcome(ask)
+    if goal_id in getattr(ADAPTER, "organization_goals", ()):
+        subject_id = user.organization_id                          # the requester's own organization, never another
+    else:
+        name = _subject_name(text)
+        if not name:
+            example = EXAMPLES.get(goal_id, "\"Prepare the onboarding for Jane Smith\"")
+            return Outcome(f"Who is it for? Ask again with the person's name, for example {example}.")
+        subject_id, ask = ADAPTER.find_agent_subject(db, goal_id, user.organization_id, name)
+        if subject_id is None:
+            return Outcome(ask)
     try:
         plan = service.create(db, user, goal_id=goal_id, subject_id=subject_id, idempotency_key=f"chat-turn-{turn_id}-agent",
                               turn_id=turn_id)
