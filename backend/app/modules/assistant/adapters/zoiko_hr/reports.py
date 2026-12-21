@@ -83,8 +83,22 @@ def _people(n: int) -> str:
     return "1 person" if n == 1 else f"{n} people"
 
 
-def _names(lines: list[str], total: int) -> str:
-    shown = "\n".join(lines[:NAME_LIMIT])
+TABLE_AFTER = 3          # plan §3: a simple table only where the answer has more than three rows
+
+
+def _cell(value) -> str:
+    return str(value).replace("|", "/").replace("\n", " ").strip()
+
+
+def _rows(lines: list[str], headers: tuple[str, ...], rows: list[tuple], total: Optional[int] = None) -> str:
+    """Up to TABLE_AFTER rows: the bullet lines; more: a simple pipe table the chat draws as a table. At most NAME_LIMIT
+    rows either way, then "…and N more on the screen"."""
+    total = len(rows) if total is None else total
+    if len(rows) > TABLE_AFTER:
+        shown = "\n".join(["| " + " | ".join(headers) + " |", "|" + "---|" * len(headers)]
+                          + ["| " + " | ".join(_cell(c) for c in r) + " |" for r in rows[:NAME_LIMIT]])
+    else:
+        shown = "\n".join(lines[:NAME_LIMIT])
     more = total - min(total, NAME_LIMIT)
     return shown + (f"\n…and {more} more on the screen." if more > 0 else "")
 
@@ -95,12 +109,19 @@ def merge_small_groups(groups: dict[str, int]) -> tuple[list[tuple[str, int]], i
     return big, sum(n for n in groups.values() if n < SMALL_GROUP)
 
 
-def _breakdown_lines(groups: dict[str, int], other_label: str, unit: str = "people") -> list[str]:
+def _breakdown(groups: dict[str, int], other_label: str) -> tuple[list[str], list[tuple]]:
+    """(bullet lines, table rows) for a breakdown, small groups merged."""
     big, rest = merge_small_groups(groups)
-    lines = [f"- {k}: {n} {unit}" for k, n in big]
+    lines, rows = [f"- {k}: {n} people" for k, n in big], [(k, n) for k, n in big]
     if rest:
-        lines.append(f"- {other_label}: {rest} {unit}" if rest >= SMALL_GROUP else f"- {other_label}: fewer than {SMALL_GROUP}")
-    return lines
+        n = rest if rest >= SMALL_GROUP else f"fewer than {SMALL_GROUP}"
+        lines.append(f"- {other_label}: {n} people" if rest >= SMALL_GROUP else f"- {other_label}: fewer than {SMALL_GROUP}")
+        rows.append((other_label, n))
+    return lines, rows
+
+
+def _breakdown_lines(groups: dict[str, int], other_label: str) -> list[str]:
+    return _breakdown(groups, other_label)[0]
 
 
 # ── the five reports ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -113,25 +134,29 @@ def headcount_by_department(db: Session, organization_id: int) -> DataAnswer:
     if not total:
         return DataAnswer("There are no active employees in your organization yet.", False)
     groups = {(name or "No department"): n for name, n in rows}
-    lines = _breakdown_lines(groups, f"Smaller departments (under {SMALL_GROUP} each)")
-    return DataAnswer(f"Headcount by department ({total} active employees):\n" + "\n".join(lines),
+    lines, rows = _breakdown(groups, f"Smaller departments (under {SMALL_GROUP} each)")
+    return DataAnswer(f"Headcount by department ({total} active employees):\n" + _rows(lines, ("Department", "People"), rows),
                       True, f"employees:organization_id={organization_id}")
 
 
 def joiners(db: Session, organization_id: int, question: str, today: datetime.date) -> DataAnswer:
     """The joining report: new hires (not cancelled) joining this month, or next month when asked."""
     from app.modules.hr.models import OnboardingNewHire as H
+    ref = f"onboarding_new_hires:organization_id={organization_id}"
+    if re.search(r"\b(?:last|previous)\s+(?:month|year|quarter)\b", question or "", re.I):
+        return DataAnswer("The joining report covers this month and next month. Earlier joiners are under "
+                          "Onboarding → New Hires.", True, ref)
     nxt = bool(re.search(r"\bnext\s+month\b", question or "", re.I))
     start, end = _month(today, 1 if nxt else 0)
     label = "next month" if nxt else "this month"
     rows = (db.query(H).filter(H.organization_id == organization_id, H.status != "cancelled", H.is_deleted.isnot(True),
                                H.joining_date >= start, H.joining_date <= end)
             .order_by(H.joining_date, H.candidate_name).all())
-    ref = f"onboarding_new_hires:organization_id={organization_id}"
     if not rows:
         return DataAnswer(f"No one is joining {label} ({start:%B %Y}).", True, ref)
     lines = [f"- {h.candidate_name} ({h.position}), {h.joining_date:%d %b}" for h in rows]
-    return DataAnswer(f"Joining {label} ({len(rows)}):\n" + _names(lines, len(rows)), True, ref)
+    table = [(h.candidate_name, h.position, f"{h.joining_date:%d %b}") for h in rows]
+    return DataAnswer(f"Joining {label} ({len(rows)}):\n" + _rows(lines, ("Name", "Position", "Joins"), table), True, ref)
 
 
 def exits(db: Session, organization_id: int, question: str, today: datetime.date) -> DataAnswer:
@@ -156,9 +181,11 @@ def exits(db: Session, organization_id: int, question: str, today: datetime.date
     head = f"Exits in {q_label}: {quarter}."
     if not month:
         return DataAnswer(f"No one is leaving this month ({m_start:%B %Y}). {head}", True, ref)
-    lines = [f"- {people[c.employee_id].full_name if c.employee_id in people else 'An employee'}, last working day "
-             f"{c.last_working_day:%d %b}" for c in month]
-    return DataAnswer(f"Leaving this month ({len(month)}):\n" + _names(lines, len(month)) + f"\n{head}", True, ref)
+    names = [people[c.employee_id].full_name if c.employee_id in people else "An employee" for c in month]
+    lines = [f"- {n}, last working day {c.last_working_day:%d %b}" for n, c in zip(names, month)]
+    table = [(n, f"{c.last_working_day:%d %b}") for n, c in zip(names, month)]
+    return DataAnswer(f"Leaving this month ({len(month)}):\n" + _rows(lines, ("Name", "Last working day"), table)
+                      + f"\n{head}", True, ref)
 
 
 _TYPE_WORDS = {"sick": "Sick", "casual": "Casual", "annual": "Annual", "earned": "Earned", "maternity": "Maternity",
@@ -185,13 +212,18 @@ def leave_taken(db: Session, organization_id: int, today: datetime.date) -> Data
     sizes = {k: len(v) for k, v in people.items()}
     big, rest = merge_small_groups(sizes)
     lines = [f"- {k}: {days[k]} days, {_people(n)}" for k, n in big]
+    table = [(k, days[k], n) for k, n in big]
     if rest:
         rest_days = sum(days[k] for k, n in sizes.items() if n < SMALL_GROUP)
-        lines.append(f"- Other types: {rest_days} days, {_people(rest)}" if rest >= SMALL_GROUP
-                     else f"- Other types: fewer than {SMALL_GROUP} people")
+        if rest >= SMALL_GROUP:
+            lines.append(f"- Other types: {rest_days} days, {_people(rest)}")
+            table.append(("Other types", rest_days, rest))
+        else:
+            lines.append(f"- Other types: fewer than {SMALL_GROUP} people")
+            table.append(("Other types", "-", f"fewer than {SMALL_GROUP}"))
     total_people = len({e for v in people.values() for e in v})
     return DataAnswer(f"Leave taken in {start:%B %Y} (approved, calendar days in the month), {_people(total_people)}:\n"
-                      + "\n".join(lines), True, ref)
+                      + _rows(lines, ("Leave type", "Days", "People"), table), True, ref)
 
 
 def attendance_week(db: Session, organization_id: int, today: datetime.date) -> DataAnswer:

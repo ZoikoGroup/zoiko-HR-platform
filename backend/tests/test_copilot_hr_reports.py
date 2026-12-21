@@ -101,6 +101,9 @@ def ask(db, who, text):
     ("Who is joining this month?", "hr_joiners"),
     ("new joiners next month", "hr_joiners"),
     ("new hires this month", "hr_joiners"),
+    ("who joined this month", "hr_joiners"),
+    ("Who has joined this month?", "hr_joiners"),
+    ("who started last month", "hr_joiners"),
     ("Who is leaving this month?", "hr_exits"),
     ("exits this quarter", "hr_exits"),
     ("how many resignations this quarter", "hr_exits"),
@@ -109,6 +112,7 @@ def ask(db, who, text):
     ("leave report for this month", "hr_leave_taken"),
     ("attendance this week", "hr_attendance_week"),
     ("how many people were late this week", "hr_attendance_week"),
+    ("who started work late this week", "hr_attendance_week"),
     ("weekly attendance summary", "hr_attendance_week"),
 ])
 def test_report_questions_are_recognised(text, intent):
@@ -118,6 +122,9 @@ def test_report_questions_are_recognised(text, intent):
 @pytest.mark.parametrize("text", [
     "Am I on leave today?", "my attendance this week", "How many leave days do I have?", "is my leave approved",
     "what is the leave policy for new joiners", "what is the exit process", "when is my last working day",
+    "when did I join", "what date did I start",
+    "who started this leave request", "who joined the sales team", "who started the onboarding for Ada",
+    "who has started their exit interview", "who joined late to the meeting", "who started using the app",
 ])
 def test_personal_and_policy_questions_are_not_reports(text):
     assert orch.classify_intent(text) not in tool_registry.HR_REPORT_INTENTS
@@ -198,7 +205,19 @@ def test_at_most_ten_names_then_the_screen(world):
     db.commit()
     text = reports.joiners(db, 1, "who is joining this month", today=day).text
     assert "Joining this month (12)" in text
-    assert text.count("- Hire") == 10 and "…and 2 more on the screen." in text
+    assert "| Name | Position | Joins |" in text                         # more than three rows: a table (plan §3)
+    assert text.count("| Hire") == 10 and "…and 2 more on the screen." in text
+
+
+def test_joined_this_month_is_the_joining_report_and_earlier_months_point_to_the_screen(world):
+    db, p = world
+    day = dt.date(2030, 3, 10)
+    db.add(OnboardingNewHire(organization_id=1, candidate_name="Early March", email="em@x.example.com",
+                             position="Analyst", joining_date=dt.date(2030, 3, 2), status="joined"))
+    db.commit()
+    assert "Early March" in reports.joiners(db, 1, "who joined this month", today=day).text
+    text = reports.joiners(db, 1, "who joined last month", today=day).text
+    assert "covers this month and next month" in text and "Early March" not in text
 
 
 def test_leaving_this_month_names_the_person_and_last_day_never_the_reason(world):
@@ -297,3 +316,46 @@ def test_no_other_organizations_records_ever_count(world):
     for question in QUESTIONS:
         _, text, _ = ask(db, p["hana"], question)
         assert "Otto" not in text and "Olga" not in text, question
+
+
+# ── M7.4: more than three rows come as a simple table, three or fewer as a list ─────────────────────────────────────
+def test_three_rows_or_fewer_stay_a_list():
+    text = reports._rows(["- a", "- b", "- c"], ("X", "Y"), [("a", 1), ("b", 2), ("c", 3)])
+    assert text == "- a\n- b\n- c" and "|" not in text
+
+
+def test_more_than_three_rows_are_a_table_and_a_pipe_in_a_name_cannot_break_it():
+    rows = [("Ann", "Dev"), ("Ben|Evil", "QA"), ("Cal", "Ops"), ("Dee", "HR")]
+    text = reports._rows([], ("Name", "Team"), rows)
+    lines = text.split("\n")
+    assert lines[0] == "| Name | Team |" and lines[1] == "|---|---|" and len(lines) == 6
+    assert "| Ben/Evil | QA |" in text                                    # every row keeps exactly two cells
+
+
+def test_a_big_headcount_breakdown_is_a_table_with_small_departments_still_merged(world):
+    db, p = world
+    for i, name in enumerate(("Ops", "Finance", "Legal")):
+        d = Department(name=name, code=f"D-x{i}", organization_id=1)
+        db.add(d)
+        db.commit()
+        for j in range(5):
+            e = Employee(email=f"{name}{j}@org1.example.com", hashed_password="x", employee_code=f"X-{name}-{j}",
+                         role=UserRole.EMPLOYEE, first_name=f"{name}{j}", last_name="User", job_title="Staff",
+                         employment_type=EmploymentType.FULL_TIME, status=EmployeeStatus.ACTIVE,
+                         date_of_joining=dt.date(2024, 1, 5), organization_id=1, department_id=d.id)
+            db.add(e)
+    db.commit()
+    text = reports.headcount_by_department(db, 1).text
+    assert "| Department | People |" in text and "| Engineering | 6 |" in text and "| Ops | 5 |" in text
+    assert "Sales" not in text and "| Smaller departments (under 5 each) | 6 |" in text
+
+
+def test_reports_keep_working_when_the_ai_allowance_is_used_up(world, monkeypatch):
+    """The figures come from code, not the model, so a used-up daily AI allowance never blocks them (plan Part B)."""
+    from app.modules.assistant import analytics_service
+    db, p = world
+    monkeypatch.setattr(analytics_service, "budget_status", lambda db, org: {"exhausted": True})
+    for question in QUESTIONS:
+        intent, text, _ = ask(db, p["hana"], question)
+        assert intent in tool_registry.HR_REPORT_INTENTS, question
+        assert "limit" not in text.lower() and text != tool_registry.HR_REPORT_REFUSAL, (question, text)

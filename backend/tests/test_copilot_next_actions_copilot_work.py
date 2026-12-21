@@ -21,7 +21,7 @@ from app.modules.doc_templates.models import GeneratedDocument
 from app.modules.employee.models import Employee, EmployeeStatus, EmploymentType, UserRole
 from app.modules.hr.models import OnboardingNewHire, Organization, OrganizationStatus
 
-NOW = dt.datetime.utcnow()
+# expiry is set when each test builds its data, never at collection: a long test run must not expire the drafts first
 
 
 def _person(org, key, role):
@@ -52,7 +52,7 @@ def world(monkeypatch):
         db.add(ChatDraft(organization_id=who.organization_id, type_id=type_id, type_version="1", category="B", state=state,
                          requester_id=who.id, subject_employee_id=subject.id if subject else None, locale="en", row_version=1,
                          purpose_enc="secret purpose text", handoff_reference=handoff,
-                         expires_at=NOW + dt.timedelta(minutes=expires)))
+                         expires_at=dt.datetime.utcnow() + dt.timedelta(minutes=expires)))
 
     draft(p["adam"], "in_review", subject=p["eve"])                                  # waiting for review
     draft(p["hana"], "approved_for_handoff", subject=p["eve"], type_id="welcome_letter")   # approved, not handed off
@@ -83,7 +83,7 @@ def world(monkeypatch):
     def plan(who, state, expires=60, steps=()):
         pl = ChatAgentPlan(organization_id=who.organization_id, goal_id="prepare_onboarding", goal_version="1",
                            subject_type="new_hire", subject_id=jane.id, requester_id=who.id, state=state, snapshot_hash="s",
-                           fingerprint="f", row_version=1, expires_at=NOW + dt.timedelta(minutes=expires))
+                           fingerprint="f", row_version=1, expires_at=dt.datetime.utcnow() + dt.timedelta(minutes=expires))
         db.add(pl)
         db.commit()
         for seq, (step_id, step_state, selected) in enumerate(steps):
