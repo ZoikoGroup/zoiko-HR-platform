@@ -401,6 +401,11 @@ if _QUERY_STATS:
     # Outermost layer, so every query of the request (entitlement checks included) is counted. Dev only.
     app.add_middleware(_query_stats.QueryStatsMiddleware)
 
+# Just inside CORS (which must stay outermost, Employee BUG-7 below): every reply that passes the app's layers, refusals
+# included, carries X-Request-ID, and every log line of the request names it, so a reported failure can be traced to its
+# log lines and error event. The 500 handler reads the id from the request scope (ServerErrorMiddleware is outside both).
+app.add_middleware(_observability.RequestIdMiddleware)
+
 # Employee BUG-7: CORS must be the OUTERMOST layer. Starlette runs the middleware added last first, so when CORS was added
 # early, a reply produced by an outer layer (a plan refusal from EntitlementMiddleware, the privacy boundary, a 429 from
 # the rate limiter) carried no Access-Control-Allow-Origin header: the browser hid it and the page showed "Failed to
@@ -431,10 +436,6 @@ app.add_middleware(
     # silently falls back to a generic "document-{id}" name.
     expose_headers=["Content-Disposition", "ETag", "X-Query-Count", "X-DB-Time", "X-Pool-Checkouts", "X-Request-ID"],
 )
-
-# Outside even CORS: every reply (preflights and refusals included) carries X-Request-ID, and every log line of the request
-# names it, so a reported failure can be traced to its log lines and error event.
-app.add_middleware(_observability.RequestIdMiddleware)
 
 if settings.ENFORCE_ENTITLEMENTS:
     try:

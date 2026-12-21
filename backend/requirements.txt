@@ -28,7 +28,8 @@ openpyxl==3.1.5
 email-validator==2.3.0
 # the MX check in app/core/email_quality.py (arrived only through email-validator before; if missing the check allows everything)
 dnspython==2.9.2
-psycopg2-binary==2.9.12        # the database driver (HR_DATABASE_URL=postgresql://…)
+psycopg[binary]>=3.1.18        # the database driver: SQLAlchemy 2.1+ uses psycopg 3 for HR_DATABASE_URL=postgresql://…
+psycopg2-binary==2.9.12        # only for a URL that names it (postgresql+psycopg2://…); kept so such a URL still works
 certifi>=2024.2.2
 alembic==1.19.1
 apscheduler>=3.10.4,<4.0.0
