@@ -90,7 +90,7 @@ test("the requester sees the label and cannot approve their own draft", async (t
   await waitForCondition(() => screen.queryByRole("note") !== null);
   assert.match(screen.getByRole("note").textContent, /AI-ASSISTED DRAFT — NOT APPROVED FOR ISSUE/);
   assert.equal(screen.queryByText("Approve for handoff"), null);
-  assert.ok(screen.getByText(/you asked for this draft, so you cannot approve it/));
+  assert.ok(screen.getByText(/You asked for this draft, so someone else approves it/));
   cleanup();
 });
 
@@ -180,5 +180,33 @@ test("an HR admin is told an organization admin releases the onboarding document
   fireEvent.click(screen.getByText("Set up onboarding documents for GB"));
   await waitForCondition(() => screen.queryByText(/An organization admin can release these/) !== null);
   assert.equal(screen.queryByText("Release onboarding documents"), null);
+  cleanup();
+});
+
+test("the list is filtered by tab and found by person or document; the person's name is shown", async () => {
+  const { filterDrafts, FILTERS } = await import("../src/modules/zoiko-hr/documents/generated/AiDraftsPage.jsx");
+  const list = [
+    draft({ id: 1, state: "in_review", can_review: true, subject_name: "Swamy Ayyappa", title: "Joining / welcome letter" }),
+    draft({ id: 2, state: "draft", subject_name: "Kiran Rao", title: "Onboarding checklist" }),
+    draft({ id: 3, state: "approved_for_handoff", subject_name: "Laxman", title: "Joining / welcome letter" }),
+    draft({ id: 4, state: "rejected", subject_name: "Van Ros", title: "Experience letter" }),
+    draft({ id: 5, state: "approved_for_handoff", handoff: { document_id: 8 }, subject_name: "Old", title: "Welcome" }),
+  ];
+  const ids = (key, q) => filterDrafts(list, key, q).map((d) => d.id);
+  assert.deepEqual(FILTERS.map((f) => f.key), ["open", "review", "approved", "closed", "all"]);
+  assert.deepEqual(ids("open"), [1, 2, 3]);                     // handed off and rejected are not open
+  assert.deepEqual(ids("review"), [1]);
+  assert.deepEqual(ids("closed"), [4, 5]);
+  assert.deepEqual(ids("all", "swamy"), [1]);
+  assert.deepEqual(ids("all", "welcome"), [1, 3, 5]);
+});
+
+test("each draft in the list shows who it is for, and the next step is spelled out", async (t) => {
+  const { nextStep } = await import("../src/modules/zoiko-hr/documents/generated/AiDraftsPage.jsx");
+  const d = draft({ subject_name: "Swamy Ayyappa", can_review: true });
+  await renderPage(t, { caps: ON, drafts: [d], one: d, me: { id: 2 } });
+  await waitForCondition(() => screen.queryByText("Swamy Ayyappa") !== null);
+  assert.match(nextStep(d, false), /Waiting for your review/);
+  assert.match(nextStep({ ...d, state: "draft" }, true), /submit it for review/);
   cleanup();
 });

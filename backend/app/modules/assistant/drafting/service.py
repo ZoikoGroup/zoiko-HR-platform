@@ -481,6 +481,17 @@ def list_for(db: Session, user, state: str | None = None, limit: int = 50) -> li
     return q.order_by(ChatDraft.id.desc()).limit(min(max(limit, 1), 200)).all()
 
 
+def _person_name(db: Session, organization_id: int, employee_id: int | None) -> str | None:
+    if not employee_id:
+        return None
+    from app.modules.employee.models import Employee
+    e = db.query(Employee.first_name, Employee.last_name).filter(Employee.id == employee_id,
+                                                                 Employee.organization_id == organization_id).first()
+    if e is None:
+        return None
+    return " ".join(x for x in (e.first_name, e.last_name) if x).strip() or None
+
+
 def serialize(db: Session, user, d: ChatDraft, *, with_content: bool = False) -> dict:
     rev = current_revision(db, d)
     out = {
@@ -499,6 +510,9 @@ def serialize(db: Session, user, d: ChatDraft, *, with_content: bool = False) ->
         if d.state == S.APPROVED_FOR_HANDOFF.value and not d.handoff_reference else None,
         "editable_slots": list(registry.TYPES[d.type_id].editable_slots),
         "country": (d.jurisdiction or {}).get("country") if isinstance(d.jurisdiction, dict) else None,
+        # who it is about and who asked, for the list on the AI Drafts page (HR of the same organization only)
+        "subject_name": _person_name(db, d.organization_id, d.subject_employee_id),
+        "requester_name": _person_name(db, d.organization_id, d.requester_id),
     }
     if with_content and rev:
         m = revision_manifest(rev)
