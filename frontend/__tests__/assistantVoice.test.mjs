@@ -322,3 +322,38 @@ test("V-14 lock: Web Locks are used when present, and with no way to coordinate 
   assert.equal(held, false);
   assert.equal(await acquireMicLock({ locks: null, storage: null }), null);
 });
+
+// ── V-13: the voice lease ────────────────────────────────────────────────────────────────────────────────────────
+const { useVoiceLease } = await import("../src/modules/shared-layers/assistant/useVoice.js");
+
+function LeaseProbe({ caps }) {
+  const c = useVoiceLease(caps);
+  return h("span", { "data-testid": "lease" }, `${Boolean(c?.input?.enabled)}/${Boolean(c?.playback?.enabled)}`);
+}
+const leaseState = () => screen.getByTestId("lease").textContent;
+const caps = (lease, seconds = 0.2) => ({ lease, lease_seconds: seconds, input: { enabled: true }, playback: { enabled: true } });
+
+test("V-13: voice is on while the lease is current and switches off when it runs out without a refresh", async () => {
+  const { rerender } = render(h(LeaseProbe, { caps: caps("lease-1") }));
+  await wait(20);
+  assert.equal(leaseState(), "true/true");
+  await wait(250);                                     // no fresh answer within the lease
+  assert.equal(leaseState(), "false/false");
+  rerender(h(LeaseProbe, { caps: caps("lease-2") }));   // the server answers again
+  await wait(20);
+  assert.equal(leaseState(), "true/true");
+});
+
+test("V-13: a refresh before the lease runs out keeps voice on", async () => {
+  const { rerender } = render(h(LeaseProbe, { caps: caps("a", 0.3) }));
+  await wait(200);
+  rerender(h(LeaseProbe, { caps: caps("b", 0.3) }));
+  await wait(200);                                     // 400 ms after the first lease, 200 ms into the second
+  assert.equal(leaseState(), "true/true");
+});
+
+test("V-13: an answer without a lease is treated as lapsed (deny by default)", async () => {
+  render(h(LeaseProbe, { caps: { input: { enabled: true }, playback: { enabled: true } } }));
+  await wait(20);
+  assert.equal(leaseState(), "false/false");
+});

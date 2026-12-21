@@ -68,6 +68,7 @@ def transcribe_voice(
     audio: UploadFile = File(...),
     language: str = Form(default="", max_length=35),
     context: str = Form(default="", max_length=400),
+    lease: str = Form(default="", max_length=1000),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
     organization_id: int = Depends(get_organization_id),
@@ -76,6 +77,10 @@ def transcribe_voice(
     into memory, sent once to the speech model and dropped; it is never stored or logged. Nothing is sent to the chat:
     the person checks the text and presses Send."""
     from fastapi.responses import JSONResponse
+    # V-13: a current signed lease for speech input, issued to this person (refused before the audio is even read)
+    if not voice_policy.lease_allows(lease, organization_id, current_user.id, voice_policy.INPUT):
+        return JSONResponse({"code": "LEASE_EXPIRED", "detail": "Voice settings need refreshing. Press the microphone again."},
+                            status_code=403, headers={"Cache-Control": "no-store"})
     data = audio.file.read(settings.STT_MAX_BYTES + 1)
     try:
         out = voice_policy.transcribe(db, organization_id, current_user.id, data, audio.content_type, language, context)

@@ -390,3 +390,28 @@ export function useReadAloud() {
 
   return { supported: Boolean(synth && voice), speakingId, paused, speak, pause, resume, stop };
 }
+
+/** The voice capabilities with both modes switched off once the lease lapsed (or the answer had no usable expiry). */
+export function lapsedCaps(caps) {
+  if (!caps) return caps;
+  return { ...caps, input: { ...(caps.input || {}), enabled: false }, playback: { ...(caps.playback || {}), enabled: false } };
+}
+
+/**
+ * V-13 / IMP-02: the server's voice capabilities are a signed lease valid for `lease_seconds`. The lease is timed from
+ * when the answer arrived (not from the server's clock, so a computer whose clock is wrong still works). Once it runs
+ * out without a newer answer (the connection dropped, the server is unreachable), both modes are treated as off, which
+ * stops dictation and read aloud, until a fresh answer arrives. An answer without a lease is treated as lapsed.
+ */
+export function useVoiceLease(caps) {
+  const seconds = Number(caps?.lease_seconds);
+  const valid = Boolean(caps?.lease) && Number.isFinite(seconds) && seconds > 0;
+  const [lapsed, setLapsed] = useState(!valid);
+  useEffect(() => {
+    if (!valid) { setLapsed(true); return undefined; }
+    setLapsed(false);                                     // a fresh lease: timed from now
+    const t = setTimeout(() => setLapsed(true), seconds * 1000);
+    return () => clearTimeout(t);
+  }, [caps?.lease, valid, seconds]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return caps && lapsed ? lapsedCaps(caps) : caps;
+}

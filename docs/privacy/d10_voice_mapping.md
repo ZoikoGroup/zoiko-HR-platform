@@ -23,7 +23,8 @@ before it is enabled for customer organizations. Everyone who accepted the old o
 | D10(d) capability-based support | Mic shown only when the organization enabled input AND the browser offers `MediaRecorder` + `getUserMedia` in a secure context; read aloud only with an on-device voice. No browser is named or promised. | Built |
 | Session: one dictation, no auto-send, 120 s cap | `useVoiceInput`: states idle / starting / listening / transcribing (finishing the last phrase); "listening" only after the recorder's `start`; the words land in the box after what was typed and are never sent on their own; Cancel discards the recording (or aborts the upload) and restores the text typed before; late results ignored (session counter); aborted on tab hide, page hide, unmount, Send, policy switch-off. Cap = `min(120, HR_STT_MAX_SECONDS)` from capabilities. Rate limit 90 per minute per person (one request per phrase) plus the organization limit. | Built |
 | Read aloud: explicit per answer, no autoplay, restricted answers silent | Auto read-aloud of voice turns removed. `TurnResponse.read_aloud_allowed` (server): allow list of general intents only; personal records, team/people data, uploaded documents, restricted requests and the pay and benefits policy domain are never read aloud. Mic and playback never run together. | Built |
-| Policy propagation | Capabilities re-fetched on window focus and every 60 s while a mode is enabled; a switch-off stops dictation and playback at once. Accepting is refused server-side (403) when the mode is off. | Built (lease is the 60 s refresh, not a signed lease) |
+| Policy propagation and capability lease (IMP-02, V-13) | The capabilities answer is a signed lease (HMAC over organization, person, usable modes, policy revision and expiry; `voice_policy.issue_lease`), valid 60 s, with a `policy_revision` fingerprint. The client renews it on window focus and every 30 s, and treats both modes as off once it runs out without a fresh answer (`useVoiceLease`, timed from arrival so a wrong computer clock does not matter). The transcription route refuses a missing, expired, tampered or someone else's lease (403 `LEASE_EXPIRED`) before reading the audio, on top of re-checking the live policy. A switch-off stops dictation and playback at once. Accepting is refused server-side (403) when the mode is off. | Built |
+| One dictation across tabs (V-14) | `micLock.js`: Web Locks when available, otherwise a localStorage lease renewed every 2 s that lapses 6 s after a tab closes; with neither, voice is refused and typing carries on. Released by Stop, Cancel, a blocked microphone, page hide and unmount. Within one browser profile only, not system-wide. | Built |
 
 ## Not built / open
 
@@ -31,7 +32,6 @@ before it is enabled for customer organizations. Everyone who accepted the old o
 - Provider retention for audio: to confirm in the provider account and record in `llm_dataflow.md`.
 - Locales other than English for the notices: Wave 0 English only; notice `locale` is `en`.
 - Browser/OS/locale certification records (V-02 to V-06, V-16): QA to produce; until then pilot tenants only.
-- Cross-tab lock for the microphone (V-14): not built; each tab is independent.
 - V-04 (no audio egress) no longer applies to input; QA should instead confirm audio goes only to the transcription route and nowhere on Cancel.
 
 ## Tests
