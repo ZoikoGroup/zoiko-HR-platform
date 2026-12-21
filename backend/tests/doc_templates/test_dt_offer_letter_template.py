@@ -408,7 +408,10 @@ def test_the_organisations_letter_is_never_sent_with_a_detail_missing(world):
     assert detail["code"] == "OFFER_INFORMATION_MISSING" and detail["missing_fields"] == ["candidate.postal_address"]
     assert "candidate postal address" in detail["message"]
     gaps = world.get("a_hr", f"/hr/recruitment/offers/{o['id']}/letter/readiness").json()["missing_details"]
-    assert [(g["key"], g["level"]) for g in gaps] == [("candidate.postal_address", "required")], "pay and signatory are not false gaps"
+    assert [(g["key"], g["level"]) for g in gaps if g["level"] == "required"] == [("candidate.postal_address", "required")], \
+        "pay and signatory are not false gaps"
+    assert {g["key"] for g in gaps if g["level"] != "required"} <= {"employer.phone", "employer.email"}, \
+        "the company's contacts the letter prints are recommended (Company Profile), never a reason to hold it back"
     cand.location = "5 River Road, York"
     world.db.commit()
     assert world.post("a_hr", f"/hr/recruitment/offers/{o['id']}/letter/send").status_code == 200

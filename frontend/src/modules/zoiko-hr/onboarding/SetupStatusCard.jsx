@@ -8,6 +8,7 @@ import { ArrowRight, CheckCircle2, Circle, CircleAlert, RefreshCw, Rocket } from
 import { Link } from "react-router-dom";
 import { getSetupStatus } from "../../../service/onboardingSetupService";
 import { SectionLink } from "./settingsUi";
+import { ONBOARDING_SETTINGS_PATH } from "./OnboardingSetupNotice";
 
 /** A circular progress indicator (percent 0–100). */
 export function ProgressRing({ percent, size = 64, stroke = 7, done = false }) {
@@ -135,6 +136,22 @@ export default function SetupStatusCard({ compact = false, refreshKey = 0 }) {
           </li>
         ))}
       </ol>
+      {compact && (
+        <div className={`relative mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 ${
+          status.ready ? "border-emerald-100 bg-white/80" : "border-blue-100 bg-white/80"}`}>
+          <p className="min-w-0 flex-1 text-sm leading-6 text-gray-700">
+            {status.ready
+              ? "Your candidates receive their onboarding documents automatically. You can change the documents, wording and rules in Onboarding Settings."
+              : "Set up the onboarding documents for your candidates: the documents each new hire receives, your company details and the clause wording. Until the steps above are done, new hires may not get every document."}
+          </p>
+          <Link to={ONBOARDING_SETTINGS_PATH}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold shadow-sm ${
+              status.ready ? "border border-gray-200 bg-white text-gray-800 hover:bg-gray-50" : "bg-blue-600 text-white hover:bg-blue-700"}`}>
+            {status.ready ? "Open Onboarding Settings" : "Go to Onboarding Settings"}
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        </div>
+      )}
     </section>
   );
 }

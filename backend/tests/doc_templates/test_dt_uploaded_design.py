@@ -127,3 +127,67 @@ def test_a_scanned_pdf_has_no_design_to_fill():
     doc.new_page()
     token_value, field_value = _values()
     assert DM._draw("pdf", doc.tobytes(), {"replacements": []}, token_value, field_value, "Scan") is None
+
+
+# ── 2026-12-21: another company's sample: the organisation's own company details and logo, the sample's design ─────
+def _logo(colour, size=(240, 80)) -> bytes:
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", size, colour).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_the_sample_companys_details_become_the_organisations_own():
+    from app.modules.hr import docs_setup as DS
+    chunks = [{"id": 1, "text": "Northwind Traders Pvt. Ltd.\n+91 80 4123 4567 | careers@northwindtraders.com\nwww.northwindtraders.com"},
+              {"id": 2, "text": "Dear Satti Reddy,\nWelcome to Northwind Traders Pvt. Ltd. Everyone at Northwind is glad you are joining."},
+              {"id": 3, "text": "Sincerely,\nJohn Carter\nHead of Talent Acquisition\n"
+                                "Registered Office: 4th Floor, Prestige Tower, 22 MG Road, Bengaluru 560001, India"}]
+    got = {p["text"]: p["key"] for p in DS.sample_company_values(chunks, {"Satti Reddy"}, ["Acme Industries Pvt. Ltd."])}
+    assert got["Northwind Traders Pvt. Ltd."] == "company.legal_name"
+    assert got["Northwind"] == "company.short_name"
+    assert got["+91 80 4123 4567"] == "company.phone" and got["www.northwindtraders.com"] == "company.website"
+    assert got["careers@northwindtraders.com"] == "company.onboarding_return_email"
+    assert got["John Carter"] == "employer.signatory_name" and got["Head of Talent Acquisition"] == "employer.signatory_title"
+    assert got["4th Floor, Prestige Tower, 22 MG Road, Bengaluru 560001, India"] == "employer.registered_address"
+    assert "Satti Reddy" not in got, "the sample person's own details are never the company's"
+
+
+def test_an_uploaded_pdf_shows_the_organisations_logo_where_the_samples_was():
+    import fitz
+    from reportlab.lib.utils import ImageReader
+    from reportlab.pdfgen import canvas
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=(595, 842))
+    c.drawImage(ImageReader(io.BytesIO(_logo((220, 30, 30)))), 40, 770, width=120, height=40)
+    c.drawString(40, 700, "Dear Satti Reddy,")
+    c.drawString(40, 680, "We are pleased to appoint you as Junior Engineer.")
+    c.save()
+    token_value, field_value = _values()
+    master = {"replacements": [{"text": "Satti Reddy", "key": "worker.full_name"}]}
+    out = DM._draw("pdf", buf.getvalue(), master, token_value, field_value, "Letter", logo=_logo((20, 60, 200)), org_name="Acme")
+    page = fitz.open(stream=out["pdf"], filetype="pdf")[0]
+    pix = page.get_pixmap(dpi=72, clip=fitz.Rect(40, 32, 160, 72))
+    px = [pix.samples[i:i + 3] for i in range(0, len(pix.samples), pix.n)]
+    assert sum(1 for r, g, b in px if b > 150 and r < 80) > 50, "the organisation's logo is drawn there"
+    assert sum(1 for r, g, b in px if r > 180 and g < 80 and b < 80) < 10, "the sample's logo is gone"
+    assert "Priya Sharma" in _text(out["pdf"])
+
+
+def test_a_word_files_letterhead_logo_becomes_the_organisations_and_stays_without_one():
+    import docx
+    from docx.shared import Cm
+    d = docx.Document()
+    d.sections[0].header.paragraphs[0].add_run().add_picture(io.BytesIO(_logo((220, 30, 30))), width=Cm(4))
+    d.add_paragraph("Dear Satti Reddy,")
+    buf = io.BytesIO()
+    d.save(buf)
+    data = buf.getvalue()
+    assert DM.swap_docx_logos(data, None) == data, "no logo uploaded: the file's own logo stays"
+    out = docx.Document(io.BytesIO(DM.swap_docx_logos(data, _logo((20, 60, 200)), "Acme")))
+    from app.modules.hr import offer_letter_company as CO
+    blip = out.sections[0].header._element.findall(".//{%s}blip" % CO.NS["a"])[0]
+    part = out.sections[0].header.part.related_parts[blip.get("{%s}embed" % CO.NS["r"])]
+    from PIL import Image
+    im = Image.open(io.BytesIO(part.blob)).convert("RGB")
+    assert im.getpixel((im.width // 2, im.height // 2))[2] > 150

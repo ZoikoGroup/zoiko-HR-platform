@@ -15,6 +15,7 @@ document store. Every value is plain text; the renderer escapes on output.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import logging
 import os
@@ -51,8 +52,9 @@ FIELD_GROUPS = [
                "offer.notice_period_days", "offer.hours_per_week", "offer.internship_end_date", "offer.contract_end_date", "offer.benefits_summary",
                "offer.reference", "offer.response_deadline"]),
     ("Letter", ["document.date", "document.number"]),
-    ("Company", ["employer.legal_name", "employer.trading_name", "employer.registered_address", "employer.signatory_name",
-                 "employer.signatory_title", "employer.hr_contact_name", "employer.hr_contact_email"]),
+    ("Company", ["employer.legal_name", "employer.trading_name", "employer.registered_address", "employer.phone",
+                 "employer.email", "employer.website", "employer.registration_number", "employer.signatory_name", "employer.signatory_title",
+                 "employer.hr_contact_name", "employer.hr_contact_email"]),
 ]
 FIELD_KEYS = {k for _g, keys in FIELD_GROUPS for k in keys}
 
@@ -421,12 +423,17 @@ def detect(blocks: list, org_names: list[str], *, keep_design: bool = False) -> 
                 address = ", ".join(t.strip(" ,") for _i, t in block)
                 add(address, "candidate.postal_address", "The recipient's address lines.", paragraph_ids=[i for i, _t in block])
     # dates: the first one is the letter's date, later ones usually the start date
-    dates = []
+    dates, deadlines = [], set()
     for t in texts:
         for m in _DATE.finditer(t):
             if m.group(0) not in dates:
                 dates.append(m.group(0))
+            if re.search(r"\b(?:by|before|until|till|no later than|on or before|latest by)\s*$", t[: m.start()], re.I):
+                deadlines.add(m.group(0))                # "… return it by 28 February 2026": the date to reply by
     for n, d in enumerate(dates):
+        if d in deadlines and n:
+            add(d, "offer.response_deadline", "The date to reply by.")
+            continue
         add(d, _suggest_date(n), "The letter's date." if n == 0 else "A date in the letter (often the start date).")
     # the role
     for t in texts:
@@ -554,10 +561,39 @@ KEEP_DESIGN_KINDS = ("image", "pdf")
 def _layout_of(kind: str, data: bytes) -> Optional[dict]:
     from app.modules.hr import offer_letter_overlay as O
     try:
-        return O.layout_from_image(data) if kind == "image" else O.layout_from_pdf(data)
+        layout = O.layout_from_image(data) if kind == "image" else O.layout_from_pdf(data)
     except Exception:
         logger.warning("offer letter template: the page layout could not be read", exc_info=True)
         return None
+    _find_logos(kind, data, layout)
+    return layout
+
+
+def _find_logos(kind: str, data: bytes, layout: dict) -> None:
+    """Where the sample's own logo sits (page["logos"]): every letter shows the organisation's logo there instead. The words
+    drawn inside a picture's logo (its name) belong to the logo and are taken out of the page's words."""
+    from app.modules.hr import offer_letter_company as C
+    try:
+        if kind == "pdf":
+            for page, logos in zip(layout.get("pages") or [], C.pdf_logos(data)):
+                page["logos"] = logos
+        elif kind == "image" and layout.get("pages"):
+            page = layout["pages"][0]
+            page["logos"] = C.image_logos(data, page.get("words") or [])
+            page["words"] = C.words_outside(page.get("words") or [], page["logos"])
+    except Exception:
+        logger.warning("offer letter template: the sample's logo could not be located", exc_info=True)
+
+
+def logo_count(t: Optional[dict]) -> int:
+    """How many logo pictures of the sample are replaced by the organisation's logo."""
+    if not t:
+        return 0
+    if t.get("kind") == "docx":
+        if "docx_logos" in t:
+            return int(t.get("docx_logos") or 0)
+        return 0
+    return sum(len(p.get("logos") or []) for p in (t.get("layout") or {}).get("pages") or [])
 
 
 def _visual_lines(layout: dict) -> list:
@@ -678,8 +714,35 @@ def keeps_design(t: Optional[dict]) -> bool:
     return bool(t) and (t.get("mode") == "keep_design" or bool(t.get("original_key")))
 
 
-def _render_kept(t: dict, value_of, title: str) -> Optional[tuple]:
-    """(PDF, HTML) of the uploaded letter on its own design with its details filled by value_of, or None (not drawable)."""
+def needs_employer_signature(t: Optional[dict]) -> bool:
+    """Does this uploaded letter have a block where the company signs (offer_letter_signing.has_employer_spot)?"""
+    if not keeps_design(t):
+        return False
+    from app.modules.hr import offer_letter_signing as S
+    lines = list(_texts(t.get("blocks") or [])) + ([b["text"] for b in _visual_lines(t["layout"])] if t.get("layout") else [])
+    return S.has_employer_spot(lines, t.get("mappings") or [])
+
+
+def _render_kept(t: dict, value_of, title: str, logo: Optional[bytes] = None,
+                 employer_signature: Optional[bytes] = None) -> Optional[tuple]:
+    """(PDF, HTML) of the uploaded letter on its own design with its details filled by value_of, the sample's logo
+    replaced by `logo` (the organisation's; its name instead when it has none) and its signing spots prepared
+    (offer_letter_signing: the company's signature on its block, the candidate's line marked), or None (not drawable)."""
+    made = _render_kept_design(t, value_of, title, logo)
+    if made is None:
+        return None
+    from app.modules.hr import offer_letter_overlay as O
+    from app.modules.hr import offer_letter_signing as S
+    try:
+        pdf, _info = S.prepare(made[0], signer_name=value_of("employer.signatory_name") or "",
+                               employer_signature=employer_signature, candidate_name=value_of("candidate.full_name") or "")
+    except Exception:
+        logger.warning("offer letter: the signing spots could not be prepared", exc_info=True)
+        return made
+    return pdf, O.html_of(O._pdf_page_images(pdf), title)
+
+
+def _render_kept_design(t: dict, value_of, title: str, logo: Optional[bytes] = None) -> Optional[tuple]:
     if not keeps_design(t):
         return None
     data = _original(t)
@@ -695,21 +758,22 @@ def _render_kept(t: dict, value_of, title: str) -> Optional[tuple]:
         label, field = keep_field(key)
         value = value_of(field) or ""
         return f"{label} {value}".strip() if label else value
+    name = value_of("employer.trading_name") or value_of("employer.legal_name") or ""
     if t.get("kind") == "docx":
         made = None
         try:                                          # the Word file itself, filled and converted (best fidelity)
-            made = O.render_word(data, mappings, fill, title=title)
+            made = O.render_word(data, mappings, fill, title=title, logo=logo, org_name=name)
         except Exception:
             logger.warning("offer letter template: the Word file could not be filled and converted", exc_info=True)
         if made is None and t.get("pdf_layout"):      # no converter here (or it failed): its PDF copy made at upload
             pdf = _original(t, "pdf_key")
             if pdf is not None:
-                made = O.render("pdf", pdf, t["pdf_layout"], mappings, fill, title=title)
+                made = O.render("pdf", pdf, t["pdf_layout"], mappings, fill, title=title, logo=logo, org_name=name)
         return made
     layout = t.get("layout") or (_layout_of(t.get("kind"), data) if t.get("kind") in KEEP_DESIGN_KINDS else None)
     if not layout:
         return None
-    return O.render(t.get("kind"), data, layout, mappings, fill, title=title)
+    return O.render(t.get("kind"), data, layout, mappings, fill, title=title, logo=logo, org_name=name)
 
 
 def render_active(db, organization_id: Optional[int], canonical_id: Optional[str], value_of, title: str = "Offer letter"):
@@ -718,7 +782,15 @@ def render_active(db, organization_id: Optional[int], canonical_id: Optional[str
     if canonical_id not in LETTER_IDS:
         return None
     active = active_template(db, organization_id)
-    return _render_kept(active, value_of, title) if active else None
+    if not active:
+        return None
+    from app.modules.hr import offer_letter_company as C
+    from app.modules.hr import onboarding_package
+    try:
+        signature = onboarding_package.signature_bytes(db, organization_id)
+    except Exception:
+        signature = None
+    return _render_kept(active, value_of, title, logo=C.org_logo(db, organization_id), employer_signature=signature)
 
 
 # ── the screens ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -742,14 +814,45 @@ def _summary(t: Optional[dict]) -> Optional[dict]:
         "applies_to": list(LETTER_IDS)}
 
 
+COMPANY_PROFILE_HREF = "/zoiko-hr/onboarding/settings#company-profile"
+LOGO_HREF = "/zoiko-hr/onboarding/settings#offer-package"
+
+
+def company_swap(db, organization_id: int, t: Optional[dict]) -> Optional[dict]:
+    """What of the sample's own company every letter shows as the organisation's: its logo and each company detail found
+    in it, beside the organisation's value (empty: not in the Company Profile yet, so the letter would print it blank)."""
+    if not t:
+        return None
+    from app.modules.doc_templates import fields
+    from app.modules.hr import offer_letter_company as C
+    own = C.org_details(db, organization_id)
+    details, seen = [], set()
+    for m in t.get("mappings") or []:
+        field = str(m.get("field") or "")
+        if not field.startswith("employer.") or (field, str(m.get("text") or "").lower()) in seen:
+            continue
+        seen.add((field, str(m.get("text") or "").lower()))
+        value = own.get(field) or ""
+        if field == "employer.hr_contact_email":
+            value = value or "the e-mail of the person who prepares the offer"
+        if field == "employer.hr_contact_name":
+            value = "the name of the person who prepares the offer"
+        details.append({"field": field, "label": fields.REGISTRY[field].label if field in fields.REGISTRY else field,
+                        "sample": m.get("text"), "value": value, "missing": not value})
+    return {"logos_found": logo_count(t), "has_logo": bool(own.get("logo")), "details": details,
+            "profile_href": COMPANY_PROFILE_HREF, "logo_href": LOGO_HREF}
+
+
 def view(db, actor) -> dict:
     access.require_hr(actor)
     data = _load(db, actor.organization_id)
     draft = data.get("draft")
+    active = data.get("active")
     return {
         "can_edit": _can_edit(actor),
-        "active": _summary(data.get("active")),
+        "active": (_summary(active) | {"company": company_swap(db, actor.organization_id, active)}) if active else None,
         "draft": (_summary(draft) | {"mappings": draft.get("mappings") or [],
+                                     "company": company_swap(db, actor.organization_id, draft),
                                      "text": [b.get("text") for b in draft.get("blocks") or [] if b.get("type") in ("paragraph", "heading")][:200]})
         if draft else None,
         "field_options": [o for o in _field_options() if not (draft and draft.get("mode") == "keep_design" and o["key"] == REMOVE)],
@@ -812,23 +915,87 @@ def upload(db, actor, data: bytes, filename: str) -> dict:
     if mode == "keep_design":
         drop = ("layout", "headings", "letterhead", "header and footer", "images in the file", "columns")
         warnings = [w for w in warnings if not any(d in w for d in drop)] + [
-            "Your letter is kept exactly as designed: only the details you choose below are replaced in each offer."]
+            "Only your sample's design and wording are used: the candidate's details, and its company's name, logo, "
+            "address and contacts, are replaced in every offer by the candidate's and your organisation's own."]
+    org_names = _org_names(db, actor.organization_id)
+    docx_logos = None
     if mode == "keep_design":
         # the page's own lines (not the extracted paragraphs, which a PDF often runs together) show where details sit
         source = blocks if kind == "docx" else _visual_lines(layout)
         mappings = [{k: v for k, v in m.items() if k != "paragraphs"}
-                    for m in detect(source, _org_names(db, actor.organization_id), keep_design=True)]
+                    for m in detect(source, org_names, keep_design=True)]
     else:
-        mappings = detect(blocks, _org_names(db, actor.organization_id))
+        mappings = detect(blocks, org_names)
+    # only the sample's design is used: its company's name, address, contacts and signer become the organisation's
+    lines = _company_lines(kind, data, source if mode == "keep_design" else blocks)
+    mappings = _with_company(mappings, lines, org_names)
+    if kind == "docx":
+        docx_logos = _docx_logo_count(data)
     state["draft"] = {
         "id": uuid.uuid4().hex[:12], "name": re.sub(r"\.[A-Za-z0-9]+$", "", name) or "Offer letter", "filename": name,
         "kind": kind, "original_key": key, "blocks": blocks, "warnings": warnings, "mode": mode, "layout": layout,
-        "pdf_key": pdf_key, "pdf_layout": pdf_layout, "mappings": mappings,
+        "pdf_key": pdf_key, "pdf_layout": pdf_layout, "mappings": mappings, "docx_logos": docx_logos,
         "uploaded_at": datetime.utcnow().isoformat(timespec="seconds"), "uploaded_by": actor.id,
         "uploaded_by_name": content._name(actor),
     }
     _save(db, actor.organization_id, state)
     return view(db, actor)
+
+
+def _company_lines(kind: str, data: bytes, source: list) -> list[str]:
+    """The sample's lines top to bottom, for finding its company's details (a Word file's header first, footer last)."""
+    body = [b.get("text") or "" for b in source if b.get("type") in ("paragraph", "heading")]
+    for b in source:
+        if b.get("type") == "table":
+            body += [" ".join(str(c or "") for c in r) for r in [b.get("columns") or [], *(b.get("rows") or [])]]
+    if kind != "docx":
+        return body
+    head, foot = [], []
+    try:
+        import docx as _docx
+        doc = _docx.Document(io.BytesIO(data))
+        seen = set()
+        for section in doc.sections:
+            for part, into in ((section.first_page_header, head), (section.header, head),
+                               (section.first_page_footer, foot), (section.footer, foot)):
+                try:
+                    if part is None or part.is_linked_to_previous or id(part._element) in seen:
+                        continue
+                    seen.add(id(part._element))
+                    into += [p.text for p in part.paragraphs if (p.text or "").strip()]
+                    for t in part.tables:
+                        for r in t.rows:
+                            into += [c.text for c in r.cells if (c.text or "").strip()]
+                except Exception:
+                    continue
+    except Exception:
+        logger.warning("offer letter sample: its header and footer could not be read", exc_info=True)
+    return head + body + foot
+
+
+def _with_company(mappings: list, lines: list[str], org_names: list[str]) -> list:
+    """The detected details plus the sample company's own (name, address, contacts, signer), each replaced by the
+    organisation's. A text found as the person's detail stays the person's."""
+    from app.modules.hr import offer_letter_company as C
+    taken = {str(m.get("text") or "").lower() for m in mappings if str(m.get("field") or "").startswith("candidate.")}
+    have = {str(m.get("text") or "").lower() for m in mappings}
+    out = list(mappings)
+    for m in C.detect(lines, taken=taken, org_names=org_names):
+        if m["text"].lower() in have:
+            continue
+        have.add(m["text"].lower())
+        out.append({"id": uuid.uuid4().hex[:10], **m})
+    return out[:MAX_MAPPINGS]
+
+
+def _docx_logo_count(data: bytes) -> int:
+    from app.modules.hr import offer_letter_company as C
+    try:
+        import docx as _docx
+        return len(C.docx_logos(_docx.Document(io.BytesIO(data))))
+    except Exception:
+        logger.warning("offer letter sample: its pictures could not be read", exc_info=True)
+        return 0
 
 
 def save_mappings(db, actor, mappings) -> dict:
@@ -862,15 +1029,24 @@ def preview_html(db, actor, which: str = "draft") -> str:
     blocks = apply_mapping(t["blocks"], t.get("mappings") or []) if which == "draft" else t["blocks"]
 
     org_name = next(iter(_org_names(db, actor.organization_id)), "")
+    from app.modules.hr import offer_letter_company as C
+    own = C.org_details(db, actor.organization_id)
 
     def value_of(key):
+        if key.startswith("employer.") and own.get(key):
+            return own[key]                               # the organisation's own details, as every letter prints them
         return example_value(key, org_name)
 
     if which == "draft":
         blocks = apply_mapping(t["blocks"], completed_mappings(t.get("mappings") or [], _texts(t["blocks"])))
     else:
         blocks = apply_mapping(blocks, completed_mappings([], _texts(blocks)))
-    kept = _render_kept(t, value_of, t.get("name") or "Offer letter")
+    try:
+        from app.modules.hr import onboarding_package
+        signature = onboarding_package.signature_bytes(db, actor.organization_id)
+    except Exception:
+        signature = None
+    kept = _render_kept(t, value_of, t.get("name") or "Offer letter", logo=own.get("logo"), employer_signature=signature)
     if kept is not None:
         return kept[1]
     if keeps_design(t):
@@ -899,7 +1075,7 @@ def activate(db, actor) -> dict:
     checksum = hashlib.sha256(json.dumps([blocks, choices], sort_keys=True).encode()).hexdigest()
     state["active"] = {**{k: draft.get(k) for k in ("id", "name", "filename", "kind", "original_key", "warnings",
                                                     "uploaded_at", "uploaded_by", "uploaded_by_name", "mode", "layout",
-                                                    "pdf_key", "pdf_layout")},
+                                                    "pdf_key", "pdf_layout", "docx_logos")},
                        "blocks": blocks, "mappings": draft.get("mappings") or [], "checksum": checksum,
                        "activated_at": datetime.utcnow().isoformat(timespec="seconds"), "activated_by": actor.id,
                        "activated_by_name": content._name(actor)}
@@ -945,7 +1121,8 @@ def edit_active(db, actor) -> dict:
     reader = {"docx": _blocks_from_docx, "image": _blocks_from_image}.get(active.get("kind"), _blocks_from_pdf)
     blocks = reader(data)[0]
     state["draft"] = {**{k: active.get(k) for k in ("name", "filename", "kind", "original_key", "warnings", "uploaded_at",
-                                                    "uploaded_by", "uploaded_by_name", "mode", "layout")},
+                                                    "uploaded_by", "uploaded_by_name", "mode", "layout", "pdf_key",
+                                                    "pdf_layout", "docx_logos")},
                       "id": uuid.uuid4().hex[:12], "blocks": blocks, "mappings": active.get("mappings") or []}
     _save(db, actor.organization_id, state)
     return view(db, actor)

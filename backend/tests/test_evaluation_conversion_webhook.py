@@ -238,3 +238,75 @@ class TestEvaluationConversionOnCheckoutCompleted:
         assert db.query(BillingConversion).filter(
             BillingConversion.organization_id == 2
         ).count() == 0
+
+
+# ── A paid organization must never keep showing the free evaluation ──────────
+
+def _fake_active_sub(monkeypatch):
+    monkeypatch.setattr(
+        "app.modules.billing.webhook_service.retrieve_subscription",
+        lambda subscription_id: {"id": "sub_test", "status": "active",
+                                 "items": [{"price_id": "price_test_monthly", "quantity": 1}]},
+    )
+
+
+class TestPaidOrgNeverKeepsTheTrial:
+    def test_refused_conversion_still_ends_the_evaluation(self, db, monkeypatch):
+        """convert_evaluation refusing (here: the seat check) used to be logged as a warning and leave the
+        evaluation ACTIVE, so a paying org kept the trial banner and countdown."""
+        sub, evaluation, plan = _trialing_org_with_active_evaluation(db, org_id=1)
+        _fake_active_sub(monkeypatch)
+        from app.modules.billing import seat_policy
+
+        def _refuse(*a, **k):
+            raise seat_policy.SeatLimitExceeded("too many users")
+        monkeypatch.setattr(seat_policy, "check_plan_fits", _refuse)
+
+        result = process_webhook_event(db, _checkout_event("evt_refused", org_id=1, plan_id=plan.id))
+        assert result["status"] == "ok"
+        db.refresh(evaluation)
+        assert evaluation.status == EvaluationStatus.EVALUATION_ENDED
+        assert billing_service.get_active_evaluation(db, 1) is None
+        db.refresh(sub)
+        assert sub.status == SubscriptionStatus.ACTIVE and sub.plan_code == PlanCode.CORE
+        assert db.query(BillingAuditLog).filter(
+            BillingAuditLog.organization_id == 1,
+            BillingAuditLog.action == BillingAuditAction.EVALUATION_ENDED,
+        ).first() is not None
+
+    def test_checkout_without_plan_metadata_still_converts_from_the_subscription(self, db, monkeypatch):
+        sub, evaluation, plan = _trialing_org_with_active_evaluation(db, org_id=1)
+        _fake_active_sub(monkeypatch)
+        event = _checkout_event("evt_nometa", org_id=1, plan_id=plan.id)
+        meta = event["data"]["object"]["metadata"]
+        meta.pop("plan_id")
+        meta.pop("billing_cycle")
+        assert process_webhook_event(db, event)["status"] == "ok"
+        db.refresh(evaluation)
+        assert evaluation.status == EvaluationStatus.CONVERTED
+
+    def test_subscription_active_closes_a_lingering_evaluation(self, db):
+        """An org whose checkout was recorded but whose evaluation stayed open (event lost, older code) is
+        fixed by the next customer.subscription.updated."""
+        from app.modules.billing.models import ProviderRef
+        sub, evaluation, plan = _trialing_org_with_active_evaluation(db, org_id=1)
+        sub.status = SubscriptionStatus.ACTIVE
+        sub.plan_id, sub.plan_code, sub.billing_cycle = plan.id, plan.code, BillingCycle.MONTHLY
+        db.add(ProviderRef(organization_id=1, stripe_customer_id="cus_test", stripe_subscription_id="sub_test"))
+        db.commit()
+
+        result = process_webhook_event(db, {"id": "evt_upd", "type": "customer.subscription.updated",
+                                            "data": {"object": {"id": "sub_test", "status": "active"}}})
+        assert result["status"] == "ok"
+        db.refresh(evaluation)
+        assert evaluation.status == EvaluationStatus.CONVERTED
+
+    def test_unpaid_subscription_keeps_the_evaluation(self, db):
+        from app.modules.billing.models import ProviderRef
+        sub, evaluation, plan = _trialing_org_with_active_evaluation(db, org_id=1)
+        db.add(ProviderRef(organization_id=1, stripe_customer_id="cus_test", stripe_subscription_id="sub_test"))
+        db.commit()
+        process_webhook_event(db, {"id": "evt_inc", "type": "customer.subscription.updated",
+                                   "data": {"object": {"id": "sub_test", "status": "incomplete"}}})
+        db.refresh(evaluation)
+        assert evaluation.status == EvaluationStatus.ACTIVE

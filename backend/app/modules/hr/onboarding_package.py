@@ -2584,6 +2584,8 @@ def submit_package(db, hire) -> dict:
     if first:
         pkg["submitted_at"] = datetime.utcnow().isoformat()
         details["_package"] = pkg
+        from app.modules.hr.onboarding_submissions import DIGEST_KEY
+        details[DIGEST_KEY] = pkg["submitted_at"]      # the submitted e-mail covers everything so far; digests only what follows
         hire.profile_details = details
         sync_onboarding_document_checklist(db, hire)
         from app.modules.hr.service import log_onboarding_activity
