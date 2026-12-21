@@ -1,0 +1,13 @@
+#!/bin/sh
+# Sourced (not executed) by the nginx image's docker-entrypoint.sh. Files in /docker-entrypoint.d run in name order,
+# so this "15-" file runs before 20-envsubst-on-templates.sh renders the templates, and the API_ORIGIN exported here
+# reaches the CSP connect-src in snippets/security-headers.conf (see frontend/nginx-security-headers.conf).
+#
+# API_ORIGIN wins when set (e.g. `docker run -e API_ORIGIN=https://api.example.com`). Otherwise it is the
+# scheme://host[:port] of VITE_API_BASE_URL (passed to this stage as a build arg), and finally the same
+# http://localhost:8000 default that src/service/api.js falls back to.
+if [ -z "${API_ORIGIN:-}" ]; then
+  API_ORIGIN=$(printf '%s' "${VITE_API_BASE_URL:-}" | sed -n 's#^\(https\{0,1\}://[^/?#]*\).*#\1#p')
+  [ -n "$API_ORIGIN" ] || API_ORIGIN="http://localhost:8000"
+fi
+export API_ORIGIN

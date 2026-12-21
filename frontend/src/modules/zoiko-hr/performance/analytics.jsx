@@ -5,6 +5,7 @@ import { Download, BarChart, PieChart, TrendingUp, Target, CheckCircle, Star, Us
 import HRPage from "../../../components/HRPage";
 import { BarChart as RechartsBarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart as RechartsPieChart, Pie, Cell } from "recharts";
 import { getPerformanceAnalytics } from "../../../service/hrService";
+import { reportError } from "../../../lib/monitoring";
 import { formatScore, scorePercent, analyticsRows } from "../../../utils/performanceScores";
 import { KPI_CARD, KPI_GLOW, KPI_HINT, KPI_ICON, KPI_LABEL, KPI_VALUE, kpiTheme, toneFromClass } from "../../../components/ui/kpiTheme";
 
@@ -20,6 +21,7 @@ class ChartErrorBoundary extends React.Component {
 
   componentDidCatch(error, errorInfo) {
     console.error("Chart Error:", error, errorInfo);
+    reportError(error, errorInfo?.componentStack);
   }
 
   render() {

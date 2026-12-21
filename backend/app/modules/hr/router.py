@@ -87,8 +87,7 @@ from app.modules.hr.schemas import (
     EssRequestCreate, EssRequestUpdate, EssRequestResponse,
     OnboardingNewHireCreate, OnboardingNewHireUpdate, OnboardingNewHireResponse,
     OnboardingPreboardingTaskCreate, OnboardingPreboardingTaskUpdate, OnboardingPreboardingTaskResponse,
-    OnboardingDocumentCreate, OnboardingDocumentUpdate, OnboardingDocumentResponse, OnboardingDocumentReview,
-    OnboardingChecklistCreate, OnboardingChecklistUpdate, OnboardingChecklistResponse,
+    OnboardingDocumentCreate, OnboardingDocumentUpdate, OnboardingChecklistCreate, OnboardingChecklistUpdate, OnboardingChecklistResponse,
     OnboardingChecklistAssignmentCreate,
     OnboardingOrientationCreate, OnboardingOrientationUpdate, OnboardingOrientationResponse,
     OnboardingOrientationAttendeeCreate, OnboardingOrientationAttendeeUpdate, OnboardingOrientationAttendeeResponse,
@@ -191,14 +190,7 @@ def _get_employee_visible_roles() -> list:
 # ════════════════════════════════════════════════════════════════════════════
 
 
-@auth_router.post(
-    "/refresh",
-    response_model=TokenResponse,
-    summary="Refresh access token",
-    description="Send a valid refresh token, get a new access token."
-)
-def refresh_token(data: RefreshRequest, db: Session = Depends(get_db)):
-    return service.refresh_access_token(db, data.refresh_token)
+# (Token refresh lives in app/modules/employee/router.py: /auth/refresh, with session rotation.)
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -1744,7 +1736,7 @@ def _field_problems(**problems: str) -> HTTPException:
     summary="Upload an onboarding document",
     description="Accepts multipart/form-data with file, title, category, and optional onboarding_record_id.",
 )
-async def upload_onboarding_document(
+def upload_onboarding_document(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_admin),
     file: Optional[UploadFile] = File(None, description="The document file"),
@@ -1788,7 +1780,7 @@ async def upload_onboarding_document(
         _validate_upload_file(file)
     except HTTPException as exc:
         raise _field_problems(file=str(exc.detail))
-    contents = await file.read()
+    contents = file.file.read()
     if not contents:
         raise _field_problems(file="The selected file is empty.")
     if len(contents) > MAX_FILE_SIZE_BYTES:
@@ -2037,8 +2029,11 @@ def save_onboarding_settings(data: OnboardingSettingsUpdate, db: Session = Depen
 
 @hr_router.post("/onboarding/settings/reset", summary="Clear all onboarding settings and start from fresh defaults")
 def reset_onboarding_settings(db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
+    from app.modules.doc_templates import access
     from app.modules.hr import onboarding_reset
-    return onboarding_reset.reset(db, current_user.organization_id)
+    # It also removes who may see bank details and every checklist template: an organisation admin's decision, recorded.
+    access.require_org_admin(current_user)
+    return onboarding_reset.reset(db, current_user.organization_id, actor=current_user)
 
 
 def _welcome_preview(db: Session, current_user, data) -> tuple[str, dict]:
@@ -2056,12 +2051,14 @@ def _welcome_preview(db: Session, current_user, data) -> tuple[str, dict]:
     signature = (data.welcome_signature or "").strip() or WM.DEFAULT_WELCOME_SIGNATURE
     hr_name, hr_email = onboarding_flow._hr_contact(db, org_id)
     auto = settings.auto_send_portal_invite if data.auto_send_portal_invite is None else data.auto_send_portal_invite
+    # the link lasts what "Link valid for" says (typed, not yet saved, or saved), not a fixed 30 days
+    days = int(data.portal_link_days or settings.portal_link_days or 30)
     portal = f"{onboarding_flow.app_base() or 'https://app.zoikohr.com'}/onboarding-portal/sample-link"
     ctx = {
         "first_name": WM.SAMPLE_VALUES["employee_first_name"], "organization_name": company,
         "position": WM.SAMPLE_VALUES["position"], "start_date_display": WM.SAMPLE_VALUES["start_date"],
         "manager_name": WM.SAMPLE_VALUES["manager_name"], "accepted_on_display": f"{date.today().day} {date.today():%B %Y}",
-        "portal_url": portal if auto else None, "expires_display": "30 days from today" if auto else None,
+        "portal_url": portal if auto else None, "expires_display": f"{days} days from today" if auto else None,
         "signed_letter_in_portal": True, "welcome_blocks": rendered["blocks"], "welcome_signature": signature,
         "next_steps": [{"title": "Confirm your personal details", "detail": "Check your contact details, address and emergency contact."},
                        {"title": "Upload 2 documents", "detail": "ID proof, Bank details"}],
@@ -2111,6 +2108,14 @@ def send_portal_invite(new_hire_id: int, db: Session = Depends(get_db), current_
     hire = service.get_new_hire_by_id(db, new_hire_id, organization_id=current_user.organization_id)
     out = onboarding_flow.issue_portal_link(db, hire, send=True)
     return {"email_sent": out["email_sent"], "expires_at": out["expires_at"], "url": out["url"]}
+
+
+@hr_router.delete("/onboarding/new-hires/{new_hire_id}/portal-invite", summary="Revoke the new hire's pre-onboarding link (e.g. sent to the wrong address)")
+def revoke_portal_invite(new_hire_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
+    from app.modules.hr import onboarding_flow
+    hire = service.get_new_hire_by_id(db, new_hire_id, organization_id=current_user.organization_id)
+    onboarding_flow.revoke_portal_link(db, hire)
+    return {"revoked": True}
 
 
 @hr_router.post("/onboarding/new-hires/{new_hire_id}/document-requests", response_model=list[OnboardingDocumentResponse],
@@ -3160,7 +3165,7 @@ def list_hr_documents(
     ),
     tags=["📄 HR Documents"],
 )
-async def upload_hr_document_route(
+def upload_hr_document_route(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
     file: UploadFile = File(..., description="The document file"),
@@ -3180,7 +3185,7 @@ async def upload_hr_document_route(
         raise HTTPException(status_code=403, detail="Employees upload their own documents in My Files. "
                                                     "Use this upload for company documents only.")
     _validate_upload_file(file)
-    contents = await file.read()
+    contents = file.file.read()
     if len(contents) > MAX_FILE_SIZE_BYTES:
         raise HTTPException(status_code=400, detail=f"File too large. Maximum size is {MAX_FILE_SIZE_MB}MB.")
     os.makedirs(_DOCUMENT_UPLOAD_DIR, exist_ok=True)
@@ -3305,7 +3310,7 @@ def create_document_download_link(document_id: int, db: Session = Depends(get_db
 def open_signed_file(token: str, db: Session = Depends(get_db)):
     from app.core.privacy.files import verify_download
     from app.modules.hr.documents import storage_service
-    from app.modules.hr.models import HrDocument, HrDocumentVersion
+    from app.modules.hr.models import HrDocumentVersion
     try:
         claims = verify_download(token)
     except ValueError:
@@ -3433,7 +3438,7 @@ def list_document_versions(
     status_code=status.HTTP_201_CREATED,
     tags=["📄 HR Documents"],
 )
-async def upload_document_version(
+def upload_document_version(
     document_id: int,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
@@ -3447,7 +3452,7 @@ async def upload_document_version(
     if _target is not None and (_target.scope or "employee") == "employee" and _target.employee_id is not None:
         raise HTTPException(status_code=403, detail="Only the employee can upload a new copy of their document (in My Files).")
     _validate_upload_file(file)
-    contents = await file.read()
+    contents = file.file.read()
     if len(contents) > MAX_FILE_SIZE_BYTES:
         raise HTTPException(status_code=400, detail=f"File too large. Maximum size is {MAX_FILE_SIZE_MB}MB.")
     os.makedirs(_DOCUMENT_UPLOAD_DIR, exist_ok=True)

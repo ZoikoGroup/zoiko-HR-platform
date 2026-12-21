@@ -159,7 +159,7 @@ def _reset_starter_set(db: Session, organization_id: int) -> str:
     return set_key
 
 
-def reset(db: Session, organization_id: int) -> dict:
+def reset(db: Session, organization_id: int, actor=None) -> dict:
     """Wipe onboarding setup for one organisation and leave the defaults to be rebuilt on the next read."""
     if db.get(Organization, organization_id) is None:
         raise HTTPException(404, "Organisation not found.")
@@ -187,4 +187,12 @@ def reset(db: Session, organization_id: int) -> dict:
         for key in sorted(keys):
             docs_setup._forget(key)
     logger.info("onboarding settings reset for organisation %s: %s", organization_id, removed)
+    if actor is not None:
+        try:
+            from app.modules.hr import onboarding_package_org as ORG
+            ORG.audit(db, actor, "onboarding_settings_cleared", {"removed": removed, "starter_set": starter_set})
+        except Exception:
+            logger.exception("could not record the onboarding settings reset for organisation %s", organization_id)
+    from app.modules.hr import onboarding_setup_check as SC
+    SC._status_cache.clear()                  # the setup score must not show the values that were just cleared
     return {"reset": True, "organization_id": organization_id, "starter_set": starter_set, "removed": removed}

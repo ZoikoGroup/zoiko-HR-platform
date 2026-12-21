@@ -8,7 +8,7 @@ import { render, screen, cleanup, act } from "@testing-library/react";
 afterEach(() => cleanup());
 
 test("every summary card icon sits on a solid tile in its colour", async (t) => {
-  t.mock.module("react-router-dom", { exports: { NavLink: ({ children }) => React.createElement("a", null, typeof children === "function" ? children({ isActive: false }) : children) } });
+  t.mock.module("react-router-dom", { exports: { useNavigate: () => () => {}, NavLink: ({ children }) => React.createElement("a", null, typeof children === "function" ? children({ isActive: false }) : children) } });
   t.mock.module("../src/components/HRPage.jsx", { exports: { default: ({ children }) => React.createElement("div", null, children) } });
   t.mock.module("../src/service/hrService.js", { exports: { getDepartments: async () => ({ items: [
     { id: 1, name: "Engineering", is_active: true, employee_count: 5, budget: 100000, spent_budget: 40000, head: "Ann" },

@@ -66,6 +66,10 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 - **PERSONAL_BASIC**: `overtime_request_id`, `shift_id`, `created_by`, `updated_by`
 - **PERSONAL_CONFIDENTIAL**: `employee_id`, `date`, `status`, `check_in`, `check_out`, `break_start`, `break_end`, `total_hours`, `notes`, `overtime_authorized_hours`, `check_in_at`, `check_out_at`, `work_date_tz`, `source`, `late_minutes`, `break_minutes`, `worked_minutes`, `overtime_minutes`, `status_locked`, `auto_marked`
 
+## `auth_sessions` (default SECRET; most sensitive column rank 6)
+- **PLATFORM_META**: `id`, `created_at`
+- **SECRET**: `employee_id`, `refresh_jti`, `previous_refresh_jti`, `rotated_at`, `last_used_at`, `expires_at`, `revoked_at`, `revoke_reason`, `ip_address`, `user_agent`
+
 ## `authorised_signatories` (default PERSONAL_BASIC; most sensitive column rank 2)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
 - **PERSONAL_BASIC**: `entity_id`, `employee_id`, `signatory_title`, `authority_scope`, `max_risk_level`, `valid_from`, `valid_to`, `approved_by`, `status`, `created_by`

@@ -33,22 +33,23 @@ zoiko-hr-platform/
 
 ## Database
 
-- **PostgreSQL (Neon) is the only supported database.** Set `HR_DATABASE_URL` to your Neon connection string; the backend refuses to start without it.
+- **PostgreSQL 15+ with the `pgvector` extension is the only supported database** (production: a self-hosted PostgreSQL; CI: `pgvector/pgvector:pg15`). Set `HR_DATABASE_URL`; the backend refuses to start without it.
+- **Never point a local `.env` at production.** Tests refuse any database that isn't SQLite or on this machine (`backend/tests/conftest.py`); for local work use SQLite (`sqlite:///./dev.db` with `ENVIRONMENT=testing`) or a local PostgreSQL.
 - All connection/secret config lives under the `HR_` prefix so the platform can never read the monolith's `DATABASE_URL` / `SECRET_KEY`.
 - `HR_DATABASE_URL`, `HR_SECRET_KEY`, `SUPER_ADMIN_SETUP_KEY`, `CORS_ORIGINS`, `SMTP_*` — see `backend/.env.example`.
 
 ### Migrations (Alembic)
 
-- **Development** (`HR_DEBUG=true`): the backend still auto-creates all 99 tables on boot via `create_all`, for zero-friction local setup.
+- **Development** (`HR_DEBUG=true`): the backend still auto-creates every table on boot via `create_all`, for zero-friction local setup.
 - **Production**: table creation on boot is skipped entirely. Run migrations as an explicit deploy step before starting the app:
   ```bash
   cd backend
   alembic upgrade head
   ```
-- The first migration (`alembic/versions/17aefc359dab_*.py`) is a baseline that calls `Base.metadata.create_all()` directly rather than hand-written `CREATE TABLE`s, since this project ran on `create_all` with no migration history before now. Every schema change from here on should be a normal generated migration:
+- The first migration (`alembic/versions/17aefc359dab_*.py`) is a baseline that calls `Base.metadata.create_all()` directly rather than hand-written `CREATE TABLE`s, since this project ran on `create_all` with no migration history before now. Because of that, a fresh database always matches the models, and a model change **without** a migration would only break production. Every schema change therefore needs a migration **and** a refreshed snapshot; `tests/test_migrations_cover_models.py` fails otherwise:
   ```bash
-  alembic revision --autogenerate -m "add employee_x column"
-  alembic upgrade head
+  alembic revision -m "add employee_x column"      # write it guarded (skip when the column exists)
+  python scripts/schema_snapshot.py --write         # checks the new tables/columns are named in the new migration
   ```
 - An **existing** database that already has these tables (e.g. this repo's shared dev DB) should be stamped rather than upgraded, so Alembic records history without re-running DDL:
   ```bash
@@ -68,7 +69,6 @@ copy .env.example .env            # then set HR_DATABASE_URL / HR_SECRET_KEY / S
 .venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Startup log confirms table creation. 99 tables, ~482 business routes.
 
 ### Super admin bootstrap
 
@@ -86,20 +86,15 @@ npm install
 npm run dev        # http://localhost:5173
 ```
 
-`VITE_API_BASE_URL` defaults to `http://localhost:8000`. The frontend `.env` keeps the preloaded demo credentials for the login screen.
+`VITE_API_BASE_URL` defaults to `http://localhost:8000` (see `frontend/.env.example`).
 
-### Smoke credentials (dev)
+### Local accounts
 
-| Role          | Email                    | Password      |
-|---------------|--------------------------|---------------|
-| Super Admin   | `sa@zoiko.example.com`   | `SuperPass123!` |
-| Org Admin     | `smoketest@zoiko.example.com` | `SmokePass123!` |
-
-Register flow auto-activates new organizations (no approval queue) and promotes the registrant to Org Admin directly.
+Create your own: the super admin with `scripts/seed_super_admin.py`, an organisation through the Register page (the registrant becomes its Org Admin). No shared demo passwords are published; any that were are no longer valid anywhere.
 
 ## Containers
 
-Both apps have a `Dockerfile`, verified with a real local build + run against the shared dev Neon DB:
+Both apps have a `Dockerfile` (run them against a local or staging database, never production):
 
 ```bash
 # Backend — bakes tesseract-ocr + the embedding model in; needs the same
@@ -127,7 +122,18 @@ Two non-obvious things the Dockerfiles work around, in case either build ever br
 - Set `HR_DEBUG=false` (or omit it) in production — this disables the public `/docs`/`/redoc`/`/openapi.json` schema, skips the dev-only `create_all` boot path, and is required before running `alembic upgrade head` as described above.
 - `HR_SECRET_KEY` has no default — startup fails loudly if it's unset, rather than silently signing tokens with a value visible in this repo's source.
 - `CORS_ORIGINS` must list your real frontend origin(s); it's also used to validate the `Origin` header on error responses (401/403/404/500), not just successful ones.
-- CI (`.github/workflows/ci.yml`) runs the backend test suite against a `pgvector/pgvector:pg16` service container and builds the frontend (plus a Stripe-key secret-leak check on `dist/`) on every push/PR to `main`. Deployment (`.github/workflows/deploy.yml`) is gated on that CI run — it only deploys to `main` after a successful CI completion.
+- CI (`.github/workflows/ci.yml`) runs the backend test suite against a `pgvector/pgvector:pg15` service container (plus `alembic check`), lint and dependency audits, and builds the frontend (plus a Stripe-key secret-leak check on `dist/`) on every push/PR to `main`. Deployment (`.github/workflows/deploy.yml`) is gated on that CI run — it only deploys to `main` after a successful CI completion.
+
+## Operations
+
+- **Rollback:** a failed deploy restores the previous backend commit automatically; the frontend switches atomically between release directories. Manual rollback: run the deploy workflow with *rollback*. `docs/runbooks/deploy-rollback.md`.
+- **Backups:** nightly encrypted off-site backup + weekly restore rehearsal (systemd timers in `deploy/systemd/`). `docs/runbooks/backups.md`; restores: `docs/runbooks/database-restore.md`.
+- **Health:** `GET /super-admin/health` (database; Redis reported). Monitoring should call `?strict=1`, which also fails when a configured Redis is down.
+- **Tracing a failure:** every response carries `X-Request-ID`; every log line shows `[rid=…]`; a 500 body includes `request_id`.
+- **Error tracking (opt-in):** `HR_SENTRY_DSN` (backend) and `VITE_SENTRY_DSN` (frontend build). Events are scrubbed of personal data before sending.
+- **Security headers:** `frontend/nginx-security-headers.conf` (CSP, HSTS, X-Frame-Options, nosniff…); the VM's nginx must include it (see that file).
+- **Sessions:** access tokens last at most 60 minutes; refresh tokens rotate on every use, and reuse ends the session; logout ends it server-side. `HR_REFRESH_COOKIE=true` keeps the refresh token in an HttpOnly cookie instead of the browser's storage.
+- **Email:** outgoing mail is written to the `email_outbox` table first and survives restarts and deploys; failed sends retry with backoff.
 
 ## Runtime boundaries
 

@@ -3,7 +3,7 @@
  * sidebar's colours (as in Recruitment, Onboarding and Offboarding), KPI tiles that can also filter, section cards, status
  * badges, people chips and empty states. Data comes from the pages; nothing here invents a number.
  */
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Package } from "lucide-react";
 import { KPI_CARD, KPI_GLOW, KPI_HINT, KPI_ICON, KPI_LABEL, KPI_VALUE, kpiTheme } from "./kpiTheme";
 
 // ── tones ───────────────────────────────────────────────────────────────────────────────────────────────────────────

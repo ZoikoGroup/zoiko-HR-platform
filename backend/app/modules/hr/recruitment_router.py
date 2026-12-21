@@ -286,7 +286,7 @@ def create_candidate(
     "/candidates/parse-cv",
     summary="Parse a CV/resume file and extract candidate details",
 )
-async def parse_cv(
+def parse_cv(
     file: UploadFile = File(..., description="CV/resume file (PDF, DOCX, RTF, ODT, TXT, or DOC)"),
     current_user=Depends(get_current_admin),
 ):
@@ -300,7 +300,7 @@ async def parse_cv(
     from app.modules.hr.cv_parser import CVParseError, MAX_CV_BYTES
     from app.modules.hr.cv_parser import parse_cv as _parse_cv
 
-    file_bytes = await file.read(MAX_CV_BYTES + 1)
+    file_bytes = file.file.read(MAX_CV_BYTES + 1)
     if not file_bytes:
         raise HTTPException(status_code=422, detail="The file is empty. Choose a CV and try again.")
     if len(file_bytes) > MAX_CV_BYTES:
@@ -339,7 +339,7 @@ def _candidate_of_org(db: Session, candidate_id: int, organization_id: int):
     response_model=CandidateResponse,
     summary="Store the candidate's CV (the imported file, or a new upload that replaces it)",
 )
-async def upload_candidate_resume(
+def upload_candidate_resume(
     candidate_id: int,
     file: UploadFile = File(..., description="CV/resume file (PDF, DOCX, DOC, RTF, ODT or TXT)"),
     db: Session = Depends(get_db),
@@ -355,7 +355,7 @@ async def upload_candidate_resume(
     ext = os.path.splitext(name)[1].lower()
     if ext not in _RESUME_TYPES:
         raise HTTPException(status_code=422, detail="Upload the CV as a PDF, Word (.docx or .doc), RTF, ODT or text file.")
-    data = await file.read(MAX_CV_BYTES + 1)
+    data = file.file.read(MAX_CV_BYTES + 1)
     if not data:
         raise HTTPException(status_code=422, detail="The file is empty. Choose a CV and try again.")
     if len(data) > MAX_CV_BYTES:

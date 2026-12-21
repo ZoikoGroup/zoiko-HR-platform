@@ -42,9 +42,9 @@ def _validate(file: UploadFile) -> str:
     return ext
 
 
-async def upload_attachment(db: Session, conversation_id: int, organization_id: int, employee_id: int, file: UploadFile) -> ChatAttachment:
+def upload_attachment(db: Session, conversation_id: int, organization_id: int, employee_id: int, file: UploadFile) -> ChatAttachment:
     ext = _validate(file)
-    contents = await file.read()
+    contents = file.file.read()
     if len(contents) > MAX_FILE_SIZE_BYTES:
         raise BadRequestException(f"File too large. Maximum size is {MAX_FILE_SIZE_MB}MB.")
 

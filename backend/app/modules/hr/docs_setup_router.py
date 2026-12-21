@@ -74,10 +74,10 @@ def put_step(session_id: int, data: dict = Body(...), db: Session = Depends(get_
 
 @router.post("/sessions/{session_id}/files", summary="Upload one company document (PDF, DOCX or TXT)")
 @limiter.limit("30/minute")
-async def upload_file(request: Request, session_id: int, file: UploadFile = File(...), label: Optional[str] = Form(None),
+def upload_file(request: Request, session_id: int, file: UploadFile = File(...), label: Optional[str] = Form(None),
                       db: Session = Depends(get_db), user=Depends(get_current_admin)):
     s = _s(db, user, session_id)
-    data = await file.read(DS.MAX_FILE_BYTES + 1)
+    data = file.file.read(DS.MAX_FILE_BYTES + 1)
     DS.add_file(db, user, s, data, file.filename or "document", label or None)
     return DS.view(db, s)
 
@@ -221,21 +221,21 @@ def undo(session_id: int, db: Session = Depends(get_db), user=Depends(get_curren
 DOCX_MAX = 10 * 1024 * 1024
 
 
-async def _docx(user, file: UploadFile) -> bytes:
+def _docx(user, file: UploadFile) -> bytes:
     from app.modules.hr import docs_intake
     DS.require_enabled(user)
-    data = await file.read(DOCX_MAX + 1)
+    data = file.file.read(DOCX_MAX + 1)
     docs_intake.check(data, file.filename or "template.docx", max_bytes=DOCX_MAX, allowed=("docx",))
     return data
 
 
 @router.post("/docx-import/check", summary="Read a Word template: blocks, fidelity warnings and placeholders (nothing saved)")
 @limiter.limit("30/minute")
-async def docx_check(request: Request, file: UploadFile = File(...), db: Session = Depends(get_db),
+def docx_check(request: Request, file: UploadFile = File(...), db: Session = Depends(get_db),
                      user=Depends(get_current_admin)):
     from app.modules.hr import docx_import
     from app.modules.hr import onboarding_custom_fields as CF
-    data = await _docx(user, file)
+    data = _docx(user, file)
     res = docx_import.convert(data)
     placeholders = docx_import.check_placeholders(res["blocks"], CF.tokens(db, user.organization_id))
     return {"title": docx_import.title_from(res["blocks"], file.filename or ""), "block_count": len(res["blocks"]),
@@ -245,7 +245,7 @@ async def docx_check(request: Request, file: UploadFile = File(...), db: Session
 
 @router.post("/docx-import", summary="Create a draft template from a Word file (unknown placeholders must be mapped)")
 @limiter.limit("20/minute")
-async def docx_create(request: Request, file: UploadFile = File(...), title: str = Form(""), target: str = Form("new"),
+def docx_create(request: Request, file: UploadFile = File(...), title: str = Form(""), target: str = Form("new"),
                       mapping: str = Form("{}"), mode: str = Form("ACKNOWLEDGE"), db: Session = Depends(get_db),
                       user=Depends(get_current_admin)):
     from app.modules.doc_templates import content as CT
@@ -254,7 +254,7 @@ async def docx_create(request: Request, file: UploadFile = File(...), title: str
     from app.modules.hr import onboarding_package_content as C
     from app.modules.hr import onboarding_package_org as ORG
     from app.modules.hr import onboarding_custom_fields as CF
-    data = await _docx(user, file)
+    data = _docx(user, file)
     try:
         chosen = json.loads(mapping or "{}")
         assert isinstance(chosen, dict)

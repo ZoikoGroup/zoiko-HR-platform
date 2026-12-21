@@ -123,3 +123,55 @@ def test_an_unknown_report_type_is_refused_and_a_report_needs_a_name_and_a_known
     assert env.post("/hr/workforce/reports/generate", json={"report_name": "Q1", "report_type": "nope"}).status_code == 422
     ok = env.post("/hr/workforce/reports/generate", json={"report_name": "  Q1   headcount ", "report_type": "headcount_summary"})
     assert ok.status_code == 201 and ok.json()["report_name"] == "Q1 headcount"
+
+
+# ── Who may read workforce planning (audit 2026-12-17: every read was open to any signed-in employee) ──────────────
+
+def _as(env, role):
+    from app.modules.employee.models import Employee, EmployeeStatus, EmploymentType, UserRole
+    p = Employee(email=f"{role}@x.com", hashed_password="x", employee_code=f"R-{role}", role=UserRole(role), first_name=role.title(),
+                 last_name="Person", job_title="t", employment_type=EmploymentType.FULL_TIME, status=EmployeeStatus.ACTIVE,
+                 date_of_joining=date.today(), organization_id=1)
+    env.db.add(p)
+    env.db.commit()
+    env.box["user"] = p
+    return p
+
+
+READS = ["/hr/workforce/dashboard", "/hr/workforce/plans", "/hr/workforce/headcount", "/hr/workforce/reports"]
+EXPORTS = [f"{BASE}/csv?report_type=succession_pipeline", f"{BASE}/excel?report_type=succession_pipeline",
+           f"{BASE}/pdf?report_type=succession_pipeline"]
+
+
+def test_an_employee_reads_no_workforce_planning_and_exports_nothing(env):
+    _as(env, "employee")
+    for path in READS + EXPORTS:
+        r = env.get(path)
+        assert r.status_code == 403, (path, r.status_code)
+        assert "Head of Sales" not in r.text and "Lee" not in r.text
+    # succession plans: an employee sees only plans HR made them owner of (none here)
+    assert env.get("/hr/workforce/succession").json()["items"] == []
+
+
+def test_a_manager_sees_plans_and_headcount_but_not_reports_or_others_succession_plans(env):
+    _as(env, "manager")
+    for path in ("/hr/workforce/dashboard", "/hr/workforce/plans", "/hr/workforce/headcount"):
+        assert env.get(path).status_code == 200, path
+    assert env.get("/hr/workforce/succession").json()["items"] == []        # owns none
+    for path in EXPORTS + ["/hr/workforce/reports"]:
+        assert env.get(path).status_code == 403, path
+
+
+def test_hr_still_reads_and_exports_everything(env):
+    _as(env, "hr_admin")
+    for path in READS + ["/hr/workforce/succession"]:
+        assert env.get(path).status_code == 200, path
+    assert any("Head of Sales" in ",".join(row) for row in _csv(env, "succession_pipeline"))
+
+
+def test_pdf_text_is_escaped_not_parsed_as_markup(env):
+    plan = env.db.query(WfPlan).first()
+    plan.title = '<link href="file:///etc/passwd">x</link><img src="http://169.254.169.254/x"/> & <b>'
+    env.db.commit()
+    r = env.get(f"{BASE}/pdf", params={"report_type": "workforce_summary"})
+    assert r.status_code == 200 and r.content.startswith(b"%PDF")

@@ -111,3 +111,75 @@ def test_platform_documents_stay_off_the_public_website_assistant():
     import inspect
     src = inspect.getsource(rs.retrieve_public)
     assert "is_public.is_(True)" in src and "PLATFORM_KNOWLEDGE_ORG_ID" not in src
+
+
+# ── Public knowledge belongs to the public-content organization only (audit 2026-12-17) ──────────────────────────────
+# Any admin could tick "public" on their own organization's source, and every other organization's assistant (and the
+# anonymous website assistant) then answered from it.
+
+PUBLIC = 5
+
+
+def test_another_organizations_public_source_never_reaches_this_tenant(monkeypatch):
+    monkeypatch.setattr(settings, "PUBLIC_ORG_ID", PUBLIC)
+    other_public = (7, None, OTHER, "Our leave policy (marked public)", None)
+    platform_faq = (8, None, PUBLIC, "What is Zoiko HR?", None)
+    assert _eligible(monkeypatch, [PLATFORM_LEAVE, other_public, platform_faq]) == [1, 8]
+
+
+def test_with_no_public_content_organization_nothing_outside_the_tenant_is_public(monkeypatch):
+    monkeypatch.setattr(settings, "PUBLIC_ORG_ID", 0)
+    other_public = (7, None, OTHER, "Our leave policy (marked public)", None)
+    assert _eligible(monkeypatch, [TENANT_ANNUAL, other_public], platform_org=0) == [3]
+
+
+def test_the_queries_tie_public_content_to_the_public_content_organization():
+    import inspect
+    eligible = inspect.getsource(rs.eligible_version_ids)
+    assert "and_(KnowledgeSource.is_public.is_(True), KnowledgeSource.organization_id == public_org)" in eligible
+    public = inspect.getsource(rs.retrieve_public)
+    assert ".filter(KnowledgeSource.organization_id == public_org)" in public
+
+
+def test_the_website_assistant_finds_nothing_without_a_public_content_organization(monkeypatch):
+    monkeypatch.setattr(settings, "PUBLIC_ORG_ID", 0)
+    monkeypatch.setattr(rs.embeddings, "embed_text", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("embedded")))
+    assert rs.retrieve_public(SimpleNamespace(), "What is Zoiko HR?") == []
+
+
+def _user(role):
+    return SimpleNamespace(role=role, id=1)
+
+
+def test_only_a_super_admin_in_the_public_content_organization_can_make_knowledge_public(monkeypatch):
+    import pytest
+    from app.core.exceptions import ForbiddenException
+    from app.modules.assistant.knowledge_router import _checked_public_flag as check
+
+    monkeypatch.setattr(settings, "PUBLIC_ORG_ID", PUBLIC)
+    for role in ("hr_admin", "admin"):
+        with pytest.raises(ForbiddenException):
+            check(_user(role), TENANT, True)
+    with pytest.raises(ForbiddenException):
+        check(_user("super_admin"), TENANT, True)          # right person, wrong organization
+    assert check(_user("super_admin"), PUBLIC, True) is True
+    monkeypatch.setattr(settings, "PUBLIC_ORG_ID", 0)
+    with pytest.raises(ForbiddenException):
+        check(_user("super_admin"), PUBLIC, True)          # no public-content organization configured
+
+
+def test_anyone_can_turn_public_off_and_an_unchanged_flag_is_left_alone(monkeypatch):
+    from app.modules.assistant.knowledge_router import _checked_public_flag as check
+
+    monkeypatch.setattr(settings, "PUBLIC_ORG_ID", PUBLIC)
+    assert check(_user("hr_admin"), TENANT, False) is False
+    assert check(_user("hr_admin"), TENANT, None) is None
+    # the edit form sends every field back: an already-public source is not an attempt to publish
+    assert check(_user("hr_admin"), TENANT, True, currently_public=True) is None
+
+
+def test_create_and_update_routes_check_the_public_flag():
+    import inspect
+    from app.modules.assistant import knowledge_router as kr
+    assert "_checked_public_flag(current_user, organization_id, payload.is_public)" in inspect.getsource(kr.create_source)
+    assert "_checked_public_flag(current_user, organization_id, is_public," in inspect.getsource(kr.update_source)

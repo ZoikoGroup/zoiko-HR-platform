@@ -62,7 +62,7 @@ the platform role). These were wiring/latent-bug fixes; they do not change any c
 Candidate for removal that needs your decision: table `super_admin_expense_budgets` (unused now).
 
 ## Needs a human decision or action
-1. **Rotate the database password in `backend/add_mfa_cols.py` and delete the file** (a production URL is hard-coded in it).
+1. **Rotate the production database password.** The files that hard-coded it (`backend/add_mfa_cols.py`, `add_missing_cols.py`, `test_query2.py`) and a dump of real accounts (`backup_super_admin_fixtures_*.json`) were deleted on 2026-12-17, and `tests/test_no_committed_secrets.py` keeps them out, but the password is still in git history: change it, allow only the app server's IP to reach port 5432, then decide whether to rewrite history.
 2. HR admin and pay (`roles_matrix.md`).
 3. When to turn on `HR_PLATFORM_MFA_REQUIRED`, `HR_DUAL_CONTROL_HIGH_IMPACT`, and when to move the application to the row-level-security roles.
 4. Fill in the provider retention line in `llm_dataflow.md`.

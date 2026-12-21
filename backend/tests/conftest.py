@@ -11,6 +11,32 @@ import pytest
 from app.config import settings
 
 
+def _refuse_a_real_database() -> None:
+    """Tests write, delete and reseed freely, and backend/.env points at a live database: a plain `pytest` on a developer
+    machine used to run against it (the app's lifespan connects to settings.DATABASE_URL in every TestClient(app) test).
+    Only SQLite or a database on this machine (CI's service containers are on localhost) is allowed. A test database
+    elsewhere must be named on purpose: HR_TEST_DATABASE_HOST=<that host>."""
+    from sqlalchemy.engine import make_url
+    url = make_url(settings.DATABASE_URL)
+    if url.get_backend_name() == "sqlite":
+        return
+    host = (url.host or "").lower()
+    allowed = {"localhost", "127.0.0.1", "::1", ""}
+    extra = (os.environ.get("HR_TEST_DATABASE_HOST") or "").strip().lower()
+    if extra:
+        allowed.add(extra)
+    if host not in allowed:
+        pytest.exit(
+            f"Refusing to run the tests against the database at {host!r}: it is not on this machine, and tests write to "
+            f"it. Point HR_DATABASE_URL at SQLite (sqlite:///path/test.db, with ENVIRONMENT=testing) or a local "
+            f"PostgreSQL; set HR_TEST_DATABASE_HOST={host} only if that host is a throwaway test database.",
+            returncode=4,
+        )
+
+
+_refuse_a_real_database()
+
+
 def pytest_collection_modifyitems(config, items):
     """HR_TEST_SHARD=k/N (CI) runs only shard k of N: whole test files, spread so each shard gets about the same number of
     tests. Every shard is a separate CI job with its own PostgreSQL and Redis, so no state is shared between them."""

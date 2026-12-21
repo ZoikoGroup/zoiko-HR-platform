@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Braces, Copy, Loader2, Plus, Save, Trash2 } from "lucide-react";
 import { PrimaryButton, SecondaryButton, StatusPill } from "../recruitment/ui";
 import { getCustomFields, saveCustomFields } from "../../../service/onboardingSetupService";
-import { SettingsCard } from "./settingsUi";
+import { SettingsCard, announceSettingsSaved, useSettingsSection } from "./settingsUi";
 
 const inputCls = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100";
 const KEY_RE = /^[a-z][a-z0-9_]{1,39}$/;
@@ -78,8 +78,11 @@ export default function CustomFieldsSettings() {
       }));
       hydrate(await saveCustomFields(payload));
       setMsg({ tone: "ok", text: "Fields saved. Use them in any template as {{custom.<name>}}." });
+      announceSettingsSaved();
+      return true;
     } catch (e) {
       setMsg({ tone: "error", text: e?.message || "Your fields could not be saved." });
+      return false;
     } finally {
       setSaving(false);
     }
@@ -90,6 +93,9 @@ export default function CustomFieldsSettings() {
   };
 
   const invalid = problems.some((p) => p.length) || !!duplicate;
+
+  useSettingsSection("custom-fields", { dirty, label: "Your own fields",
+    save: () => (invalid ? Promise.resolve(false) : save()), discard: () => setRows(JSON.parse(saved)) });
 
   return (
     <SettingsCard id="custom-fields" icon={Braces} title="Your document fields"

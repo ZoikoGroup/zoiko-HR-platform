@@ -1049,15 +1049,30 @@ def payroll_queue(db: Session = Depends(get_db), user=Depends(get_current_user))
     return {"items": out, "total": len(out)}
 
 
+def finance_viewers_view(db, user, ids) -> dict:
+    """The viewers with their names (a picker that only lists active people could not show, or untick, someone who left),
+    and whether this user may change them (organisation admins only: HR admins see the list read-only)."""
+    from app.modules.employee.models import Employee
+    ids = sorted(ids)
+    rows = {e.id: e for e in db.query(Employee).filter(Employee.id.in_(ids), Employee.organization_id == user.organization_id).all()} if ids else {}
+    viewers = []
+    for i in ids:
+        e = rows.get(i)
+        name = (" ".join(x for x in (getattr(e, "first_name", None), getattr(e, "last_name", None)) if x)
+                or getattr(e, "email", None) or f"Employee #{i}") if e else f"Employee #{i}"
+        viewers.append({"id": i, "name": name, "active": bool(e and getattr(e, "is_active", True))})
+    return {"employee_ids": ids, "viewers": viewers, "can_edit": access.role_of(user) == "admin"}
+
+
 @router.get("/finance-viewers")
 def get_finance_viewers(db: Session = Depends(get_db), user=Depends(get_current_user)):
     access.require_hr(user)
-    return {"employee_ids": sorted(finance_viewer_ids(db, user.organization_id))}
+    return finance_viewers_view(db, user, finance_viewer_ids(db, user.organization_id))
 
 
 @router.put("/finance-viewers")
 def put_finance_viewers(body: FinanceViewers, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    return {"employee_ids": set_finance_viewers(db, user, body.employee_ids)}
+    return finance_viewers_view(db, user, set_finance_viewers(db, user, body.employee_ids))
 
 
 @router.put("/checklist-items/{item_id}/exception")

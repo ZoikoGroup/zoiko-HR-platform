@@ -3029,6 +3029,7 @@ class OnboardingWelcomePreview(BaseModel):
     welcome_message: Optional[str] = Field(None, max_length=2000)
     welcome_signature: Optional[str] = Field(None, max_length=120)
     auto_send_portal_invite: Optional[bool] = None
+    portal_link_days: Optional[int] = Field(None, ge=1, le=180)
 
 
 class OnboardingSettingsResponse(BaseModel):

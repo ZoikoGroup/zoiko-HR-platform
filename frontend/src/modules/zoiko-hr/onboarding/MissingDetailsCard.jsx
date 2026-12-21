@@ -15,6 +15,21 @@ import { SectionLink } from "./settingsUi";
 const inputCls = "w-full rounded-xl border bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100";
 const keyOf = (i) => `${i.target}:${i.key}`;
 
+/** A failed save's errors, keyed like the inputs: field errors from the company profile ({ errors: { key: msg } }, keys
+ * with or without "target:"), or a plain message that names one input (e.g. "response_days must be between 1 and 60."). */
+export function gapErrorsFrom(err, inputs = []) {
+  const out = {};
+  const byKey = new Map(inputs.map((i) => [i.key, keyOf(i)]));
+  for (const [k, v] of Object.entries(err?.detail?.errors || {})) {
+    out[k.includes(":") ? k : (byKey.get(k) || `profile:${k}`)] = v;
+  }
+  if (!Object.keys(out).length && typeof err?.message === "string") {
+    const named = inputs.find((i) => err.message.startsWith(`${i.key} `));
+    if (named) out[keyOf(named)] = err.message;
+  }
+  return out;
+}
+
 function Field({ input, value, error, onChange }) {
   const id = `gap-${input.target}-${input.key}`;
   const cls = `${inputCls} ${error ? "border-rose-300 bg-rose-50/40" : "border-gray-200"}`;
@@ -90,11 +105,19 @@ export default function MissingDetailsCard({ onSaved, compact = false, refreshKe
     setWording({});
     setErrors({});
   };
+  const [loadKey, setLoadKey] = useState(0);
+  const [loadFailed, setLoadFailed] = useState(false);
   useEffect(() => {
     let live = true;
-    getSettingsGaps().then((r) => live && hydrate(r)).catch((e) => live && setMsg({ tone: "error", text: e?.message || "The missing details could not be checked." }));
+    setLoadFailed(false);
+    setMsg(null);
+    getSettingsGaps().then((r) => live && hydrate(r)).catch((e) => {
+      if (!live) return;
+      setLoadFailed(true);
+      setMsg({ tone: "error", text: e?.message || "The missing details could not be checked." });
+    });
     return () => { live = false; };
-  }, []);
+  }, [loadKey]);
   // re-checked after the page saves; the list stays on screen until the new one arrives
   useEffect(() => {
     if (!refreshKey) return undefined;
@@ -139,8 +162,7 @@ export default function MissingDetailsCard({ onSaved, compact = false, refreshKe
       setMsg({ tone: "ok", text: res.complete ? "Saved. Every document can now be generated." : "Saved. The list below shows what is still missing." });
       onSaved?.(res);
     } catch (e) {
-      const fieldErrors = e?.detail?.errors || {};
-      setErrors(Object.fromEntries(Object.entries(fieldErrors).map(([k, v]) => [`profile:${k}`, v])));
+      setErrors(gapErrorsFrom(e, inputs));
       setMsg({ tone: "error", text: e?.message || "The details could not be saved." });
     } finally {
       setSaving(false);
@@ -149,8 +171,14 @@ export default function MissingDetailsCard({ onSaved, compact = false, refreshKe
 
   if (!data) {
     return (
-      <section id="missing-details" className="scroll-mt-24 animate-pulse rounded-2xl border border-gray-200/80 bg-white p-5 shadow-sm" aria-label="Missing details">
-        {msg ? <p role="alert" className="text-sm text-rose-700">{msg.text}</p> : (
+      <section id="missing-details" className={`scroll-mt-24 rounded-2xl border border-gray-200/80 bg-white p-5 shadow-sm ${loadFailed ? "" : "animate-pulse"}`} aria-label="Missing details">
+        {loadFailed ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p role="alert" className="text-sm text-rose-700">{msg?.text}</p>
+            <button type="button" onClick={() => setLoadKey((k) => k + 1)}
+              className="rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50">Try again</button>
+          </div>
+        ) : (
           <div className="flex items-center gap-3 text-sm text-gray-500"><Loader2 className="h-4 w-4 animate-spin" />Checking every document for missing details…</div>
         )}
       </section>

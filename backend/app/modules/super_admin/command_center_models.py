@@ -63,7 +63,7 @@ class PlatformIncident(Base):
     description = Column(Text, nullable=True)
     severity = Column(Enum(IncidentSeverity), default=IncidentSeverity.MEDIUM, nullable=False)
     status = Column(Enum(IncidentStatus), default=IncidentStatus.OPEN, nullable=False)
-    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=True, index=True)
     created_by = Column(Integer, ForeignKey("employees.id"), nullable=True)
     created_at = Column(DateTime, server_default=func.now())
     resolved_at = Column(DateTime, nullable=True)

@@ -988,8 +988,8 @@ def offer_form_fields(db: Session = Depends(get_db), user=Depends(get_current_us
 
 
 @router.post("/upload", summary="Upload a sample offer letter (.docx or PDF); its details are found and suggested as fields")
-async def upload_template(file: UploadFile = File(...), db: Session = Depends(get_db), user=Depends(get_current_user)):
-    data = await file.read(MAX_BYTES + 1)
+def upload_template(file: UploadFile = File(...), db: Session = Depends(get_db), user=Depends(get_current_user)):
+    data = file.file.read(MAX_BYTES + 1)
     return upload(db, user, data, file.filename or "offer-letter")
 
 

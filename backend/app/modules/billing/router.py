@@ -20,6 +20,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.database import get_db
 from app.core.dependencies import (
@@ -103,7 +104,6 @@ from app.modules.billing.schemas import (
     PlatformDelinquencyItem,
     PlatformDelinquencyListResponse,
     PlanChangeCancelRequest,
-    MeSubscriptionResponse,
     PlanChangeListResponse,
     QuotationDecisionRequest,
     QuotationInvoiceResponse,
@@ -1966,7 +1966,9 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
         logger.error("[webhook] Malformed JSON payload")
         return JSONResponse(status_code=400, content={"status": "error", "message": "malformed JSON"})
 
-    result = process_webhook_event(db, event)
+    # The raw body has to be awaited here (the signature covers the exact bytes), so this stays async; the processing
+    # itself is sync DB and Stripe API work, run in a worker thread so it never blocks the event loop.
+    result = await run_in_threadpool(process_webhook_event, db, event)
     # A real status code matters here: Stripe only retries an event when it gets a non-2xx answer. (This used to
     # return a (body, code) tuple, which FastAPI serialises as a list with HTTP 200, so a handler that failed
     # after the customer had paid was never retried.)

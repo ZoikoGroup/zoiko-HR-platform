@@ -38,7 +38,7 @@ def portal_details(request: Request, token: str, data: OnboardingPortalDetails, 
 
 @portal_router.post("/{token}/documents/{document_id}", summary="Upload a requested document")
 @limiter.limit("20/minute")
-async def portal_upload(request: Request, token: str, document_id: int, file: UploadFile = File(...), db: Session = Depends(get_db)):
+def portal_upload(request: Request, token: str, document_id: int, file: UploadFile = File(...), db: Session = Depends(get_db)):
     from app.modules.hr.router import MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_MB, _validate_upload_file
 
     hire = onboarding_flow.hire_for_token(db, token)
@@ -50,7 +50,7 @@ async def portal_upload(request: Request, token: str, document_id: int, file: Up
     if doc.status == "approved":
         raise HTTPException(status_code=400, detail="This document is already approved.")
     _validate_upload_file(file)
-    contents = await file.read()
+    contents = file.file.read()
     if not contents:
         raise HTTPException(status_code=400, detail="The selected file is empty.")
     if len(contents) > MAX_FILE_SIZE_BYTES:

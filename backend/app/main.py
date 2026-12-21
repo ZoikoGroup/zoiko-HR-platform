@@ -14,6 +14,7 @@ additive-only and safe for the platform's own dedicated database).
 """
 
 import logging
+import os
 from contextlib import asynccontextmanager
 from datetime import datetime
 
@@ -36,7 +37,62 @@ from app.core import query_stats as _query_stats
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 from app.core.privacy import redact as _privacy_redact  # noqa: E402
 _privacy_redact.install()      # ZHR-PRIV-001 C10: a slip that logs an e-mail, token or national id logs a placeholder instead
+from app.core import observability as _observability  # noqa: E402
+_observability.install_logging()   # every log line names its request ("[rid=...]"), matching the X-Request-ID header
+_observability.init_error_tracking(  # opt-in: only with HR_SENTRY_DSN set; events pass the privacy scrubber
+    environment=(os.getenv("ENVIRONMENT") or os.getenv("APP_ENV") or "").strip().lower())
 logger = logging.getLogger("zoiko.hr")
+
+
+def _start_leader_work() -> None:
+    """Everything only the background-job leader does: at startup in the elected process, or later in a process that
+    takes over from a leader that went away. Each step is idempotent and isolated, so one failing never stops the rest."""
+    # Document templates: keep the 566-item catalogue (gate R0) and the suspended research packs in step with the code, so the
+    # implemented flags added by later releases reach the database without a data migration.
+    try:
+        from app.modules.doc_templates.bootstrap import ensure_catalogue
+
+        ensure_catalogue()
+    except Exception as e:
+        logger.warning("[startup] Template catalogue sync could not run: %s", e)
+
+    # Company Profile: every organisation has its row in Settings (empty until HR fills it).
+    try:
+        from app.database import SessionLocal as _ProfileSession
+        from app.modules.hr import company_profile as _company_profile
+
+        _profile_db = _ProfileSession()
+        try:
+            _created = _company_profile.backfill_all(_profile_db)
+            if _created:
+                logger.info("[startup] Company Profile: created %d missing row(s).", _created)
+        finally:
+            _profile_db.close()
+    except Exception as e:
+        logger.warning("[startup] Company Profile backfill could not run: %s", e)
+
+    # Background scheduler: plan-change execution (every minute) + daily billing walks.
+    try:
+        from app.modules.billing.scheduler import start_scheduler
+
+        start_scheduler()
+    except Exception as e:
+        logger.warning("[startup] Scheduler could not be started: %s", e)
+
+    # Webhook delivery + workflow execution worker (ZHR-24/25).
+    try:
+        from app.modules.integrations.worker import start_worker
+
+        start_worker()
+    except Exception as e:
+        logger.warning("[startup] Integrations worker could not be started: %s", e)
+
+    try:
+        from app.modules.support_access.scheduler import start_support_scheduler
+
+        start_support_scheduler()
+    except Exception as e:
+        logger.warning("[startup] Support-access maintenance could not start: %s", e)
 
 
 @asynccontextmanager
@@ -98,57 +154,16 @@ async def lifespan(application: FastAPI):
     except Exception as e:
         logger.warning("[startup] Platform settings seed could not run: %s", e)
 
-    # Background jobs run in exactly one process, however many workers/containers are serving requests.
-    from app.core.leader import acquire_background_leadership
+    # Background jobs run in exactly one process, however many workers/containers are serving requests. A process that
+    # loses the startup election keeps watching and takes the jobs over if the leader goes away (app/core/leader.py).
+    from app.core.leader import acquire_background_leadership, watch_for_leadership
     from app.database import engine as _engine
 
-    _leader = acquire_background_leadership(_engine)
-    if not _leader:
+    if acquire_background_leadership(_engine):
+        _start_leader_work()
+    else:
         logger.info("[startup] Another process runs the background jobs; this one only serves requests.")
-
-    # Document templates: keep the 566-item catalogue (gate R0) and the suspended research packs in step with the code, so the
-    # implemented flags added by later releases reach the database without a data migration. Idempotent, leader only.
-    if _leader:
-        try:
-            from app.modules.doc_templates.bootstrap import ensure_catalogue
-
-            ensure_catalogue()
-        except Exception as e:
-            logger.warning("[startup] Template catalogue sync could not run: %s", e)
-
-    # Company Profile: every organisation has its row in Settings (empty until HR fills it). Idempotent, leader only.
-    if _leader:
-        try:
-            from app.database import SessionLocal as _ProfileSession
-            from app.modules.hr import company_profile as _company_profile
-
-            _profile_db = _ProfileSession()
-            try:
-                _created = _company_profile.backfill_all(_profile_db)
-                if _created:
-                    logger.info("[startup] Company Profile: created %d missing row(s).", _created)
-            finally:
-                _profile_db.close()
-        except Exception as e:
-            logger.warning("[startup] Company Profile backfill could not run: %s", e)
-
-    # Background scheduler: plan-change execution (every minute) + daily billing walks.
-    try:
-        if _leader:
-            from app.modules.billing.scheduler import start_scheduler
-
-            start_scheduler()
-    except Exception as e:
-        logger.warning("[startup] Scheduler could not be started: %s", e)
-
-    # Webhook delivery + workflow execution worker (ZHR-24/25).
-    try:
-        if _leader:
-            from app.modules.integrations.worker import start_worker
-
-            start_worker()
-    except Exception as e:
-        logger.warning("[startup] Integrations worker could not be started: %s", e)
+        watch_for_leadership(_engine, _start_leader_work)
 
     # Support-access revocation fan-out (ZHR-PRIV-001 Phase 7): a revocation on one node must be known to the others
     # within the cache TTL. Best effort - without Redis each node still bounds staleness by its own TTL.
@@ -158,14 +173,6 @@ async def lifespan(application: FastAPI):
         _support_cache.start_subscriber()
     except Exception as e:
         logger.warning("[startup] Support-access revocation subscriber could not start: %s", e)
-
-    try:
-        if _leader:
-            from app.modules.support_access.scheduler import start_support_scheduler
-
-            start_support_scheduler()
-    except Exception as e:
-        logger.warning("[startup] Support-access maintenance could not start: %s", e)
 
     # Route→feature sweep (Prompt 6): report FEATURE_KEYS with zero mapped
     # routes and flag any mapped route that no longer exists (drift). Report-only
@@ -182,6 +189,12 @@ async def lifespan(application: FastAPI):
         logger.warning("[startup] Entitlement map sweep could not run: %s", e)
 
     yield
+    try:
+        from app.core.leader import stop_leadership_watch
+
+        stop_leadership_watch()
+    except Exception:
+        pass
     # let emails that are still queued go out before the process exits
     try:
         from app.services.email_service import flush_email_queue
@@ -293,6 +306,10 @@ except Exception as e:
 app.add_exception_handler(ZoikoException, zoiko_exception_handler)
 app.add_exception_handler(Exception, generic_exception_handler)
 
+# Refresh token in an HttpOnly cookie instead of the response body when HR_REFRESH_COOKIE is on (app/core/refresh_cookie.py).
+from app.core.refresh_cookie import RefreshCookieMiddleware  # noqa: E402
+app.add_middleware(RefreshCookieMiddleware)
+
 
 # ── Platform-wide UTC timestamp normalization ──────────────────────────────
 # Every module stores timestamps as naive UTC; FastAPI serializes them without
@@ -384,6 +401,11 @@ if _QUERY_STATS:
     # Outermost layer, so every query of the request (entitlement checks included) is counted. Dev only.
     app.add_middleware(_query_stats.QueryStatsMiddleware)
 
+# Just inside CORS (which must stay outermost, Employee BUG-7 below): every reply that passes the app's layers, refusals
+# included, carries X-Request-ID, and every log line of the request names it, so a reported failure can be traced to its
+# log lines and error event. The 500 handler reads the id from the request scope (ServerErrorMiddleware is outside both).
+app.add_middleware(_observability.RequestIdMiddleware)
+
 # Employee BUG-7: CORS must be the OUTERMOST layer. Starlette runs the middleware added last first, so when CORS was added
 # early, a reply produced by an outer layer (a plan refusal from EntitlementMiddleware, the privacy boundary, a 429 from
 # the rate limiter) carried no Access-Control-Allow-Origin header: the browser hid it and the page showed "Failed to
@@ -412,7 +434,7 @@ app.add_middleware(
     # (frontend and backend run on different origins/ports) can never read
     # the real filename off the response — every document view/download
     # silently falls back to a generic "document-{id}" name.
-    expose_headers=["Content-Disposition", "ETag", "X-Query-Count", "X-DB-Time", "X-Pool-Checkouts"],
+    expose_headers=["Content-Disposition", "ETag", "X-Query-Count", "X-DB-Time", "X-Pool-Checkouts", "X-Request-ID"],
 )
 
 if settings.ENFORCE_ENTITLEMENTS:

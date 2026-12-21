@@ -231,7 +231,7 @@ class ApprovalHistory(Base):
     __tablename__ = "super_admin_approval_history"
 
     id = Column(Integer, primary_key=True, index=True)
-    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
     action = Column(String(50), nullable=False)
     previous_status = Column(String(50), nullable=True)
     new_status = Column(String(50), nullable=True)

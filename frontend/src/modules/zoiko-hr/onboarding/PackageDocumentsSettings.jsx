@@ -13,7 +13,7 @@ import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, FilePlus2, FileText, Gr
 import { PrimaryButton, SecondaryButton, StatusPill } from "../recruitment/ui";
 import { addPackageDocument, createOrgTemplate, customisePackageDocument, getPackageDocuments, removePackageDocument,
   savePackageDocuments } from "../../../service/docsSetupService";
-import { SettingsCard } from "./settingsUi";
+import { SettingsCard, useSettingsSection, announceSettingsSaved } from "./settingsUi";
 import { AutomationBar, RulesPanel, StarterSetPicker, conditionsComplete, ruleSummary } from "./PackageDocumentRules";
 
 const inputCls = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100";
@@ -215,12 +215,18 @@ export default function PackageDocumentsSettings() {
       }));
       hydrate(await savePackageDocuments(payload));
       setMsg({ tone: "ok", text: "Package saved. It applies to documents sent from now on; documents already sent stay with each hire." });
+      announceSettingsSaved();
+      return true;
     } catch (e) {
       setMsg({ tone: "error", text: e?.message || "The package could not be saved." });
+      return false;
     } finally {
       setSaving(false);
     }
   };
+
+  useSettingsSection("package-documents", { dirty, label: "Documents in your onboarding package", save,
+    discard: () => setRows(saved) });
 
   const customise = async (cat) => {
     setBusyCat(cat);
