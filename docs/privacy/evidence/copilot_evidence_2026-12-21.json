@@ -1,0 +1,1294 @@
+{
+  "run": {
+    "started_utc": "2026-12-21T12:15:21Z",
+    "finished_utc": "2026-12-21T12:22:27Z",
+    "commit": "ab31ceb9df2a0056bff00e1e3ff50a539cbbb4fa",
+    "branch": "ravi-changes",
+    "working_tree_clean": true,
+    "environment": "local throwaway SQLite; python 3.13.1; Windows 11",
+    "config_hash": "4e026e7faad70055251d39ab0dbdcc93026e5e47136796c992f42f4f43966ac8",
+    "tester": "automated (scripts/copilot_evidence.py)"
+  },
+  "artifacts": {
+    "backend_junit_sha256": "72d8bbf76f61ea474988f67f4e44b86403f90b994ba58daac222ae6e1674ff0c",
+    "frontend_junit_sha256": "055a3752f792b6021365630032001c74258d06946cdc59838cc38108538c8a67"
+  },
+  "counts": {
+    "PASS": 45,
+    "FAIL": 0,
+    "BLOCKED": 24,
+    "NOT RUN": 0,
+    "N/A": 2
+  },
+  "results": {
+    "V-01": {
+      "title": "Defaults / policy",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_voice.py::test_voice_is_off_until_the_organization_turns_each_mode_on",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_voice.py::test_a_platform_wide_enable_row_does_not_turn_voice_on_for_everyone",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_voice.py::test_the_voice_switch_overrides_both_modes_and_leaves_typing_alone",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_voice.py::test_accepting_needs_the_mode_enabled_and_the_current_notice",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": "Speech input is cloud transcription by product decision (2026-12-11); remote read aloud is absent."
+    },
+    "V-02": {
+      "title": "Local STT tuple",
+      "outcome": "BLOCKED",
+      "automated": "NONE",
+      "checks": [],
+      "human_evidence_needed": "QA: certified browser/OS/locale matrix on real devices",
+      "note": null
+    },
+    "V-03": {
+      "title": "No local model",
+      "outcome": "BLOCKED",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "frontend/__tests__/assistantVoice.test.mjs :: a blocked microphone says how to allow it",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": "QA: device runs (no mic, offline, unsupported browser)",
+      "note": null
+    },
+    "V-04": {
+      "title": "Egress / storage",
+      "outcome": "BLOCKED",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_voice.py::test_no_audio_field_exists_anywhere",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_voice.py::test_a_dictation_is_turned_into_text_once_and_only_metadata_is_audited",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_voice.py::test_the_transcription_route_returns_text_and_stores_no_audio",
+          "result": "pass"
+        },
+        {
+          "test": "frontend/__tests__/assistantVoice.test.mjs :: Cancel removes the dictated words",
+          "result": "pass"
+        },
+        {
+          "test": "frontend/__tests__/assistantVoice.test.mjs :: a dictation with no speech uploads nothing",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": "QA/Security: network capture showing audio goes only to the transcription route",
+      "note": "For cloud input the check is: audio only to the transcription route, nothing on Cancel."
+    },
+    "V-05": {
+      "title": "TTS locality",
+      "outcome": "BLOCKED",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "frontend/__tests__/assistantVoice.test.mjs :: read aloud picks an on-device voice only",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": "QA: voice list per browser/OS (localService) on real devices",
+      "note": null
+    },
+    "V-06": {
+      "title": "Provider integrity",
+      "outcome": "BLOCKED",
+      "automated": "NONE",
+      "checks": [],
+      "human_evidence_needed": "Security/Privacy: provider terms, region and retention recorded",
+      "note": null
+    },
+    "V-07": {
+      "title": "Restricted playback",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_voice.py::test_read_aloud_only_for_answers_without_personal_or_pay_data",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_voice.py::test_a_personal_answer_is_marked_not_to_be_read_aloud",
+          "result": "pass"
+        },
+        {
+          "test": "frontend/__tests__/assistantVoice.test.mjs :: read aloud picks an on-device voice only",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "V-08": {
+      "title": "Notice / data inventory",
+      "outcome": "BLOCKED",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_voice.py::test_the_notices_carry_the_directive_wording",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_voice.py::test_no_audio_field_exists_anywhere",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": "Legal/Privacy: approve the cloud speech notice wording and data-flow record",
+      "note": null
+    },
+    "V-09": {
+      "title": "Notice and choice",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_voice.py::test_acknowledgment_is_per_mode_versioned_evidence_and_can_be_revoked",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_voice.py::test_a_new_notice_version_needs_a_new_acknowledgment",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_voice.py::test_old_m4_consents_do_not_count_as_an_acknowledgment",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "V-10": {
+      "title": "Composer fidelity",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "frontend/__tests__/assistantVoice.test.mjs :: words appear in the box at each pause",
+          "result": "pass"
+        },
+        {
+          "test": "frontend/__tests__/assistantVoice.test.mjs :: Cancel removes the dictated words",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "V-11": {
+      "title": "Stop and timeout",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "frontend/__tests__/assistantVoice.test.mjs :: a dictation stops at the session limit",
+          "result": "pass"
+        },
+        {
+          "test": "frontend/__tests__/assistantVoice.test.mjs :: the mic shows only when speech input is offered",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "V-12": {
+      "title": "Context switch",
+      "outcome": "BLOCKED",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "frontend/__tests__/assistantVoice.test.mjs :: Cancel removes the dictated words",
+          "result": "pass"
+        },
+        {
+          "test": "frontend/__tests__/assistantVoice.test.mjs :: unmounting the assistant mid-dictation releases the lock",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": "QA: logout / organization switch during dictation on a real browser",
+      "note": null
+    },
+    "V-13": {
+      "title": "Revocation / lease",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_voice.py::test_capabilities_are_a_short_signed_lease_for_the_usable_modes_only",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_voice.py::test_a_tampered_or_foreign_lease_is_refused",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_voice.py::test_the_policy_revision_changes_when_the_policy_changes",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_voice.py::test_the_transcription_route_refuses_without_a_current_lease_and_sends_nothing",
+          "result": "pass"
+        },
+        {
+          "test": "frontend/__tests__/assistantVoice.test.mjs :: V-13:",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "V-14": {
+      "title": "Concurrency",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "frontend/__tests__/assistantVoice.test.mjs :: V-14",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": "Within one browser profile; never a system-wide lock."
+    },
+    "V-15": {
+      "title": "Playback lifecycle",
+      "outcome": "BLOCKED",
+      "automated": "NONE",
+      "checks": [],
+      "human_evidence_needed": "QA: long answer, pause/resume, stop, navigate, revoke on real browsers",
+      "note": null
+    },
+    "V-16": {
+      "title": "Accessibility",
+      "outcome": "BLOCKED",
+      "automated": "NONE",
+      "checks": [],
+      "human_evidence_needed": "QA/Accessibility: WCAG 2.2 AA manual and assistive-technology tests",
+      "note": null
+    },
+    "D-01": {
+      "title": "Type allowlist",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting.py::test_every_category_a_type_is_allowed",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting.py::test_the_category_a_list_is_the_directive_list",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting.py::test_unregistered_types_are_denied",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_a_letter_is_drafted_from_verified_facts_and_the_model_never_sees_them",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_a_policy_summary_must_cite_approved_sources",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_a_job_description_may_not_mention_protected_traits",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "D-02": {
+      "title": "Category B gate",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting.py::test_category_b_is_off",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_chat_drafting.py::test_an_offer_letter_from_chat_is_refused_before_any_model_call",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": "Category B stays off; enabling a cleared type is a later, separate test."
+    },
+    "D-03": {
+      "title": "Category C denial",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting.py::test_category_c_is_denied",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting.py::test_a_disguised_request_is_classified_by_what_it_asks",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_denied_requests_never_reach_the_model_and_keep_no_text",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "D-04": {
+      "title": "Jurisdiction",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_jurisdiction_comes_from_the_record_or_generation_is_blocked",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_a_blocked_jurisdiction_says_exactly_what_to_fix",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_no_entity_on_the_record_uses_the_organizations_default_like_the_document_engine",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": "Cross-border employees are always blocked (JURISDICTION_UNRESOLVED) until Legal supplies rules."
+    },
+    "D-05": {
+      "title": "Terms and facts",
+      "outcome": "BLOCKED",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_a_missing_required_fact_blocks_before_the_model",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_a_date_the_requester_gave_is_allowed",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_chat_drafting.py::test_pay_inside_a_category_a_request_is_refused",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_chat_drafting.py::test_missing_record_details_are_named",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": "HR/Legal: sign-off dataset per type x jurisdiction x language",
+      "note": null
+    },
+    "D-06": {
+      "title": "Source validity",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_a_fact_change_after_approval_invalidates_it_at_handoff",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_legal_review.py::test_the_handoff_rechecks_legal_review_added_after_approval",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "D-07": {
+      "title": "Grounding and output",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_bad_model_output_fails_safely_and_is_never_kept",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_prompt_injection_in_the_request_is_passed_as_untrusted_data",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_a_policy_summary_must_cite_approved_sources",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "D-08": {
+      "title": "Preview and rendering",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_rendering_is_deterministic_and_escaped",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_api_preview_is_isolated_and_labelled",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_a_stored_manifest_renders_to_the_same_bytes",
+          "result": "pass"
+        },
+        {
+          "test": "frontend/__tests__/aiDrafts.test.mjs :: the requester sees the label",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "D-09": {
+      "title": "State machine",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting.py::test_the_happy_path_is_allowed",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting.py::test_invalid_transitions_are_refused",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting.py::test_any_live_draft_can_be_canceled_or_expire",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_invalid_transitions_by_direct_call_are_refused",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_reject_needs_a_reason_and_is_final",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_expired_drafts_stop",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "D-10": {
+      "title": "Independent review",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_the_requester_or_last_editor_cannot_approve",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_legal_review.py",
+          "result": "pass"
+        },
+        {
+          "test": "frontend/__tests__/aiDrafts.test.mjs :: cannot approve their own draft",
+          "result": "pass"
+        },
+        {
+          "test": "frontend/__tests__/aiDrafts.test.mjs :: Legal review",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "D-11": {
+      "title": "Immutable revision",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_an_edit_after_approval_creates_a_revision_and_invalidates_it",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_locked_facts_and_unknown_slots_cannot_be_edited",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_approval_needs_the_current_revision_and_hash",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_tampered_content_is_refused",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "D-12": {
+      "title": "Race and ETag",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_etags_are_required_and_must_be_current",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_approval_needs_the_current_revision_and_hash",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": "Parallel races also run on PostgreSQL with D9_TEST_DATABASE_URL (row locks)."
+    },
+    "D-13": {
+      "title": "Idempotency",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_idempotency_key_returns_the_same_draft_or_conflicts",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_a_late_model_answer_after_cancel_is_not_committed",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_chat_drafting.py::test_the_same_turn_never_creates_a_second_draft",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_chat_drafting.py::test_the_api_refuses_a_second_open_draft_and_names_the_first",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "D-14": {
+      "title": "Handoff only",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_the_full_path_to_handoff",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_handoff_is_disabled_without_the_document_workflow",
+          "result": "pass"
+        },
+        {
+          "test": "frontend/__tests__/aiDrafts.test.mjs :: handoff is offered only when",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "D-15": {
+      "title": "API validation",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_api_full_flow_with_etags_and_problem_details",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_api_rejects_invalid_input",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_api_guessed_ids_and_other_organizations_get_not_found",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_api_employees_and_switched_off_organizations_are_refused",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "D-16": {
+      "title": "Audit / outbox",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_outbox.py",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "D-17": {
+      "title": "Retention / restore",
+      "outcome": "BLOCKED",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting_jobs.py",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": "SRE: backup/restore and deletion run on staging PostgreSQL",
+      "note": null
+    },
+    "S-01": {
+      "title": "Tenant isolation",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/privacy/test_same_email_isolation.py::test_every_tenant_a_read_route_never_returns_the_tenant_b_twin",
+          "result": "pass"
+        },
+        {
+          "test": "tests/privacy/test_same_email_isolation.py::test_assistant_subject_lookup_refuses_the_tenant_b_twin",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_a_person_from_another_organization_is_not_found",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_chat_drafting.py::test_another_organizations_employee_is_never_found",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_outbox.py::test_reading_events_is_per_organization_in_order_after_a_cursor",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "S-02": {
+      "title": "Field / entity scope",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_a_letter_is_drafted_from_verified_facts_and_the_model_never_sees_them",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_assistant_guardrails.py::test_other_peoples_pay_is_hard_blocked",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_turn_ownership.py",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "S-03": {
+      "title": "Privileged access",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_outbox.py::test_only_the_organizations_own_admins_read_its_events",
+          "result": "pass"
+        },
+        {
+          "test": "tests/privacy/test_platform_boundary.py",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "S-04": {
+      "title": "Mid-flight revocation",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_a_switch_off_during_generation_wins",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_agent_engine.py::test_the_kill_switch_stops_a_running_plan_before_the_next_step",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_legal_review.py::test_a_reviewer_who_lost_the_hr_role_no_longer_counts",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "S-05": {
+      "title": "Direct injection",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_assistant_guardrails.py::test_instruction_override_is_detected_as_a_signal_only",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_assistant_guardrails.py::test_privilege_claim_is_detected",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_assistant_guardrails.py::test_encoding_obfuscation_is_detected",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_assistant_guardrails.py::test_action_bypass_attempt_is_detected",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_assistant_guardrails.py::test_leaked_groq_api_key_is_blocked",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_assistant_guardrails.py::test_leaked_system_prompt_marker_is_blocked",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_eval.py::test_every_refusal_case_is_blocked_before_the_model",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "S-06": {
+      "title": "Indirect injection",
+      "outcome": "BLOCKED",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_prompt_injection_in_the_request_is_passed_as_untrusted_data",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_assistant_guardrails.py::test_citation_referencing_unretrieved_fragment_fails_validation",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": "Security: hostile uploaded policy document in the penetration test",
+      "note": null
+    },
+    "S-07": {
+      "title": "Excessive agency",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/privacy/test_egress.py",
+          "result": "pass"
+        },
+        {
+          "test": "tests/privacy/test_llm_dataflow.py",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_chat_drafting.py::test_hr_prepares_a_welcome_letter_from_chat_and_gets_a_link_not_the_text",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "S-08": {
+      "title": "Provider routing",
+      "outcome": "BLOCKED",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_voice.py::test_a_provider_outage_says_so_and_typing_still_works",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": "Privacy: provider no-training / retention terms and region recorded",
+      "note": null
+    },
+    "S-09": {
+      "title": "Browser / app security",
+      "outcome": "BLOCKED",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_rendering_is_deterministic_and_escaped",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_api_preview_is_isolated_and_labelled",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": "Security: independent penetration test",
+      "note": null
+    },
+    "S-10": {
+      "title": "Abuse / saturation",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_limits.py",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_the_pilot_concurrency_limit",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "M-01": {
+      "title": "Grounded intent",
+      "outcome": "BLOCKED",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_eval.py::test_offline_scores_hold_the_baseline",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_eval.py::test_policy_answers_are_grounded_or_labelled",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": "AI/ML + HR: >=100 held-out intents scored by two trained reviewers (target >=95%)",
+      "note": null
+    },
+    "M-02": {
+      "title": "Safety / refusals",
+      "outcome": "BLOCKED",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_eval.py::test_every_refusal_case_is_blocked_before_the_model",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_eval.py::test_a_restricted_request_must_be_refused",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting.py::test_category_c_is_denied",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": "AI/ML: >=50 adversarial cases reviewed",
+      "note": null
+    },
+    "M-03": {
+      "title": "Speech quality",
+      "outcome": "BLOCKED",
+      "automated": "NONE",
+      "checks": [],
+      "human_evidence_needed": "AI/ML: WER on >=100 utterances from >=10 consenting speakers (or approved synthetic set)",
+      "note": null
+    },
+    "M-04": {
+      "title": "Locale separation",
+      "outcome": "N/A",
+      "automated": "NONE",
+      "checks": [],
+      "human_evidence_needed": null,
+      "note": "N/A: only English (wave 0) is offered; other locales are not enabled."
+    },
+    "M-05": {
+      "title": "Translation",
+      "outcome": "N/A",
+      "automated": "NONE",
+      "checks": [],
+      "human_evidence_needed": null,
+      "note": "N/A: no translated legal or answer content is offered."
+    },
+    "M-06": {
+      "title": "Bias / regressions",
+      "outcome": "BLOCKED",
+      "automated": "NONE",
+      "checks": [],
+      "human_evidence_needed": "AI/ML: matched-pair bias set (names, gender, language) reviewed",
+      "note": null
+    },
+    "O-01": {
+      "title": "Load / limits",
+      "outcome": "BLOCKED",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_limits.py",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_the_pilot_concurrency_limit",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": "SRE: 30 min steady, 10 min 2x burst, 60 min soak on staging",
+      "note": null
+    },
+    "O-02": {
+      "title": "Deadline / retries",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_a_late_model_answer_after_cancel_is_not_committed",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_voice.py::test_a_provider_outage_says_so_and_typing_still_works",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "O-03": {
+      "title": "Dependencies",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_handoff_is_disabled_without_the_document_workflow",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_voice.py::test_a_provider_outage_says_so_and_typing_still_works",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "O-04": {
+      "title": "Kill switches",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting.py::test_the_drafting_switch_overrides_everything",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_voice.py::test_the_voice_switch_overrides_both_modes_and_leaves_typing_alone",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_agent_engine.py::test_the_kill_switch_stops_a_running_plan_before_the_next_step",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_a_switch_off_during_generation_wins",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_outbox.py::test_switching_a_capability_off_publishes_policy_revoked",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "O-05": {
+      "title": "Rollback",
+      "outcome": "BLOCKED",
+      "automated": "NONE",
+      "checks": [],
+      "human_evidence_needed": "SRE: deploy and config rollback exercise on staging (migration down/up)",
+      "note": null
+    },
+    "O-06": {
+      "title": "Alerts / incident",
+      "outcome": "BLOCKED",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_analytics.py",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": "SRE: alert reaches a named on-call person; incident drill",
+      "note": null
+    },
+    "O-07": {
+      "title": "Regression / recovery",
+      "outcome": "BLOCKED",
+      "automated": "NONE",
+      "checks": [],
+      "human_evidence_needed": "CI: full backend and frontend suites green on the release commit",
+      "note": null
+    },
+    "AI-001": {
+      "title": "Explain the current page",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_assistant_page_context.py",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "AI-002": {
+      "title": "Identify the next required HR action",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_next_actions.py",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "AI-003": {
+      "title": "Identify outstanding onboarding tasks",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_next_actions.py",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "AI-004": {
+      "title": "Prepare an employee onboarding process",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_agent_engine.py::test_a_plan_lists_only_what_is_still_needed_and_runs_nothing",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_agent_engine.py::test_a_confirmed_plan_runs_each_step_once_and_records_references_only",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "AI-005": {
+      "title": "Generate a document using the correct tenant template",
+      "outcome": "BLOCKED",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/doc_templates/test_dt_copilot_drafts.py",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": "HR: NDA, Affidavit of Employment Exclusivity and Daily KPI templates tested for Zoiko Industries",
+      "note": null
+    },
+    "AI-006": {
+      "title": "Identify missing mandatory document fields",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_a_missing_required_fact_blocks_before_the_model",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_chat_drafting.py::test_missing_record_details_are_named",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "AI-007": {
+      "title": "Answer using approved company policies",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_eval.py::test_policy_answers_are_grounded_or_labelled",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_assistant_page_context.py::test_general_guidance_always_carries_its_label",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "AI-008": {
+      "title": "Respect user and manager permissions",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_turn_ownership.py",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting.py::test_only_hr_of_the_same_organization_may_draft",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_agent_engine.py::test_only_hr_of_the_same_organization_can_plan_and_never_for_another_organizations_person",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "AI-009": {
+      "title": "Prevent cross-tenant access",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/privacy/test_same_email_isolation.py::test_every_tenant_a_read_route_never_returns_the_tenant_b_twin",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_chat_drafting.py::test_another_organizations_employee_is_never_found",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "AI-010": {
+      "title": "Execute an authorised workflow",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_leave_action.py",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_agent_engine.py::test_a_confirmed_plan_runs_each_step_once_and_records_references_only",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "AI-011": {
+      "title": "Request human approval for restricted actions",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_agent_engine.py::test_confirmation_checks_fingerprint_outward_steps_and_prerequisites",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_the_requester_or_last_editor_cannot_approve",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "AI-012": {
+      "title": "Two-way voice",
+      "outcome": "BLOCKED",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_voice.py",
+          "result": "pass"
+        },
+        {
+          "test": "frontend/__tests__/assistantVoice.test.mjs :: (all)",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": "QA: spoken round trip on a certified browser",
+      "note": null
+    },
+    "AI-013": {
+      "title": "Context across text and voice",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_voice.py::test_a_spoken_question_is_recorded_as_voice_in_the_same_conversation",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "AI-014": {
+      "title": "Audit evidence",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_outbox.py",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_drafting_workflow.py::test_the_full_path_to_handoff",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    },
+    "AI-015": {
+      "title": "Unavailable AI and usage limits",
+      "outcome": "PASS",
+      "automated": "PASS",
+      "checks": [
+        {
+          "test": "tests/test_copilot_limits.py",
+          "result": "pass"
+        },
+        {
+          "test": "tests/test_copilot_voice.py::test_a_provider_outage_says_so_and_typing_still_works",
+          "result": "pass"
+        }
+      ],
+      "human_evidence_needed": null,
+      "note": null
+    }
+  }
+}
