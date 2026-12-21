@@ -1,9 +1,9 @@
 // D9 AI-assisted drafts (Category A only): HR asks the Copilot for a first draft, reviews it, and someone else approves it.
 // The Copilot never issues, sends or signs: an approved draft is handed to Generated documents, which keeps its own steps.
 // Every view carries the label "AI-ASSISTED DRAFT — NOT APPROVED FOR ISSUE".
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { AlertTriangle, CheckCircle2, FilePlus2, History, RefreshCw, Send, ShieldAlert, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ClipboardCheck, FilePlus2, History, Inbox, RefreshCw, Search, Send, ShieldAlert, Sparkles, User, X, XCircle } from "lucide-react";
 import HRPage from "../../../../components/HRPage";
 import SandboxedHtmlPreview from "../../../../components/documents/SandboxedHtmlPreview";
 import {
@@ -12,7 +12,7 @@ import {
   runOnboardingSetup, submitDraft,
 } from "../../../../service/copilotDraftsService";
 import { useAuth } from "../../../../context/AuthContext";
-import { Card, EmployeePicker, ErrorBanner, PrimaryButton, SecondaryButton, Toast, fmtDateTime, inputCls, useToast } from "./docUi";
+import { Card, EmployeePicker, ErrorBanner, PrimaryButton, SecondaryButton, Toast, fmtDate, fmtDateTime, inputCls, useToast } from "./docUi";
 
 const STATE_TEXT = {
   requested: "Requested", generating: "Preparing", draft: "Draft", in_review: "In review",
@@ -37,6 +37,43 @@ const OFF_REASONS = {
 };
 const SLOT_LABEL =(s) => s.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 const newKey = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
+
+// What happens next with this draft, in one sentence for the person looking at it
+export function nextStep(d, mine) {
+  switch (d.state) {
+    case "requested": case "generating": return "The Copilot is preparing this draft. Refresh in a moment.";
+    case "draft": return "Check every fact and the wording, edit if needed, then submit it for review.";
+    case "in_review":
+      if (d.can_review) return "Waiting for your review: approve it or reject it with a reason.";
+      return mine ? "Waiting for another HR reviewer. You asked for this draft, so someone else approves it."
+                  : "Waiting for an HR reviewer who did not edit this revision.";
+    case "approved_for_handoff":
+      return d.handoff ? "Handed off to Generated documents, where it is approved and issued."
+                       : "Approved. Hand it off to Generated documents to issue it there.";
+    case "rejected": return "Rejected. Prepare a new draft if it is still needed.";
+    case "failed": return "This draft could not be prepared.";
+    case "canceled": return "Cancelled.";
+    case "expired": return "Expired without being finished.";
+    default: return "";
+  }
+}
+
+// the list's tabs: which drafts each one shows
+const OPEN_STATES = ["requested", "generating", "draft", "in_review", "approved_for_handoff"];
+export const FILTERS = [
+  { key: "open", label: "Open", match: (d) => OPEN_STATES.includes(d.state) && !d.handoff },
+  { key: "review", label: "Needs your review", match: (d) => d.can_review },
+  { key: "approved", label: "Approved", match: (d) => d.state === "approved_for_handoff" },
+  { key: "closed", label: "Closed", match: (d) => ["rejected", "failed", "canceled", "expired"].includes(d.state) || !!d.handoff },
+  { key: "all", label: "All", match: () => true },
+];
+
+export function filterDrafts(drafts, key, query) {
+  const f = FILTERS.find((x) => x.key === key) || FILTERS[0];
+  const q = (query || "").trim().toLowerCase();
+  return drafts.filter((d) => f.match(d) && (!q || `${d.title} ${d.subject_name || ""} ${d.requester_name || ""} #${d.id}`
+    .toLowerCase().includes(q)));
+}
 
 function StateChip({ state }) {
   return (
@@ -215,76 +252,58 @@ function DraftDetail({ draft, me, onChanged, onError }) {
   const mine = draft.requester_id === me?.id;
   return (
     <div className="space-y-4">
+      <section className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-white">{draft.title}</h2>
+            <p className="mt-0.5 text-sm text-gray-600 dark:text-gray-300">
+              {draft.subject_name ? <>For <strong>{draft.subject_name}</strong> · </> : null}
+              Asked by {draft.requester_id === me?.id ? "you" : (draft.requester_name || "HR")} · {fmtDateTime(draft.created_at)}
+              {draft.revision?.seq ? ` · revision ${draft.revision.seq}` : ""}
+            </p>
+          </div>
+          <StateChip state={draft.state} />
+        </div>
+        <p className="mt-3 text-sm text-gray-700 dark:text-gray-200">{nextStep(draft, mine)}</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {draft.state === "draft" && (
+            <PrimaryButton icon={Send} loading={busy === "submit"} disabled={dirty} onClick={() => run("submit", () => submitDraft(draft))}>
+              Submit for review
+            </PrimaryButton>
+          )}
+          {draft.state === "approved_for_handoff" && !draft.handoff && (
+            draft.handoff_disabled_reason
+              ? <p className="text-sm text-gray-600">{handoffReasonText(draft.handoff_disabled_reason)}</p>
+              : (
+                <PrimaryButton icon={Send} loading={busy === "handoff"} onClick={() => run("handoff", () => handoffDraft(draft))}>
+                  Hand off to Generated documents
+                </PrimaryButton>
+              )
+          )}
+          {draft.handoff && (
+            <p className="text-sm text-emerald-800">
+              Handed off as {draft.handoff.document_number || `document #${draft.handoff.document_id}`}.{" "}
+              {!draft.handoff.narrative_included && "The document uses its approved template text; copy reviewed wording across if needed. "}
+              <Link className="font-semibold underline" to={`/zoiko-hr/documents/generated?id=${draft.handoff.document_id}`}>Open it</Link>
+              {" "}to approve and issue it there.
+            </p>
+          )}
+          {LIVE.includes(draft.state) && !draft.handoff && (
+            <SecondaryButton tone="danger" icon={XCircle} loading={busy === "cancel"} onClick={() => run("cancel", () => cancelDraft(draft))}>
+              Cancel draft
+            </SecondaryButton>
+          )}
+          {draft.revision && (
+            <SecondaryButton icon={History} onClick={showHistory}>Compare revisions</SecondaryButton>
+          )}
+        </div>
+      </section>
       <DraftLabel label={draft.label} detail={draft.label_detail} />
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <StateChip state={draft.state} />
-        <span className="text-gray-500">{draft.title} · revision {draft.revision?.seq ?? "—"} · created {fmtDateTime(draft.created_at)}</span>
-      </div>
       {draft.state === "failed" && (
         <div role="alert" className="flex gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
           <AlertTriangle className="mt-0.5 h-4 w-4" aria-hidden="true" /> {failureText(draft.failure_code)}
         </div>
       )}
-      {draft.preview_html && <SandboxedHtmlPreview html={draft.preview_html} title="AI-assisted draft preview" height={460} />}
-
-      {canEdit && draft.editable_slots?.length > 0 && draft.content && (
-        <Card title="Edit the text">
-          <p className="mb-2 text-xs text-gray-500">
-            Saving creates a new revision. Any review or approval of the earlier revision no longer counts.
-          </p>
-          {draft.editable_slots.map((s) => (
-            <label key={s} className="mb-3 block text-sm font-medium text-gray-700 dark:text-gray-200">
-              {SLOT_LABEL(s)}
-              <textarea rows={4} maxLength={4000} className={`${inputCls} mt-1`} value={edits[s] ?? slots[s] ?? ""}
-                        onChange={(e) => setEdits({ ...edits, [s]: e.target.value })} />
-            </label>
-          ))}
-          <SecondaryButton disabled={!dirty} loading={busy === "edit"}
-                           onClick={() => run("edit", () => editDraft(draft, Object.fromEntries(Object.entries(edits).filter(([k, v]) => v !== slots[k]))))}>
-            Save as new revision
-          </SecondaryButton>
-        </Card>
-      )}
-
-      <div className="flex flex-wrap gap-2">
-        {draft.state === "draft" && (
-          <PrimaryButton icon={Send} loading={busy === "submit"} disabled={dirty} onClick={() => run("submit", () => submitDraft(draft))}>
-            Submit for review
-          </PrimaryButton>
-        )}
-        {draft.state === "approved_for_handoff" && !draft.handoff && (
-          draft.handoff_disabled_reason
-            ? <p className="text-sm text-gray-600">{handoffReasonText(draft.handoff_disabled_reason)}</p>
-            : (
-              <PrimaryButton icon={Send} loading={busy === "handoff"} onClick={() => run("handoff", () => handoffDraft(draft))}>
-                Hand off to Generated documents
-              </PrimaryButton>
-            )
-        )}
-        {draft.handoff && (
-          <p className="text-sm text-emerald-800">
-            Handed off as {draft.handoff.document_number || `document #${draft.handoff.document_id}`}.{" "}
-            {!draft.handoff.narrative_included && "The document uses its approved template text; copy reviewed wording across if needed. "}
-            <Link className="font-semibold underline" to={`/zoiko-hr/documents/generated?id=${draft.handoff.document_id}`}>Open it</Link>
-            {" "}to approve and issue it there.
-          </p>
-        )}
-        {LIVE.includes(draft.state) && !draft.handoff && (
-          <SecondaryButton tone="danger" icon={XCircle} loading={busy === "cancel"} onClick={() => run("cancel", () => cancelDraft(draft))}>
-            Cancel draft
-          </SecondaryButton>
-        )}
-        {draft.revision && (
-          <SecondaryButton icon={History} onClick={showHistory}>Compare revisions</SecondaryButton>
-        )}
-      </div>
-
-      {draft.state === "approved_for_handoff" && !draft.handoff && ONBOARDING_SETUP_TYPES.includes(draft.type_id)
-        && ONBOARDING_SETUP_REASONS.includes(draft.handoff_disabled_reason) && (
-        <OnboardingSetup key={draft.id} country={draft.country} onError={onError}
-                         onDone={() => run("setup", () => getDraft(draft.id))} />
-      )}
-
       {draft.state === "in_review" && (
         draft.can_review ? (
           <Card title="Review">
@@ -306,11 +325,33 @@ function DraftDetail({ draft, me, onChanged, onError }) {
               </SecondaryButton>
             </div>
           </Card>
-        ) : (
-          <p className="text-sm text-gray-600">
-            {mine ? "Waiting for another HR reviewer: you asked for this draft, so you cannot approve it." : "Waiting for an HR reviewer who did not edit this revision."}
+        ) : null
+      )}
+
+      {draft.state === "approved_for_handoff" && !draft.handoff && ONBOARDING_SETUP_TYPES.includes(draft.type_id)
+        && ONBOARDING_SETUP_REASONS.includes(draft.handoff_disabled_reason) && (
+        <OnboardingSetup key={draft.id} country={draft.country} onError={onError}
+                         onDone={() => run("setup", () => getDraft(draft.id))} />
+      )}
+
+      {draft.preview_html && <SandboxedHtmlPreview html={draft.preview_html} title="AI-assisted draft preview" height={460} />}
+      {canEdit && draft.editable_slots?.length > 0 && draft.content && (
+        <Card title="Edit the text">
+          <p className="mb-2 text-xs text-gray-500">
+            Saving creates a new revision. Any review or approval of the earlier revision no longer counts.
           </p>
-        )
+          {draft.editable_slots.map((s) => (
+            <label key={s} className="mb-3 block text-sm font-medium text-gray-700 dark:text-gray-200">
+              {SLOT_LABEL(s)}
+              <textarea rows={4} maxLength={4000} className={`${inputCls} mt-1`} value={edits[s] ?? slots[s] ?? ""}
+                        onChange={(e) => setEdits({ ...edits, [s]: e.target.value })} />
+            </label>
+          ))}
+          <SecondaryButton disabled={!dirty} loading={busy === "edit"}
+                           onClick={() => run("edit", () => editDraft(draft, Object.fromEntries(Object.entries(edits).filter(([k, v]) => v !== slots[k]))))}>
+            Save as new revision
+          </SecondaryButton>
+        </Card>
       )}
 
       {history && (
@@ -336,14 +377,38 @@ function DraftDetail({ draft, me, onChanged, onError }) {
   );
 }
 
+function DraftRow({ d, active, me, onOpen }) {
+  return (
+    <li>
+      <button type="button" onClick={() => onOpen(d.id)} aria-current={active ? "true" : undefined}
+              className={`w-full rounded-xl border px-3 py-2.5 text-left transition hover:border-blue-300 hover:bg-blue-50/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-blue-950/30 ${active ? "border-blue-400 bg-blue-50 dark:border-blue-600 dark:bg-blue-950/40" : "border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900"}`}>
+        <div className="flex items-start justify-between gap-2">
+          <span className="min-w-0 truncate text-sm font-semibold text-slate-900 dark:text-white">{d.title}</span>
+          <StateChip state={d.state} />
+        </div>
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-gray-500 dark:text-gray-400">
+          {d.subject_name && <span className="inline-flex items-center gap-1"><User className="h-3 w-3" aria-hidden="true" />{d.subject_name}</span>}
+          <span>{fmtDate(d.created_at)}</span>
+          <span>by {d.requester_id === me?.id ? "you" : (d.requester_name || "HR")}</span>
+          {d.can_review && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800">Your review</span>}
+        </div>
+      </button>
+    </li>
+  );
+}
+
 export default function AiDraftsPage() {
   const { user } = useAuth();
   const [caps, setCaps] = useState(null);
   const [drafts, setDrafts] = useState([]);
   const [selected, setSelected] = useState(null);
+  const [creating, setCreating] = useState(false);
+  const [filter, setFilter] = useState("open");
+  const [query, setQuery] = useState("");
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [toast, showToast] = useToast();
+  const detailRef = useRef(null);
   const show = (msg, type = "success") => showToast(type, msg);
 
   const load = useCallback(async () => {
@@ -352,7 +417,11 @@ export default function AiDraftsPage() {
     try {
       const c = await getDraftingCapabilities();
       setCaps(c);
-      if (c.enabled) setDrafts(await listDrafts());
+      if (c.enabled) {
+        const list = await listDrafts();
+        setDrafts(list);
+        if (list.some((d) => d.can_review)) setFilter((f) => (f === "open" ? "review" : f));
+      }
     } catch (err) {
       setError(err);
     } finally {
@@ -361,28 +430,44 @@ export default function AiDraftsPage() {
   }, []);
   useEffect(() => { load(); }, [load]);
 
+  const reveal = () => {
+    // on narrow screens the detail sits under the list: bring it into view
+    if (typeof window !== "undefined" && window.innerWidth < 1024) detailRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  };
   const open = async (id) => {
-    try { setSelected(await getDraft(id)); } catch (err) { show(draftErrorText(err), "error"); }
+    try {
+      const d = await getDraft(id);
+      setCreating(false);
+      setSelected(d);
+      reveal();
+    } catch (err) { show(draftErrorText(err), "error"); }
   };
   // "Open in AI Drafts" from the Copilot chat links here with ?draft=<id>: open that draft once drafting is known to be on
   const [params] = useSearchParams();
   const linked = Number(params.get("draft")) || null;
   useEffect(() => {
-    if (caps?.enabled && linked) open(linked);
+    if (caps?.enabled && linked) { setFilter("all"); open(linked); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [caps?.enabled, linked]);
   const changed = (d) => {
     setSelected(d);
     setDrafts((list) => [d, ...list.filter((x) => x.id !== d.id)]);
   };
-  const onError = (err) => show(draftErrorText(err), "error");
-  const rows = useMemo(() => drafts, [drafts]);
+  const onError = (err) => {
+    show(draftErrorText(err), "error");
+    if (err?.code === "DRAFT_EXISTS" && err?.draft_id) { setFilter("all"); open(err.draft_id); }
+  };
+  const counts = useMemo(() => Object.fromEntries(FILTERS.map((f) => [f.key, drafts.filter(f.match).length])), [drafts]);
+  const rows = useMemo(() => filterDrafts(drafts, filter, query), [drafts, filter, query]);
+  const startNew = () => { setSelected(null); setCreating(true); reveal(); };
 
   return (
-    <HRPage title="AI-assisted drafts" subtitle="First drafts of low-risk HR documents, reviewed and approved by people before anything is issued.">
+    <HRPage title="AI Drafts"
+            subtitle="First drafts of low-risk HR letters. People review and approve them before anything is issued."
+            actions={caps?.enabled ? <PrimaryButton icon={FilePlus2} onClick={startNew}>New draft</PrimaryButton> : null}>
       <Toast toast={toast} />
       {error && <ErrorBanner error={error} />}
-      {loading && <p className="text-sm text-gray-500">Loading…</p>}
+      {loading && !caps && <p className="text-sm text-gray-500">Loading…</p>}
       {caps && !caps.enabled && (
         <Card title="Drafting is off">
           <p className="text-sm text-gray-600">
@@ -391,34 +476,68 @@ export default function AiDraftsPage() {
         </Card>
       )}
       {caps?.enabled && (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
-          <div className="space-y-4">
-            <Card title="New draft">
-              <NewDraftForm types={caps.types} onCreated={(d) => { changed(d); if (d.state === "failed") show(failureText(d.failure_code), "error"); }} onError={onError} />
-              <p className="mt-3 text-xs text-gray-500">
-                Offers, contracts, pay letters, warnings, dismissals and similar documents are not drafted by the Copilot.
-              </p>
-            </Card>
-            <Card title="Drafts" actions={<SecondaryButton icon={RefreshCw} onClick={load}>Refresh</SecondaryButton>}>
-              {rows.length === 0 ? <p className="text-sm text-gray-500">No drafts yet.</p> : (
-                <ul className="divide-y divide-gray-100 dark:divide-gray-800">
-                  {rows.map((d) => (
-                    <li key={d.id}>
-                      <button type="button" onClick={() => open(d.id)}
-                              className={`flex w-full items-center justify-between gap-2 px-1 py-2 text-left text-sm hover:bg-gray-50 dark:hover:bg-gray-800 ${selected?.id === d.id ? "bg-blue-50 dark:bg-blue-950/40" : ""}`}>
-                        <span className="min-w-0 truncate">{d.title} <span className="text-gray-400">#{d.id}</span></span>
-                        <StateChip state={d.state} />
-                      </button>
-                    </li>
-                  ))}
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)]">
+          <section aria-label="Drafts" className="rounded-xl border border-gray-200 bg-gray-50/60 p-3 lg:sticky lg:top-4 dark:border-gray-700 dark:bg-gray-900/60">
+            <div className="flex items-center gap-2">
+              <label className="relative flex-1">
+                <span className="sr-only">Search drafts</span>
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden="true" />
+                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by person or document"
+                       className={`${inputCls} pl-9`} />
+              </label>
+              <SecondaryButton icon={RefreshCw} loading={loading} onClick={load} aria-label="Refresh drafts" title="Refresh" />
+            </div>
+            <div role="tablist" aria-label="Filter drafts" className="mt-3 flex flex-wrap gap-1.5">
+              {FILTERS.map((f) => (
+                <button key={f.key} type="button" role="tab" aria-selected={filter === f.key} onClick={() => setFilter(f.key)}
+                        className={`rounded-full px-3 py-1 text-xs font-semibold transition ${filter === f.key
+                          ? "bg-blue-600 text-white" : "bg-white text-slate-700 ring-1 ring-gray-200 hover:bg-gray-100 dark:bg-gray-800 dark:text-gray-200 dark:ring-gray-700"}`}>
+                  {f.label} <span className={filter === f.key ? "text-blue-100" : "text-gray-400"}>{counts[f.key]}</span>
+                </button>
+              ))}
+            </div>
+            <div className="mt-3 max-h-[calc(100vh-260px)] min-h-[160px] overflow-y-auto pr-1">
+              {rows.length === 0 ? (
+                <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-gray-500">
+                  <Inbox className="h-8 w-8 text-gray-300" aria-hidden="true" />
+                  {drafts.length === 0 ? "No drafts yet. Ask the Copilot (\"prepare a welcome letter for …\") or choose New draft."
+                                       : "Nothing here. Try another tab or search."}
+                </div>
+              ) : (
+                <ul className="space-y-2">
+                  {rows.map((d) => <DraftRow key={d.id} d={d} me={user} active={selected?.id === d.id} onOpen={open} />)}
                 </ul>
               )}
-            </Card>
-          </div>
-          <div>
-            {selected
-              ? <DraftDetail draft={selected} me={user} onChanged={changed} onError={onError} />
-              : <Card title="Draft"><p className="text-sm text-gray-500">Choose a draft, or prepare a new one.</p></Card>}
+            </div>
+          </section>
+
+          <div ref={detailRef} className="min-w-0 scroll-mt-4">
+            {creating ? (
+              <Card title="New draft" actions={<SecondaryButton icon={X} onClick={() => setCreating(false)}>Close</SecondaryButton>}>
+                <NewDraftForm types={caps.types}
+                              onCreated={(d) => { changed(d); setCreating(false); if (d.state === "failed") show(failureText(d.failure_code), "error"); }}
+                              onError={onError} />
+                <p className="mt-3 text-xs text-gray-500">
+                  Offers, contracts, pay letters, warnings, dismissals and similar documents are not drafted by the Copilot.
+                </p>
+              </Card>
+            ) : selected ? (
+              <DraftDetail draft={selected} me={user} onChanged={changed} onError={onError} />
+            ) : (
+              <section className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-gray-300 bg-white px-6 py-14 text-center dark:border-gray-700 dark:bg-gray-900">
+                <span className="rounded-full bg-blue-50 p-3 text-blue-600 dark:bg-blue-950/50"><Sparkles className="h-6 w-6" aria-hidden="true" /></span>
+                <h2 className="text-base font-semibold text-slate-900 dark:text-white">Choose a draft from the list</h2>
+                <p className="max-w-md text-sm text-gray-600 dark:text-gray-300">
+                  {counts.review > 0
+                    ? `${counts.review} draft${counts.review === 1 ? " is" : "s are"} waiting for your review.`
+                    : "Review, edit and approve AI-assisted drafts here, or prepare a new one."}
+                </p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {counts.review > 0 && <SecondaryButton icon={ClipboardCheck} onClick={() => setFilter("review")}>Show drafts to review</SecondaryButton>}
+                  <PrimaryButton icon={FilePlus2} onClick={startNew}>New draft</PrimaryButton>
+                </div>
+              </section>
+            )}
           </div>
         </div>
       )}

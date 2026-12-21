@@ -189,6 +189,7 @@ export async function apiRequest(path, { method = "GET", body, headers = {}, aut
       if (!detail && typeof data?.title === "string") detail = data.title;
       if (typeof data?.code === "string" && !extra.code) extra = { ...extra, code: data.code };
       if (Array.isArray(data?.fields) && !extra.fields) extra = { ...extra, fields: data.fields };
+      if (Number.isInteger(data?.draft_id)) extra = { ...extra, draft_id: data.draft_id };   // DRAFT_EXISTS: the open draft
       // Documents module details: the failed upload checks, who holds a review lock, which field is wrong.
       for (const key of ["checks", "locked_by_name", "locked_until", "field", "problems", "names", "employees", "files"]) {
         if (data?.[key] !== undefined) extra = { ...extra, [key]: data[key] };

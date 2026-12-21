@@ -26,6 +26,24 @@ from app.modules.assistant.models import ChatDraft, ChatDraftDecision, ChatDraft
 
 _PURPOSE = b"zoiko-hr-copilot-draft-v1"
 _LIVE_GENERATION = (S.REQUESTED.value, S.GENERATING.value)
+# a draft of the same type for the same person that is still open: a second one is not made while it is
+_OPEN = (S.REQUESTED.value, S.GENERATING.value, S.DRAFT.value, S.IN_REVIEW.value, S.APPROVED_FOR_HANDOFF.value)
+
+
+def open_draft_for(db: Session, organization_id: int, type_id: str, subject_employee_id: int) -> ChatDraft | None:
+    """The open draft of this type about this person (being written, in review, or approved and not yet handed off)."""
+    rows = (db.query(ChatDraft).filter(ChatDraft.organization_id == organization_id, ChatDraft.type_id == type_id,
+                                       ChatDraft.subject_employee_id == subject_employee_id,
+                                       ChatDraft.state.in_(_OPEN))
+            .order_by(ChatDraft.id.desc()).all())
+    now = _now()
+    for d in rows:
+        if d.expires_at and d.expires_at < now:
+            continue
+        if d.state == S.APPROVED_FOR_HANDOFF.value and d.handoff_reference:
+            continue
+        return d
+    return None
 REJECT_REASONS = frozenset({"inaccurate", "out_of_scope", "tone", "missing_information", "not_needed", "other"})
 
 
@@ -232,6 +250,10 @@ def create(db: Session, user, *, type_id: str, subject_employee_id: int | None =
             if prior.request_hash != request_hash:
                 raise DraftError(409, "IDEMPOTENCY_CONFLICT")
             return prior
+    if subject_employee_id:
+        existing = open_draft_for(db, org, dt_.type_id, subject_employee_id)
+        if existing is not None:
+            raise DraftError(409, "DRAFT_EXISTS", fields=[existing.state], draft=existing)
     f = _resolve_facts(db, org, dt_, subject_employee_id)    # blocks on missing facts / jurisdiction before any model call
     if dt_.for_joiners:                                       # a welcome letter for someone joining, not a long-time employee
         why = facts_mod.not_joining(db, org, subject_employee_id)
@@ -459,6 +481,17 @@ def list_for(db: Session, user, state: str | None = None, limit: int = 50) -> li
     return q.order_by(ChatDraft.id.desc()).limit(min(max(limit, 1), 200)).all()
 
 
+def _person_name(db: Session, organization_id: int, employee_id: int | None) -> str | None:
+    if not employee_id:
+        return None
+    from app.modules.employee.models import Employee
+    e = db.query(Employee.first_name, Employee.last_name).filter(Employee.id == employee_id,
+                                                                 Employee.organization_id == organization_id).first()
+    if e is None:
+        return None
+    return " ".join(x for x in (e.first_name, e.last_name) if x).strip() or None
+
+
 def serialize(db: Session, user, d: ChatDraft, *, with_content: bool = False) -> dict:
     rev = current_revision(db, d)
     out = {
@@ -477,6 +510,9 @@ def serialize(db: Session, user, d: ChatDraft, *, with_content: bool = False) ->
         if d.state == S.APPROVED_FOR_HANDOFF.value and not d.handoff_reference else None,
         "editable_slots": list(registry.TYPES[d.type_id].editable_slots),
         "country": (d.jurisdiction or {}).get("country") if isinstance(d.jurisdiction, dict) else None,
+        # who it is about and who asked, for the list on the AI Drafts page (HR of the same organization only)
+        "subject_name": _person_name(db, d.organization_id, d.subject_employee_id),
+        "requester_name": _person_name(db, d.organization_id, d.requester_id),
     }
     if with_content and rev:
         m = revision_manifest(rev)
