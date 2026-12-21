@@ -100,6 +100,17 @@ async def lifespan(application: FastAPI):
     # create_all is additive-only and never alters existing tables/columns.
     initialize_database()
     logger.info("[startup] Tables ready: %s", sorted(Base.metadata.tables.keys()))
+    # The AI provider's SDK import and client setup take seconds on a cold start; do it now, off the request path, so
+    # the first Copilot answer or dictation does not pay for it. No network call and no effect if no key is set.
+    def _warm_ai_client():
+        try:
+            from app.modules.assistant import llm_providers
+            if getattr(settings, "GROQ_API_KEY", ""):
+                llm_providers.get_provider().client()
+        except Exception:
+            logger.debug("AI client warm-up skipped", exc_info=True)
+    import threading as _threading
+    _threading.Thread(target=_warm_ai_client, name="ai-client-warmup", daemon=True).start()
     try:  # uploaded files on a disk that is wiped on redeploy is the usual cause of "file not available on the server"
         from app.modules.hr.documents.storage_service import storage_config_problems
         for problem in storage_config_problems():

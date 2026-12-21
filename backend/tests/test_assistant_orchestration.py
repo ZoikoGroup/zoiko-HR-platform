@@ -15,6 +15,43 @@ def test_greetings_route_to_chitchat():
         assert orch.classify_intent(text) == "chitchat:greeting", text
 
 
+def test_how_are_you_gets_a_friendly_reply_not_no_reliable_answer():
+    for text in ["Hi, how are you?", "hello there, how are you doing today?", "how are you", "how r u",
+                 "hey, how's it going?", "hope you're well"]:
+        assert orch.classify_intent(text) == "chitchat:how_are_you", text
+    assert "doing well" in orch._CHITCHAT_REPLIES["how_are_you"]
+
+
+def test_what_is_zoiko_hr_is_answered_by_code_with_the_right_name():
+    """It was routed as a policy question ("Your organization hasn't published a policy on this"), the model listed
+    features that don't exist, and once called the product "Zooto HR". Mis-heard dictation ("Iko HR") is included."""
+    for text in ["What is Zoiko HR?", "what is zoiko hr", "What is Zyko HR?", "What is Iko HR? Iko HR?",
+                 "tell me about Zoiko HR", "what's zoiko hr used for", "what can zoiko hr do", "What is Zoiko One"]:
+        assert orch.classify_intent(text) == "chitchat:about", text
+    reply = orch._CHITCHAT_REPLIES["about"]
+    assert reply.startswith("Zoiko HR is") and "hasn't published a policy" not in reply
+    for text in ["What is the leave policy?", "what is zoho", "Hi, what is my leave balance?"]:
+        assert orch.classify_intent(text) != "chitchat:about", text
+
+
+def test_asking_for_hr_in_plain_words_offers_the_hand_off():
+    for text in ["I want to talk to HR", "can I chat with someone in HR?", "speak to a real person", "I need to speak with HR"]:
+        assert orch.classify_intent(text) == "handoff_request", text
+    assert orch.classify_intent("talk to me about the leave policy") != "handoff_request"
+
+
+def test_my_team_is_the_reporting_line_not_a_department_called_my_team():
+    for text in ["Who is in my team?", "who reports to me", "show me my team", "my direct reports"]:
+        assert orch.classify_intent(text) == "my_team", text
+    assert orch.classify_intent("How many leave days does my team have?") != "my_team"
+    assert orch.classify_intent("who is in Sales") == "department_directory"
+
+
+def test_listing_the_departments_lists_them_all():
+    for text in ["List the departments", "what departments do we have", "how many departments are there"]:
+        assert orch.classify_intent(text) == "department_directory", text
+
+
 def test_thanks_route_to_chitchat():
     for text in ["thanks", "thank you", "Thank you!", "thx", "much appreciated"]:
         assert orch.classify_intent(text) == "chitchat:thanks", text
@@ -157,8 +194,9 @@ def test_navigation_answer_points_at_a_real_screen():
 
     captured = {}
 
-    def fake_finalize(db, turn, text, answer_type, confidence, provenance=None):
+    def fake_finalize(db, turn, text, answer_type, confidence, provenance=None, next_actions=None):
         captured["text"] = text
+        captured["buttons"] = next_actions
         return turn
 
     original = orch._finalize
@@ -169,6 +207,7 @@ def test_navigation_answer_points_at_a_real_screen():
     finally:
         orch._finalize = original
     assert "/zoiko-hr/onboarding/documents" in captured["text"]
+    assert [b["route"] for b in captured["buttons"]] == ["/zoiko-hr/onboarding/documents"]     # and opens it (M7.3)
 
 
 def test_hostile_and_policy_text_still_route_to_policy_qa():
@@ -216,15 +255,17 @@ def test_tenant_retrieval_also_includes_platform_public_content():
 
 
 def test_product_questions_route_to_retrieval_not_a_special_intent():
-    # "what does zoiko hr do" and friends must stay on the RAG path so they are
-    # answered from the public KB — no bespoke intent that could bypass it.
+    # Pricing, audience and the like stay on the RAG path so they are answered from the public KB. Only the bare
+    # "what is / what does Zoiko HR do" has a fixed answer (see test_what_is_zoiko_hr_is_answered_by_code...): on the
+    # RAG path it came back as "Your organization hasn't published a policy on this", with invented features.
     for text in [
-        "what does zoiko hr do",
-        "what is zoiko hr",
         "who is zoiko hr built for",
         "how much does zoiko hr cost",
+        "does zoiko hr integrate with slack",
     ]:
         assert orch.classify_intent(text) == "policy_qa", text
+    for text in ["what does zoiko hr do", "what is zoiko hr"]:
+        assert orch.classify_intent(text) == "chitchat:about", text
 
 
 

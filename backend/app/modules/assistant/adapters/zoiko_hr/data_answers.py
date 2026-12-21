@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.modules.hr import attendance_service
@@ -107,6 +108,7 @@ def leave_status(db: Session, organization_id: int, asker_id: int, subject) -> D
     return DataAnswer(f"{lead}\n" + "\n".join(lines), True, f"leave_requests:employee_id={subject.id}")
 
 
+_BIRTHDAY_Q = re.compile(r"\b(?:birthday|birth\s*date|date\s+of\s+birth|dob|d\.o\.b|born)\b", re.I)
 _MANAGER_Q = re.compile(r"\b(manager|supervisor|boss|team\s+lead|lead|report\s+to)\b", re.I)
 
 
@@ -115,6 +117,8 @@ def my_profile(db: Session, organization_id: int, asker_id: int, subject, questi
     is_self = subject.id == asker_id
     department = db.get(Department, subject.department_id) if subject.department_id else None
     manager = db.get(Employee, subject.reporting_manager_id) if subject.reporting_manager_id else None
+    if _BIRTHDAY_Q.search(question or ""):
+        return _own_birthday(subject, is_self)
     if _MANAGER_Q.search(question or ""):
         whose = "Your" if is_self else f"{subject.full_name}'s"
         if manager is not None:
@@ -138,6 +142,24 @@ def my_profile(db: Session, organization_id: int, asker_id: int, subject, questi
     lead = "Here are your work details:" if is_self else f"Here are {subject.full_name}'s work details:"
     tail = "\nTo correct anything, see Profile → My Profile or contact HR." if is_self else ""
     return DataAnswer(f"{lead}\n" + "\n".join(known) + tail, True, f"employees:id={subject.id}")
+
+
+def _own_birthday(subject, is_self: bool, today: Optional[datetime.date] = None) -> DataAnswer:
+    """A date of birth goes only to the person themselves (never to their manager through the chat)."""
+    if not is_self:
+        return DataAnswer("For privacy, I only share a date of birth with the person themselves. HR can see it in the "
+                          "employee's profile.", False)
+    dob = subject.date_of_birth
+    if not dob:
+        return DataAnswer("Your date of birth isn't in Zoiko HR yet. You can add it under Profile → My Profile, or ask "
+                          "HR to add it.", False)
+    today = today or datetime.date.today()
+    nxt = _next_on(dob.month, dob.day, today)
+    days = (nxt - today).days
+    when = ("today. Happy birthday!" if days == 0 else "tomorrow." if days == 1
+            else f"on {nxt:%a %d %b} (in {days} days).")
+    return DataAnswer(f"Your date of birth in Zoiko HR is {dob:%d %b %Y}. Your next birthday is {when}\n"
+                      "To correct it, see Profile → My Profile or contact HR.", True, f"employees:id={subject.id}")
 
 
 def holidays(db: Session, organization_id: int) -> DataAnswer:
@@ -177,6 +199,18 @@ def department_directory(db: Session, organization_id: int, candidate: str) -> D
         .filter(Department.organization_id == organization_id, Department.is_active.is_(True))
         .all()
     )
+    if not candidate.strip():                       # "List the departments": all of them, with how many people each
+        if not departments:
+            return DataAnswer("No departments are set up in your organization yet. HR can add them under "
+                              "Zoiko HR → Departments.", False)
+        counts = dict(
+            db.query(Employee.department_id, func.count(Employee.id))
+            .filter(Employee.organization_id == organization_id, Employee.status == EmployeeStatus.ACTIVE)
+            .group_by(Employee.department_id).all()
+        )
+        lines = [f"- {d.name} ({counts.get(d.id, 0)})" for d in sorted(departments, key=lambda d: d.name)]
+        return DataAnswer(f"Departments in your organization ({len(departments)}):\n" + "\n".join(lines), True,
+                          f"departments:organization_id={organization_id}")
 
     def _initials(name: str) -> str:
         return "".join(word[0] for word in name.split()).lower()
@@ -210,6 +244,18 @@ def department_directory(db: Session, organization_id: int, candidate: str) -> D
     return DataAnswer(answer, True, f"departments:id={department.id}")
 
 
+def my_team(db: Session, manager) -> DataAnswer:
+    """The asker's direct reports (the reporting line). Nobody reporting to them is a normal answer, not an error."""
+    from app.modules.assistant.adapters.zoiko_hr import platform as hr_platform
+    members = [m for m in hr_platform.team_members(db, manager) if m.status == EmployeeStatus.ACTIVE]
+    if not members:
+        return DataAnswer("No one reports to you in Zoiko HR. If that's wrong, HR can set the reporting manager on "
+                          "each employee's profile.", False)
+    lines = [f"- {m.full_name}" + (f" ({m.job_title})" if m.job_title else "") for m in members]
+    return DataAnswer(f"Your team ({len(members)} {'person' if len(members) == 1 else 'people'} reporting to you):\n"
+                      + "\n".join(lines), True, f"employees:reporting_manager_id={manager.id}")
+
+
 def employee_roster(db: Session, organization_id: int) -> DataAnswer:
     """Company-wide people list (names + role), same HR-record trust tier as headcount and the department directory."""
     base = db.query(Employee).filter(
@@ -228,3 +274,21 @@ def employee_roster(db: Session, organization_id: int) -> DataAnswer:
     head = f"There {'is' if total == 1 else 'are'} {total} active employee{'' if total == 1 else 's'}"
     answer = head + (":\n" if total <= ROSTER_LIMIT else f". Here are the first {ROSTER_LIMIT}:\n") + "\n".join(lines)
     return DataAnswer(answer, True, f"employees:organization_id={organization_id}")
+
+
+def role_of(db: Session, employee_id: int) -> Optional[str]:
+    """The employee's role ("employee", "manager", "hr_admin", "admin"), for which pages their menu has."""
+    role = db.query(Employee.role).filter(Employee.id == employee_id).scalar()
+    return getattr(role, "value", role)
+
+
+def _next_on(month: int, day: int, after: datetime.date) -> datetime.date:
+    """The next date (on or after `after`) falling on this day and month; 29 Feb is the 28th in other years."""
+    for year in (after.year, after.year + 1):
+        try:
+            d = datetime.date(year, month, day)
+        except ValueError:
+            d = datetime.date(year, month, 28)
+        if d >= after:
+            return d
+    return datetime.date(after.year + 1, month, min(day, 28))

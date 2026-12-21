@@ -50,6 +50,7 @@ class GoalSpec:
     label: Callable                              # (subject) -> "Jane Doe (NH-3)"
     snapshot: Callable                           # (db, actor, subject) -> JSON-able dict of what the plan depends on
     steps: tuple[StepSpec, ...]
+    notes: Optional[Callable] = None             # (db, actor, subject) -> lines a person must handle (shown, never run)
 
     def step(self, step_id: str) -> Optional[StepSpec]:
         return next((s for s in self.steps if s.step_id == step_id), None)

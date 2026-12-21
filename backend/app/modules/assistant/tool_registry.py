@@ -16,6 +16,10 @@ from app.core.privacy import policy
 from app.core.privacy.policy import AI, Context, Resource, Subject
 
 REFUSAL = "I can't help with that request."
+# M7.2 HR reports (docs/privacy/m7_offboarding_reports_plan.md, Part B): HR admins and organization admins only, with the
+# same rights as the report screen (adapters/zoiko_hr/reports.may_ask) on top of the policy check below
+HR_REPORT_INTENTS = ("hr_headcount_by_department", "hr_joiners", "hr_exits", "hr_leave_taken", "hr_attendance_week")
+HR_REPORT_REFUSAL = "Reports like this are for HR admins and organization admins."
 
 
 @dataclass(frozen=True)
@@ -34,6 +38,14 @@ TOOLS: dict[str, Tool] = {t.intent: t for t in (
     Tool("org_headcount", "org_headcount", "employees", "count", (), False),
     Tool("department_directory", "department_directory", "employees", "list", ("first_name", "last_name", "job_title", "designation_id", "department_id"), False),
     Tool("employee_roster", "employee_roster", "employees", "list", ("first_name", "last_name", "job_title", "designation_id"), False),
+    # the asker's own direct reports (reporting line only), same directory fields as the roster
+    Tool("my_team", "my_team", "employees", "list", ("first_name", "last_name", "job_title", "reporting_manager_id"), False),
+    # M7.2 HR reports: counts and short name lists, never pay, exit reasons or a leave's reason
+    Tool("hr_headcount_by_department", "hr_headcount_by_department", "employees", "count", (), False),
+    Tool("hr_joiners", "hr_joiners", "onboarding_new_hires", "list", ("candidate_name", "position", "joining_date", "status"), False),
+    Tool("hr_exits", "hr_exits", "offboarding_cases", "list", ("employee_id", "last_working_day", "status"), False),
+    Tool("hr_leave_taken", "hr_leave_taken", "leave_requests", "count", ("leave_type", "start_date", "end_date", "status"), False),
+    Tool("hr_attendance_week", "hr_attendance_week", "attendance_records", "count", ("employee_id", "date", "status"), False),
     Tool("book_leave", "book_leave", "leave_requests", "create", ("leave_type", "start_date", "end_date", "days"), True),
     Tool("policy_qa", "policy_qa", "knowledge_sources", "read", ("title",), False),
     # the caller's (or an authorized report's) own leave requests: type, dates, length and status — never the reason
@@ -41,7 +53,7 @@ TOOLS: dict[str, Tool] = {t.intent: t for t in (
     # the caller's (or an authorized report's) own work profile facts
     Tool("my_profile", "my_profile", "employees", "read",
          ("job_title", "designation_id", "department_id", "reporting_manager_id", "employee_code", "date_of_joining",
-          "employment_type", "work_email"), True),
+          "employment_type", "work_email", "date_of_birth"), True),
     # the organization's holiday list (org-wide reference data)
     Tool("holidays", "holidays", "holidays", "list", ("name", "date"), False),
     # the caller's own pending documents: number, title (C2 only), status and due date — never the document contents
@@ -50,7 +62,7 @@ TOOLS: dict[str, Tool] = {t.intent: t for t in (
 
 # intents that call no tool (no tenant data): greetings, the hand-off prompt,
 # and product-navigation guidance (a static screen map, no tenant record read)
-NO_DATA_INTENTS = ("chitchat:greeting", "chitchat:thanks", "chitchat:farewell", "chitchat:ack", "chitchat:capabilities", "handoff_request", "navigation_help", "navigation_guide",
+NO_DATA_INTENTS = ("chitchat:greeting", "chitchat:how_are_you", "chitchat:about", "chitchat:thanks", "chitchat:farewell", "chitchat:ack", "chitchat:capabilities", "handoff_request", "navigation_help", "navigation_guide",
                    # a fixed refusal of any document operation, and catalogue metadata (platform data, no tenant record)
                    "document_refused", "template_explain")
 
@@ -74,8 +86,9 @@ COMPOSITE_INTENTS = ("next_actions", "person_status")
 # intents whose tool authorizes itself with a stricter, dedicated policy on every call: "prepare a welcome letter for Ada"
 # goes through drafting.service.create (kill switch, release flag, organization opt-in, HR role, Category B/C refusal,
 # jurisdiction, verified facts, limits) exactly like the AI Drafts page; the chat adds no rights of its own
-# "prepare the onboarding for Jane" goes through agent.service (action kill switch, release flag, organization opt-in, HR
-# role, the requester's own organization) and runs nothing until the HR person confirms each step
+# "prepare the onboarding for Jane" / "coordinate the offboarding for Sam" go through agent.service (action kill switch,
+# release flag, organization opt-in, HR role, the requester's own organization; offboarding also the plan's offboarding
+# feature and an approved exit) and run nothing until the HR person confirms each step
 DELEGATED_INTENTS = ("draft_request", "agent_plan")
 
 
@@ -87,6 +100,8 @@ def authorize_intent(user, intent: str, *, organization_id: Optional[int], targe
     tool = tool_for(intent)
     if tool is None:
         return policy.deny(policy.UNKNOWN_RESOURCE)
+    if intent in HR_REPORT_INTENTS:
+        target_employee_id, scope_employee_ids = None, ()          # organization-wide: about no one person
     subject = ai_subject(user, scope_employee_ids=scope_employee_ids)
     resource = Resource(tool.resource, organization_id, entity_id=target_employee_id, owner_id=target_employee_id if tool.about_a_person else None,
                         department_id=department_id)

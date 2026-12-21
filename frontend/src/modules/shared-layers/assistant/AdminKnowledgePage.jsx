@@ -363,7 +363,7 @@ export default function AdminKnowledgePage() {
                   generation_kill_switch: "Disable AI answers",
                   action_kill_switch: "Disable actions (bookings and workflow steps)",
                   voice_kill_switch: "Disable voice (overrides the two voice options)",
-                  voice_input_enabled: "Allow speech input (on-device only)",
+                  voice_input_enabled: "Allow speech input (sent to our speech recognition service, not stored)",
                   voice_playback_enabled: "Allow read aloud (on-device only)",
                   drafting_enabled: "Allow AI-assisted drafts (Category A, HR only)",
                   drafting_kill_switch: "Disable AI-assisted drafts (overrides the option above)",

@@ -6,6 +6,7 @@ Each section reuses the module's own logic, so the copilot reports exactly what 
     offboarding  offboarding.service.dashboard()     decisions awaiting, overdue clearance tasks, assets, settlements
     approvals    leave requests, document approval steps (hr.service.get_pending_approvals)
     probation    probation reviews scheduled in the next 14 days or overdue
+    copilot      what the Copilot created and nobody finished: AI drafts, documents the agent prepared, the asker's plans
 
 Every section is authorised for the asker with the privacy policy (core/privacy/policy), the same rules the app uses:
 HR and organization admins see their organization; a manager sees only their own team's leave requests and probation
@@ -267,6 +268,117 @@ def setup(db: Session, user) -> Optional[WorkSection]:
                        _screen("/zoiko-hr/onboarding/settings", _role(user)), items, n)
 
 
+# ── Copilot work nobody finished (M7 Part C) ─────────────────────────────────────────────────────────────────────────
+_DRAFT_OPEN = ("in_review", "approved_for_handoff")
+_PLAN_UNFINISHED = ("partial", "failed", "stopped")
+_STEP_UNFINISHED = ("failed", "refused", "blocked", "not_run")
+
+
+def _plan_subject(db: Session, plan) -> str:
+    """Who a plan is about, by name (a new hire, or the person on an exit case); never more than the name."""
+    try:
+        if plan.subject_type == "new_hire":
+            from app.modules.hr.models import OnboardingNewHire
+            hire = db.query(OnboardingNewHire).filter(OnboardingNewHire.id == plan.subject_id,
+                                                      OnboardingNewHire.organization_id == plan.organization_id).first()
+            return hire.candidate_name if hire else "a new hire"
+        if plan.subject_type == "offboarding_case":
+            from app.modules.hr.offboarding.models import OffboardingCase
+            case = db.query(OffboardingCase).filter(OffboardingCase.id == plan.subject_id,
+                                                    OffboardingCase.organization_id == plan.organization_id).first()
+            return _name(_people(db, [case.employee_id]).get(case.employee_id)) if case else "an exit case"
+    except Exception:                                   # noqa: BLE001
+        pass
+    return "someone"
+
+
+def copilot_work(db: Session, user, now: Optional[dt.datetime] = None) -> Optional[WorkSection]:
+    """What the Copilot itself created and nobody finished, read only, with the rights of the screens that hold it:
+    AI drafts waiting for review or approved but not handed off (AI Drafts: HR and organization admins, drafting on);
+    documents the agent prepared and nobody issued (Generated documents); the asker's own agent plans shown but not
+    confirmed, or with steps that did not complete (plans are their requester's own). No draft or document text."""
+    if _role(user) not in ("hr_admin", "admin"):
+        return None
+    now = now or dt.datetime.utcnow()
+    org = user.organization_id
+    items: list[WorkItem] = []
+    screen = None
+    checked = False
+    try:
+        from app.modules.assistant.drafting import policy as drafting_policy, registry as drafting_types
+        from app.modules.assistant.models import ChatDraft
+        if drafting_policy.denial(db, org, user) is None:
+            checked = True
+            rows = (db.query(ChatDraft).filter(ChatDraft.organization_id == org, ChatDraft.state.in_(_DRAFT_OPEN))
+                    .order_by(ChatDraft.id).all())
+            rows = [d for d in rows if not (d.expires_at and d.expires_at < now)
+                    and not (d.state == "approved_for_handoff" and d.handoff_reference)]
+            people = _people(db, [d.subject_employee_id for d in rows])
+            for d in rows:
+                spec = drafting_types.TYPES.get(d.type_id)
+                what = f"**{spec.title if spec else 'AI draft'}**"
+                if d.subject_employee_id:
+                    what += f" for **{_name(people.get(d.subject_employee_id))}**"
+                if d.state == "in_review":
+                    whose = " (yours: another HR person reviews it)" if d.requester_id == user.id else ""
+                    items.append(WorkItem(f"AI draft {what} waiting for review{whose}"))
+                else:
+                    items.append(WorkItem(f"AI draft {what} approved, not handed off to Documents yet"))
+            if rows:
+                screen = _screen("/zoiko-hr/documents/ai-drafts", _role(user))
+    except Exception:                                   # noqa: BLE001 — one area failing never hides the others
+        pass
+    try:
+        if _allowed(user, "list", "generated_documents"):
+            checked = True
+            from app.modules.doc_templates import state as doc_state
+            from app.modules.doc_templates.models import GeneratedDocument as G
+            docs = (db.query(G).filter(G.organization_id == org, G.source_ref.like("copilot-agent:%"),
+                                       G.status.in_(tuple(doc_state.DRAFT_STATES)))
+                    .order_by(G.id).all())
+            people = _people(db, [g.subject_id for g in docs if g.subject_type == "employee"])
+            for g in docs:
+                who = f" for **{_name(people.get(g.subject_id))}**" if g.subject_type == "employee" else ""
+                items.append(WorkItem(f"**{g.title}**{who} prepared by the Copilot, not issued yet"))
+            if docs and screen is None:
+                screen = _screen("/zoiko-hr/documents/generated", _role(user))
+    except Exception:                                   # noqa: BLE001
+        pass
+    try:
+        from app.modules.assistant.agent import policy as agent_policy, registry as goals
+        from app.modules.assistant.models import ChatAgentPlan, ChatAgentStep
+        if agent_policy.denial(db, org, user) is None:
+            checked = True
+            plans = (db.query(ChatAgentPlan)
+                     .filter(ChatAgentPlan.organization_id == org, ChatAgentPlan.requester_id == user.id,
+                             ChatAgentPlan.state.in_(("proposed",) + _PLAN_UNFINISHED))
+                     .order_by(ChatAgentPlan.id).all())
+            for plan in plans:
+                spec = goals.goal(plan.goal_id)
+                what = f"**{spec.title if spec else 'Copilot plan'}** for **{_plan_subject(db, plan)}**"
+                if plan.state == "proposed":
+                    if plan.expires_at and plan.expires_at < now:
+                        continue
+                    items.append(WorkItem(f"Plan {what} shown, not confirmed yet"))
+                    continue
+                steps = (db.query(ChatAgentStep).filter(ChatAgentStep.plan_id == plan.id, ChatAgentStep.selected.is_(True),
+                                                        ChatAgentStep.state.in_(_STEP_UNFINISHED))
+                         .order_by(ChatAgentStep.seq).all())
+                if not steps:
+                    continue
+                titles = {s.step_id: s.title for s in (spec.steps if spec else ())}
+                names = ", ".join(titles.get(s.step_id, s.step_id.replace("_", " ")) for s in steps)
+                n = len(steps)
+                items.append(WorkItem(f"Plan {what}: {n} step{'s' if n != 1 else ''} did not complete ({names})"))
+    except Exception:                                   # noqa: BLE001
+        pass
+    if not items and not checked:
+        return None
+    n = len(items)
+    title = f"Copilot work: {n} thing{'s' if n != 1 else ''} not finished" if n else "Copilot work: nothing unfinished"
+    return WorkSection("copilot", title, screen, items[:MAX_ITEMS], n)
+
+
 # ── the asker's own items ────────────────────────────────────────────────────────────────────────────────────────────
 def mine(db: Session, user, today: dt.date) -> Optional[WorkSection]:
     items = []
@@ -293,7 +405,8 @@ def collect(db: Session, user, page_route: Optional[str] = None, today: Optional
     team_ids = [e.id for e in scope_service.get_team_members(db, user)] if role == "manager" else []
     sections = [s for s in (
         onboarding(db, user, today), offboarding(db, user, today), approvals(db, user, today, team_ids),
-        assigned(db, user, today), probation(db, user, today, team_ids), setup(db, user), mine(db, user, today),
+        assigned(db, user, today), probation(db, user, today, team_ids), setup(db, user), copilot_work(db, user),
+        mine(db, user, today),
     ) if s is not None]
     focus = focus_for(page_route)
     if focus == "onboarding" and page_route and page_route.startswith("/zoiko-hr/onboarding/settings"):
@@ -304,7 +417,7 @@ def collect(db: Session, user, page_route: Optional[str] = None, today: Optional
 _FOCUS = (("/zoiko-hr/onboarding", "onboarding"), ("/zoiko-hr/offboarding", "offboarding"),
           ("/zoiko-hr/leave/requests", "approvals"), ("/zoiko-hr/documents/approvals", "approvals"),
           ("/zoiko-hr/attendance/approvals", "approvals"), ("/zoiko-hr/performance/probation", "probation"),
-          ("/employee/ess/offboarding-tasks", "assigned"))
+          ("/employee/ess/offboarding-tasks", "assigned"), ("/zoiko-hr/documents/ai-drafts", "copilot"))
 
 
 def focus_for(page_route: Optional[str]) -> Optional[str]:

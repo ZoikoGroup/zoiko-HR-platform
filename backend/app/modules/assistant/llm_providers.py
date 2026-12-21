@@ -41,6 +41,21 @@ class GroqProvider:
         return self._client
 
 
+    def transcribe(self, audio: bytes, filename: str, *, prompt: str = "", language: str | None = None) -> dict:
+        """Speech to text (Whisper). The audio is sent once and kept nowhere here. Returns the provider's verbose
+        result as a dict: text, language, duration and segments (with no_speech_prob / avg_logprob)."""
+        kwargs = {"file": (filename, audio), "model": settings.STT_MODEL, "response_format": "verbose_json",
+                  "temperature": 0.0}
+        if prompt:
+            kwargs["prompt"] = prompt[:800]
+        if language:
+            kwargs["language"] = language
+        result = self.client().audio.transcriptions.create(**kwargs)
+        if hasattr(result, "model_dump"):
+            return result.model_dump()
+        return dict(result) if not isinstance(result, dict) else result
+
+
 _PROVIDERS: dict[str, type] = {"groq": GroqProvider}
 _active: LLMProvider | None = None
 
@@ -59,3 +74,13 @@ def get_provider() -> LLMProvider:
     if _active is None or _active.name != name:
         _active = _PROVIDERS[name]()
     return _active
+
+
+def transcribe(audio: bytes, filename: str, *, prompt: str = "", language: str | None = None) -> dict:
+    """Speech to text through the configured provider (D10 speech input). Raises NotImplementedError when the provider
+    has no speech model."""
+    provider = get_provider()
+    fn = getattr(provider, "transcribe", None)
+    if fn is None:
+        raise NotImplementedError(f"{provider.name} has no speech-to-text")
+    return fn(audio, filename, prompt=prompt, language=language)

@@ -24,6 +24,7 @@ class DraftType:
     required_facts: tuple[str, ...] = ()              # verified facts that must exist, or generation is blocked
     editable_slots: tuple[str, ...] = ()              # the only parts the model (and later the reviewer) may write
     needs_policy_sources: bool = False                # must cite approved, published policy text
+    for_joiners: bool = False                         # only about someone joining (not long employed, not leaving)
     version: str = "1"
     notes: str = ""
     extra: dict = field(default_factory=dict)
@@ -38,11 +39,11 @@ _A = [
               required_facts=("full_name", "job_title", "date_of_joining", "employment_status", "organization_name"),
               editable_slots=("closing_note",),
               notes="Confirms employment facts only; pay is never included in Category A."),
-    DraftType("welcome_letter", "Joining / welcome letter", CATEGORY_A, needs_subject=True,
+    DraftType("welcome_letter", "Joining / welcome letter", CATEGORY_A, needs_subject=True, for_joiners=True,
               required_facts=("full_name", "job_title", "date_of_joining", "organization_name"),
               editable_slots=("welcome_message", "first_day_notes"),
               notes="No terms of employment (those belong to the offer and contract)."),
-    DraftType("onboarding_checklist", "Onboarding checklist", CATEGORY_A, needs_subject=True,
+    DraftType("onboarding_checklist", "Onboarding checklist", CATEGORY_A, needs_subject=True, for_joiners=True,
               required_facts=("full_name", "job_title", "date_of_joining", "organization_name"),
               editable_slots=("checklist_items",)),
     DraftType("policy_summary", "Policy summary with citations", CATEGORY_A, needs_policy_sources=True,

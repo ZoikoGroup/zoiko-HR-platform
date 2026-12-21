@@ -30,7 +30,7 @@ logger = logging.getLogger("zoiko.assistant")
 # answered directly with no retrieval/LLM call, so a visitor saying "hi"
 # doesn't get the same cold "no published information" reply as a real
 # unanswerable question.
-_GREETING_RE = re.compile(r"^\s*(hi|hello|hey|good\s*(morning|afternoon|evening)|yo|greetings)\b[\s!.,]*$", re.IGNORECASE)
+from app.modules.assistant.orchestration_service import _GREETING_RE  # noqa: E402  ("Hi, how are you?" included)
 _THANKS_RE = re.compile(r"^\s*(thanks?( you)?|thx|thank\s*u|much appreciated|appreciate it)\b[\s!.,]*$", re.IGNORECASE)
 _ACK_RE = re.compile(r"^\s*(ok(ay)?|cool|great|nice|sounds good|got it|perfect|sure|alright)\b[\s!.,]*$", re.IGNORECASE)
 _FAREWELL_RE = re.compile(r"^\s*(bye|goodbye|see you|see ya|take care|good night)\b[\s!.,]*$", re.IGNORECASE)

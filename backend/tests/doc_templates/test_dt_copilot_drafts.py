@@ -25,6 +25,9 @@ def _setup(world, monkeypatch):
 
 def _approved(world, type_id="welcome_letter"):
     db, u = world.db, world.u
+    import datetime as _dt
+    u["a_emp2"].date_of_joining = _dt.date.today() + _dt.timedelta(days=7)      # a welcome letter is for someone joining
+    db.commit()
     d = service.create(db, u["a_hr"], type_id=type_id, subject_employee_id=u["a_emp2"].id, purpose="new joiner")
     assert d.state == "draft", d.failure_code
     d = service.submit(db, u["a_hr"], d.id, service.etag(d))

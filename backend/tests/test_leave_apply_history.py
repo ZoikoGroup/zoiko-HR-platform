@@ -129,16 +129,43 @@ def test_overlapping_requests_are_refused_but_back_to_back_ones_are_fine(env):
 
 def test_more_days_than_the_balance_is_refused_and_a_rejected_request_frees_the_dates(env):
     from app.modules.hr.models import LeaveBalance, LeaveType
-    t = date.today()
-    if (t + timedelta(days=10)).year != (t + timedelta(days=20)).year:
-        t = date(t.year + 1, 1, 2)      # every date below must fall in the balance's year (late December would cross into the next)
-    env.db.add(LeaveBalance(employee_id=env.emp.id, organization_id=1, leave_type=LeaveType.SICK, total_days=2, used_days=0, pending_days=0, year=(t + timedelta(days=10)).year))
+    t = date(date.today().year + 1, 3, 2)          # all in one future year, whatever today is
+    env.db.add(LeaveBalance(employee_id=env.emp.id, organization_id=1, leave_type=LeaveType.SICK, total_days=2, used_days=0, pending_days=0, year=t.year))
     env.db.commit()
-    assert "only 2 day(s) are left" in _msg(apply(env, "sick", t + timedelta(days=10), t + timedelta(days=12)))
-    first = apply(env, "sick", t + timedelta(days=10), t + timedelta(days=11))
+    assert "only 2 day(s) are left" in _msg(apply(env, "sick", t, t + timedelta(days=2)))
+    first = apply(env, "sick", t, t + timedelta(days=1))
     assert first.status_code == 201
-    assert "only 0 day(s) are left" in _msg(apply(env, "sick", t + timedelta(days=20)))
-    assert apply(env, "unpaid", t + timedelta(days=20)).status_code == 201        # unpaid leave has no balance to run out of
+    assert "only 0 day(s) are left" in _msg(apply(env, "sick", t + timedelta(days=10)))
+    assert apply(env, "unpaid", t + timedelta(days=10)).status_code == 201        # unpaid leave has no balance to run out of
+
+
+def _next_january(n=0):
+    return date(date.today().year + 1, 1, 12) + timedelta(days=n)
+
+
+def test_leave_next_year_is_held_to_next_years_allowance_even_before_hr_sets_it_up(env):
+    from app.modules.hr.models import LeaveBalance, LeaveType
+    this_year = date.today().year
+    env.db.add(LeaveBalance(employee_id=env.emp.id, organization_id=1, leave_type=LeaveType.SICK, total_days=3, used_days=0, pending_days=0, year=this_year))
+    env.db.commit()
+    assert "only 3 day(s) are left for %d" % (this_year + 1) in _msg(apply(env, "sick", _next_january(), _next_january(3)))
+    assert apply(env, "sick", _next_january(), _next_january(1)).status_code == 201
+    nxt = env.db.query(LeaveBalance).filter(LeaveBalance.year == this_year + 1).one()
+    assert (nxt.total_days, nxt.pending_days, nxt.used_days) == (3, 2, 0)        # the new year's balance now exists
+    assert "only 1 day(s) are left" in _msg(apply(env, "sick", _next_january(10), _next_january(11)))
+    assert env.db.query(LeaveBalance).filter(LeaveBalance.year == this_year).one().pending_days == 0   # this year untouched
+
+
+def test_next_years_allowance_comes_from_the_leave_policy_when_it_has_one(env):
+    from app.modules.hr.models import LeaveBalance, LeaveType, LeaveTypeConfig
+    env.db.add(LeaveBalance(employee_id=env.emp.id, organization_id=1, leave_type=LeaveType.SICK, total_days=10, used_days=0, pending_days=0, year=date.today().year))
+    env.db.add(LeaveTypeConfig(organization_id=1, name="Sick Leave", code="sick", default_days_per_year=2))
+    env.db.commit()
+    assert "only 2 day(s) are left" in _msg(apply(env, "sick", _next_january(), _next_january(2)))
+
+
+def test_a_type_that_never_had_a_balance_still_goes_to_the_approver(env):
+    assert apply(env, "sick", _next_january(), _next_january(4)).status_code == 201
 
 
 def test_an_employee_cannot_apply_in_someone_elses_name(env):
@@ -262,3 +289,13 @@ def test_a_decided_request_with_no_reviewer_on_file_is_not_shown_as_a_dash(env):
     env.db.commit()
     shown = env.get(f"{URL}?employee_id={env.emp.id}").json()[0]
     assert shown["approved_by"] == "HR team" and shown["reviewer_name"] == "HR team"
+
+
+def test_initializing_leave_balances_through_the_attendance_api_works(env):
+    """POST /hr/attendance/leaves/balance/init passed a created_by field LeaveBalance does not have: always HTTP 500."""
+    from app.modules.hr import attendance_service
+    from app.modules.hr.models import LeaveBalance
+
+    attendance_service.init_leave_balance(env.db, env.emp.id, 2026, created_by=env.admin.id, organization_id=1)
+    rows = env.db.query(LeaveBalance).filter_by(employee_id=env.emp.id, year=2026).all()
+    assert {r.leave_type.value if hasattr(r.leave_type, "value") else r.leave_type for r in rows} >= {"sick", "casual"}

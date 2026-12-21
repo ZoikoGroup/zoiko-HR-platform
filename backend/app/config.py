@@ -247,6 +247,11 @@ class Settings(BaseSettings):
     # ~0.17s to first token vs ~0.75s at the provider default. Ignored for
     # models without reasoning.
     GROQ_REASONING_EFFORT: str = Field(default="low", validation_alias="HR_GROQ_REASONING_EFFORT")
+    # D10 speech input: the person's recording is turned into text by Whisper on the same provider (Groq), in memory
+    # only. whisper-large-v3 is the most accurate (accents, names, many languages); whisper-large-v3-turbo is faster.
+    STT_MODEL: str = Field(default="whisper-large-v3", validation_alias="HR_STT_MODEL")
+    STT_MAX_SECONDS: int = Field(default=120, validation_alias="HR_STT_MAX_SECONDS")
+    STT_MAX_BYTES: int = Field(default=10 * 1024 * 1024, validation_alias="HR_STT_MAX_BYTES")
     # Prior turns sent to the model as conversation context (Prompt/Guardrail
     # spec: bounded, delimited as data). 0 disables memory.
     ASSISTANT_CONTEXT_TURNS: int = Field(default=4, validation_alias="HR_ASSISTANT_CONTEXT_TURNS")

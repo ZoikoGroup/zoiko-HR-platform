@@ -102,7 +102,7 @@ export default function OrgAdminDashboardPage() {
 
   const displayName = user?.name || user?.full_name || "Organization Admin";
   const orgName = org?.name || user?.organization_name || "Your Organization";
-  const orgId = org?.org_code || org?.code || "ZK-0192";
+  const orgId = org?.organization_code || org?.org_code || org?.code || "—";
   const planName = subscription?.plan_name || null;
   const badge = subscriptionBadge(subscription?.status);
 

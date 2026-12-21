@@ -43,9 +43,18 @@ export const liftRestriction = () => api.post("/assistant/privacy-requests/unres
 // ── Capabilities / feedback / handoff ───────────────────────────────────────
 export const getCapabilities = () => api.get("/assistant/capabilities");
 // D10: the person's choice for one voice mode ("input" | "playback"): "accepted" | "declined" | "revoked", against the
-// notice version they were shown. Audit evidence only; no audio or transcript is ever sent. Returns the voice capabilities.
+// notice version they were shown. Audit evidence only. Returns the voice capabilities.
 export const recordVoiceAcknowledgment = (mode, noticeVersion, locale, choice) =>
   api.post("/assistant/voice/acknowledgments", { mode, notice_version: noticeVersion, locale: locale || "", choice });
+// D10 speech input: one recording turned into text ({ text, language, seconds }). The server keeps no audio.
+export const transcribeSpeech = (blob, language, signal, context = "") => {
+  const formData = new FormData();
+  const ext = (blob.type || "").includes("mp4") ? "mp4" : (blob.type || "").includes("ogg") ? "ogg" : "webm";
+  formData.append("audio", blob, `dictation.${ext}`);
+  formData.append("language", language || "");
+  formData.append("context", (context || "").slice(-300));   // the words already dictated in this message
+  return api.post("/assistant/voice/transcriptions", formData, { timeoutMs: 45000, signal });
+};
 export const submitFeedback = (turnId, rating, reasonCode, comment) =>
   api.post("/assistant/feedback", { turn_id: turnId, rating, reason_code: reasonCode, comment });
 export const createHandoff = (conversationId, turnId, reason, issueSummary) =>

@@ -56,9 +56,15 @@ def next_document_number(db, organization) -> str:
                 db.add(row)
         except IntegrityError:
             row = q.with_for_update().first()
-    row.last_value += 1
     code = (organization.organization_code or f"ORG{organization.id}").upper()
-    return f"{code}-{year}-{row.last_value:06d}"
+    # document numbers are unique across the platform: if the counter is behind a number already used (a restored or
+    # imported document, a counter reset by hand, two organizations sharing a code), skip ahead rather than fail the
+    # whole generation on the unique constraint
+    while True:
+        row.last_value += 1
+        number = f"{code}-{year}-{row.last_value:06d}"
+        if not db.query(GeneratedDocument.id).filter(GeneratedDocument.document_number == number).first():
+            return number
 
 
 # ── rendering ────────────────────────────────────────────────────────────────────────────────────────────────────────

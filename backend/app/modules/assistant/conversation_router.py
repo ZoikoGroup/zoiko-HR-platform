@@ -1,7 +1,7 @@
 import json
 import time
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -58,6 +58,34 @@ def record_voice_acknowledgment(
         raise HTTPException(status_code=409, detail="The voice notice has changed. Please review it again.")
     db.commit()
     return voice_policy.capabilities(db, organization_id, current_user.id)
+
+
+@conversation_router.post("/voice/transcriptions")
+@limiter.limit("90/minute")    # per signed-in user; live dictation sends one short request per phrase
+@limiter.limit(lambda: settings.COPILOT_ORG_RATE_LIMIT, key_func=tenant_key)    # per organization
+def transcribe_voice(
+    request: Request,
+    audio: UploadFile = File(...),
+    language: str = Form(default="", max_length=35),
+    context: str = Form(default="", max_length=400),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+    organization_id: int = Depends(get_organization_id),
+):
+    """D10 speech input: one dictation (the person's recording) turned into text for the message box. The audio is read
+    into memory, sent once to the speech model and dropped; it is never stored or logged. Nothing is sent to the chat:
+    the person checks the text and presses Send."""
+    from fastapi.responses import JSONResponse
+    data = audio.file.read(settings.STT_MAX_BYTES + 1)
+    try:
+        out = voice_policy.transcribe(db, organization_id, current_user.id, data, audio.content_type, language, context)
+    except voice_policy.TranscriptionRefused as e:
+        db.rollback()
+        return JSONResponse({"code": e.code, "detail": e.message}, status_code=e.status, headers={"Cache-Control": "no-store"})
+    finally:
+        del data
+    db.commit()
+    return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
 
 @conversation_router.post("/conversations", response_model=ConversationResponse)
@@ -159,7 +187,7 @@ def get_turn(
     current_user=Depends(get_current_user),
     organization_id: int = Depends(get_organization_id),
 ):
-    turn = conversation_service.get_turn(db, organization_id, turn_id)
+    turn = conversation_service.get_turn(db, organization_id, turn_id, employee_id=current_user.id)
     return conversation_service.serialize_turn(db, turn)
 
 
@@ -185,7 +213,7 @@ def stream_turn(
     iterate_in_threadpool automatically, so the blocking network waits
     inside the Groq SDK's sync streaming client never block the event loop,
     without a manual thread bridge here."""
-    turn = conversation_service.get_turn(db, organization_id, turn_id)
+    turn = conversation_service.get_turn(db, organization_id, turn_id, employee_id=current_user.id)
 
     if turn.status.value == "generating":
         # FastAPI closes the Depends(get_db) session as soon as this endpoint
@@ -202,7 +230,7 @@ def stream_turn(
             from app.modules.employee.models import Employee
             stream_db = SessionLocal()
             try:
-                stream_turn_obj = conversation_service.get_turn(stream_db, organization_id, turn_id)
+                stream_turn_obj = conversation_service.get_turn(stream_db, organization_id, turn_id, employee_id=employee_id)
                 stream_employee = stream_db.query(Employee).filter(Employee.id == employee_id).first()
                 yield f"event: turn.accepted\ndata: {json.dumps({'turn_id': turn_id})}\n\n"
                 for event in orchestration_service.stream_generation(stream_db, stream_turn_obj, stream_employee):
@@ -241,7 +269,7 @@ def submit_feedback(
     current_user=Depends(get_current_user),
     organization_id: int = Depends(get_organization_id),
 ):
-    turn = conversation_service.get_turn(db, organization_id, payload.turn_id)
+    turn = conversation_service.get_turn(db, organization_id, payload.turn_id, employee_id=current_user.id)
     from app.modules.assistant.models import ChatResponse
     response = db.query(ChatResponse).filter(ChatResponse.turn_id == turn.id).first()
     feedback = ChatFeedback(

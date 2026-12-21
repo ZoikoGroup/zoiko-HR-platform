@@ -1,5 +1,6 @@
 /**
- * M6 workflow agent plan, shown under the Copilot's answer ("Prepare the onboarding for Jane").
+ * M6/M7 workflow agent plan, shown under the Copilot's answer ("Prepare the onboarding for Jane",
+ * "Coordinate the offboarding for Sam").
  *
  * Nothing has run when this appears. The HR person chooses the steps, ticks "Yes, send it" for each step that e-mails or
  * notifies someone, and confirms; only then do the steps run, one by one, each through the product's own service. Steps
@@ -22,6 +23,11 @@ const RESULT_LINK = {
   request_documents: { to: "/zoiko-hr/onboarding/documents", label: "Documents" },
   prepare_welcome_letter: { to: "/zoiko-hr/documents/generated", label: "Generated documents" },
   send_portal_invite: { to: "/zoiko-hr/onboarding/pre-onboarding", label: "Pre-onboarding" },
+  refresh_assets: { to: "/zoiko-hr/offboarding/assets", label: "Asset returns" },
+  chase_overdue: { to: "/zoiko-hr/offboarding/clearance", label: "Clearance" },
+  send_exit_interview: { to: "/zoiko-hr/offboarding/interviews", label: "Exit interviews" },
+  send_document_link: { to: "/zoiko-hr/offboarding/cases", label: "Exit cases" },
+  prepare_experience_letter: { to: "/zoiko-hr/documents/ai-drafts", label: "AI Drafts" },
 };
 
 const RESULT_STATE = {
@@ -33,7 +39,7 @@ const RESULT_STATE = {
   not_run: { icon: Ban, cls: "text-amber-600", text: "Not run" },
   pending: { icon: CircleDashed, cls: "text-slate-500", text: "To run" },
   not_selected: { icon: MinusCircle, cls: "text-slate-400", text: "Not chosen" },
-  not_needed: { icon: MinusCircle, cls: "text-slate-400", text: "Already done" },
+  not_needed: { icon: MinusCircle, cls: "text-slate-400", text: "Not needed" },
   unavailable: { icon: AlertTriangle, cls: "text-amber-600", text: "Can't be done yet" },
 };
 

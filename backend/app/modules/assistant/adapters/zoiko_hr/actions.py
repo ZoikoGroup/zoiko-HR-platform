@@ -16,7 +16,7 @@ from typing import Callable, Optional
 from sqlalchemy.orm import Session
 
 from app.modules.assistant.adapters.base import ActionRefused
-from app.modules.hr.models import LeaveBalance, LeaveRequest, LeaveType
+from app.modules.hr.models import LeaveRequest, LeaveType
 
 
 @dataclass(frozen=True)
@@ -140,13 +140,10 @@ def _normalize_leave_type(raw: str) -> str:
 
 
 def _balance_for(db: Session, employee_id: int, organization_id: int, leave_type: str, year: int):
-    """The balance the request draws on: this type, the year the leave starts in (as Leaves → Apply Leave reads it)."""
-    return (
-        db.query(LeaveBalance)
-        .filter(LeaveBalance.employee_id == employee_id, LeaveBalance.organization_id == organization_id,
-                LeaveBalance.leave_type == leave_type, LeaveBalance.year == year)
-        .first()
-    )
+    """The balance the request draws on: this type, the year the leave starts in (as Leaves → Apply Leave reads it,
+    including a new year's balance that starts with this leave)."""
+    from app.modules.hr import service as hr_service
+    return hr_service._year_balance(db, employee_id, organization_id, leave_type, year)
 
 
 def _application_problem(db: Session, workflow, fields: dict) -> str | None:
@@ -228,7 +225,9 @@ def execute_book_leave(db: Session, workflow, fields: dict, employee_id: int) ->
     db.flush()
     bal = _balance_for(db, workflow.employee_id, workflow.organization_id, leave.leave_type, start_date.year)
     if bal is not None:
-        bal.pending_days += leave.days          # reserved until decided, as Leaves → Apply Leave does
+        if bal.id is None:
+            db.add(bal)
+        bal.pending_days = (bal.pending_days or 0) + leave.days          # reserved until decided, as Leaves → Apply Leave does
     return leave.id
 
 
