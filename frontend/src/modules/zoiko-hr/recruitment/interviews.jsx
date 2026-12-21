@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { fetchAllPages } from "../../../service/fetchAllPages";
 import { AlertCircle, AlertTriangle, Building2, CalendarPlus, Check, Clock, Globe, Link2, Loader2, Mail, Search, StickyNote, CalendarCheck, CalendarClock, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, CircleX,
   ClipboardCheck, Code2, ExternalLink, LayoutList, MapPin, MessageSquare, MoreHorizontal, Pencil, Phone, Plus, Star, Trash2,
   Play, UserRound, Users, Video, X } from "lucide-react";
@@ -1006,8 +1007,8 @@ export default function Interviews() {
     setLoading(true);
     setError(null);
     Promise.all([
-      getInterviews({ per_page: 100 }),
-      getCandidates({ per_page: 100 }).catch(() => ({ items: [] })),
+      fetchAllPages(getInterviews),
+      fetchAllPages(getCandidates).catch(() => ({ items: [] })),
       getEmployees({ per_page: 200, include_all_roles: true, status: "active", selectable: true }).catch(() => ({ items: [] })),
     ]).then(([d, c, e]) => {
       const list = Array.isArray(d) ? d : d?.items || d?.data || [];

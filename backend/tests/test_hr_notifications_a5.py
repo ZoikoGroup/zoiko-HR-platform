@@ -99,7 +99,11 @@ def test_A5_onboarding_task_assignees_are_notified_in_app(db, monkeypatch):
     item = OnboardingChecklistItem(title="Prepare laptop", assignee_employee_id=db.people["OTH"].id, organization_id=1)
     onboarding_flow.notify_task_assignees(db, hire, [item])
     [n] = inbox(db, db.people["OTH"])
-    assert n.title == "Onboarding tasks assigned" and n.link == "/zoiko-hr/onboarding/checklists"
+    # the link opens a page the assignee's role can see: an employee's own dashboard, a manager's dashboard, HR's Checklists
+    assert n.title == "Onboarding tasks assigned" and n.link == onboarding_flow.task_link_for(db.people["OTH"])
+    role = getattr(db.people["OTH"].role, "value", db.people["OTH"].role)
+    assert n.link == {"employee": "/employee/ess#my-onboarding-tasks", "manager": "/zoiko-hr#my-onboarding-tasks"}.get(
+        role, "/zoiko-hr/onboarding/checklists")
     assert inbox(db, db.people["EMP"]) == []
 
 

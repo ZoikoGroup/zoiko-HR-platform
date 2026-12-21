@@ -1244,10 +1244,20 @@ export default function NewHires() {
     const msg = force
       ? `Complete onboarding for ${record.candidate_name} even though some items are open? Their employee account stays Pending until you activate it in User Management.`
       : `Complete onboarding for ${record.candidate_name}? Their employee account stays Pending until you activate it in User Management, which emails the login details.`;
-    if (!window.confirm(msg)) return;
+    let reason = "";
+    if (force) {
+      // a forced completion skips open items: the reason is recorded in the activity log
+      const answer = window.prompt(`${msg}\n\nWhy is onboarding being completed with items still open? (recorded in the activity log)`);
+      if (answer === null) return;
+      reason = answer.trim();
+      if (!reason) {
+        setCompletion((c) => c && { ...c, error: "Give a reason to complete onboarding with items still open." });
+        return;
+      }
+    } else if (!window.confirm(msg)) return;
     setCompletion((c) => ({ ...c, submitting: true, error: null }));
     try {
-      await updateOnboardingRecord(record.id, force ? { status: "completed", force_complete: true } : { status: "completed" });
+      await updateOnboardingRecord(record.id, force ? { status: "completed", force_complete: true, force_reason: reason } : { status: "completed" });
       setCompletion(null);
       flash(`Onboarding completed for ${record.candidate_name}. Activate their employee account in User Management to email the login details to ${record.email}.`);
       await refresh();

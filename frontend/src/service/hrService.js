@@ -85,8 +85,9 @@ export const getRequisitionById = (id) => api.get(`/hr/recruitment/requisitions/
 export const createRequisition = (payload) => api.post("/hr/recruitment/requisitions", payload);
 export const updateRequisition = (id, payload) => api.put(`/hr/recruitment/requisitions/${id}`, payload);
 export const deleteRequisition = (id) => api.delete(`/hr/recruitment/requisitions/${id}`);
-export const approveRequisition = (id) => api.put(`/hr/recruitment/requisitions/${id}/approve`);
-export const rejectRequisition = (id) => api.put(`/hr/recruitment/requisitions/${id}/reject`);
+export const approveRequisition = (id, comment) => api.put(`/hr/recruitment/requisitions/${id}/approve`, comment ? { comment } : {});
+// the reason is required: it is sent to the person who raised the requisition
+export const rejectRequisition = (id, reason) => api.put(`/hr/recruitment/requisitions/${id}/reject`, { comment: reason });
 export const submitRequisition = (id) => api.put(`/hr/recruitment/requisitions/${id}/submit`);
 export const holdRequisition = (id) => api.put(`/hr/recruitment/requisitions/${id}/hold`);
 export const resumeRequisition = (id) => api.put(`/hr/recruitment/requisitions/${id}/resume`);

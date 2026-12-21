@@ -11,10 +11,12 @@
 <h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your requisition is approved</h1>
 {{ ui.greeting(requester_name) }}
 <p class="t-body dm-text-body" style="{{ S.p }}">Good news: {{ decider_name }} has approved your requisition for <strong class="dm-text-strong" style="{{ S.strong }}">{{ title_text }}</strong>{% if department %} ({{ department }}){% endif %}. The role is now open, so you can start adding candidates to it.</p>
+{% if reason %}<p class="t-body dm-text-body" style="{{ S.p }}"><strong class="dm-text-strong" style="{{ S.strong }}">Their note:</strong> {{ reason }}</p>{% endif %}
 {% else %}
 <h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your requisition wasn't approved</h1>
 {{ ui.greeting(requester_name) }}
 <p class="t-body dm-text-body" style="{{ S.p }}">{{ decider_name }} has reviewed your requisition for <strong class="dm-text-strong" style="{{ S.strong }}">{{ title_text }}</strong>{% if department %} ({{ department }}){% endif %} and decided not to approve it, so the role won't open for candidates.</p>
+{% if reason %}<p class="t-body dm-text-body" style="{{ S.p }}"><strong class="dm-text-strong" style="{{ S.strong }}">Their reason:</strong> {{ reason }}</p>{% endif %}
 {% call ui.next_steps() %}If you'd like to understand the decision or talk about revising the request, {% if _can_reply %}just reply to this email.{% else %}have a word with {{ decider_name }}.{% endif %}{% endcall %}
 {% endif %}
 {{ ui.button(requisitions_url, "View requisitions") }}

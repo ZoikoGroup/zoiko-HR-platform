@@ -204,7 +204,7 @@ def test_completion_produces_the_checklist_and_completion_records(world):
     h.employment_type = "full_time"
     h.status = "in_progress"
     world.db.commit()
-    r = world.put("a_hr", f"/hr/onboarding/new-hires/{h.id}", json={"status": "completed", "force_complete": True})
+    r = world.put("a_hr", f"/hr/onboarding/new-hires/{h.id}", json={"status": "completed", "force_complete": True, "force_reason": "Starts Monday; HR will chase the rest."})
     assert r.status_code == 200, r.text
     world.db.refresh(h)
     assert h.employee_id

@@ -86,7 +86,7 @@ def test_journey_1_hire_to_confirmation(world, monkeypatch):
     # onboarding closed (ONB-004/022): the employee record now exists
     hire.status = "in_progress"
     world.db.commit()
-    assert world.put("a_hr", f"/hr/onboarding/new-hires/{hire.id}", json={"status": "completed", "force_complete": True}).status_code == 200
+    assert world.put("a_hr", f"/hr/onboarding/new-hires/{hire.id}", json={"status": "completed", "force_complete": True, "force_reason": "Starts Monday; HR will chase the rest."}).status_code == 200
     world.db.refresh(hire)
     emp = world.db.get(Employee, hire.employee_id)
     emp.is_active, emp.status, emp.date_of_joining = True, EmployeeStatus.ACTIVE, date.today()

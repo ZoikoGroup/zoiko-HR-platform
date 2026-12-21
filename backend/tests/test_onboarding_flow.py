@@ -209,7 +209,7 @@ def test_rules_and_tenant_boundaries(env):
     _ok(env.c.put(f"/hr/onboarding/new-hires/{hire['id']}", json={"status": "in_progress"}))
     _ok(env.c.post(f"/hr/onboarding/new-hires/{hire['id']}/document-requests", json={"categories": ["id_proof"]}))
     assert env.c.put(f"/hr/onboarding/new-hires/{hire['id']}", json={"status": "completed"}).status_code == 400
-    assert _ok(env.c.put(f"/hr/onboarding/new-hires/{hire['id']}", json={"status": "completed", "force_complete": True}))["status"] == "completed"
+    assert _ok(env.c.put(f"/hr/onboarding/new-hires/{hire['id']}", json={"status": "completed", "force_complete": True, "force_reason": "Joined; HR collects the rest."}))["status"] == "completed"
     # tasks belong to a new hire of this organization
     assert env.c.post("/hr/onboarding/preboarding-tasks", json={"title": "x", "onboarding_new_hire_id": 99999}).status_code == 404
 
@@ -286,3 +286,59 @@ def test_clear_all_details_resets_settings_but_keeps_hires(env):
     keys = {k for (k,) in env.db.query(OrganizationConfig.key).filter(OrganizationConfig.organization_id == 1).all()}
     assert "company_profile.config" not in keys and "onboarding_package.starter" in keys
 
+
+
+# ── a revoked or expired link stays dead; forced completion is explained ──────────────────────────────────────────────────
+
+def test_a_revoked_link_is_never_sent_again_until_hr_sends_a_new_one(env):
+    from app.modules.hr import onboarding_flow
+    from app.modules.hr.models import OnboardingNewHire
+    _setup_template_and_settings(env)
+    hire = _ok(env.c.post("/hr/onboarding/new-hires", json={"candidate_name": "R M", "email": "r@mail.com", "position": "Designer"}))
+    row = env.db.get(OnboardingNewHire, hire["id"])
+    onboarding_flow.revoke_portal_link(env.db, row)
+    before = len(env.sent)
+    assert onboarding_flow.current_portal_url(env.db, row) is None
+    assert onboarding_flow.notify_document_request(env.db, row, [{"category": "id_proof", "label": "ID"}]) is False
+    assert onboarding_flow.run_document_reminders(env.db, today=date.today() + timedelta(days=3)) == 0
+    assert len(env.sent) == before and row.portal_token_hash is None          # nothing went out, no working link
+    onboarding_flow.issue_portal_link(env.db, row, send=False)                 # HR sends a new link: revocation ends
+    assert onboarding_flow.current_portal_url(env.db, row)
+
+
+def test_an_expired_link_is_not_renewed_by_a_reminder_and_hr_is_told_once(env, monkeypatch):
+    from datetime import datetime
+    from app.modules.hr import onboarding_flow
+    from app.modules.hr.models import OnboardingNewHire
+    told = []
+    monkeypatch.setattr("app.modules.super_admin.admin_notifications.notify_org_admins", lambda db, **kw: told.append(kw))
+    _setup_template_and_settings(env)
+    hire = _ok(env.c.post("/hr/onboarding/new-hires", json={"candidate_name": "R M", "email": "r@mail.com", "position": "Designer"}))
+    row = env.db.get(OnboardingNewHire, hire["id"])
+    old_hash = row.portal_token_hash
+    row.portal_expires_at = datetime.utcnow() - timedelta(days=1)
+    env.db.commit()
+    before = len(env.sent)
+    docs = [{"category": "id_proof", "label": "ID"}]
+    assert onboarding_flow.notify_document_request(env.db, row, docs, is_reminder=True) is False
+    assert onboarding_flow.notify_document_request(env.db, row, docs, is_reminder=True) is False
+    assert len(env.sent) == before and row.portal_token_hash == old_hash      # no silent new link
+    assert [t["title"] for t in told] == ["Pre-onboarding link expired"]       # once per expired link
+    assert onboarding_flow.notify_document_request(env.db, row, docs) is True  # HR's own request does renew it
+    assert row.portal_token_hash != old_hash
+
+
+def test_force_complete_needs_a_reason_and_is_recorded(env):
+    from app.modules.hr.models import OnboardingActivity
+    _setup_template_and_settings(env)
+    hire = _ok(env.c.post("/hr/onboarding/new-hires", json={"candidate_name": "R M", "email": "r@mail.com", "position": "Designer"}))
+    for status in ("pre_joining", "in_progress"):
+        env.c.put(f"/hr/onboarding/new-hires/{hire['id']}", json={"status": status})
+    url = f"/hr/onboarding/new-hires/{hire['id']}"
+    assert env.c.put(url, json={"status": "completed"}).status_code == 400                       # open items
+    r = env.c.put(url, json={"status": "completed", "force_complete": True})
+    assert r.status_code == 422 and "FORCE_REASON_REQUIRED" in r.text
+    _ok(env.c.put(url, json={"status": "completed", "force_complete": True, "force_reason": "Starts Monday; documents follow"}))
+    acts = env.db.query(OnboardingActivity).filter(OnboardingActivity.onboarding_new_hire_id == hire["id"]).all()
+    forced = [a for a in acts if a.action == "Onboarding completed with open items"]
+    assert forced and "Starts Monday; documents follow" in forced[0].description

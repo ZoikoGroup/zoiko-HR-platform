@@ -353,12 +353,13 @@ def _save_draft(db, hire, category: str, raw: dict) -> dict:
     return _portal_form(db, hire, category)
 
 
-def submit(db, hire, category: str, raw: dict) -> dict:
+def submit(db, hire, category: str, raw: dict, *, ip: Optional[str] = None, user_agent: Optional[str] = None) -> dict:
+    """ip / user_agent: where the new hire submitted from (kept with the answers as evidence of the signature)."""
     with P.values_cache(db):          # one build of the hire's values per request
-        return _submit(db, hire, category, raw)
+        return _submit(db, hire, category, raw, ip=ip, user_agent=user_agent)
 
 
-def _submit(db, hire, category: str, raw: dict) -> dict:
+def _submit(db, hire, category: str, raw: dict, *, ip: Optional[str] = None, user_agent: Optional[str] = None) -> dict:
     """Validate, render the filled document, store it as the returned document and send it to HR for review."""
     from app.modules.hr import doc_formatting as F
 
@@ -378,7 +379,8 @@ def _submit(db, hire, category: str, raw: dict) -> dict:
     now = datetime.utcnow()
     signed_on = F.format_date(now.date(), P._config_for(db, hire.organization_id).get("date_format") or "DMY")
     sub.data = {"category": category, "answers": answers, "signed_on": signed_on, "submitted_at": now.isoformat(),
-                "signed_name": next((a["name"] for a in answers.values() if isinstance(a, dict) and "name" in a), "")}
+                "signed_name": next((a["name"] for a in answers.values() if isinstance(a, dict) and "name" in a), ""),
+                "evidence": {"ip_address": ip, "user_agent": (user_agent or "")[:400] or None}}
     sub.status, sub.submitted_at, sub.return_reason = "SUBMITTED", now, None
     db.flush()
     pdf = R.render_pdf(category, filled_context(db, hire, category, sub))

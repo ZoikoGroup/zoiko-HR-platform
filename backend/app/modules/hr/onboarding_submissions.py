@@ -168,8 +168,19 @@ def on_submitted(db: Session, hire: OnboardingNewHire, kind: str, ref) -> Onboar
     return doc
 
 
+def handed_in(hire: OnboardingNewHire) -> bool:
+    """Has the new hire pressed the portal's final Submit (everything they owed was done)?"""
+    return bool(((hire.profile_details or {}).get("_package") or {}).get("submitted_at"))
+
+
 def send_digest(db: Session, hire: OnboardingNewHire, now: Optional[datetime] = None) -> int:
-    """One e-mail to HR admins per hire per DIGEST_MINUTES, listing what was handed back since the last one."""
+    """One e-mail to HR admins per hire per DIGEST_MINUTES, listing what was handed back since the last one.
+
+    Held while the new hire is still filling in the pre-onboarding portal: HR gets ONE e-mail when they press Submit
+    (onboarding_package.submit_package, "has completed their onboarding documents"), not one per form or upload on
+    the way. After that, the digest covers what they hand back later (a returned document sent again, a new request)."""
+    if not handed_in(hire):
+        return 0
     now = now or datetime.utcnow()
     details = dict(hire.profile_details or {})
     last = details.get(DIGEST_KEY)
@@ -211,6 +222,22 @@ def mask(value) -> str:
     return f"****{v[-4:]}" if len(v) > 4 else "****"
 
 
+# what an answer is, from its label or key: identity and bank numbers are masked for reviewers unless revealed
+_SENSITIVE = re.compile(
+    r"\b(pan|aadhaa?r|passport|account (number|no)|acct|a/c|iban|ifsc|sort code|routing|swift|bic|bsb|ssn|"
+    r"social security|national insurance|ni number|nino|tax (id|identification|number|reference|file number)|tin|uan|"
+    r"pf (number|no)|card number|licen[cs]e (number|no)|voter id)\b", re.I)
+
+
+def sensitive_label(*texts) -> bool:
+    """Is this an identity or bank number (PAN, Aadhaar, passport, account number, IFSC, sort code, SSN, NI number …)?"""
+    for text in texts:
+        t = " ".join(str(text or "").replace("_", " ").replace("-", " ").split()).lower()
+        if t and _SENSITIVE.search(t):
+            return True
+    return False
+
+
 def form_answers(db, sub: OnboardingFormSubmission, *, reveal: bool = False) -> tuple[list[dict], list[dict]]:
     """([{label, value, masked}], fields) of a structured form, financial values masked unless revealed."""
     from app.modules.hr import onboarding_documents as OD
@@ -227,9 +254,10 @@ def form_answers(db, sub: OnboardingFormSubmission, *, reveal: bool = False) -> 
             continue
         masked = k in fin and not reveal
         out.append({"label": f.get("label") or k, "value": mask(v) if masked else str(v), "masked": masked})
-    for k, v in vals.items():                        # values of fields the current form no longer has
-        if k not in seen and v not in (None, "") and not k.startswith("_"):
-            out.append({"label": k.replace("_", " ").capitalize(), "value": str(v), "masked": False})
+    for k, v in vals.items():                        # values of fields the current form no longer has (renamed or removed):
+        if k not in seen and v not in (None, "") and not k.startswith("_"):     # a bank or ID number stays masked
+            masked = sensitive_label(k) and not reveal
+            out.append({"label": k.replace("_", " ").capitalize(), "value": mask(v) if masked else str(v), "masked": masked})
     return out, fields
 
 
@@ -566,7 +594,9 @@ def sort_for_review(items: list[dict]) -> list[dict]:
     return sorted(items, key=key)
 
 
-def _package_form_answers(db, hire, doc) -> Optional[list[dict]]:
+def _package_form_answers(db, hire, doc, reveal: bool = False) -> Optional[list[dict]]:
+    """The answers of a "Complete and return" form filled online; identity and bank numbers (the job application's PAN,
+    a bank account …) masked unless revealed by someone with finance permission."""
     from app.modules.hr import onboarding_package_forms as FORMS
     if not FORMS.fillable(doc.category):
         return None
@@ -578,19 +608,28 @@ def _package_form_answers(db, hire, doc) -> Optional[list[dict]]:
         return None
     ans = view.get("answers") or {}
     out = []
+
+    def answer(label, key, value):
+        value = str(value or "")
+        hide = bool(value) and sensitive_label(label, key) and not reveal
+        out.append({"label": label or "", "value": mask(value) if hide else value, "masked": hide})
+
     for it in view["items"]:
         t, fid = it["type"], it.get("id")
         if t in ("choice", "text", "answer"):
-            out.append({"label": it.get("label") or "", "value": str(ans.get(fid) or ""), "masked": False})
+            answer(it.get("label"), fid, ans.get(fid))
         elif t == "fields":
             for r in it["rows"]:
                 if r.get("editable"):
-                    out.append({"label": r.get("label") or "", "value": str(ans.get(r["id"]) or ""), "masked": False})
+                    answer(r.get("label"), r.get("id"), ans.get(r["id"]))
         elif t == "table":
+            headers = it.get("headers") or []
             for row in ans.get(fid) or []:
                 if any(str(c).strip() for c in row):
-                    out.append({"label": " / ".join(it.get("headers") or []), "value": " | ".join(str(c) for c in row),
-                                "masked": False})
+                    cells = [mask(c) if (str(c).strip() and not reveal and i < len(headers) and sensitive_label(headers[i]))
+                             else str(c) for i, c in enumerate(row)]
+                    out.append({"label": " / ".join(headers), "value": " | ".join(cells),
+                                "masked": cells != [str(c) for c in row]})
         elif t == "signature":
             sig = ans.get(fid) or {}
             out.append({"label": "Signed by", "value": str(sig.get("name") or ""), "masked": False})
@@ -654,7 +693,14 @@ def detail(db, user, doc: OnboardingDocument, base_item: dict, *, reveal: bool =
             raise HTTPException(403, {"code": "FINANCE_PERMISSION_REQUIRED",
                                       "message": "Only people with finance permission can see these details."})
     if answers is None and hire is not None and kind_of(doc) == "package" and mode_for(doc) == "COMPLETE":
-        answers = _package_form_answers(db, hire, doc)
+        answers = _package_form_answers(db, hire, doc, reveal=reveal)
+        has_financial = bool(answers) and any(a.get("masked") or (reveal and sensitive_label(a.get("label")))
+                                              for a in answers)
+        if reveal and has_financial:
+            from app.modules.hr import onboarding_documents as OD
+            OD._audit(db, user, "payroll.details_revealed", "OnboardingDocument", doc.id, doc.title)
+            _activity(db, hire, "Details revealed", f"{_name(user)} revealed the masked values of '{doc.title}'.")
+            db.commit()
     names = _employee_names(db, [h.get("reviewed_by") for h in (doc.history or [])] + [doc.reviewed_by])
     history = [{"version": h.get("version"), "status": h.get("status"), "submitted_at": h.get("submitted_at"),
                 "reviewed_at": h.get("reviewed_at"), "reviewed_by_name": h.get("reviewed_by_name") or names.get(h.get("reviewed_by")),
