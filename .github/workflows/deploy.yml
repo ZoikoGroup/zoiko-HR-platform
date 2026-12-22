@@ -236,11 +236,16 @@ jobs:
             else
               # no CI build available: build on the VM, as before
               cd "$WEB_ROOT/app"
+              # npm install on the VM rewrites package-lock.json (its npm differs from the one that wrote it). Left behind, that
+              # change makes the next deploy's merge refuse to run ("local changes would be overwritten"), so the lock file is put
+              # back to the committed one before updating and again after building: git's copy is always the one that counts.
+              git checkout -- frontend/package-lock.json 2>/dev/null || true
               git fetch origin main
               git merge --ff-only "$DEPLOY_SHA"
               cd frontend
               npm install
               npm run build
+              git checkout -- package-lock.json 2>/dev/null || true
               sudo cp -r dist/. "$NEW_RELEASE/"
             fi
             test -f "$NEW_RELEASE/index.html"
