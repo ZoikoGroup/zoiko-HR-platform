@@ -96,6 +96,13 @@ class NextAction(BaseModel):
     workflow_id: Optional[int] = None
     route: Optional[str] = None          # an in-app path set by the server (e.g. "Open in AI Drafts"), never from model text
     plan_id: Optional[int] = None        # M6: the workflow agent plan the chat panel shows (nothing runs until confirmed there)
+    question: Optional[str] = None       # "ask": a fixed question the server wrote, asked in the chat when pressed
+
+
+class AgentScheduleUpdate(BaseModel):
+    is_enabled: bool
+    run_hour: int = Field(9, ge=0, le=23)        # the organization's own time zone
+    weekdays_only: bool = True
 
 
 class TurnResponse(BaseModel):

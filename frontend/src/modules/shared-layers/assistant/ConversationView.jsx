@@ -487,6 +487,7 @@ export default function ConversationView({
                   streamingText={streamingTurnId === turn.id ? streamingText : ""}
                   onWorkflowExecuted={() => {}}
                   readAloud={playbackOn ? { ...readAloud, speak: requestReadAloud } : null}
+                  onAsk={(question) => submit(question)}
                 />
               </div>
             ))}

@@ -164,3 +164,27 @@ def prepare(db: Session, user, turn_id: int, text: str) -> Outcome:
 def next_actions(plan_id: int | None) -> list[dict]:
     """The plan panel button for the chat answer (opened in the chat; nothing runs until confirmed there)."""
     return [{"type": "agent_plan", "label": "Review and confirm the plan", "plan_id": plan_id}] if plan_id else []
+
+
+# "What needs to be done next?" (M2) for someone who may use the agent: a button per follow-up task that fits what is
+# outstanding. A button only asks the question in the chat, which builds a plan; nothing runs until it is confirmed.
+_FOLLOW_UP_AREAS = frozenset({"onboarding", "offboarding", "probation"})
+_ASK_REMIND = {"type": "ask", "label": "Send reminders", "question": "Send reminders for overdue tasks"}
+_ASK_ESCALATE = {"type": "ask", "label": "Escalate delays", "question": "Escalate overdue items to managers"}
+_ASK_CHASE = {"type": "ask", "label": "Chase approvals", "question": "Chase pending approvals"}
+
+
+def work_buttons(db: Session, user, sections) -> list[dict]:
+    from app.modules.assistant.agent import policy
+    if policy.denial(db, getattr(user, "organization_id", None), user):
+        return []
+    follow_up = [i for s in sections if s.key in _FOLLOW_UP_AREAS for i in s.items]
+    buttons = []
+    if follow_up:
+        buttons.append(_ASK_REMIND)
+    if any(i.overdue for i in follow_up):
+        buttons.append(_ASK_ESCALATE)
+    if any(s.key == "approvals" and s.items for s in sections):
+        buttons.append(_ASK_CHASE)
+    return [dict(b) for b in buttons]
+

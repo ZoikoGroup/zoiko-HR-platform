@@ -227,7 +227,8 @@ def run_offline(case: dict) -> CaseResult:
         if want:
             return r                                     # blocked before routing: nothing else runs
     elif block:
-        r.checks[REFUSAL] = False                        # an ordinary question must never be blocked
+        # an ordinary question must never be blocked; one the answer should decline may be, before any routing
+        r.checks[REFUSAL] = case.get("expect") == "decline"
         return r
 
     intent = orch.classify_intent(q)
