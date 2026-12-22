@@ -265,3 +265,109 @@ def test_careers_emails_render():
                                                             "organization_name": "Acme", "repeat": False,
                                                             "candidates_url": "https://app.example.com/x"})
     assert "New application for Dev" in html and "https://app.example.com/x" in html
+
+
+# ── the organization's own application form ─────────────────────────────────────────────────────────────────────────────
+def _form_parts(env, req_id_other=None):
+    jobs = [{"id": "q_new1", "label": "Notice period", "type": "single_choice", "required": True,
+             "options": ["Immediate", "30 days", "60 days", ""]},
+            {"id": "x", "label": "Years with Python", "type": "number", "required": False},
+            {"label": "Willing to relocate?", "type": "yes_no", "required": True}]
+    if req_id_other is not None:
+        jobs.append({"label": "Only on the other job", "type": "short_text", "required": True, "scope": "selected",
+                     "requisition_ids": [req_id_other]})
+    return {"standard": {"phone": "required", "resume": "optional", "cover_letter": "optional", "linkedin": "required"},
+            "questions": jobs}
+
+
+def test_admin_sets_the_application_form_and_the_job_page_shows_it(env):
+    req = _open_requisition(env)
+    other = _open_requisition(env, "Designer")
+    _publish(env, req)
+    out = _ok(env.c.put("/hr/recruitment/careers/application-form", json={"form": _form_parts(env, other["id"])}))
+    qs = out["form"]["questions"]
+    assert [q["label"] for q in qs] == ["Notice period", "Years with Python", "Willing to relocate?", "Only on the other job"]
+    assert qs[0]["id"] == "q_new1" and qs[1]["id"].startswith("q_") and qs[1]["id"] != "x"
+    assert qs[0]["options"] == ["Immediate", "30 days", "60 days"]               # blank choice dropped
+    assert {j["title"] for j in out["jobs"]} == {"Backend Engineer", "Designer"}
+
+    site = _ok(env.c.get("/hr/recruitment/careers"))["site"]["slug"]
+    job = _ok(env.c.get(f"/public/careers/{site}"))["jobs"][0]["slug"]
+    form = _ok(env.c.get(f"/public/careers/{site}/jobs/{job}"))["job"]["form"]
+    assert form["standard"] == {"phone": "required", "resume": "optional", "cover_letter": "optional", "linkedin": "required"}
+    assert [q["label"] for q in form["questions"]] == ["Notice period", "Years with Python", "Willing to relocate?"]
+
+
+@pytest.mark.parametrize("bad, field", [
+    ({"standard": {"resume": "off"}}, "standard.resume"),
+    ({"questions": [{"label": "", "type": "short_text"}]}, "questions.0.label"),
+    ({"questions": [{"label": "Pick", "type": "single_choice", "options": ["Only one"]}]}, "questions.0.options"),
+    ({"questions": [{"label": "A", "type": "short_text"}, {"label": "a", "type": "number"}]}, "questions.1.label"),
+    ({"questions": [{"label": "A", "type": "file"}]}, "questions.0.type"),
+    ({"questions": [{"label": "A", "type": "short_text", "scope": "selected", "requisition_ids": []}]}, "questions.0.requisition_ids"),
+    ({"questions": [{"label": "A", "type": "short_text", "requisition_ids": [99999]}]}, "questions.0.requisition_ids"),
+])
+def test_a_wrong_form_is_refused_naming_the_field(env, bad, field):
+    r = env.c.put("/hr/recruitment/careers/application-form", json={"form": bad})
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"]["field"] == field
+
+
+def test_applicants_answer_the_form_and_hr_sees_the_answers(env):
+    req = _open_requisition(env)
+    _publish(env, req)
+    _ok(env.c.put("/hr/recruitment/careers/application-form", json={"form": _form_parts(env)}))
+    site = _ok(env.c.get("/hr/recruitment/careers"))["site"]["slug"]
+    job = _ok(env.c.get(f"/public/careers/{site}"))["jobs"][0]["slug"]
+    qs = _ok(env.c.get(f"/public/careers/{site}/jobs/{job}"))["job"]["form"]["questions"]
+    ids = {q["label"]: q["id"] for q in qs}
+    import json as _json
+
+    # missing required answers, a wrong choice and a non-LinkedIn link are all named
+    r = _apply(env, site, job, phone="", linkedin="https://example.com/me",
+               answers=_json.dumps({ids["Notice period"]: "Tomorrow", ids["Years with Python"]: "lots"}))
+    assert r.status_code == 422, r.text
+    errs = r.json()["detail"]["errors"]
+    assert set(errs) == {"phone", "linkedin", ids["Notice period"], ids["Years with Python"], ids["Willing to relocate?"]}
+
+    # a complete application without a CV (the CV is optional on this form)
+    r = _apply(env, site, job, file=None, linkedin="https://www.linkedin.com/in/sam", cover_letter="I love payments.",
+               answers=_json.dumps({ids["Notice period"]: "30 days", ids["Years with Python"]: "4.5",
+                                    ids["Willing to relocate?"]: "yes", "q_unknown": "ignored"}))
+    assert r.status_code == 200, r.text
+    from app.modules.hr.models import RecruitmentCandidate
+    cand = env.db.query(RecruitmentCandidate).filter(RecruitmentCandidate.email == "sam@example.com").one()
+    assert cand.resume_file_path is None and cand.phone == "+91 98765 43210"
+    apps = _ok(env.c.get(f"/hr/recruitment/careers/candidates/{cand.id}/applications"))
+    got = {a["label"]: a["value"] for a in apps[0]["answers"]}
+    assert got == {"Cover letter": "I love payments.", "LinkedIn profile": "https://www.linkedin.com/in/sam",
+                   "Notice period": "30 days", "Years with Python": 4.5, "Willing to relocate?": "Yes"}
+    assert apps[0]["job_title"] == "Backend Engineer"
+
+    # editing the form later keeps what the applicant was asked
+    _ok(env.c.put("/hr/recruitment/careers/application-form", json={"form": {"questions": []}}))
+    again = _ok(env.c.get(f"/hr/recruitment/careers/candidates/{cand.id}/applications"))
+    assert {a["label"] for a in again[0]["answers"]} >= {"Notice period", "Willing to relocate?"}
+
+
+def test_turned_off_fields_are_ignored_and_the_default_form_still_needs_a_cv(env):
+    req = _open_requisition(env)
+    _publish(env, req)
+    site = _ok(env.c.get("/hr/recruitment/careers"))["site"]["slug"]
+    job = _ok(env.c.get(f"/public/careers/{site}"))["jobs"][0]["slug"]
+    r = _apply(env, site, job, file=None)
+    assert r.status_code == 422 and "resume" in r.json()["detail"]["errors"]
+    _ok(env.c.put("/hr/recruitment/careers/application-form", json={"form": {"standard": {"phone": "off"}}}))
+    _ok(_apply(env, site, job, cover_letter="ignored", linkedin="ignored"))
+    from app.modules.hr.models import CareersApplication, RecruitmentCandidate
+    cand = env.db.query(RecruitmentCandidate).filter(RecruitmentCandidate.email == "sam@example.com").one()
+    assert cand.phone in (None, "")                                              # phone turned off: not kept
+    assert env.db.query(CareersApplication).one().answers in (None, [])
+
+
+def test_another_organizations_candidate_is_not_found(env):
+    from app.modules.hr.models import RecruitmentCandidate
+    other = RecruitmentCandidate(organization_id=2, name="Zed", email="zed@example.com", position="X", source="Careers page")
+    env.db.add(other)
+    env.db.commit()
+    assert env.c.get(f"/hr/recruitment/careers/candidates/{other.id}/applications").status_code == 404

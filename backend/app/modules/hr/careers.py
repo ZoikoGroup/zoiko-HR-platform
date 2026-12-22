@@ -15,6 +15,7 @@ inside that organization's privacy context (like the onboarding portal's public 
 from __future__ import annotations
 
 import html
+import json
 import logging
 import os
 import re
@@ -30,9 +31,10 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.core.client_ip import get_client_ip
-from app.core.dependencies import get_current_admin
+from app.core.dependencies import get_current_admin, get_current_user
 from app.core.rate_limiter import limiter
 from app.database import get_db
+from app.modules.hr import careers_form
 from app.modules.hr.models import (
     CareersApplication, CareersPosting, CareersSite, Organization, RecruitmentCandidate, RecruitmentCandidateStatus,
     RecruitmentRequisition, RequisitionStatus,
@@ -282,6 +284,50 @@ def save_site(data: dict = Body(...), db: Session = Depends(get_db), user=Depend
     return careers_overview(db, user)
 
 
+def _form_view(db: Session, org_id: int) -> dict:
+    site = get_site(db, org_id)
+    jobs = (db.query(RecruitmentRequisition.id, RecruitmentRequisition.title, RecruitmentRequisition.status)
+            .filter(RecruitmentRequisition.organization_id == org_id).order_by(RecruitmentRequisition.created_at.desc()).all())
+    return {"form": careers_form.stored_form(site), "types": careers_form.TYPES,
+            "standard_fields": {k: {"label": v[0], "modes": list(v[2])} for k, v in careers_form.STANDARD.items()},
+            "jobs": [{"requisition_id": j.id, "title": j.title, "status": _status(j.status)} for j in jobs]}
+
+
+@router.get("/application-form", summary="The apply form: which standard fields are asked and the organization's own questions")
+def get_application_form(db: Session = Depends(get_db), user=Depends(get_current_admin)):
+    return _form_view(db, user.organization_id)
+
+
+@router.put("/application-form", summary="Save the apply form")
+def save_application_form(data: dict = Body(...), db: Session = Depends(get_db), user=Depends(get_current_admin)):
+    org_id = user.organization_id
+    valid = {rid for (rid,) in db.query(RecruitmentRequisition.id).filter(RecruitmentRequisition.organization_id == org_id).all()}
+    form = careers_form.normalize(data.get("form", data), valid)
+    site = ensure_site(db, org_id)
+    site.application_form = form
+    db.commit()
+    logger.info("careers: application form of organization %s saved by user %s (%d questions)", org_id, user.id, len(form["questions"]))
+    return _form_view(db, org_id)
+
+
+@router.get("/candidates/{candidate_id}/applications", summary="A candidate's careers page applications, with their answers")
+def candidate_applications(candidate_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    from app.modules.hr.recruitment_router import get_recruitment_reader
+    get_recruitment_reader(user)
+    org_id = user.organization_id
+    cand = db.query(RecruitmentCandidate).filter(RecruitmentCandidate.id == candidate_id,
+                                                 RecruitmentCandidate.organization_id == org_id).first()
+    if cand is None:
+        raise HTTPException(404, "Candidate not found.")
+    rows = (db.query(CareersApplication, RecruitmentRequisition.title)
+            .outerjoin(RecruitmentRequisition, RecruitmentRequisition.id == CareersApplication.requisition_id)
+            .filter(CareersApplication.organization_id == org_id, CareersApplication.candidate_id == cand.id)
+            .order_by(CareersApplication.created_at.desc()).all())
+    return [{"id": a.id, "job_title": title, "applied_at": a.created_at.isoformat() if a.created_at else None,
+             "repeat": bool(a.repeat), "source": a.source, "resume_file_name": a.resume_file_name,
+             "answers": a.answers or []} for a, title in rows]
+
+
 @posting_router.get("/{req_id}/careers-posting", summary="A requisition's careers page posting (or what it would start with)")
 def get_posting(req_id: int, db: Session = Depends(get_db), user=Depends(get_current_admin)):
     req = _requisition(db, req_id, user.organization_id)
@@ -406,7 +452,8 @@ def public_job(request: Request, slug: str, job_slug: str, db: Session = Depends
         db.commit()
         return {"site": _site_public(db, site), "job": {
             **_job_card(site, posting, req), "description": posting.description or req.description or "",
-            "requirements": req.requirements or "", "share_url": share_url(site, posting)},
+            "requirements": req.requirements or "", "share_url": share_url(site, posting),
+            "form": careers_form.public_form(site, req.id)},
             "captcha_site_key": settings.TURNSTILE_SITE_KEY if settings.TURNSTILE_SECRET_KEY else ""}
 
 
@@ -460,17 +507,26 @@ _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 def public_apply(request: Request, slug: str, job_slug: str,
                  name: str = Form(""), email: str = Form(""), phone: str = Form(""), consent: str = Form(""),
                  captcha_token: str = Form(""), website: str = Form(""), source: str = Form(""),
+                 cover_letter: str = Form(""), linkedin: str = Form(""), answers: str = Form(""),
                  resume: Optional[UploadFile] = File(None), db: Session = Depends(get_db)):
     from app.core.privacy import context as privacy_ctx
     site = _public_site(db, slug)
     ip, agent = get_client_ip(request), (request.headers.get("user-agent") or "")[:400] or None
     name, email, phone = " ".join(name.split())[:150], email.strip().lower()[:255], " ".join(phone.split())[:50]
+    with privacy_ctx.tenant_context(site.organization_id):
+        posting, req = _public_job(db, site, job_slug)      # 404 before anything else when the job is not live
+        form = careers_form.public_form(site, req.id)
+    std = form["standard"]
+    if std["phone"] == "off":
+        phone = ""
     errors = {}
     if len(name) < 2:
         errors["name"] = "Enter your full name."
     if not _EMAIL_RE.match(email):
         errors["email"] = "Enter a valid email address, like name@example.com."
-    if phone and not re.fullmatch(r"[+()\d][\d\s().-]{5,}", phone):
+    if not phone and std["phone"] == "required":
+        errors["phone"] = "Enter your phone number."
+    elif phone and not re.fullmatch(r"[+()\d][\d\s().-]{5,}", phone):
         errors["phone"] = "Enter a phone number with digits only (and +, spaces or dashes)."
     if str(consent).lower() not in ("true", "1", "yes", "on"):
         errors["consent"] = "Tick the box to agree to the privacy notice."
@@ -478,7 +534,8 @@ def public_apply(request: Request, slug: str, job_slug: str,
     from app.modules.hr.cv_parser import MAX_CV_BYTES
     resume_types = {".pdf", ".docx", ".doc", ".rtf", ".odt", ".txt"}
     if resume is None or not resume.filename:
-        errors["resume"] = "Attach your CV (PDF or Word)."
+        if std["resume"] == "required":
+            errors["resume"] = "Attach your CV (PDF or Word)."
     else:
         filename = os.path.basename(resume.filename)[:255]
         data = resume.file.read(MAX_CV_BYTES + 1)
@@ -488,6 +545,12 @@ def public_apply(request: Request, slug: str, job_slug: str,
             errors["resume"] = "The CV file is empty. Choose another file."
         elif len(data) > MAX_CV_BYTES:
             errors["resume"] = f"The CV is larger than {MAX_CV_BYTES // (1024 * 1024)} MB. Attach a smaller file."
+    try:
+        given = json.loads(answers) if answers.strip() else {}
+    except ValueError:
+        given = {}
+    stored_answers, answer_errors = careers_form.check_answers(form, given, cover_letter=cover_letter, linkedin=linkedin)
+    errors.update(answer_errors)
     if errors:
         raise HTTPException(422, {"message": "Some details need attention.", "errors": errors})
     if website.strip():                                   # the hidden honeypot field: only bots fill it in
@@ -501,7 +564,8 @@ def public_apply(request: Request, slug: str, job_slug: str,
         posting, req = _public_job(db, site, job_slug)
         org = db.get(Organization, site.organization_id)
         result = _record_application(db, site, posting, req, org, name=name, email=email, phone=phone, data=data,
-                                     filename=filename, content_type=resume.content_type, ip=ip, agent=agent,
+                                     filename=filename, content_type=resume.content_type if data else None, ip=ip, agent=agent,
+                                     answers=stored_answers,
                                      source=re.sub(r"[^\w .:/-]", "", source or "")[:100] or None)
         first = name.split(" ")[0]
         return {"ok": True, "repeat": result["repeat"],
@@ -519,21 +583,22 @@ def _store_cv(organization_id: int, data: bytes, filename: str) -> str:
 
 
 def _record_application(db: Session, site, posting, req, org, *, name, email, phone, data, filename, content_type, ip, agent,
-                        source) -> dict:
+                        source, answers=None) -> dict:
     from app.modules.hr import file_storage
     parsed = {}
-    try:
-        from app.modules.hr.cv_parser import parse_cv
-        parsed = parse_cv(data, filename) or {}
-    except Exception:
-        logger.info("careers: CV of an applicant for requisition %s could not be read", req.id)
+    if data:
+        try:
+            from app.modules.hr.cv_parser import parse_cv
+            parsed = parse_cv(data, filename) or {}
+        except Exception:
+            logger.info("careers: CV of an applicant for requisition %s could not be read", req.id)
     org_id = site.organization_id
     existing = (db.query(RecruitmentCandidate)
                 .filter(RecruitmentCandidate.organization_id == org_id, func.lower(RecruitmentCandidate.email) == email,
                         (RecruitmentCandidate.requisition_id == req.id) | (func.lower(RecruitmentCandidate.position) == req.title.lower()))
                 .order_by(RecruitmentCandidate.created_at.desc()).first())
-    path = _store_cv(org_id, data, filename) if (existing is None or not existing.resume_file_path) else None
-    media = file_storage.effective_media_type(filename, content_type)
+    path = _store_cv(org_id, data, filename) if data and (existing is None or not existing.resume_file_path) else None
+    media = file_storage.effective_media_type(filename, content_type) if data else None
     if existing is not None:
         cand, repeat = existing, True
         if path:
@@ -548,12 +613,13 @@ def _record_application(db: Session, site, posting, req, org, *, name, email, ph
             position=req.title, source=SOURCE, status=RecruitmentCandidateStatus.APPLIED, requisition_id=req.id,
             location=(parsed.get("location") or "")[:150] or None,           # where the applicant is, from their CV
             experience=experience if isinstance(experience, int) else None,
-            resume_file_path=path, resume_file_name=filename, resume_file_size=len(data), resume_mime_type=media)
+            resume_file_path=path, resume_file_name=filename or None, resume_file_size=len(data) if data else None,
+            resume_mime_type=media)
         db.add(cand)
     db.flush()
     db.add(CareersApplication(
         organization_id=org_id, posting_id=posting.id, requisition_id=req.id, candidate_id=cand.id, name=name, email=email,
-        phone=phone or None, resume_file_name=filename, repeat=repeat, consent_at=datetime.utcnow(),
+        phone=phone or None, resume_file_name=filename or None, repeat=repeat, answers=answers or None, consent_at=datetime.utcnow(),
         privacy_url=site.privacy_url or f"{site_url(site)}/privacy", source=source, ip_address=ip, user_agent=agent))
     db.commit()
     db.refresh(cand)

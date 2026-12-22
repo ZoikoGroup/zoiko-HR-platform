@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Briefcase, ExternalLink, Eye, Globe, Inbox, Loader2, Pencil, Send, Sparkles } from "lucide-react";
-import { getCareersOverview, linkedinShareUrl, saveCareersSite } from "../../../service/careersService";
+import { Briefcase, ExternalLink, Eye, Globe, ImageIcon, Inbox, Loader2, Pencil, Send, Sparkles, Trash2, Upload } from "lucide-react";
+import { apiAsset, getCareersOverview, linkedinShareUrl, saveCareersSite } from "../../../service/careersService";
+import { deleteOfferPackageLogo, uploadOfferPackageLogo } from "../../../service/hrService";
 import { Card, EmptyState, KpiCard, KpiGrid, RecruitmentLayout, StatusPill, Table, td } from "./ui";
+import ApplicationFormEditor from "./ApplicationFormEditor";
 import CareersPostingDialog from "./CareersPostingDialog";
 import ShareJobLinks, { CopyButton, LinkedinMark } from "./ShareJobLinks";
 
@@ -14,6 +16,83 @@ function jobState(job) {
   if (!job.published) return { tone: "gray", text: "Not published" };
   if (job.requisition_status === "on_hold") return { tone: "amber", text: "Hidden (on hold)" };
   return { tone: "gray", text: "Off (closed)" };
+}
+
+const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const LOGO_MAX_BYTES = 2 * 1024 * 1024;
+
+/** The company logo shown at the top of the careers page. It is the same logo the company's emails and documents use. */
+function CareersLogo({ logoPath, companyName, onChanged }) {
+  const fileRef = useRef(null);
+  const [state, setState] = useState({ busy: "", error: "", done: "" });
+  const src = apiAsset(logoPath);
+
+  const pick = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!LOGO_TYPES.includes(file.type)) {
+      setState({ busy: "", error: "Choose a PNG, JPG or WebP image.", done: "" });
+      return;
+    }
+    if (file.size > LOGO_MAX_BYTES) {
+      setState({ busy: "", error: "The logo must be 2 MB or smaller.", done: "" });
+      return;
+    }
+    setState({ busy: "upload", error: "", done: "" });
+    try {
+      await uploadOfferPackageLogo(file);
+      await onChanged();
+      setState({ busy: "", error: "", done: "Logo saved. It now shows on the careers page." });
+    } catch (err) {
+      setState({ busy: "", error: err.message || "The logo could not be uploaded.", done: "" });
+    }
+  };
+
+  const remove = async () => {
+    if (!window.confirm("Remove the company logo? It is also removed from the company's emails and documents.")) return;
+    setState({ busy: "remove", error: "", done: "" });
+    try {
+      await deleteOfferPackageLogo();
+      await onChanged();
+      setState({ busy: "", error: "", done: "Logo removed." });
+    } catch (err) {
+      setState({ busy: "", error: err.message || "The logo could not be removed.", done: "" });
+    }
+  };
+
+  return (
+    <div>
+      <span className={label}>Company logo</span>
+      <div className="mt-1 flex items-center gap-4 rounded-lg border border-gray-200 p-3">
+        <div className="grid h-16 w-28 shrink-0 place-items-center overflow-hidden rounded-md border border-gray-100 bg-gray-50 p-1.5">
+          {src
+            ? <img src={src} alt={`${companyName} logo`} className="max-h-full max-w-full object-contain" />
+            : <ImageIcon className="h-6 w-6 text-gray-300" aria-hidden="true" />}
+        </div>
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => fileRef.current?.click()} disabled={!!state.busy}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+              {state.busy === "upload" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Upload className="h-4 w-4" aria-hidden="true" />}
+              {src ? "Replace logo" : "Upload logo"}
+            </button>
+            {src && (
+              <button type="button" onClick={remove} disabled={!!state.busy}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50">
+                {state.busy === "remove" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Trash2 className="h-4 w-4" aria-hidden="true" />}
+                Remove
+              </button>
+            )}
+          </div>
+          <p className="text-xs text-gray-500">PNG, JPG or WebP, up to 2 MB. A wide logo on a transparent background looks best. The same logo heads your emails and documents.</p>
+        </div>
+        <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={pick} aria-label="Company logo file" />
+      </div>
+      {state.error && <p role="alert" className="mt-1 text-sm text-red-600">{state.error}</p>}
+      {state.done && <p role="status" className="mt-1 text-sm text-emerald-700">{state.done}</p>}
+    </div>
+  );
 }
 
 /** Recruitment › Careers Page: the public careers page's settings, the jobs on it and how they're doing, and sharing. */
@@ -188,6 +267,8 @@ export default function CareersPageSettings() {
                 </ul>
               )}
             </Card>
+
+            <ApplicationFormEditor />
           </div>
 
           {form && (
@@ -208,6 +289,7 @@ export default function CareersPageSettings() {
                   {fieldErr("slug")}
                   <p className="mt-1 text-xs text-gray-500">Lowercase letters, numbers and hyphens. Changing it breaks links you've already shared.</p>
                 </div>
+                <CareersLogo logoPath={site.logo_path} companyName={site.organization_name} onChanged={load} />
                 <div>
                   <label className={label} htmlFor="cs-headline">Headline</label>
                   <input id="cs-headline" value={form.headline} onChange={set("headline")} maxLength={200} className={input}
@@ -226,7 +308,7 @@ export default function CareersPageSettings() {
                   {fieldErr("privacy_url")}
                   <p className="mt-1 text-xs text-gray-500">Applicants agree to this notice when they apply. Leave blank to use the standard candidate privacy notice.</p>
                 </div>
-                <p className="text-xs text-gray-500">The page uses the company logo and brand colours set in Onboarding Settings.</p>
+                <p className="text-xs text-gray-500">The page uses the brand colours set in Onboarding Settings.</p>
                 {save.error && !save.field && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{save.error}</p>}
                 {save.done && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{save.done}</p>}
                 <button type="submit" disabled={save.busy}

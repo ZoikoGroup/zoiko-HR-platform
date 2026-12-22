@@ -2756,6 +2756,7 @@ class CareersSite(Base):
     headline        = Column(String(200), nullable=True)
     intro           = Column(Text, nullable=True)                                  # a short paragraph about the company
     privacy_url     = Column(String(500), nullable=True)                           # own privacy notice; blank = the built-in one
+    application_form = Column(JSON, nullable=True)                                 # the apply form (careers_form.py); None = default
     created_at      = Column(DateTime, server_default=func.now(), nullable=False)
     updated_at      = Column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=True)
 
@@ -2802,6 +2803,7 @@ class CareersApplication(Base):
     consent_at      = Column(DateTime, nullable=False)                             # ticked the privacy-notice box
     privacy_url     = Column(String(500), nullable=True)                           # the notice they agreed to
     source          = Column(String(100), nullable=True)                           # ?source= / utm_source of the link they used
+    answers         = Column(JSON, nullable=True)                                  # [{key, label, type, value}] as asked then
     ip_address      = Column(String(64), nullable=True)
     user_agent      = Column(String(400), nullable=True)
     created_at      = Column(DateTime, server_default=func.now(), nullable=False)
