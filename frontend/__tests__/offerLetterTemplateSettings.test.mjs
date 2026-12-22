@@ -34,6 +34,8 @@ async function mount(t, initial) {
     editOfferLetterTemplate: async () => ({ ...current }),
     stopOfferLetterTemplate: async () => { calls.push(["stop"]); return respond({ ...current, active: null }); },
     discardOfferLetterDraft: async () => respond({ ...current, draft: null }),
+    saveOfferLetterSpots: async (spots) => { calls.push(["spots", spots]);
+      return respond({ ...current, active: { ...current.active, spots: current.active.spots.map((sp) => (sp.key in spots ? { ...sp, fixed: spots[sp.key].replace(/^text:/, "") } : sp)) } }); },
   } });
   t.mock.module("../src/components/documents/SandboxedHtmlPreview.jsx", { exports: {
     default: ({ html }) => React.createElement("div", { "data-testid": "preview" }, html) } });

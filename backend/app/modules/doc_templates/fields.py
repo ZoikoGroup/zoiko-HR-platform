@@ -368,6 +368,22 @@ register("candidate.postal_address", "Candidate postal address", "text", L.PERSO
 register("employment.position_title", "Position title", "text", L.PERSONAL_BASIC, _position_title, "Senior Analyst")
 register("employment.department", "Department", "text", L.PERSONAL_BASIC, lambda c: _attr(_department(c), "name"), "Operations")
 register("employment.manager_name", "Manager name", "text", L.PERSONAL_BASIC, lambda c: _full_name(_manager(c)), "Morgan Manager")
+
+
+def _manager_title(ctx):
+    """The reporting manager's job title ("Engineering Manager"), from their designation, else their job title."""
+    m = _manager(ctx)
+    if m is None:
+        return None
+    if getattr(m, "designation_id", None):
+        from app.modules.hr.models import Designation
+        d = ctx.cached(("desig", m.designation_id), lambda: ctx.db.get(Designation, m.designation_id))
+        if d is not None and getattr(d, "title", None):
+            return d.title
+    return _attr(m, "job_title")
+
+
+register("employment.manager_title", "Manager job title", "text", L.PERSONAL_BASIC, _manager_title, "Head of Operations")
 register("employment.work_location", "Work location", "text", L.PERSONAL_BASIC, _work_location, "Sample City, United Kingdom")
 register("employment.work_country_name", "Work country", "text", L.PERSONAL_BASIC,
          lambda c: regions.country_name(_work_country(c)), "United Kingdom")
