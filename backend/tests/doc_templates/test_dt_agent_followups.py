@@ -226,18 +226,21 @@ def test_the_record_update_fills_only_empty_fields_from_onboarding_after_confirm
 def test_a_value_the_record_does_not_accept_is_not_copied_and_the_person_is_asked_instead(agent):
     w = agent
     emp = _joined(w, address="1 High Street", emergency_contact_name="Sam Other", emergency_contact_phone="07700 900456")
+    w.db.query(OnboardingNewHire).filter_by(employee_id=emp.id).update({"phone": "12345"})     # not a phone number
+    w.db.commit()
     plan, out = _plan(w, "Update Quinn Other's record")
     steps = _steps(w, plan)
     assert "emergency contact" not in steps["fill_from_onboarding"]["detail"]          # no relationship or home address
-    assert "incomplete for the employee record" in out.text
+    assert "phone" not in steps["fill_from_onboarding"]["detail"]                      # the record's phone rules refuse it
+    assert "not accepted by the employee record" in out.text
     assert steps["ask_for_missing_details"]["state"] == "proposed"
-    assert steps["ask_for_missing_details"]["detail"].endswith("emergency contact in My Profile")
+    assert steps["ask_for_missing_details"]["detail"].endswith("phone number, emergency contact in My Profile")
     plan = _run_all(w, plan)
     assert plan.state == "completed"
     w.db.refresh(emp)
     assert emp.current_address == "1 High Street" and not emp.emergency_contacts
     [n] = _inbox(w, "a_emp2")
-    assert n.link == "/employee/profile/emergency-contacts"
+    assert n.link == "/employee/profile" and emp.phone is None
 
 
 def test_missing_contact_details_are_asked_for_once_a_week_and_never_on_your_own_record(agent):

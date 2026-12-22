@@ -135,7 +135,22 @@ def _candidates(db, emp) -> tuple[dict, list[str]]:
             source["reporting_manager_id"] = m.id
     wanted = {f: v for f, v in source.items() if f in FILLABLE and not _empty(v) and _empty(getattr(emp, f, None))}
     good = {f: v for f, v in wanted.items() if _valid(f, v)}
+    for f in _rule_problems(db, emp, good):            # the organization's own rules (phone for its country...)
+        good.pop(f, None)
     return good, [f for f in FILLABLE if f in wanted and f not in good]
+
+
+def _rule_problems(db, emp, values: dict) -> set:
+    """Fields the shared field rules reject, checked exactly as the employee update checks them (against the record as
+    it is, so a phone is checked for the person's or the organization's country)."""
+    from app.core import field_rules
+    from app.modules.employee import service as employee_service
+    checked = {k: v for k, v in values.items() if k in field_rules.EMPLOYEE_FIELDS}
+    if not checked:
+        return set()
+    _, errors = field_rules.validate_record(checked, field_rules.EMPLOYEE_FIELDS,
+                                            previous=employee_service._person_snapshot(db, emp), check_mail_domain=True)
+    return set(errors)
 
 
 def _check_fill(db, actor, emp) -> StepCheck:
@@ -158,6 +173,8 @@ def _run_fill(db, actor, emp, key) -> dict:
         employee_service.update_employee(db, emp.id, EmployeeUpdate(**gaps), organization_id=emp.organization_id, actor=actor)
     except Exception as e:
         db.rollback()
+        if e.__class__.__name__ == "RequestValidationError":           # the product's field rules: its own messages
+            raise ActionRefused(" ".join(str(x.get("msg", "")) for x in e.errors()) or "The employee record refused it.") from e
         if getattr(e, "status_code", 500) < 500 or e.__class__.__name__ == "ValidationError":
             from app.modules.assistant.adapters.zoiko_hr.agent_onboarding import _refusal
             raise ActionRefused(_refusal(e)) from e
@@ -214,7 +231,8 @@ def _notes(db, actor, emp) -> list[str]:
     out = []
     if rejected:
         out.append(f"The {', '.join(FILLABLE[f] for f in rejected)} from onboarding {'is' if len(rejected) == 1 else 'are'} "
-                   "incomplete for the employee record (for example an emergency contact with no home address), so "
+                   "not accepted by the employee record (for example a phone number not valid for the country, or an emergency "
+                   "contact with no home address), so "
                    f"{'it is' if len(rejected) == 1 else 'they are'} not copied.")
     if unset:
         out.append(f"No {', '.join(unset)} on the record and nothing to copy it from: set it in Employee Management.")
