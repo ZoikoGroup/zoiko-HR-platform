@@ -176,13 +176,25 @@ def _overlaps(page) -> list:
     return bad
 
 
+def _reading_text(page) -> str:
+    """The page's words in reading order: lines top to bottom (words sharing a baseline), each left to right.
+    get_text(sort=True) is not used: PyMuPDF 2.x splits words ("Anal yst") when redrawn lines sit beside the template's."""
+    lines: list[list] = []
+    for w in sorted(page.get_text("words"), key=lambda w: (w[3], w[0])):
+        if lines and abs(lines[-1][0][3] - w[3]) < 2.0:
+            lines[-1].append(w)
+        else:
+            lines.append([w])
+    return " ".join(" ".join(w[4] for w in sorted(line, key=lambda w: w[0])) for line in lines)
+
+
 def test_the_letter_is_set_again_around_its_new_words(monkeypatch):
     data = _rockstar_pdf()
     t = _template(data)
     typed = {s["key"]: {"Percentage": "10", "Number": "24", "Amount": "INR 50,000"}.get(s["own"], (s["choices"] or ["x"])[0])
              for s in T.letter_spots(t) if s["field"].startswith(S.ASK)}
     page = _render(t, data, {**VALUES, "offer.letter_values": __import__("json").dumps(typed)}, monkeypatch)
-    text = " ".join(page.get_text(sort=True).split())
+    text = _reading_text(page)
     assert "[" not in text, "no placeholder is left"
     assert "join our company as our next Full-Stack Developer (Platform) in the Management team" in text, \
         "a value that runs over the line end moves the words after it along"
@@ -238,7 +250,7 @@ def test_hr_types_the_spots_on_the_offer_and_the_letter_is_made_with_them(world)
     assert r.status_code == 200, r.text
     world.db.expire_all()
     doc = world.db.get(GeneratedDocument, world.db.get(RecruitmentOffer, o["id"]).document_id)
-    text = " ".join(fitz.open(stream=storage.get_store().get(doc.pdf_path), filetype="pdf")[0].get_text(sort=True).split())
+    text = _reading_text(fitz.open(stream=storage.get_store().get(doc.pdf_path), filetype="pdf")[0])
     assert "paid on a monthly schedule" in text and "via DocuSign by that date" in text
     assert "[" not in text
 
