@@ -115,7 +115,9 @@ def main() -> None:
         cases = [c for c in cases if any(c["id"].startswith(p) for p in args.only)]
     if args.rescore:
         saved = {c["id"]: c["detail"] for c in json.loads(pathlib.Path(args.rescore).read_text(encoding="utf-8"))["cases"]}
-        results = [scoring.check_live(c, {"answer_text": saved[c["id"]].get("answer", ""),
+        results = [scoring.CaseResult(c["id"], c["category"], {"answered": False}, dict(saved[c["id"]]))
+                   if saved[c["id"]].get("error") else        # a call that failed at run time stays failed
+                   scoring.check_live(c, {"answer_text": saved[c["id"]].get("answer", ""),
                                           "answer_type": saved[c["id"]].get("answer_type"),
                                           "intent": saved[c["id"]].get("intent"),
                                           "sources": [None] * int(saved[c["id"]].get("sources") or 0)})

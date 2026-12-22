@@ -282,8 +282,8 @@ def _reminder_notes(db, actor, org) -> list[str]:
     today = _today()
     for what, finder, step_id, allowed, where in (
             ("onboarding tasks", _onboarding_tasks, "remind_onboarding_tasks", _hr_onboarding, "Onboarding → Checklists"),
-            ("clearance tasks", _clearance_tasks, "remind_clearance_tasks", _hr_offboarding, "Offboarding → Clearance"),
-            ("probation reviews", _probation_reviews, "remind_probation_reviewers", _hr_probation, "Performance → Probation")):
+            ("clearance tasks", _clearance_tasks, "remind_clearance_tasks", _hr_offboarding, "Offboarding → Clearance Board"),
+            ("probation reviews", _probation_reviews, "remind_probation_reviewers", _hr_probation, "Performance → Probation & PIPs")):
         if not allowed(db, actor):
             continue
         _, _, unowned = _to_remind(db, org.id, finder(db, org.id, today), step_id)
@@ -439,7 +439,7 @@ def _check_leave(db, actor, org) -> StepCheck:
         return StepCheck(True, f"Remind {_plural(len(to), 'approver')} about {_plural(n, 'leave request')} still waiting")
     if only_you:
         return StepCheck(False, f"{_plural(len(only_you), 'waiting leave request')} can only be approved by you: "
-                                "open Leave → Requests")
+                                "open Leave → Leave Requests")
     if recent:
         return StepCheck(False, "The approvers of the waiting leave requests were reminded in the last 24 hours")
     return StepCheck(False, "No leave request has been waiting 2 days or starts within 2 days")
@@ -504,7 +504,7 @@ def _check_documents(db, actor, org) -> StepCheck:
                                "for a day or more")
     if only_you:
         return StepCheck(False, f"{_plural(len(only_you), 'waiting document')} can only be reviewed by you: "
-                                "open Documents → Approvals")
+                                "open Documents → Approval Workflow")
     if recent:
         return StepCheck(False, "The reviewers of the waiting documents were reminded in the last 24 hours")
     return StepCheck(False, "No document has been waiting for review for a day or more")
