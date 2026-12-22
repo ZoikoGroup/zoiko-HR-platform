@@ -182,7 +182,10 @@ jobs:
 
       - name: Backend dependency audit (pip-audit, production requirements)
         working-directory: backend
-        run: pip-audit -r requirements.txt --progress-spinner off
+        # GHSA-rr9w-vmjp-9cg9 (Pillow ImageMath integer division can crash the process): every Pillow release up to
+        # 13.0.0 is affected and no fixed version exists yet. The app never uses ImageMath, and
+        # tests/test_no_imagemath.py keeps it that way. Drop this ignore once Pillow ships a fix, and raise the pin.
+        run: pip-audit -r requirements.txt --progress-spinner off --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
       - name: Frontend lint (eslint)
         working-directory: frontend
