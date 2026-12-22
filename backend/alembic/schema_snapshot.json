@@ -1,5 +1,5 @@
 {
- "head": "c4a7e2d9b1f3",
+ "head": "d8e2f4a6b1c3",
  "schema": {
   "allowances": {
    "allowance_type": "VARCHAR(100) NOT NULL",
@@ -569,6 +569,7 @@
    "worker_commercial_category": "VARCHAR NOT NULL"
   },
   "careers_applications": {
+   "answers": "JSON",
    "candidate_id": "INTEGER",
    "consent_at": "DATETIME NOT NULL",
    "created_at": "DATETIME NOT NULL",
@@ -605,6 +606,7 @@
    "work_mode": "VARCHAR(20)"
   },
   "careers_sites": {
+   "application_form": "JSON",
    "created_at": "DATETIME NOT NULL",
    "enabled": "BOOLEAN NOT NULL",
    "headline": "VARCHAR(200)",

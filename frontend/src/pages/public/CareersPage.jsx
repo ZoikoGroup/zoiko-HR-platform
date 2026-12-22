@@ -7,12 +7,13 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Briefcase, Building2, CalendarDays, Check, CheckCircle2, Clock, Globe, Link as LinkIcon, Loader2, MapPin, Paperclip, Search,
-  Wallet } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, ArrowRight, Briefcase, Building2, CalendarDays, Check, CheckCircle2, ChevronRight, ClipboardCheck, Clock, FileText,
+  Globe, Handshake, Laptop, Link as LinkIcon, ListChecks, Loader2, Lock, MapPin, MessageSquare, Route, Search, Send, Share2, Sparkles, Timer,
+  UploadCloud, Users, Wallet } from "lucide-react";
 import { applyForJob, apiAsset, arrivalSource, getPublicCareers, getPublicJob, linkedinShareUrl } from "../../service/careersService";
 import { LinkedinMark } from "../../modules/zoiko-hr/recruitment/ShareJobLinks";
 
-const field = "mt-1 w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2";
+const field = "mt-1.5 w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 shadow-sm placeholder:text-gray-400 focus:border-[var(--brand)] focus:outline-none focus:ring-4 aria-[invalid=true]:border-red-400";
 const ACCEPT = ".pdf,.doc,.docx,.rtf,.odt,.txt";
 
 function useTitle(title) {
@@ -46,6 +47,9 @@ function Shell({ site, hero, children }) {
   return (
     <div className="min-h-screen bg-slate-50" style={{ "--brand": primary, "--brand-accent": accent }}>
       <header className="relative overflow-hidden text-white" style={{ background: `linear-gradient(135deg, ${primary} 0%, ${accent} 100%)` }}>
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-[0.15]"
+          style={{ backgroundImage: "radial-gradient(rgba(255,255,255,0.9) 1px, transparent 1px)", backgroundSize: "22px 22px",
+            maskImage: "linear-gradient(to bottom left, black 0%, transparent 65%)", WebkitMaskImage: "linear-gradient(to bottom left, black 0%, transparent 65%)" }} />
         <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-white/10 blur-2xl" />
         <div aria-hidden="true" className="pointer-events-none absolute -bottom-32 left-1/3 h-72 w-72 rounded-full bg-black/10 blur-3xl" />
         <div className="relative mx-auto max-w-6xl px-4 sm:px-6">
@@ -311,8 +315,86 @@ function Captcha({ siteKey, onToken, resetKey }) {
 }
 
 // ── one job and the apply form ──────────────────────────────────────────────────────────────────────────────────────────
+const DEFAULT_FORM = { standard: { phone: "optional", resume: "required", cover_letter: "off", linkedin: "off" }, questions: [] };
+const URL_RE = /^https?:\/\/[^\s/$.?#][^\s]*$/i;
+const blank = (v) => v === undefined || v === null || (Array.isArray(v) ? v.length === 0 : String(v).trim() === "");
+const optionalTag = <span className="font-normal text-gray-500">(optional)</span>;
+
+/** One of the organization's own questions, drawn for its answer type. */
+function QuestionField({ q, value, onChange, error, ring }) {
+  const id = `apply-${q.id}`;
+  const describedBy = [q.help ? `${id}-help` : "", error ? `${id}-error` : ""].filter(Boolean).join(" ") || undefined;
+  const common = { id, "aria-invalid": !!error, "aria-describedby": describedBy, "aria-required": q.required || undefined };
+  const title = <>{q.label} {!q.required && optionalTag}</>;
+  let control;
+  if (q.type === "long_text") {
+    control = <textarea {...common} rows={4} maxLength={5000} value={value || ""} onChange={(e) => onChange(e.target.value)} className={field} style={ring} />;
+  } else if (q.type === "yes_no" || q.type === "single_choice") {
+    const opts = q.type === "yes_no" ? ["Yes", "No"] : q.options;
+    if (q.type === "single_choice" && opts.length > 5) {
+      control = (
+        <select {...common} value={value || ""} onChange={(e) => onChange(e.target.value)} className={`${field} bg-white`} style={ring}>
+          <option value="">Choose…</option>
+          {opts.map((o) => <option key={o} value={o}>{o}</option>)}
+        </select>
+      );
+    } else {
+      return (
+        <fieldset aria-describedby={describedBy} aria-invalid={!!error}>
+          <legend className="block text-sm font-medium text-gray-700">{title}</legend>
+          {q.help && <p id={`${id}-help`} className="text-xs text-gray-500">{q.help}</p>}
+          <div className={`mt-1.5 flex flex-wrap gap-2 ${q.type === "single_choice" && opts.some((o) => o.length > 24) ? "flex-col" : ""}`}>
+            {opts.map((o) => (
+              <label key={o} className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm ${value === o ? "border-[var(--brand)] bg-[color:color-mix(in_srgb,var(--brand)_6%,white)]" : "border-gray-300"}`}>
+                <input type="radio" name={id} checked={value === o} onChange={() => onChange(o)} className="h-4 w-4" style={{ accentColor: "var(--brand)" }} />
+                {o}
+              </label>
+            ))}
+          </div>
+          {error && <p id={`${id}-error`} role="alert" className="mt-1 text-xs text-red-600">{error}</p>}
+        </fieldset>
+      );
+    }
+  } else if (q.type === "multi_choice") {
+    const picked = Array.isArray(value) ? value : [];
+    return (
+      <fieldset aria-describedby={describedBy} aria-invalid={!!error}>
+        <legend className="block text-sm font-medium text-gray-700">{title}</legend>
+        <p id={`${id}-help`} className="text-xs text-gray-500">{q.help || "Choose all that apply."}</p>
+        <div className="mt-1.5 space-y-1.5">
+          {q.options.map((o) => (
+            <label key={o} className="flex cursor-pointer items-center gap-2 text-sm text-gray-700">
+              <input type="checkbox" checked={picked.includes(o)} className="h-4 w-4 rounded" style={{ accentColor: "var(--brand)" }}
+                onChange={(e) => onChange(e.target.checked ? [...picked, o] : picked.filter((x) => x !== o))} />
+              {o}
+            </label>
+          ))}
+        </div>
+        {error && <p id={`${id}-error`} role="alert" className="mt-1 text-xs text-red-600">{error}</p>}
+      </fieldset>
+    );
+  } else {
+    const type = { number: "number", date: "date", url: "url" }[q.type] || "text";
+    control = <input {...common} type={type} inputMode={q.type === "number" ? "decimal" : undefined} maxLength={q.type === "short_text" ? 300 : undefined}
+      placeholder={q.type === "url" ? "https://" : undefined} value={value ?? ""} onChange={(e) => onChange(e.target.value)} className={field} style={ring} />;
+  }
+  return (
+    <div>
+      <label htmlFor={id} className="block text-sm font-medium text-gray-700">{title}</label>
+      {q.help && <p id={`${id}-help`} className="text-xs text-gray-500">{q.help}</p>}
+      {control}
+      {error && <p id={`${id}-error`} role="alert" className="mt-1 text-xs text-red-600">{error}</p>}
+    </div>
+  );
+}
+
 function ApplyForm({ site, job, captchaKey, source }) {
-  const [values, setValues] = useState({ name: "", email: "", phone: "", consent: false, website: "" });
+  const form = job.form || DEFAULT_FORM;
+  const std = { ...DEFAULT_FORM.standard, ...(form.standard || {}) };
+  const questions = form.questions || [];
+  const [values, setValues] = useState({ name: "", email: "", phone: "", cover_letter: "", linkedin: "", consent: false, website: "" });
+  const [answers, setAnswers] = useState({});
+  const [drag, setDrag] = useState(false);
   const [file, setFile] = useState(null);
   const [token, setToken] = useState("");
   const [captchaReset, setCaptchaReset] = useState(0);
@@ -325,8 +407,18 @@ function ApplyForm({ site, job, captchaKey, source }) {
     const errors = {};
     if (values.name.trim().length < 2) errors.name = "Enter your full name.";
     if (!/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(values.email.trim())) errors.email = "Enter a valid email address, like name@example.com.";
-    if (!file) errors.resume = "Attach your CV (PDF or Word).";
-    else if (file.size > 10 * 1024 * 1024) errors.resume = "The CV is larger than 10 MB. Attach a smaller file.";
+    if (std.phone === "required" && !values.phone.trim()) errors.phone = "Enter your phone number.";
+    if (!file && std.resume === "required") errors.resume = "Attach your CV (PDF or Word).";
+    else if (file && file.size > 10 * 1024 * 1024) errors.resume = "The CV is larger than 10 MB. Attach a smaller file.";
+    if (std.cover_letter === "required" && !values.cover_letter.trim()) errors.cover_letter = "Write a short cover letter.";
+    const link = values.linkedin.trim();
+    if (std.linkedin === "required" && !link) errors.linkedin = "Add the address of your LinkedIn profile.";
+    else if (link && !(URL_RE.test(link) && link.toLowerCase().includes("linkedin."))) errors.linkedin = "Enter your LinkedIn profile address, like https://www.linkedin.com/in/your-name.";
+    for (const q of questions) {
+      const v = answers[q.id];
+      if (q.required && blank(v)) errors[q.id] = ["yes_no", "single_choice", "multi_choice"].includes(q.type) ? "Choose an answer." : "Answer this question.";
+      else if (!blank(v) && q.type === "url" && !URL_RE.test(String(v).trim())) errors[q.id] = "Enter a full web address, starting with https://.";
+    }
     if (!values.consent) errors.consent = "Tick the box to agree to the privacy notice.";
     if (captchaKey && !token) errors.captcha = "Complete the check that you're not a robot.";
     if (Object.keys(errors).length) {
@@ -336,12 +428,15 @@ function ApplyForm({ site, job, captchaKey, source }) {
     const fd = new FormData();
     fd.append("name", values.name.trim());
     fd.append("email", values.email.trim());
-    fd.append("phone", values.phone.trim());
+    fd.append("phone", std.phone === "off" ? "" : values.phone.trim());
+    if (std.cover_letter !== "off") fd.append("cover_letter", values.cover_letter.trim());
+    if (std.linkedin !== "off") fd.append("linkedin", link);
+    fd.append("answers", JSON.stringify(Object.fromEntries(questions.filter((q) => !blank(answers[q.id])).map((q) => [q.id, answers[q.id]]))));
     fd.append("consent", "true");
     fd.append("website", values.website);
     fd.append("source", source || "careers page");
     fd.append("captcha_token", token);
-    fd.append("resume", file);
+    if (file) fd.append("resume", file);
     setState({ busy: true, errors: {}, error: "", done: "" });
     try {
       const out = await applyForJob(site.slug, job.slug, fd);
@@ -355,58 +450,130 @@ function ApplyForm({ site, job, captchaKey, source }) {
 
   if (state.done) {
     return (
-      <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-center" role="status">
-        <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-600" aria-hidden="true" />
-        <h2 className="mt-3 text-lg font-semibold text-emerald-900">Application sent</h2>
-        <p className="mt-2 text-sm text-emerald-800">{state.done}</p>
-        <Link to={`/careers/${site.slug}`} className="mt-4 inline-block text-sm font-semibold text-emerald-900 underline">See other open roles</Link>
+      <div className="px-2 py-6 text-center" role="status">
+        <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-emerald-50 ring-8 ring-emerald-50/50">
+          <CheckCircle2 className="h-8 w-8 text-emerald-600" aria-hidden="true" />
+        </span>
+        <h2 className="mt-4 text-lg font-semibold text-gray-900">Application sent</h2>
+        <p className="mt-2 text-sm leading-relaxed text-gray-600">{state.done}</p>
+        <div className="mt-5 rounded-xl bg-gray-50 p-4 text-left text-sm text-gray-600">
+          <p className="font-medium text-gray-800">What happens next</p>
+          <p className="mt-1">The hiring team reviews every application and will contact you by email if your profile is a match.</p>
+        </div>
+        <Link to={`/careers/${site.slug}`} className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold" style={{ color: "var(--brand)" }}>
+          See other open roles <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </Link>
       </div>
     );
   }
-  const err = (k) => state.errors[k] ? <p id={`apply-${k}-error`} role="alert" className="mt-1 text-xs text-red-600">{state.errors[k]}</p> : null;
+  const err = (k) => state.errors[k] ? <p id={`apply-${k}-error`} role="alert" className="mt-1.5 text-xs font-medium text-red-600">{state.errors[k]}</p> : null;
   const ring = { "--tw-ring-color": "color-mix(in srgb, var(--brand) 25%, transparent)" };
+  const lbl = "block text-sm font-medium text-gray-800";
+  const extras = std.linkedin !== "off" || std.cover_letter !== "off" || questions.length > 0;
+  const pickFile = (f) => { if (f) setFile(f); };
 
   return (
-    <form onSubmit={submit} noValidate className="space-y-4" aria-labelledby="apply-title">
-      <h2 id="apply-title" className="text-lg font-semibold text-gray-900">Apply for this job</h2>
+    <form onSubmit={submit} noValidate className="space-y-6" aria-labelledby="apply-title">
       <div>
-        <label htmlFor="apply-name" className="block text-sm font-medium text-gray-700">Full name</label>
-        <input id="apply-name" autoComplete="name" value={values.name} onChange={set("name")} className={field} style={ring}
-          aria-invalid={!!state.errors.name} aria-describedby={state.errors.name ? "apply-name-error" : undefined} />
-        {err("name")}
+        <h2 id="apply-title" className="text-xl font-semibold text-gray-900">Apply for this job</h2>
+        <p className="mt-1 flex items-center gap-1.5 text-sm text-gray-500">
+          <Timer className="h-4 w-4" aria-hidden="true" /> Takes about 2 minutes
+        </p>
       </div>
-      <div>
-        <label htmlFor="apply-email" className="block text-sm font-medium text-gray-700">Email</label>
-        <input id="apply-email" type="email" autoComplete="email" value={values.email} onChange={set("email")} className={field} style={ring}
-          aria-invalid={!!state.errors.email} aria-describedby={state.errors.email ? "apply-email-error" : undefined} />
-        {err("email")}
-      </div>
-      <div>
-        <label htmlFor="apply-phone" className="block text-sm font-medium text-gray-700">Phone <span className="font-normal text-gray-500">(optional)</span></label>
-        <input id="apply-phone" type="tel" autoComplete="tel" value={values.phone} onChange={set("phone")} className={field} style={ring}
-          aria-invalid={!!state.errors.phone} aria-describedby={state.errors.phone ? "apply-phone-error" : undefined} />
-        {err("phone")}
-      </div>
-      <div>
-        <span className="block text-sm font-medium text-gray-700" id="apply-resume-label">CV / résumé</span>
-        <label className={`mt-1 flex cursor-pointer items-center gap-3 rounded-lg border border-dashed px-3 py-3 text-sm ${state.errors.resume ? "border-red-400" : "border-gray-300"} hover:bg-gray-50`}>
-          <Paperclip className="h-4 w-4 text-gray-400" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate text-gray-700">{file ? file.name : "Choose a file (PDF, Word, RTF, ODT or text, up to 10 MB)"}</span>
-          <input type="file" accept={ACCEPT} className="sr-only" aria-labelledby="apply-resume-label"
-            aria-invalid={!!state.errors.resume} onChange={(e) => setFile(e.target.files?.[0] || null)} />
-        </label>
-        {err("resume")}
-      </div>
+
+      <FormGroup step={1} title="Your details">
+        <div>
+          <label htmlFor="apply-name" className={lbl}>Full name</label>
+          <input id="apply-name" autoComplete="name" value={values.name} onChange={set("name")} className={field} style={ring}
+            placeholder="Your first and last name" aria-required="true"
+            aria-invalid={!!state.errors.name} aria-describedby={state.errors.name ? "apply-name-error" : undefined} />
+          {err("name")}
+        </div>
+        <div>
+          <label htmlFor="apply-email" className={lbl}>Email</label>
+          <input id="apply-email" type="email" autoComplete="email" value={values.email} onChange={set("email")} className={field} style={ring}
+            placeholder="name@example.com" aria-required="true"
+            aria-invalid={!!state.errors.email} aria-describedby={state.errors.email ? "apply-email-error" : undefined} />
+          {err("email")}
+        </div>
+        {std.phone !== "off" && (
+          <div>
+            <label htmlFor="apply-phone" className={lbl}>Phone {std.phone === "optional" && optionalTag}</label>
+            <input id="apply-phone" type="tel" autoComplete="tel" value={values.phone} onChange={set("phone")} className={field} style={ring}
+              placeholder="+91 98765 43210" aria-required={std.phone === "required" || undefined}
+              aria-invalid={!!state.errors.phone} aria-describedby={state.errors.phone ? "apply-phone-error" : undefined} />
+            {err("phone")}
+          </div>
+        )}
+      </FormGroup>
+
+      <FormGroup step={2} title={<>CV / résumé {std.resume === "optional" && optionalTag}</>}>
+        <div>
+          <label id="apply-resume-label"
+            onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+            onDrop={(e) => { e.preventDefault(); setDrag(false); pickFile(e.dataTransfer.files?.[0]); }}
+            className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-6 text-center transition ${
+              state.errors.resume ? "border-red-300 bg-red-50/40" : drag ? "border-[var(--brand)] bg-[color:color-mix(in_srgb,var(--brand)_6%,white)]" : file ? "border-emerald-300 bg-emerald-50/40" : "border-gray-300 bg-gray-50/60 hover:border-gray-400 hover:bg-gray-50"}`}>
+            {file ? (
+              <>
+                <span className="grid h-10 w-10 place-items-center rounded-full bg-emerald-100"><FileText className="h-5 w-5 text-emerald-700" aria-hidden="true" /></span>
+                <span className="max-w-full truncate text-sm font-medium text-gray-900">{file.name}</span>
+                <span className="text-xs text-gray-500">{Math.max(1, Math.round(file.size / 1024))} KB · click to choose another file</span>
+              </>
+            ) : (
+              <>
+                <span className="grid h-10 w-10 place-items-center rounded-full bg-white shadow-sm ring-1 ring-gray-200"><UploadCloud className="h-5 w-5 text-gray-500" aria-hidden="true" /></span>
+                <span className="text-sm text-gray-700"><span className="font-semibold" style={{ color: "var(--brand)" }}>Click to upload</span> or drag and drop</span>
+                <span className="text-xs text-gray-500">PDF, Word, RTF, ODT or text · up to 10 MB</span>
+              </>
+            )}
+            <input type="file" accept={ACCEPT} className="sr-only" aria-label="CV or résumé file"
+              aria-invalid={!!state.errors.resume} onChange={(e) => pickFile(e.target.files?.[0])} />
+          </label>
+          {err("resume")}
+          {file && std.resume === "optional" && (
+            <button type="button" onClick={() => setFile(null)} className="mt-1.5 text-xs font-medium underline" style={{ color: "var(--brand)" }}>Remove file</button>
+          )}
+        </div>
+      </FormGroup>
+
+      {extras && (
+        <FormGroup step={3} title="A little more about you">
+          {std.linkedin !== "off" && (
+            <div>
+              <label htmlFor="apply-linkedin" className={lbl}>LinkedIn profile {std.linkedin === "optional" && optionalTag}</label>
+              <input id="apply-linkedin" type="url" inputMode="url" value={values.linkedin} onChange={set("linkedin")} className={field} style={ring}
+                placeholder="https://www.linkedin.com/in/your-name" aria-required={std.linkedin === "required" || undefined}
+                aria-invalid={!!state.errors.linkedin} aria-describedby={state.errors.linkedin ? "apply-linkedin-error" : undefined} />
+              {err("linkedin")}
+            </div>
+          )}
+          {std.cover_letter !== "off" && (
+            <div>
+              <label htmlFor="apply-cover_letter" className={lbl}>Cover letter {std.cover_letter === "optional" && optionalTag}</label>
+              <textarea id="apply-cover_letter" rows={5} maxLength={5000} value={values.cover_letter} onChange={set("cover_letter")} className={field} style={ring}
+                placeholder="Why you're interested in this role and what you'd bring to it." aria-required={std.cover_letter === "required" || undefined}
+                aria-invalid={!!state.errors.cover_letter} aria-describedby={state.errors.cover_letter ? "apply-cover_letter-error" : undefined} />
+              {err("cover_letter")}
+            </div>
+          )}
+          {questions.map((q) => (
+            <QuestionField key={q.id} q={q} value={answers[q.id]} error={state.errors[q.id]} ring={ring}
+              onChange={(v) => setAnswers((a) => ({ ...a, [q.id]: v }))} />
+          ))}
+        </FormGroup>
+      )}
+
       {/* honeypot: hidden from people, filled in only by bots */}
       <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
         <label htmlFor="apply-website">Website</label>
         <input id="apply-website" tabIndex={-1} autoComplete="off" value={values.website} onChange={set("website")} />
       </div>
-      <div>
-        <label className="flex items-start gap-3 text-sm text-gray-700">
-          <input type="checkbox" checked={values.consent} onChange={set("consent")} className="mt-0.5 h-4 w-4 rounded border-gray-300"
-            aria-invalid={!!state.errors.consent} />
-          <span>I agree that {site.organization_name} may use my details and CV to consider me for this and similar roles, as described in the{" "}
+      <div className="border-t border-gray-100 pt-5">
+        <label className={`flex items-start gap-3 rounded-xl p-3 text-sm text-gray-700 ring-1 ring-inset ${state.errors.consent ? "bg-red-50/50 ring-red-200" : "bg-gray-50 ring-gray-200"}`}>
+          <input type="checkbox" checked={values.consent} onChange={set("consent")} className="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300"
+            style={{ accentColor: "var(--brand)" }} aria-invalid={!!state.errors.consent} />
+          <span className="leading-relaxed">I agree that {site.organization_name} may use my details and CV to consider me for this and similar roles, as described in the{" "}
             <a href={privacy} target="_blank" rel="noopener noreferrer" className="font-medium underline" style={{ color: "var(--brand)" }}>candidate privacy notice</a>.</span>
         </label>
         {err("consent")}
@@ -417,98 +584,280 @@ function ApplyForm({ site, job, captchaKey, source }) {
           {err("captcha")}
         </div>
       )}
-      {state.error && !Object.keys(state.errors).length && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{state.error}</p>}
-      <button type="submit" disabled={state.busy}
-        className="inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-3 text-sm font-semibold text-white shadow-sm disabled:opacity-60"
-        style={{ background: "var(--brand)" }}>
-        {state.busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />} {state.busy ? "Sending…" : "Send application"}
-      </button>
+      {state.error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        {Object.keys(state.errors).length ? "Some details need attention. Check the highlighted fields." : state.error}</p>}
+      <div>
+        <button type="submit" disabled={state.busy}
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-sm font-semibold text-white shadow-md transition hover:brightness-110 focus:outline-none focus-visible:ring-4 disabled:opacity-60"
+          style={{ background: "linear-gradient(135deg, var(--brand) 0%, var(--brand-accent) 100%)", ...ring }}>
+          {state.busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
+          {state.busy ? "Sending…" : "Send application"}
+        </button>
+        <p className="mt-3 flex items-center justify-center gap-1.5 text-xs text-gray-500">
+          <Lock className="h-3.5 w-3.5" aria-hidden="true" /> Your details go only to {site.organization_name}'s hiring team.
+        </p>
+      </div>
     </form>
+  );
+}
+
+/** A numbered group of fields in the apply form. */
+function FormGroup({ step, title, children }) {
+  return (
+    <fieldset className="space-y-4">
+      <legend className="mb-3 flex items-center gap-2.5 text-sm font-semibold text-gray-900">
+        <span className="grid h-6 w-6 place-items-center rounded-full text-xs font-bold text-white" style={{ background: "var(--brand)" }} aria-hidden="true">{step}</span>
+        <span>{title}</span>
+      </legend>
+      {children}
+    </fieldset>
+  );
+}
+
+/** A white card with an icon heading, used for each part of the job page. */
+function Section({ icon: Icon, title, children, className = "" }) {
+  return (
+    <section className={`rounded-2xl border border-gray-200/80 bg-white p-6 shadow-[0_1px_3px_rgba(16,24,40,0.04)] sm:p-8 ${className}`}>
+      <h2 className="flex items-center gap-3 text-lg font-semibold text-gray-900">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl" style={{ background: "color-mix(in srgb, var(--brand) 10%, white)", color: "var(--brand)" }}>
+          <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+        </span>
+        {title}
+      </h2>
+      <div className="mt-5">{children}</div>
+    </section>
+  );
+}
+
+/** Plain text written by HR, shown as paragraphs and bullet lists (lines starting with -, • or *). */
+function RichText({ text }) {
+  const blocks = String(text || "").replace(/\r\n/g, "\n").split(/\n\s*\n/).map((b) => b.split("\n").map((l) => l.trim()).filter(Boolean)).filter((b) => b.length);
+  return (
+    <div className="space-y-4 text-[15px] leading-7 text-gray-700">
+      {blocks.map((lines, i) => {
+        const bullets = lines.every((l) => /^[-•*]\s+/.test(l));
+        if (bullets) {
+          return (
+            <ul key={i} className="space-y-2.5">
+              {lines.map((l) => (
+                <li key={l} className="flex gap-3">
+                  <span className="mt-[11px] h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: "var(--brand)" }} aria-hidden="true" />
+                  <span>{l.replace(/^[-•*]\s+/, "")}</span>
+                </li>
+              ))}
+            </ul>
+          );
+        }
+        return <p key={i} className="whitespace-pre-line">{lines.join("\n")}</p>;
+      })}
+    </div>
+  );
+}
+
+/** The job's key facts as tiles. */
+function Overview({ job }) {
+  const ModeIcon = { remote: Laptop, hybrid: ArrowLeftRight, onsite: Building2 }[job.work_mode] || Laptop;
+  const items = [
+    job.location && { icon: MapPin, label: "Location", value: job.location },
+    job.work_mode_label && { icon: ModeIcon, label: "Work mode", value: job.work_mode_label },
+    job.employment_type && { icon: Clock, label: "Job type", value: titleCase(job.employment_type) },
+    job.department && { icon: Users, label: "Team", value: job.department },
+    job.pay_range && { icon: Wallet, label: "Salary", value: job.pay_range },
+    job.posted_at && { icon: CalendarDays, label: "Posted", value: formatDate(job.posted_at) },
+  ].filter(Boolean);
+  if (!items.length) return null;
+  return (
+    <section aria-label="Job overview" className="rounded-2xl border border-gray-200/80 bg-white p-2 shadow-[0_1px_3px_rgba(16,24,40,0.04)]">
+      <dl className="grid grid-cols-2 sm:grid-cols-3">
+        {items.map((it) => (
+          <div key={it.label} className="flex items-center gap-3 rounded-xl p-3 sm:p-4">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl" style={{ background: "color-mix(in srgb, var(--brand) 9%, white)", color: "var(--brand)" }}>
+              <it.icon className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <dt className="text-xs font-medium uppercase tracking-wide text-gray-400">{it.label}</dt>
+              <dd className="break-words text-sm font-semibold leading-snug text-gray-900">{it.value}</dd>
+            </div>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+const STEPS = [
+  { icon: Send, title: "Apply", text: "Send your details and CV. It takes about two minutes." },
+  { icon: ClipboardCheck, title: "Review", text: "The hiring team reads your application." },
+  { icon: MessageSquare, title: "Interviews", text: "If it's a match, we'll invite you to meet the team." },
+  { icon: Handshake, title: "Offer", text: "We'll let you know the outcome either way." },
+];
+
+function HiringSteps() {
+  return (
+    <ol className="grid gap-5 sm:grid-cols-4 sm:gap-3">
+      {STEPS.map((s, i) => (
+        <li key={s.title} className="relative flex gap-4 sm:flex-col sm:gap-3">
+          {i < STEPS.length - 1 && (
+            <span aria-hidden="true" className="absolute left-5 top-11 h-[calc(100%-1rem)] w-px bg-gray-200 sm:left-12 sm:top-5 sm:h-px sm:w-[calc(100%-2.5rem)]" />
+          )}
+          <span className="relative z-10 grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white ring-2" style={{ color: "var(--brand)", "--tw-ring-color": "color-mix(in srgb, var(--brand) 30%, white)" }}>
+            <s.icon className="h-[18px] w-[18px]" aria-hidden="true" />
+          </span>
+          <div>
+            <p className="text-sm font-semibold text-gray-900"><span className="text-gray-400">{i + 1}.</span> {s.title}</p>
+            <p className="mt-1 text-sm leading-relaxed text-gray-500">{s.text}</p>
+          </div>
+        </li>
+      ))}
+    </ol>
   );
 }
 
 function JobPage({ slug, jobSlug }) {
   const location = useLocation();
   const [state, setState] = useState({ loading: true });
+  const [applyInView, setApplyInView] = useState(false);
+  const applyRef = useRef(null);
   useEffect(() => {
     getPublicJob(slug, jobSlug).then((d) => setState({ data: d }), (e) => setState({ error: e.status === 404 ? "This job is no longer open." : (e.message || "The job could not be loaded."), slug }));
   }, [slug, jobSlug]);
+  useEffect(() => {
+    const el = applyRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return undefined;
+    const io = new IntersectionObserver(([e]) => setApplyInView(e.isIntersecting), { threshold: 0.05 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [state.data]);
   useTitle(state.data ? `${state.data.job.title} · ${state.data.site.organization_name}` : "Careers");
   if (state.loading) return <Loading />;
   if (state.error) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
         <div className="max-w-md rounded-2xl border border-gray-200 bg-white p-8 text-center shadow-sm">
-          <h1 className="text-lg font-semibold text-gray-900">{state.error}</h1>
+          <Briefcase className="mx-auto h-10 w-10 text-gray-300" aria-hidden="true" />
+          <h1 className="mt-3 text-lg font-semibold text-gray-900">{state.error}</h1>
           <Link to={`/careers/${slug}`} className="mt-4 inline-block text-sm font-semibold text-blue-700 underline">See the open roles</Link>
         </div>
       </div>
     );
   }
   const { site, job, captcha_site_key: captchaKey } = state.data;
+  const logo = apiAsset(site.logo_path);
+  const requirements = (job.requirements || "").split(/\n+/).map((line) => line.replace(/^\s*[-•*]\s*/, "").trim()).filter(Boolean);
   const hero = (
-    <section className="pb-10 pt-4 sm:pb-14">
-      <Link to={`/careers/${site.slug}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-white/80 hover:text-white">
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" /> All open roles
-      </Link>
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        {job.work_mode_label && <Pill className="bg-white/15 text-white ring-white/30">{job.work_mode_label}</Pill>}
-        {job.employment_type && <Pill className="bg-white/15 text-white ring-white/30">{titleCase(job.employment_type)}</Pill>}
-        {isNew(job.posted_at) && <Pill className="bg-amber-300/90 text-amber-950 ring-amber-200">New</Pill>}
+    <section className="pb-14 pt-2 sm:pb-20">
+      <nav aria-label="Breadcrumb">
+        <ol className="flex flex-wrap items-center gap-1.5 text-sm text-white/70">
+          <li><Link to={`/careers/${site.slug}`} className="inline-flex items-center gap-1.5 font-medium hover:text-white"><ArrowLeft className="h-4 w-4" aria-hidden="true" /> All open roles</Link></li>
+          {job.department && <><li aria-hidden="true"><ChevronRight className="h-4 w-4 text-white/40" /></li><li>{job.department}</li></>}
+        </ol>
+      </nav>
+      <div className="mt-6 flex flex-wrap items-center gap-2">
+        {job.work_mode_label && <Pill className="bg-white/15 text-white ring-white/30 backdrop-blur">{job.work_mode_label}</Pill>}
+        {job.employment_type && <Pill className="bg-white/15 text-white ring-white/30 backdrop-blur">{titleCase(job.employment_type)}</Pill>}
+        {isNew(job.posted_at) && <Pill className="bg-amber-300 text-amber-950 ring-amber-200"><Sparkles className="mr-1 h-3 w-3" aria-hidden="true" />New</Pill>}
       </div>
-      <h1 className="mt-3 max-w-3xl text-3xl font-bold tracking-tight sm:text-4xl">{job.title}</h1>
-      <div className="mt-4"><Facts job={job} light /></div>
-      <div className="mt-6 flex flex-wrap gap-2">
-        <a href="#apply" className="rounded-xl bg-white px-5 py-2.5 text-sm font-semibold text-gray-900 shadow-sm hover:bg-white/90">Apply now</a>
-        <a href={linkedinShareUrl(job.share_url || job.url)} target="_blank" rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-4 py-2.5 text-sm font-semibold text-white ring-1 ring-white/25 hover:bg-white/25">
-          <LinkedinMark /> Share on LinkedIn
+      <h1 className="mt-4 max-w-3xl text-3xl font-bold leading-tight tracking-tight sm:text-5xl">{job.title}</h1>
+      <p className="mt-3 text-lg text-white/80">at <span className="font-semibold text-white">{site.organization_name}</span>
+        {job.location ? <span className="text-white/70"> · {job.location}</span> : null}</p>
+      <div className="mt-8 flex flex-wrap items-center gap-3 lg:hidden">
+        <a href="#apply" className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3 text-sm font-semibold text-gray-900 shadow-lg hover:bg-white/90">
+          Apply now <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </a>
-        <CopyLink url={job.url} />
       </div>
     </section>
   );
   return (
     <Shell site={site} hero={hero}>
-      <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_400px]">
-        <article className="min-w-0 space-y-6">
-          <section className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
-            <h2 className="text-lg font-semibold text-gray-900">About the role</h2>
-            <div className="mt-3 whitespace-pre-line text-base leading-relaxed text-gray-700">{job.description}</div>
-          </section>
-          {job.requirements && (
-            <section className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
-              <h2 className="text-lg font-semibold text-gray-900">What we're looking for</h2>
-              <ul className="mt-3 space-y-2">
-                {job.requirements.split(/\n+/).map((line) => line.replace(/^\s*[-•*]\s*/, "").trim()).filter(Boolean).map((line) => (
-                  <li key={line} className="flex gap-3 text-base leading-relaxed text-gray-700">
-                    <CheckCircle2 className="mt-1 h-4 w-4 shrink-0" style={{ color: "var(--brand)" }} aria-hidden="true" />{line}
+      <div className="-mt-8 grid grid-cols-1 gap-8 pb-24 lg:grid-cols-[minmax(0,1fr)_420px] lg:pb-0">
+        <article className="relative min-w-0 space-y-6">
+          <Overview job={job} />
+          <Section icon={FileText} title="About the role">
+            <RichText text={job.description} />
+          </Section>
+          {requirements.length > 0 && (
+            <Section icon={ListChecks} title="What we're looking for">
+              <ul className="space-y-3">
+                {requirements.map((line) => (
+                  <li key={line} className="flex gap-3 text-[15px] leading-7 text-gray-700">
+                    <CheckCircle2 className="mt-1 h-5 w-5 shrink-0" style={{ color: "var(--brand)" }} aria-hidden="true" />{line}
                   </li>
                 ))}
               </ul>
-            </section>
+            </Section>
           )}
-          {site.intro && (
-            <section className="rounded-2xl p-6 ring-1 ring-inset ring-gray-200" style={{ background: "color-mix(in srgb, var(--brand) 6%, white)" }}>
-              <h2 className="text-base font-semibold text-gray-900">About {site.organization_name}</h2>
-              <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-gray-700">{site.intro}</p>
-            </section>
-          )}
+          <Section icon={Route} title="What happens next">
+            <HiringSteps />
+          </Section>
+          <section className="overflow-hidden rounded-2xl border border-gray-200/80 bg-white shadow-[0_1px_3px_rgba(16,24,40,0.04)]">
+            <div className="h-20" style={{ background: "linear-gradient(135deg, var(--brand) 0%, var(--brand-accent) 100%)" }} aria-hidden="true" />
+            <div className="px-6 pb-6 sm:px-8 sm:pb-8">
+              <div className="-mt-9 grid h-[72px] w-[72px] place-items-center overflow-hidden rounded-2xl border-4 border-white bg-white shadow-md">
+                {logo ? <img src={logo} alt={`${site.organization_name} logo`} className="max-h-full max-w-full object-contain p-1" />
+                  : <Building2 className="h-7 w-7 text-gray-400" aria-hidden="true" />}
+              </div>
+              <h2 className="mt-3 text-lg font-semibold text-gray-900">About {site.organization_name}</h2>
+              {site.intro
+                ? <p className="mt-2 whitespace-pre-line text-[15px] leading-7 text-gray-700">{site.intro}</p>
+                : <p className="mt-2 text-[15px] leading-7 text-gray-600">See every open role at {site.organization_name} on our careers page.</p>}
+              <div className="mt-4 flex flex-wrap gap-2">
+                <Link to={`/careers/${site.slug}`} className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3.5 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50">
+                  <Briefcase className="h-4 w-4 text-gray-400" aria-hidden="true" /> All open roles
+                </Link>
+                {site.website && (
+                  <a href={site.website} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3.5 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50">
+                    <Globe className="h-4 w-4 text-gray-400" aria-hidden="true" /> Company website
+                  </a>
+                )}
+              </div>
+            </div>
+          </section>
+          <section className="flex flex-col gap-4 rounded-2xl border border-dashed border-gray-300 bg-white/60 p-6 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-semibold text-gray-900"><Share2 className="h-4 w-4 text-gray-400" aria-hidden="true" /> Know someone who'd be great?</h2>
+              <p className="mt-1 text-sm text-gray-500">Share this job with your network.</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <a href={linkedinShareUrl(job.share_url || job.url)} target="_blank" rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0A66C2] px-3.5 py-2 text-sm font-semibold text-white hover:bg-[#004182]">
+                <LinkedinMark /> Share on LinkedIn
+              </a>
+              <CopyLink url={job.url} variant="light" />
+            </div>
+          </section>
         </article>
-        <aside id="apply" className="h-fit min-w-0 scroll-mt-6 rounded-2xl border border-gray-200 bg-white p-6 shadow-lg lg:sticky lg:top-6 lg:-mt-24">
-          <ApplyForm site={site} job={job} captchaKey={captchaKey} source={arrivalSource(location.search)} />
+        <aside id="apply" ref={applyRef} aria-label="Application form"
+          className="h-fit min-w-0 scroll-mt-6 overflow-hidden rounded-2xl border border-gray-200/80 bg-white shadow-[0_20px_50px_-12px_rgba(16,24,40,0.18)] lg:sticky lg:top-6 lg:-mt-40">
+          <div className="h-1.5" style={{ background: "linear-gradient(90deg, var(--brand) 0%, var(--brand-accent) 100%)" }} aria-hidden="true" />
+          <div className="p-6 sm:p-7">
+            <ApplyForm site={site} job={job} captchaKey={captchaKey} source={arrivalSource(location.search)} />
+          </div>
         </aside>
       </div>
+      {!applyInView && (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-gray-200 bg-white/95 px-4 py-3 shadow-[0_-8px_24px_rgba(16,24,40,0.08)] backdrop-blur lg:hidden">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-gray-900">{job.title}</p>
+              <p className="truncate text-xs text-gray-500">{site.organization_name}</p>
+            </div>
+            <a href="#apply" className="shrink-0 rounded-xl px-5 py-2.5 text-sm font-semibold text-white shadow-sm" style={{ background: "var(--brand)" }}>Apply now</a>
+          </div>
+        </div>
+      )}
     </Shell>
   );
 }
 
-function CopyLink({ url }) {
+function CopyLink({ url, variant = "dark" }) {
   const [done, setDone] = useState(false);
   if (!url) return null;
+  const cls = variant === "light"
+    ? "inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3.5 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50"
+    : "inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-4 py-2.5 text-sm font-semibold text-white ring-1 ring-white/25 hover:bg-white/25";
   return (
     <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(url); setDone(true); setTimeout(() => setDone(false), 2000); } catch { /* the address bar still has it */ } }}
-      className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-4 py-2.5 text-sm font-semibold text-white ring-1 ring-white/25 hover:bg-white/25">
+      className={cls}>
       {done ? <Check className="h-4 w-4" aria-hidden="true" /> : <LinkIcon className="h-4 w-4" aria-hidden="true" />}
       <span aria-live="polite">{done ? "Link copied" : "Copy link"}</span>
     </button>

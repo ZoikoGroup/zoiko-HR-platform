@@ -160,7 +160,7 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 ## `careers_applications` (default TENANT_CUSTOMER; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`
 - **PERSONAL_BASIC**: `posting_id`, `requisition_id`, `candidate_id`
-- **TENANT_CUSTOMER**: `name`, `email`, `phone`, `resume_file_name`, `repeat`, `consent_at`, `privacy_url`, `source`, `ip_address`, `user_agent`
+- **TENANT_CUSTOMER**: `name`, `email`, `phone`, `resume_file_name`, `repeat`, `consent_at`, `privacy_url`, `source`, `answers`, `ip_address`, `user_agent`
 
 ## `careers_postings` (default TENANT_CUSTOMER; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
@@ -169,7 +169,7 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 
 ## `careers_sites` (default TENANT_CUSTOMER; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
-- **TENANT_CUSTOMER**: `slug`, `enabled`, `headline`, `intro`, `privacy_url`
+- **TENANT_CUSTOMER**: `slug`, `enabled`, `headline`, `intro`, `privacy_url`, `application_form`
 
 ## `chat_action_evidence` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`

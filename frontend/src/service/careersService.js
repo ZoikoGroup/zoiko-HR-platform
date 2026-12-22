@@ -6,6 +6,9 @@ const enc = encodeURIComponent;
 // ── HR ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 export const getCareersOverview = () => api.get("/hr/recruitment/careers");
 export const saveCareersSite = (data) => api.put("/hr/recruitment/careers/site", data);
+export const getCareersApplicationForm = () => api.get("/hr/recruitment/careers/application-form");
+export const saveCareersApplicationForm = (form) => api.put("/hr/recruitment/careers/application-form", { form });
+export const getCandidateCareersApplications = (candidateId) => api.get(`/hr/recruitment/careers/candidates/${candidateId}/applications`);
 export const getCareersPosting = (requisitionId) => api.get(`/hr/recruitment/requisitions/${requisitionId}/careers-posting`);
 export const saveCareersPosting = (requisitionId, data) => api.put(`/hr/recruitment/requisitions/${requisitionId}/careers-posting`, data);
 
