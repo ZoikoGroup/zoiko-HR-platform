@@ -1,7 +1,7 @@
 """assistant: IMP-10 Copilot event outbox (chat_outbox_events) and the D9 Legal review stage
 
 Revision ID: f5b7d9e1a3c6
-Revises: e3a5c7d9f1b2
+Revises: e5f7a9c1d3b6
 Create Date: 2026-12-21
 
 - chat_outbox_events: one row per Copilot event (draft lifecycle, voice preference, policy revoked), written in the same
@@ -17,7 +17,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "f5b7d9e1a3c6"
-down_revision = "e3a5c7d9f1b2"
+down_revision = "e5f7a9c1d3b6"   # follows main's migrations (2026-12-22 merge)
 branch_labels = None
 depends_on = None
 
