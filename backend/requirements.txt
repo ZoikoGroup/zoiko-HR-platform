@@ -29,7 +29,8 @@ httpx==0.28.1                 # Google sign-in, integration webhooks (and FastAP
 openpyxl==3.1.5
 email-validator==2.3.0
 # the MX check in app/core/email_quality.py (arrived only through email-validator before; if missing the check allows everything)
-dnspython==2.8.0             # newest for Python 3.10
+dnspython==2.9.2; python_version >= "3.11"
+dnspython==2.8.0; python_version < "3.11"   # 2.9 (fixes GHSA-45c3-73f7-pv4m, GHSA-vvf4-9x63-8xvv) needs 3.11
 psycopg[binary]>=3.1.18        # the database driver: SQLAlchemy 2.1+ uses psycopg 3 for HR_DATABASE_URL=postgresql://…
 psycopg2-binary==2.9.12        # only for a URL that names it (postgresql+psycopg2://…); kept so such a URL still works
 certifi>=2024.2.2
