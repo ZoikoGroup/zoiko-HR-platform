@@ -20,6 +20,8 @@ export const activateOfferLetterTemplate = () => api.post(`${BASE}/activate`, {}
 export const editOfferLetterTemplate = () => api.post(`${BASE}/edit`, {});
 export const stopOfferLetterTemplate = () => api.delete(`${BASE}/active`);
 export const discardOfferLetterDraft = () => api.delete(`${BASE}/draft`);
+// the words of a spot no detail fills, in every letter ({ key: "text:<words>" }), or back to each offer ({ key: "" })
+export const saveOfferLetterSpots = (spots) => api.put(`${BASE}/spots`, { spots });
 
 /** Which of the offer form's details the organisation's own offer letter prints (BUG-17): { letter_in_use, printed: [...] }. */
 export const getOfferLetterFormFields = () => api.get(`${BASE}/offer-fields`);

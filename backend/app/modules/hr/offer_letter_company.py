@@ -155,7 +155,9 @@ def _looks_like_address(text: str) -> bool:
 def detect(lines: list[str], *, taken: set, org_names: Optional[list] = None) -> list[dict]:
     """The sample company's details in these lines (top to bottom): [{text, field, why}]. `taken` holds the (lower-case)
     texts already found as the person's details (the recipient's name and address): they are never the company's."""
-    lines = [_clean(t) for t in lines]
+    from app.modules.hr.offer_letter_template import PLACEHOLDER
+    # a template's own spots ("[Company Street Address, City]") are filled where they are: they are no sample's details
+    lines = [_clean(PLACEHOLDER.sub(" ", t or "")) for t in lines]
     found: dict = {}
 
     def add(text: str, field: str, why: str):

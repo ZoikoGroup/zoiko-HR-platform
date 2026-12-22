@@ -86,9 +86,56 @@ def resolve(own: str, before: str = "", row_label: str = "", mapped: str = "") -
             return "document.date"                            # alone on its line: the letter's own date
     if not deliberate and context_field and (not own_field or is_generic(own)):
         field = context_field
+    elif not deliberate and field in PAY and is_generic(own) and not about_pay(before):
+        return ""                                              # "a learning budget of [Amount]" is not the salary
     elif not deliberate and own and _DATE_LIKE.search(own) and field in ("", "document.date") and _START.search((before or "")[-60:]):
         field = "employment.start_date"                        # "You will join us on [DD/MM/YYYY]"
     return for_period(field, f"{own} {context}")
+
+
+_PAY_WORDS = re.compile(r"\b(salary|salaries|ctc|compensation|remuneration|pay|paid|wage|wages|stipend|fee|fees|package|earnings?)\b", re.I)
+_NOT_PAY = re.compile(r"\b(budget|equipment|gear|home[- ]office|allowance|reimburse\w*|bonus|relocation|learning|training|"
+                      r"stock|equity|options?|vacation|leave|holiday|days|insurance|cover)\b", re.I)
+
+
+def about_pay(before: str) -> bool:
+    """Do the words just before a bare "[Amount]" say it is the pay ("Your salary will be [Amount]")?"""
+    near = (before or "")[-70:]
+    return bool(_PAY_WORDS.search(near)) and not _NOT_PAY.search(near)
+
+
+# ── one spot among several with the same words ───────────────────────────────────────────────────────────────────────
+ASK = "ask:"                 # "ask:<spot key>": typed on each offer (offer.letter_values)
+TEXT = "text:"               # "text:<words>": the same words in every letter (chosen in Recruitment Settings)
+
+
+def _key_words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", str(text or "").lower())
+
+
+def spot_key(own: str, before: str = "", after: str = "") -> str:
+    """A spot's identity in its letter: its own words and the words around it, so "[Number] stock options" and "[Number]
+    days of paid vacation" are told apart. The same for every letter made from the template."""
+    parts = ["-".join(_key_words(own))[:40] or "blank", "-".join(_key_words(before)[-3:])[:40], "-".join(_key_words(after)[:3])[:40]]
+    return "|".join(parts)
+
+
+def snippet(own: str, before: str = "", after: str = "") -> str:
+    """The spot in its sentence, for the person filling it in: "…bonus of up to [Percentage]% of your…"."""
+    b = " ".join(str(before or "").split()[-7:])
+    a = " ".join(str(after or "").split()[:6])
+    if "]" in b and ("[" not in b or b.rfind("]") < b.find("[") or b.find("]") < b.find("[")):
+        b = b[b.find("]") + 1:].strip()                # never start inside another spot ("…& Amount] per year")
+    if "[" in a and "]" not in a[a.rfind("["):]:
+        a = a[: a.rfind("[")].strip()
+    return f"{'…' if b else ''}{b} [{own}]{a and (' ' if a[:1].isalnum() else '') + a}{'…' if a else ''}".strip()
+
+
+def example_choice(own: str) -> list[str]:
+    """A spot written as an example value ("[4 years]", "[1-year]"): it may simply be kept."""
+    text = " ".join(str(own or "").split())
+    m = re.match(r"^(?:e\.g\.,?\s*)?(.*\d.*)$", text, re.I)
+    return [m.group(1).strip()] if m and len(text) <= 30 else []
 
 
 # ── writing a value beside the letter's own words ────────────────────────────────────────────────────────────────────

@@ -1,5 +1,5 @@
 {
- "head": "d8e2f4a6b1c3",
+ "head": "e5f7a9c1d3b6",
  "schema": {
   "allowances": {
    "allowance_type": "VARCHAR(100) NOT NULL",
@@ -3295,6 +3295,7 @@
    "issued_at": "DATETIME",
    "joining_date": "DATE",
    "learning_objectives": "JSON",
+   "letter_values": "JSON",
    "mentor_id": "INTEGER",
    "notes": "TEXT",
    "notice_period_days": "INTEGER",

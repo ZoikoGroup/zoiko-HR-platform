@@ -127,6 +127,7 @@ Engine-only keys are bound by governance records (HR-DOC family) and are not off
 | `employment.employment_type` | Employment type (code) | text | PERSONAL_BASIC |  |
 | `employment.employment_type_label` | Employment type | text | PERSONAL_BASIC |  |
 | `employment.manager_name` | Manager name | text | PERSONAL_BASIC |  |
+| `employment.manager_title` | Manager job title | text | PERSONAL_BASIC |  |
 | `employment.pay_summary` | Pay summary | text | FINANCIAL |  |
 | `employment.position_title` | Position title | text | PERSONAL_BASIC |  |
 | `employment.probation_end_date` | Probation end date | date | PERSONAL_BASIC |  |
@@ -206,6 +207,7 @@ Engine-only keys are bound by governance records (HR-DOC family) and are not off
 | `offer.internship_end_date` | Internship end date | date | TENANT_CUSTOMER |  |
 | `offer.issue_date` | Offer date | date | TENANT_CUSTOMER |  |
 | `offer.learning_objectives` | Learning objectives | list | TENANT_CUSTOMER |  |
+| `offer.letter_values` | Offer letter fill-ins | text | FINANCIAL | yes |
 | `offer.mentor_name` | Mentor | text | PERSONAL_BASIC |  |
 | `offer.notice_period_days` | Notice period (days) | number | TENANT_CUSTOMER |  |
 | `offer.pay_amount` | Pay amount | text | FINANCIAL |  |

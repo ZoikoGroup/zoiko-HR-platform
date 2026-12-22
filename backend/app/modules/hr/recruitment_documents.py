@@ -548,10 +548,12 @@ def _letter_problems(db, actor, offer: RecruitmentOffer, canonical_id: str, prin
     if offer.response_deadline and not offer.issued_at and _as_date(offer.response_deadline) < date.today():
         out.append({"key": "offer.response_deadline", "level": "required", "where": "This offer", "action": "edit_offer", "href": None,
                     "label": "Response deadline (the date on this offer has passed)"})
-    for label in own_letter.unfilled_spots(db, actor.organization_id, canonical_id):
-        out.append({"key": f"letter:{label}"[:120], "level": "required", "action": None,
-                    "label": f"“{label}” in your offer letter (choose the detail that fills it)",
-                    "where": "Recruitment Settings › Your offer letter", "href": "/zoiko-hr/recruitment/settings#own-offer-letter"})
+    for spot in own_letter.open_spots(db, actor.organization_id, canonical_id, offer):
+        # nothing of the offer fills it ("[Percentage]% of your base salary"): HR types it here, for this offer (or once for
+        # every letter), in the place it is shown
+        out.append({"key": f"letter:{spot['key']}", "level": "required", "action": "letter_value", "href": None,
+                    "label": f"“{spot['label']}” in your offer letter", "where": "Type it in here for this offer",
+                    "spot": {"key": spot["key"], "own": spot["own"], "snippet": spot["snippet"], "choices": spot["choices"]}})
     return out
 
 
@@ -1052,14 +1054,15 @@ def _can_remake(db, actor, offer: RecruitmentOffer, doc: GeneratedDocument) -> b
     return bool(r.allowed)
 
 
-def refresh_outdated_letter(db, actor, offer: RecruitmentOffer) -> Optional[GeneratedDocument]:
+def refresh_outdated_letter(db, actor, offer: RecruitmentOffer, force: bool = False) -> Optional[GeneratedDocument]:
     """An offer letter made before offer letters were printed on the organisation's letterhead, and NOT yet sent, is
     replaced by a fresh one (same template, terms and approval rules) so HR previews and sends the current design.
-    Sent letters are final and are never touched; when a fresh letter could not be made now, the old one is kept."""
+    Sent letters are final and are never touched; when a fresh letter could not be made now, the old one is kept.
+    `force`: made again although its design is current (what HR typed into its spots changed)."""
     current = _letter(db, offer)
     if (current is None or current.status not in OFFER_IN_PROGRESS or offer.issued_at
             or current.canonical_id not in OFFER_LETTERS
-            or _is_current_design(db, offer, current)
+            or (not force and _is_current_design(db, offer, current))
             or not _can_remake(db, actor, offer, current)):
         return current
     kind, cid = current.release_mode, current.canonical_id
@@ -1073,6 +1076,44 @@ def refresh_outdated_letter(db, actor, offer: RecruitmentOffer) -> Optional[Gene
         fresh = generate_offer_letter(db, actor, offer, waive_approval=offer_letters_without_approval(db, actor.organization_id))
     logger.info("offer %s: letter %s replaced by %s on the letterhead", offer.id, current.id, getattr(fresh, "id", None))
     return fresh
+
+
+def save_letter_values(db: Session, actor, offer: RecruitmentOffer, values: dict, every_offer: list) -> dict:
+    """What HR typed for the spots of the organisation's own letter that nothing of the offer fills ("[Percentage]",
+    "[monthly / bi-weekly]"). Kept on the offer; the ones in `every_offer` also become the words of that spot in every
+    letter (Recruitment Settings; organization and HR admins only). An unsent letter is made again with them."""
+    from app.modules.hr import offer_letter_spots as S, offer_letter_template as own_letter
+    access.require_hr(actor)
+    if offer.issued_at:
+        raise HTTPException(409, "This offer letter has already been sent: it cannot change any more.")
+    active = own_letter.active_template(db, actor.organization_id)
+    if not active:
+        raise HTTPException(409, own_letter.TEMPLATE_REQUIRED)
+    known = {sp.get("key") for sp in own_letter.letter_spots(active) if sp.get("key")}
+    cleaned = {}
+    for key, value in (values or {}).items():
+        if key not in known:
+            raise HTTPException(422, "Your offer letter has changed since this page was opened. Reload it and try again.")
+        cleaned[key] = own_letter.clean_spot_text(value)
+    every = [k for k in (every_offer or []) if k in cleaned]
+    if every and not own_letter._can_edit(actor):
+        raise HTTPException(403, "Only an organization admin or HR admin can set the words used in every offer letter.")
+    if any(not cleaned[k] for k in every):
+        raise HTTPException(422, "Type the words to use in every offer letter.")
+    merged = {**own_letter.offer_values(offer), **cleaned}
+    offer.letter_values = {k: v for k, v in merged.items() if v} or None
+    db.commit()
+    if every:
+        own_letter.set_spot_fields(db, actor, {k: S.TEXT + cleaned[k] for k in every})
+    try:
+        refresh_outdated_letter(db, actor, offer, force=True)
+        db.commit()
+    except HTTPException:
+        db.rollback()                 # the letter cannot be made yet (another detail is missing): the values are kept
+    except Exception:
+        db.rollback()
+        logger.exception("offer %s: the letter could not be made again after its fill-ins changed", offer.id)
+    return {"letter_values": own_letter.offer_values(offer)}
 
 
 def _own_letter_gaps(db: Session, actor, offer: RecruitmentOffer, canonical_id: str) -> list:
@@ -1655,6 +1696,16 @@ def get_privacy_settings(db: Session = Depends(get_db), user=Depends(get_current
 @router.put("/privacy-settings")
 def put_privacy_settings(body: PrivacySettingsBody, db: Session = Depends(get_db), user=Depends(get_current_user)):
     return save_privacy_settings(db, user, body.model_dump(exclude_unset=True))
+
+
+class LetterValuesBody(BaseModel):
+    values: dict[str, str] = Field(default_factory=dict)
+    every_offer: list[str] = Field(default_factory=list)
+
+
+@router.put("/offers/{offer_id}/letter-values")
+def put_letter_values(offer_id: int, body: LetterValuesBody, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return save_letter_values(db, user, _offer(db, user, offer_id), body.values, body.every_offer)
 
 
 @router.get("/offers/{offer_id}/document")

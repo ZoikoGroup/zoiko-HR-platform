@@ -1495,6 +1495,7 @@ class RecruitmentOffer(Base):
     conditions          = Column(JSON, nullable=True)            # [{type, description, due_by, status}]
     benefits_summary    = Column(Text, nullable=True)
     components          = Column(JSON, nullable=True)            # [{label, amount, frequency}]
+    letter_values       = Column(JSON, nullable=True)            # {spot key: text}: fill-ins of the organisation's own letter
     learning_objectives = Column(JSON, nullable=True)            # internships
     mentor_id           = Column(Integer, ForeignKey("employees.id"), nullable=True)
     academic_institution = Column(String(200), nullable=True)

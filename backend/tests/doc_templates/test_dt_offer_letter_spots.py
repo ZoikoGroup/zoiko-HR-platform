@@ -87,10 +87,10 @@ def test_a_page_whose_rows_cannot_be_removed_says_not_applicable():
         y += 20
     layout = {"kind": "pdf", "pages": [{"w": 600, "h": 800, "words": words}]}
     lines = [b["text"] for b in T._visual_lines(layout)]
-    got = {s["before"]: O._assemble(s, O._slot_value(s, lambda k: VALUES.get(k, ""))) if s["field"] else None
+    got = {s["before"]: O._assemble(s, O._slot_value(s, lambda k: VALUES.get(k, ""))) if not s["field"].startswith("ask:") else None
            for s in O.slots(layout, T.completed_mappings([], lines))}
     assert got == {"Date of Joining": "15 December 2026", "Annual CTC ₹": "₹216,000.00 per year", "HRA ₹": "Not applicable",
-                   "Shift": None}
+                   "Shift": None}, "a spot nothing in the letter names is typed on each offer"
 
 
 def test_sending_waits_for_every_detail_and_names_them_all_at_once(world):
@@ -108,7 +108,8 @@ def test_sending_waits_for_every_detail_and_names_them_all_at_once(world):
     r = world.post("a_hr", f"/hr/recruitment/offers/{o['id']}/letter/send")
     assert r.status_code == 409, r.text
     missing = r.json()["detail"]["missing_fields"]
-    assert {"offer.probation_months", "employment.position_title", "letter:Shift Pattern"} <= set(missing), missing
+    spot = next(k for k in missing if k.startswith("letter:"))
+    assert {"offer.probation_months", "employment.position_title"} <= set(missing) and "odd-thing" in spot, missing
     assert "“Shift Pattern” in your offer letter" in r.json()["detail"]["message"]
     gaps = world.get("a_hr", f"/hr/recruitment/offers/{o['id']}/letter/readiness").json()["missing_details"]
     assert set(missing) <= {g["key"] for g in gaps}, "the Offers page lists the same details before sending"

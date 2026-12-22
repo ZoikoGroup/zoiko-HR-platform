@@ -10,6 +10,8 @@ export const getOfferLetterPreflight = (id) => api.get(`${BASE}/offers/${id}/let
 // every prerequisite of the offer letter checked on its own (plan, entity, signatory, pack, template, clauses, approval), with fix links
 export const getOfferLetterReadiness = (id) => api.get(`${BASE}/offers/${id}/letter/readiness`);
 export const getOfferLetterDraftPreview = (id) => api.get(`${BASE}/offers/${id}/letter/draft-preview`, { timeoutMs: LETTER_TIMEOUT_MS });
+// what HR types for the spots of the organisation's own letter that no detail fills ("[Percentage]"); every_offer: the same words in every letter
+export const saveOfferLetterValues = (id, values, everyOffer = []) => api.put(`${BASE}/offers/${id}/letter-values`, { values, every_offer: everyOffer }, { timeoutMs: LETTER_TIMEOUT_MS });
 // Offer letters are set up only in Recruitment Settings → "Your offer letter" (the per-country setup panel was removed).
 export const approveOfferDocument = (id, comment = null) => api.post(`${BASE}/offers/${id}/approve`, { comment }, { timeoutMs: LETTER_TIMEOUT_MS });
 export const generateOfferLetter = (id) => api.post(`${BASE}/offers/${id}/letter`, {}, { timeoutMs: LETTER_TIMEOUT_MS });

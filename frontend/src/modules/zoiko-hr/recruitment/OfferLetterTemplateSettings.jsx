@@ -15,7 +15,7 @@ import useFlash from "../../../hooks/useFlash";
 import OnboardingSetupNotice from "../onboarding/OnboardingSetupNotice";
 import {
   activateOfferLetterTemplate, discardOfferLetterDraft, editOfferLetterTemplate, getOfferLetterTemplate, previewOfferLetterTemplate,
-  saveOfferLetterMappings, stopOfferLetterTemplate, uploadOfferLetterSample,
+  saveOfferLetterMappings, saveOfferLetterSpots, stopOfferLetterTemplate, uploadOfferLetterSample,
 } from "../../../service/offerLetterTemplateService";
 
 const REMOVE = "__remove__";
@@ -119,6 +119,81 @@ export function CompanySwap({ company }) {
   );
 }
 
+/** "…bonus of up to [Percentage]% of your…" with the spot marked. */
+function Snippet({ snippet, own }) {
+  const mark = `[${own}]`;
+  const at = (snippet || "").indexOf(mark);
+  if (at < 0) return <>{snippet}</>;
+  return <>{snippet.slice(0, at)}<mark className="rounded bg-amber-100 px-0.5 font-semibold text-amber-900">{mark}</mark>{snippet.slice(at + mark.length)}</>;
+}
+
+/**
+ * The spots of the letter in use that no detail of an offer fills ("[Percentage]", "[monthly / bi-weekly]"): each is typed on
+ * every offer (in the offer's letter panel), or has the same words in every letter, set here.
+ */
+export function LetterSpots({ spots, canEdit, busy, onSave }) {
+  const initial = useMemo(() => Object.fromEntries((spots || []).map((sp) => [sp.key, sp.fixed ? { mode: "text", text: sp.fixed } : { mode: "offer", text: "" }])), [spots]);
+  const [rows, setRows] = useState(initial);
+  useEffect(() => setRows(initial), [initial]);
+  if (!spots?.length) return null;
+  const changed = spots.filter((sp) => {
+    const r = rows[sp.key] || {};
+    return r.mode === "text" ? r.text.trim() !== (sp.fixed || "") : Boolean(sp.fixed);
+  });
+  const incomplete = changed.some((sp) => rows[sp.key]?.mode === "text" && !rows[sp.key].text.trim());
+  const set = (key, patch) => setRows((r) => ({ ...r, [key]: { ...r[key], ...patch } }));
+  return (
+    <div className="overflow-hidden rounded-2xl border border-gray-200" data-testid="offer-letter-spots">
+      <div className="flex items-center gap-2 border-b border-gray-100 bg-gradient-to-r from-slate-50 to-white px-4 py-3">
+        <Pencil className="h-4 w-4 text-blue-600" aria-hidden="true" />
+        <div>
+          <h3 className="text-sm font-bold text-gray-900">Spots typed on each offer</h3>
+          <p className="text-xs text-gray-500">No detail of an offer fills these spots of your letter. HR types them in the offer's letter panel, or give a spot the same words for every letter here.</p>
+        </div>
+      </div>
+      <ul className="divide-y divide-gray-100">
+        {spots.map((sp) => {
+          const r = rows[sp.key] || { mode: "offer", text: "" };
+          return (
+            <li key={sp.key} className="grid gap-2 px-4 py-3 sm:grid-cols-[1fr_minmax(220px,300px)] sm:items-start">
+              <p className="text-sm text-gray-700"><Snippet snippet={sp.snippet} own={sp.own} /></p>
+              <div className="space-y-1.5">
+                <select aria-label={`How “${sp.own}” is filled`} value={r.mode} disabled={!canEdit || busy}
+                  onChange={(e) => set(sp.key, { mode: e.target.value, text: e.target.value === "text" && !r.text && sp.choices?.length === 1 ? sp.choices[0] : r.text })}
+                  className={select}>
+                  <option value="offer">Typed on each offer</option>
+                  <option value="text">The same words in every letter</option>
+                </select>
+                {r.mode === "text" && (
+                  sp.choices?.length > 1 && (!r.text || sp.choices.includes(r.text)) ? (
+                    <select aria-label={`Words for “${sp.own}”`} value={r.text} disabled={!canEdit || busy} onChange={(e) => set(sp.key, { text: e.target.value })} className={select}>
+                      <option value="">Choose…</option>
+                      {sp.choices.map((c) => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  ) : (
+                    <input aria-label={`Words for “${sp.own}”`} value={r.text} maxLength={300} disabled={!canEdit || busy} placeholder={`In place of [${sp.own}]`}
+                      onChange={(e) => set(sp.key, { text: e.target.value })} className={input} />
+                  )
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {canEdit && (
+        <div className="flex items-center justify-end gap-2 border-t border-gray-100 bg-gray-50/60 px-4 py-2.5">
+          {incomplete && <span className="mr-auto text-xs text-amber-700">Type the words for every spot set to “the same words”.</span>}
+          <button type="button" disabled={busy || !changed.length || incomplete}
+            onClick={() => onSave(Object.fromEntries(changed.map((sp) => [sp.key, rows[sp.key].mode === "text" ? `text:${rows[sp.key].text.trim()}` : ""])))}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-40">
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}Save spots
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function OfferLetterTemplateSettings() {
   const [state, setState] = useState({ loading: true, data: null, error: "" });
   const [mappings, setMappings] = useState([]);
@@ -171,7 +246,8 @@ export default function OfferLetterTemplateSettings() {
     const res = await run("activate", activateOfferLetterTemplate, "Your letter is now used for every new offer letter.");
     if (res) setPreview(null);
   };
-  const setMapping = (i, patch) => { setMappings((ms) => ms.map((m, j) => (j === i ? { ...m, ...patch } : m))); setDirty(true); };
+  // a detail someone picked is theirs: later improvements to the suggestions never change it ("chosen")
+  const setMapping = (i, patch) => { setMappings((ms) => ms.map((m, j) => (j === i ? { ...m, ...patch, chosen: true } : m))); setDirty(true); };
   const removeMapping = (i) => { setMappings((ms) => ms.filter((_m, j) => j !== i)); setDirty(true); };
   const addMapping = () => {
     if (!extra.text.trim() || !extra.field) return;
@@ -254,6 +330,11 @@ export default function OfferLetterTemplateSettings() {
               )}
             </div>
           </div>
+        )}
+
+        {active && !draft && (
+          <LetterSpots spots={active.spots} canEdit={canEdit} busy={busy === "spots"}
+            onSave={(spots) => run("spots", () => saveOfferLetterSpots(spots), "Saved. Letters not sent yet are made again with these words.")} />
         )}
 
         {canEdit && !draft && (
