@@ -14,7 +14,7 @@ from app.core.dependencies import get_current_admin, get_scoped_organization_id 
 from app.modules.assistant import plan_gate
 from app.modules.assistant import audit_service
 from app.modules.assistant.models import ChatOperationalControl, ControlType
-from app.modules.assistant.schemas import OperationalControlUpdate, OperationalControlResponse
+from app.modules.assistant.schemas import AgentScheduleUpdate, OperationalControlUpdate, OperationalControlResponse
 
 operations_router = APIRouter(prefix="/assistant/admin/controls", tags=["Assistant Admin - Controls"], dependencies=plan_gate.CONTROLS_ADMIN)
 
@@ -85,6 +85,41 @@ def set_control(
     db.commit()
     db.refresh(control)
     return {"control_type": control.control_type.value, "is_enabled": control.is_enabled, "updated_at": control.updated_at}
+
+
+@operations_router.get("/schedules")
+def list_schedules(
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_admin),
+    organization_id: int = Depends(get_organization_id),
+):
+    """Scheduled follow-ups (send reminders, escalate delays, chase approvals): on or off, the hour in the organization's
+    time zone, who they run as and how the last run went."""
+    from app.modules.assistant.agent import schedules
+    return schedules.listing(db, organization_id)
+
+
+@operations_router.put("/schedules/{goal_id}")
+def update_schedule(
+    goal_id: str,
+    payload: AgentScheduleUpdate,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_admin),
+    organization_id: int = Depends(get_organization_id),
+):
+    """Turn a scheduled follow-up on or off, or change its time. Turning it on is the confirmation for every run, which
+    runs as the person turning it on, so they must be able to use the workflow agent now."""
+    from fastapi import HTTPException
+
+    from app.modules.assistant.agent import schedules
+    if getattr(current_user, "organization_id", None) != organization_id:
+        raise HTTPException(status_code=403, detail={"code": "ROLE_NOT_PERMITTED",
+                                                     "message": "Schedules are set by the organization's own admins."})
+    try:
+        return schedules.update(db, current_user, goal_id, is_enabled=payload.is_enabled, run_hour=payload.run_hour,
+                                weekdays_only=payload.weekdays_only)
+    except schedules.ScheduleError as e:
+        raise HTTPException(status_code=e.status, detail={"code": e.code, "message": e.message})
 
 
 @operations_router.get("/events")

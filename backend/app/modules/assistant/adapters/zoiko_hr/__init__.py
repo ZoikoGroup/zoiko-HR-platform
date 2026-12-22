@@ -18,6 +18,12 @@ class ZoikoHrAdapter:
     # goals about the whole organization: the subject is the requester's own organization, no name is asked for
     organization_goals = _agent_followups.ORGANIZATION_GOALS
 
+    def organization_timezone(self, db, organization_id) -> str:
+        """The organization's time zone name (IANA, e.g. "Asia/Kolkata"); "UTC" when it has none."""
+        from app.modules.hr.models import Organization
+        row = db.query(Organization.timezone).filter(Organization.id == organization_id).first()
+        return (row[0] if row and row[0] else "UTC")
+
     def work_items(self, db, user, page_route=None):
         return _work_items.collect(db, user, page_route)
 

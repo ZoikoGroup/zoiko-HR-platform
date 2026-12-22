@@ -106,6 +106,12 @@ export const getCopilotUsage = () => adminGet("/assistant/admin/controls/usage")
 export const setControl = (controlType, isEnabled) =>
   adminSend("post", "/assistant/admin/controls", { control_type: controlType, is_enabled: isEnabled });
 
+// Scheduled follow-ups: the workflow agent sends reminders (or escalates delays, chases approvals) once a day by itself.
+export const listAgentSchedules = () => adminGet("/assistant/admin/controls/schedules");
+export const setAgentSchedule = (goalId, { isEnabled, runHour, weekdaysOnly }) =>
+  adminSend("put", `/assistant/admin/controls/schedules/${encodeURIComponent(goalId)}`,
+    { is_enabled: isEnabled, run_hour: runHour, weekdays_only: weekdaysOnly });
+
 /**
  * Streams a turn's answer via SSE. `onEvent(eventName, data)` is called for
  * each server-sent event. Returns an abort function.
