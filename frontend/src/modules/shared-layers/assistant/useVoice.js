@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { transcribeSpeech } from "../../../service/assistantService";
+import { acquireMicLock } from "./micLock";
 
 /**
  * D10 voice.
@@ -39,6 +40,7 @@ const MESSAGES = {
   SecurityError: "Microphone access is blocked. Allow it in your browser's site settings to use voice.",
   NotFoundError: "No microphone was found.",
   NotReadableError: "The microphone is being used by another app. Close it and try again.",
+  busy: "Voice is already on in another Zoiko HR tab. Stop it there first, or keep typing.",
   silence: "I didn't hear anything. Try again, a little closer to the microphone.",
   no_words: "I couldn't make out any words. Try again, or type your question.",
   generic: "Voice input stopped. You can try again or type your question.",
@@ -67,7 +69,7 @@ const IDLE_ROLLOVER_MS = 10000;   // quiet with no speech: start a fresh phrase 
  * status: idle → starting → listening → transcribing (finishing the last phrase after Stop) → idle.
  * Without a level meter (no AudioContext) the whole dictation is one phrase, transcribed after Stop.
  */
-export function useVoiceInput({ onText, sessionLimitSeconds = 120, transcribe = transcribeSpeech }) {
+export function useVoiceInput({ onText, sessionLimitSeconds = 120, transcribe = transcribeSpeech, lockMic = acquireMicLock }) {
   const [status, setStatus] = useState("idle");
   const [error, setError] = useState(null);
   const [level, setLevel] = useState(0);
@@ -79,6 +81,8 @@ export function useVoiceInput({ onText, sessionLimitSeconds = 120, transcribe = 
   onTextRef.current = onText;
   const transcribeRef = useRef(transcribe);
   transcribeRef.current = transcribe;
+  const lockRef = useRef(lockMic);
+  lockRef.current = lockMic;
 
   const release = (r) => {
     if (!r) return;
@@ -86,6 +90,8 @@ export function useVoiceInput({ onText, sessionLimitSeconds = 120, transcribe = 
     if (r.limit) clearTimeout(r.limit);
     try { r.stream?.getTracks().forEach((t) => t.stop()); } catch { /* already stopped */ }
     try { r.audioCtx?.close(); } catch { /* already closed */ }
+    try { r.unlock?.(); } catch { /* already released */ } // another tab may dictate now
+    r.unlock = null;
   };
 
   /** End the dictation now. Words already in the box stay; anything still being transcribed is dropped. */
@@ -134,21 +140,27 @@ export function useVoiceInput({ onText, sessionLimitSeconds = 120, transcribe = 
     const live = () => sessionRef.current === session;
     typedRef.current = existing;
     setStatus("starting");
+    // V-14: one dictation across all tabs; without a lock, voice is refused rather than overlapping
+    let unlock = null;
+    try { unlock = await lockRef.current(); } catch { unlock = null; }
+    if (!live()) { unlock?.(); return; }
+    if (!unlock) { setError(MESSAGES.busy); setStatus("idle"); return; }
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
       });
     } catch (e) {
+      unlock();
       if (live()) { setError(MESSAGES[e?.name] || MESSAGES.generic); setStatus("idle"); }
       return;
     }
-    if (!live()) { stream.getTracks().forEach((t) => t.stop()); return; }
+    if (!live()) { unlock(); stream.getTracks().forEach((t) => t.stop()); return; }
 
     const type = recordingType();
     const r = {
       stream, timers: [], discard: false, stopping: false, controllers: new Set(), seg: null, measured: false,
-      text: "", pending: 0, heardAny: false, queue: Promise.resolve(),
+      text: "", pending: 0, heardAny: false, queue: Promise.resolve(), unlock,
     };
     recRef.current = r;
 
@@ -377,4 +389,29 @@ export function useReadAloud() {
   }, [stop]);
 
   return { supported: Boolean(synth && voice), speakingId, paused, speak, pause, resume, stop };
+}
+
+/** The voice capabilities with both modes switched off once the lease lapsed (or the answer had no usable expiry). */
+export function lapsedCaps(caps) {
+  if (!caps) return caps;
+  return { ...caps, input: { ...(caps.input || {}), enabled: false }, playback: { ...(caps.playback || {}), enabled: false } };
+}
+
+/**
+ * V-13 / IMP-02: the server's voice capabilities are a signed lease valid for `lease_seconds`. The lease is timed from
+ * when the answer arrived (not from the server's clock, so a computer whose clock is wrong still works). Once it runs
+ * out without a newer answer (the connection dropped, the server is unreachable), both modes are treated as off, which
+ * stops dictation and read aloud, until a fresh answer arrives. An answer without a lease is treated as lapsed.
+ */
+export function useVoiceLease(caps) {
+  const seconds = Number(caps?.lease_seconds);
+  const valid = Boolean(caps?.lease) && Number.isFinite(seconds) && seconds > 0;
+  const [lapsed, setLapsed] = useState(!valid);
+  useEffect(() => {
+    if (!valid) { setLapsed(true); return undefined; }
+    setLapsed(false);                                     // a fresh lease: timed from now
+    const t = setTimeout(() => setLapsed(true), seconds * 1000);
+    return () => clearTimeout(t);
+  }, [caps?.lease, valid, seconds]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return caps && lapsed ? lapsedCaps(caps) : caps;
 }

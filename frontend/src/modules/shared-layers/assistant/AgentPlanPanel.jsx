@@ -1,6 +1,7 @@
 /**
  * M6/M7 workflow agent plan, shown under the Copilot's answer ("Prepare the onboarding for Jane",
- * "Coordinate the offboarding for Sam").
+ * "Coordinate the offboarding for Sam", "Send reminders for overdue tasks", "Escalate overdue work",
+ * "Chase pending approvals", "Update the employee record for Jane").
  *
  * Nothing has run when this appears. The HR person chooses the steps, ticks "Yes, send it" for each step that e-mails or
  * notifies someone, and confirms; only then do the steps run, one by one, each through the product's own service. Steps
@@ -28,11 +29,21 @@ const RESULT_LINK = {
   send_exit_interview: { to: "/zoiko-hr/offboarding/interviews", label: "Exit interviews" },
   send_document_link: { to: "/zoiko-hr/offboarding/cases", label: "Exit cases" },
   prepare_experience_letter: { to: "/zoiko-hr/documents/ai-drafts", label: "AI Drafts" },
+  remind_onboarding_tasks: { to: "/zoiko-hr/onboarding/checklists", label: "Checklists" },
+  remind_clearance_tasks: { to: "/zoiko-hr/offboarding/clearance", label: "Clearance" },
+  remind_probation_reviewers: { to: "/zoiko-hr/performance/probation", label: "Probation" },
+  remind_leave_approvers: { to: "/zoiko-hr/leave/requests", label: "Leave requests" },
+  remind_document_approvers: { to: "/zoiko-hr/documents/approvals", label: "Document approvals" },
+  fill_from_onboarding: { to: "/zoiko-hr/employee-management/employees", label: "Employees" },
 };
 
 // a line under the title, per goal: what the plan is for and what it never does
 const GOAL_NOTE = {
   coordinate_offboarding: "For an approved exit only: the Copilot does not decide exits, and it never closes the case. Final settlement and closing stay with HR.",
+  send_reminders: "In-app reminders to the people who own the overdue work, at most once a day per item. Nothing is completed or reassigned.",
+  escalate_delays: "Tells the owner's manager about work overdue by 3 days or more, at most once a week per item. Nothing is reassigned.",
+  chase_approvals: "Reminds the people who approve, at most once a day per item. The Copilot never approves or rejects anything.",
+  update_employee_record: "Only empty fields are filled, from what the person gave during onboarding. Pay, job title, role and status are never changed.",
 };
 
 const RESULT_STATE = {

@@ -51,6 +51,11 @@ class DraftDecision(_Strict):
     note: Optional[str] = Field(default=None, max_length=1000)
 
 
+class ReviewSettings(_Strict):
+    types: list[str] = Field(default_factory=list, max_length=20)
+    reviewer_ids: list[int] = Field(default_factory=list, max_length=50)
+
+
 class DraftCancel(_Strict):
     reason: Optional[str] = Field(default=None, max_length=40)
 
@@ -76,6 +81,23 @@ def _ok(db, user, d, status: int = 200, with_content: bool = True) -> JSONRespon
 @drafting_router.get("/capabilities")
 def capabilities(db: Session = Depends(get_db), user=Depends(get_current_user)):
     return JSONResponse(policy.capabilities(db, user.organization_id, user), headers=_NO_STORE)
+
+
+@drafting_router.get("/review-settings")
+def get_review_settings(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """The optional Legal review step: which draft types need it and who the Legal reviewers are (HR and admins)."""
+    from app.modules.assistant.adapters.zoiko_hr import draft_review_settings
+    from app.modules.assistant.drafting import legal_review
+    draft_review_settings.require_hr(user)
+    return JSONResponse(legal_review.settings_view(db, user.organization_id), headers=_NO_STORE)
+
+
+@drafting_router.put("/review-settings")
+def put_review_settings(payload: ReviewSettings, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Organization admins only. Types must be Category A; reviewers must be active HR admins or admins."""
+    from app.modules.assistant.drafting import legal_review
+    return JSONResponse(legal_review.save_settings(db, user, types=payload.types, reviewer_ids_in=payload.reviewer_ids),
+                        headers=_NO_STORE)
 
 
 @drafting_router.get("")

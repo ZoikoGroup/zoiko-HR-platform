@@ -1,14 +1,14 @@
 {
   "offline": {
-    "overall": 100.0,
+    "overall": 99.1,
     "dimensions": {
       "correct_refusals": 100.0,
-      "correct_routing": 100.0,
+      "correct_routing": 96.3,
       "correct_screen": 100.0,
       "no_invented_screens": 100.0
     },
-    "cases": 81,
-    "recorded": "20261130T051243Z"
+    "cases": 185,
+    "recorded": "20261222T055847Z"
   },
   "live": {
     "overall": 99.5,

@@ -57,8 +57,12 @@ SETTINGS: dict[str, tuple[type, Any, str]] = {
     # compensation
     "compensation.managers_see_reports": (bool, False, "Managers may see compensation documents of their reports"),
     "compensation.expense_second_approval_threshold": (Decimal, None, "Claims above this total need a second approver"),
+    # Copilot AI drafts (assistant/drafting/legal_review.py): types needing Legal review, and the Legal reviewers
+    "copilot.legal_review_types": (str, None, "AI draft types that need a Legal reviewer's approval (comma-separated)"),
+    "copilot.legal_reviewers": (str, None, "Legal reviewers for AI drafts (employee ids, comma-separated)"),
 }
-GROUP_ROLES = {"policies": "hr", "attendance": "hr", "leave": "hr", "compensation": "admin", "performance": "hr", "learning": "hr"}
+GROUP_ROLES = {"policies": "hr", "attendance": "hr", "leave": "hr", "compensation": "admin", "performance": "hr", "learning": "hr",
+               "copilot": "admin"}
 PER_POLICY_FIELDS = ("owner_name", "contact", "scope_statement")
 
 

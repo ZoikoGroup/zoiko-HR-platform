@@ -1,4 +1,4 @@
-import { AlertCircle, AlertTriangle, ArrowUpRight, Clock, FileText, ShieldAlert, Loader2, UserCircle2, Volume2, Pause, Play, Square } from "lucide-react";
+import { AlertCircle, AlertTriangle, ArrowUpRight, Clock, MessageSquarePlus, FileText, ShieldAlert, Loader2, UserCircle2, Volume2, Pause, Play, Square } from "lucide-react";
 import { Link } from "react-router-dom";
 import zoikoHrIcon from "../../../assets/zoikohr-icon-svg.svg";
 import SourceChip from "./SourceChip";
@@ -78,7 +78,24 @@ export function RouteActions({ actions }) {
   );
 }
 
-export default function AssistantAnswer({ turn, streamingText, isStreaming, conversationId, onWorkflowExecuted, readAloud }) {
+// Questions the server attached to an answer ("Send reminders" under "What needs to be done next?"). Pressing one asks
+// that fixed question in the chat, which only builds a plan; nothing runs until the plan is confirmed.
+export function AskActions({ actions, onAsk }) {
+  const asks = (actions || []).filter((a) => a?.type === "ask" && typeof a.question === "string" && a.question.trim() && a.label);
+  if (!asks.length || !onAsk) return null;
+  return (
+    <div className="mt-2 flex flex-wrap gap-2">
+      {asks.map((a) => (
+        <button key={a.question} type="button" onClick={() => onAsk(a.question)}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--zhr-border,#d1d5db)] bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+          <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden="true" /> {a.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export default function AssistantAnswer({ turn, streamingText, isStreaming, conversationId, onWorkflowExecuted, readAloud, onAsk }) {
   const inProgress = !turn.completed_at && !streamingText && turn.status !== "failed";
 
   if (inProgress && !isStreaming) {
@@ -154,6 +171,7 @@ export default function AssistantAnswer({ turn, streamingText, isStreaming, conv
         )}
 
         {!isStreaming && <RouteActions actions={turn.next_actions} />}
+        {!isStreaming && <AskActions actions={turn.next_actions} onAsk={onAsk} />}
 
         {turn.workflow_id && !isStreaming && (
           <WorkflowPanel workflowId={turn.workflow_id} onExecuted={onWorkflowExecuted} />

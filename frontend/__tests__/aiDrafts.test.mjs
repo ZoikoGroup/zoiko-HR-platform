@@ -32,7 +32,7 @@ const draft = (over = {}) => ({
 });
 
 async function renderPage(t, { caps, drafts = [], one, me = { id: 1 }, url = "/", setup = null }) {
-  const calls = { decide: [], handoff: [], get: [], setup: [] };
+  const calls = { decide: [], handoff: [], get: [], setup: [], settings: [] };
   t.mock.module("../src/service/copilotDraftsService.js", {
     exports: {
       getDraftingCapabilities: async () => caps,
@@ -52,6 +52,8 @@ async function renderPage(t, { caps, drafts = [], one, me = { id: 1 }, url = "/"
       ONBOARDING_SETUP_REASONS: ["NO_ACTIVE_VARIANT", "NO_ACTIVE_PACK"],
       getOnboardingSetup: async (country) => { calls.setup.push(["get", country]); return setup; },
       runOnboardingSetup: async (body) => { calls.setup.push(["run", body]); return setup; },
+      getReviewSettings: async () => REVIEW_SETTINGS,
+      saveReviewSettings: async (types, ids) => { calls.settings.push([types, ids]); return { ...REVIEW_SETTINGS, types }; },
     },
   });
   t.mock.module("../src/context/AuthContext.jsx", { exports: { useAuth: () => ({ user: me }) } });
@@ -60,6 +62,11 @@ async function renderPage(t, { caps, drafts = [], one, me = { id: 1 }, url = "/"
   await waitForCondition(() => screen.queryByText("Loading…") === null);
   return calls;
 }
+
+const REVIEW_SETTINGS = {
+  candidates: [{ id: 7, name: "Lena Legal" }, { id: 8, name: "Hari HR" }], types: [], reviewers: [],
+  available_types: [{ type_id: "experience_letter", title: "Experience / service letter" }, { type_id: "hr_faq", title: "HR FAQ" }],
+};
 
 const ON = { enabled: true, reason: null, label: LABEL, types: [{ type_id: "hr_communication", title: "General HR communication", needs_subject: false, editable_slots: ["subject_line", "body"] }] };
 
@@ -209,4 +216,40 @@ test("each draft in the list shows who it is for, and the next step is spelled o
   assert.match(nextStep(d, false), /Waiting for your review/);
   assert.match(nextStep({ ...d, state: "draft" }, true), /submit it for review/);
   cleanup();
+});
+
+
+test("the next step says when a draft waits for a Legal reviewer or a second approver", async () => {
+  const { nextStep } = await import("../src/modules/zoiko-hr/documents/generated/AiDraftsPage.jsx");
+  const waiting = (needs, can_review) => nextStep({ state: "in_review", can_review, review: { required: true, needs } }, false);
+  assert.match(waiting("legal", false), /Waiting for a Legal reviewer/);
+  assert.match(waiting("legal", true), /Waiting for your Legal review/);
+  assert.match(waiting("second", false), /Legal has approved\. Waiting for a second reviewer/);
+  assert.match(waiting("second", true), /your review as the second approver/);
+  assert.match(nextStep({ state: "in_review", can_review: true, review: { required: false, needs: null } }, false), /Waiting for your review/);
+});
+
+test("an organization admin sets which types need Legal review and who the Legal reviewers are", async (t) => {
+  const calls = await renderPage(t, { caps: ON, drafts: [], me: { id: 3, role: "admin" } });
+  fireEvent.click(screen.getByText("Review settings"));
+  await waitForCondition(() => screen.queryByText("Save review settings") !== null);
+  fireEvent.click(screen.getByLabelText("Experience / service letter"));
+  assert.ok(screen.getByText(/Name at least one Legal reviewer/));         // a type without a reviewer is flagged
+  fireEvent.click(screen.getByLabelText("Lena Legal"));
+  assert.equal(screen.queryByText(/Name at least one Legal reviewer/), null);
+  await act(async () => { fireEvent.click(screen.getByText("Save review settings")); });
+  assert.deepEqual(calls.settings, [[["experience_letter"], [7]]]);
+  cleanup();
+});
+
+test("HR admins and others do not see the review settings", async (t) => {
+  await renderPage(t, { caps: ON, drafts: [], me: { id: 4, role: "hr_admin" } });
+  assert.equal(screen.queryByText("Review settings"), null);
+  cleanup();
+});
+
+test("the Legal review refusals are explained in plain words", async () => {
+  const { draftErrorText } = await import("../src/service/copilotDraftsService.js");
+  assert.match(draftErrorText({ code: "LEGAL_REVIEW_REQUIRED" }), /Legal reviewer's approval/);
+  assert.match(draftErrorText({ code: "ALREADY_APPROVED" }), /second, different person/);
 });

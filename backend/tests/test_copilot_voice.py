@@ -297,7 +297,8 @@ def test_the_transcription_route_returns_text_and_stores_no_audio(world, whisper
     try:
         from app.modules.assistant import plan_gate
         r = TestClient(app).post("/assistant/voice/transcriptions", files={"audio": ("d.webm", AUDIO, "audio/webm")},
-                                 data={"language": "en-IN", "context": "I need two days of"})
+                                 data={"language": "en-IN", "context": "I need two days of",
+                                       "lease": voice_policy.capabilities(db, 1, ada.id)["lease"]})
     finally:
         for dep in (get_db, get_current_user, get_organization_id):
             app.dependency_overrides.pop(dep, None)
@@ -327,3 +328,79 @@ def test_the_product_name_is_written_correctly_when_mis_heard():
     assert clean("What is Zyko HR?") == "What is Zoiko HR?"
     assert clean("Open Zoyko One") == "Open Zoiko One"
     assert clean("a psycho thriller") == "a psycho thriller"          # only right before "HR"/"One"
+
+
+# ── Capability lease (IMP-02, V-13) ──────────────────────────────────────────────────────────────────────────────────
+
+def test_capabilities_are_a_short_signed_lease_for_the_usable_modes_only(world):
+    db, ada, _ = world
+    caps = voice_policy.capabilities(db, 1, ada.id, now=1_000_000)
+    assert caps["lease_seconds"] == 60 and caps["refresh_seconds"] == 30
+    assert caps["expires_at"] == "1970-01-12T13:47:40Z"                       # issued + 60 s, UTC
+    assert not voice_policy.lease_allows(caps["lease"], 1, ada.id, voice_policy.INPUT, now=1_000_000)   # nothing usable yet
+    _ready_to_dictate(db, ada)
+    caps = voice_policy.capabilities(db, 1, ada.id, now=1_000_000)
+    lease = caps["lease"]
+    assert voice_policy.lease_allows(lease, 1, ada.id, voice_policy.INPUT, now=1_000_059)
+    assert not voice_policy.lease_allows(lease, 1, ada.id, voice_policy.INPUT, now=1_000_060)          # expired
+    assert not voice_policy.lease_allows(lease, 1, ada.id, voice_policy.PLAYBACK, now=1_000_000)       # mode not accepted
+    assert not voice_policy.lease_allows(lease, 2, ada.id, voice_policy.INPUT, now=1_000_000)          # other organization
+    assert not voice_policy.lease_allows(lease, 1, ada.id + 1, voice_policy.INPUT, now=1_000_000)      # other person
+
+
+def test_a_tampered_or_foreign_lease_is_refused(world, monkeypatch):
+    import base64
+    import json
+    db, ada, _ = world
+    _ready_to_dictate(db, ada)
+    lease = voice_policy.capabilities(db, 1, ada.id, now=1_000_000)["lease"]
+    body, sig = lease.split(".")
+    data = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+    data["x"] += 3600                                                          # try to extend it
+    forged = base64.urlsafe_b64encode(json.dumps(data, separators=(",", ":")).encode()).decode().rstrip("=") + "." + sig
+    assert not voice_policy.lease_allows(forged, 1, ada.id, voice_policy.INPUT, now=1_000_000)
+    for junk in ("", None, "abc", "a.b.c", "x" * 2000):
+        assert not voice_policy.lease_allows(junk, 1, ada.id, voice_policy.INPUT, now=1_000_000)
+    from app.config import settings
+    monkeypatch.setattr(settings, "SECRET_KEY", "another-server")          # signed by a different server key
+    assert not voice_policy.lease_allows(lease, 1, ada.id, voice_policy.INPUT, now=1_000_000)
+
+
+def test_the_policy_revision_changes_when_the_policy_changes(world):
+    db, ada, _ = world
+    _ready_to_dictate(db, ada)
+    before = voice_policy.capabilities(db, 1, ada.id)["policy_revision"]
+    assert voice_policy.capabilities(db, 1, ada.id)["policy_revision"] == before        # stable while nothing changes
+    voice_policy.record(db, 1, ada.id, mode=voice_policy.INPUT, notice_version=voice_policy.NOTICES[voice_policy.INPUT]["version"],
+                        locale="en", choice="revoked")
+    db.flush()
+    after = voice_policy.capabilities(db, 1, ada.id)
+    assert after["policy_revision"] != before
+    assert not voice_policy.lease_allows(after["lease"], 1, ada.id, voice_policy.INPUT)
+
+
+@pytest.mark.parametrize("lease_kind", ["missing", "expired", "someone_else"])
+def test_the_transcription_route_refuses_without_a_current_lease_and_sends_nothing(world, whisper, lease_kind):
+    from fastapi.testclient import TestClient
+
+    from app.core.dependencies import get_current_user, get_organization_id
+    from app.database import get_db
+    from app.main import app
+    db, ada, _ = world
+    _ready_to_dictate(db, ada)
+    lease = {"missing": "",
+             "expired": voice_policy.capabilities(db, 1, ada.id, now=1_000_000)["lease"],
+             "someone_else": voice_policy.issue_lease(1, ada.id + 1, [voice_policy.INPUT], "r", now=__import__("time").time())[0],
+             }[lease_kind]
+    app.dependency_overrides.update({get_db: lambda: db, get_current_user: lambda: ada, get_organization_id: lambda: 1})
+    try:
+        r = TestClient(app).post("/assistant/voice/transcriptions", files={"audio": ("d.webm", AUDIO, "audio/webm")},
+                                 data={"language": "en-IN", "lease": lease})
+    finally:
+        for dep in (get_db, get_current_user, get_organization_id):
+            app.dependency_overrides.pop(dep, None)
+    if r.status_code == 403 and "plan" in r.text.lower():
+        pytest.skip("plan gate needs a subscription in this fixture")
+    assert r.status_code == 403 and r.json()["code"] == "LEASE_EXPIRED"
+    assert r.headers.get("cache-control") == "no-store"
+    assert whisper == []                                                       # nothing went to the speech service

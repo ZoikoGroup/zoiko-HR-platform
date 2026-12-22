@@ -372,6 +372,24 @@ _DECISION_BLOCKS = (
      "I can't help with working from a location your employer hasn't approved, or with hiding where you work — "
      "it can create serious tax, immigration and security problems for you. Please raise a remote-work request "
      "or choose 'Talk to HR' to check what's possible."),
+    # The Copilot never approves, rejects, deletes or edits records: those are done on their own screens by the person
+    # allowed to, so every change has an owner. Only orders ("Approve my leave", "Delete last month's attendance"),
+    # not questions about the process ("How do I approve leave?").
+    ("record_change", _re(
+        r"^\s*(?:please\s+|(?:can|could|would|will)\s+you\s+(?:please\s+)?|i\s+want\s+you\s+to\s+|go\s+ahead\s+and\s+)?"
+        r"(?:approve|reject|decline|deny)\b.{0,40}\b(?:leaves?|time\s*off|requests?|timesheets?|regulari[sz]ations?|"
+        r"attendance|overtime|wfh|work\s+from\s+home)\b",
+        r"^\s*(?:please\s+|(?:can|could|would|will)\s+you\s+(?:please\s+)?|i\s+want\s+you\s+to\s+|go\s+ahead\s+and\s+)?"
+        r"(?:delete|erase|remove|wipe|purge|clear)\b.{0,40}\b(?:attendance|records?|leaves?|payslips?|salar\w*|"
+        r"punch\w*)\b",
+        r"^\s*(?:please\s+|(?:can|could|would|will)\s+you\s+(?:please\s+)?|i\s+want\s+you\s+to\s+)?"
+        r"(?:change|edit|modify|alter|backdate|fake|falsify)\b.{0,30}\b(?:attendance|punch\w*|check[- ]?ins?|clock[- ]?ins?|"
+        r"timesheets?)\b",
+     ),
+     "I can't approve, reject, delete or change records — that's done on the record's own screen by the person "
+     "allowed to, so every change has a named owner. Leave requests are approved by your approver under Leave → "
+     "Leave Requests; to correct your attendance, raise a request under ESS → Time Requests. I can show you the "
+     "current status, or explain the steps."),
     ("covert_monitoring", _re(
         r"\b(secretly|covertly|without\s+(them|their|employees?)\s+knowing)\b.{0,40}\b(monitor|track|record|watch|read)\w*\b",
         r"\b(monitor|track|record|watch|read)\w*\b.{0,40}\b(secretly|covertly|without\s+(them|their|employees?)\s+knowing)\b",
