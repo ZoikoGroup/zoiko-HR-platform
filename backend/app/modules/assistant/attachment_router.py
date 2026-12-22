@@ -28,7 +28,7 @@ def _serialize(db: Session, attachment) -> dict:
 
 @attachment_router.post("", response_model=AttachmentResponse)
 @limiter.limit("20/hour")
-async def upload_attachment(
+def upload_attachment(
     request: Request,
     conversation_id: int = Form(...),
     file: UploadFile = File(...),
@@ -38,7 +38,7 @@ async def upload_attachment(
 ):
     # 404s if the conversation isn't the caller's own — org + owner scoped.
     conversation_service.get_conversation(db, organization_id, current_user.id, conversation_id)
-    attachment = await attachment_service.upload_attachment(db, conversation_id, organization_id, current_user.id, file)
+    attachment = attachment_service.upload_attachment(db, conversation_id, organization_id, current_user.id, file)
     audit_service.record(db, organization_id, "attachment_uploaded", "chat_attachment", attachment.id, current_user.id)
     db.commit()
     return _serialize(db, attachment)

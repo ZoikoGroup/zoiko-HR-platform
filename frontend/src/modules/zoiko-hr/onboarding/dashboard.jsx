@@ -296,7 +296,7 @@ export default function OnboardingDashboard() {
       <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center">
         <p className="inline-flex items-center gap-2 text-sm text-rose-700 break-words"><AlertCircle className="h-5 w-5 shrink-0" />{error}</p>
         <div className="mt-3">
-          <button type="button" onClick={() => setReloads((n) => n + 1)} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">Try again</button>
+          <button type="button" onClick={refresh} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">Try again</button>
         </div>
       </div>
     );

@@ -27,10 +27,12 @@ def _text(pdf: bytes) -> str:
     return " ".join(renderer.pdf_text(pdf).split())
 
 
-def _hire(world, name="Nora Newstarter", email="nora.newstarter@example.com", org=1):
+def _hire(world, name="Nora Newstarter", email="nora.newstarter@example.com", org=1, handed_in=True):
+    """handed_in: the hire already pressed the portal's final Submit, so what they hand back now reaches HR's digest."""
     h = OnboardingNewHire(organization_id=org, candidate_name=name, email=email, position="Analyst",
                           joining_date=date.today() + timedelta(days=14), status="offer_accepted", work_country="GB",
-                          manager_id=world.u["a_manager"].id if org == 1 else None)
+                          manager_id=world.u["a_manager"].id if org == 1 else None,
+                          profile_details={"_package": {"submitted_at": "2026-01-01T09:00:00"}} if handed_in else None)
     world.db.add(h)
     world.db.commit()
     from app.modules.hr import onboarding_flow
@@ -126,6 +128,32 @@ def test_upload_creates_row_log_digest_and_checklist_and_review_drives_the_item(
     assert f.status_code == 200 and f.content == b"%PDF-1.4 sharp scan"
     assert f.headers["content-disposition"].startswith("attachment") and f.headers["content-type"] == "application/pdf"
     assert world.get("a_admin", f"/hr/onboarding/documents/{row.id}/file").headers["content-disposition"].startswith("inline")
+
+
+def test_hr_hears_nothing_until_the_new_hire_submits_the_whole_portal(world):
+    """The "sent back onboarding documents to review" e-mail is not sent while the candidate is still filling in the
+    pre-onboarding portal: each form or upload on the way is held, and pressing Submit sends the one "completed" e-mail."""
+    h, token = _hire(world, handed_in=False)
+    req = _request_upload(world, h)
+    assert _upload(world, token, req.id).status_code == 200
+    r = world.client.post(f"/public/onboarding/{token}/forms/HR-ONB-017/submit",
+                          json={"values": BANK_VALUES, "declaration_accepted": True})
+    assert r.status_code == 200, r.text
+    assert _digests(world) == [], "no e-mail to HR while the portal is still being filled in"
+    assert S.send_digest(world.db, h, now=datetime.utcnow() + timedelta(hours=1)) == 0, "a later digest run holds it too"
+    assert world.db.query(OnboardingActivity).filter_by(onboarding_new_hire_id=h.id, action="Document Submitted").count() == 1, \
+        "the activity log still records each submission"
+    from app.modules.hr import onboarding_package as PKG
+    world.db.refresh(h)
+    pkg = dict(h.profile_details or {})
+    pkg["_package"] = {**(pkg.get("_package") or {}), "submitted_at": datetime.utcnow().isoformat()}
+    pkg[S.DIGEST_KEY] = pkg["_package"]["submitted_at"]     # what submit_package records
+    h.profile_details = pkg
+    world.db.commit()
+    assert S.handed_in(h)
+    assert S.send_digest(world.db, h, now=datetime.utcnow() + timedelta(minutes=11)) == 0, \
+        "what was handed in before Submit is covered by the submitted e-mail, not repeated"
+    assert PKG.submit_package  # the final Submit is the one place HR is e-mailed for the whole portal
 
 
 def test_digest_is_throttled_to_one_per_hire_per_ten_minutes(world):
@@ -427,3 +455,13 @@ def test_the_by_employee_status_update_uses_the_same_review_logic(world):
     assert r.status_code == 200 and r.json()["status"] == "approved" and r.json()["version"] == 2, r.text
     world.db.expire_all()
     assert world.db.get(OnboardingFormSubmission, form.form_submission_id).status == "VERIFIED"
+
+
+def test_identity_and_bank_numbers_are_recognised_by_their_label_and_masked():
+    from app.modules.hr.onboarding_submissions import mask, sensitive_label
+    for label in ("PAN", "pan_number", "Aadhaar number", "Bank account number", "IFSC code", "Sort code", "Passport number",
+                  "SSN", "National Insurance number", "UAN", "Tax ID"):
+        assert sensitive_label(label), label
+    for label in ("Company name", "Panel", "Account holder name", "Full name", "Department", "Pantry access"):
+        assert not sensitive_label(label), label
+    assert mask("ABCDE1234F") == "****234F" and mask("12") == "****"

@@ -46,7 +46,7 @@ export default function AssistantLauncher() {
 
   // The new hire's pre-onboarding page is public (reached from an email link) even if this browser holds a sign-in
   // token, so hide the launcher there just like the other public routes.
-  if (!isAuthenticated || !user || PUBLIC_PATHS.has(location.pathname) || location.pathname.startsWith("/onboarding-portal/")) return null;
+  if (!isAuthenticated || !user || PUBLIC_PATHS.has(location.pathname) || location.pathname.startsWith("/onboarding-portal/") || location.pathname.startsWith("/careers/")) return null;
 
   // Platform (super admin) accounts are refused on every /assistant route by
   // the backend's trust boundary (core/privacy/routes.py lists /assistant as

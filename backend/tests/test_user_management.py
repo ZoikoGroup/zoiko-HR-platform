@@ -627,3 +627,57 @@ def test_bug67_billing_admin_cannot_be_given_but_an_existing_one_keeps_it_on_edi
     r = c.post("/hr/admin/users", headers=h, json={"first_name": "Bill", "last_name": "Ing", "email": "billy@example.com",
                                                   "role": "billing_admin"})
     assert r.status_code == 403 and "billing_admin" in r.text
+
+
+# ═════════════════════ Audit 2026-12-17: no managing your own rank or above ═════════════════════
+
+@pytest.fixture
+def peers(world):
+    db = world["db"]
+    world["u"]["hr2"] = _emp(db, "hr2@example.com", UserRole.HR_ADMIN, 1, first="Peer")
+    world["u"]["admin1b"] = _emp(db, "admin1b@example.com", UserRole.ADMIN, 1, first="Co")
+    return world
+
+
+def test_an_hr_admin_cannot_reset_a_peer_hr_admins_password(peers):
+    r = _reset(peers, "hr1", "hr2", "temporary")
+    assert r.status_code == 403 and "roles below your own" in r.text
+    assert r.json().get("temporary_password") is None
+    peers["db"].refresh(peers["u"]["hr2"])
+    assert peers["u"]["hr2"].must_change_password is not True
+
+
+@pytest.mark.parametrize("action,method,path", [
+    ("edit", "put", "/hr/admin/users/{id}"),
+    ("deactivate", "delete", "/hr/admin/users/{id}"),
+    ("delete", "delete", "/hr/admin/users/{id}/hard-delete"),
+    ("activate", "post", "/hr/admin/users/{id}/activate"),
+    ("suspend", "post", "/hr/admin/users/{id}/suspend"),
+    ("archive", "post", "/hr/admin/users/{id}/archive"),
+    ("deactivate", "delete", "/hr/employees/{id}"),
+])
+def test_an_hr_admin_cannot_manage_a_peer_or_an_admin(peers, action, method, path):
+    c, u = peers["c"], peers["u"]
+    for target in ("hr2", "admin1"):
+        kwargs = {"json": {"role": "employee"}} if method == "put" else {}
+        r = getattr(c, method)(path.format(id=u[target].id), headers=_token(u["hr1"]), **kwargs)
+        assert r.status_code == 403, (action, target, r.status_code, r.text)
+    peers["db"].refresh(u["hr2"])
+    assert u["hr2"].role == UserRole.HR_ADMIN and u["hr2"].is_active
+
+
+def test_an_hr_admin_still_manages_employees(peers):
+    c, u = peers["c"], peers["u"]
+    assert _reset(peers, "hr1", "emp1", "temporary").json()["method"] == "temporary"
+    assert c.post(f"/hr/admin/users/{u['emp1'].id}/suspend", headers=_token(u["hr1"])).status_code == 200
+
+
+def test_an_admin_account_is_only_ever_reset_by_an_emailed_link(peers):
+    # an org admin may manage a fellow admin, but must not see a password that lets them sign in as that admin
+    for target in ("admin1b", "hr2"):
+        r = _reset(peers, "admin1", target, "temporary")
+        assert r.status_code == 200, r.text
+        assert r.json()["method"] == "link" and r.json()["temporary_password"] is None
+        assert peers["sent"]["emails"][-1]["email"] == peers["u"][target].email
+        log = [l for l in _audit(peers["db"], "user.password_reset") if l.entity_id == peers["u"][target].id][-1]
+        assert log.details["method"] == "link"

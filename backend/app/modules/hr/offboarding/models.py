@@ -141,7 +141,7 @@ class OffboardingSettlement(Base):
     __table_args__ = (UniqueConstraint("case_id", name="uq_offb_settlement_case"),)
 
     id              = Column(Integer, primary_key=True)
-    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
     case_id         = Column(Integer, ForeignKey("offboarding_cases.id", ondelete="CASCADE"), nullable=False)
     currency        = Column(String(3), nullable=True)
     leave_days      = Column(Numeric(8, 2), nullable=True)    # leave paid out
@@ -166,7 +166,7 @@ class OffboardingInterview(Base):
     __table_args__ = (UniqueConstraint("case_id", name="uq_offb_interview_case"),)
 
     id              = Column(Integer, primary_key=True)
-    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
     case_id         = Column(Integer, ForeignKey("offboarding_cases.id", ondelete="CASCADE"), nullable=False)
     status          = Column(String(12), nullable=False, default="not_sent", server_default="not_sent")
     questions       = Column(JSON, nullable=False, default=list)

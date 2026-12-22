@@ -5,6 +5,7 @@
  * Changes apply to forms not submitted yet; a submitted form keeps the fields it was submitted with.
  */
 import { useEffect, useState } from "react";
+import { useSettingsSection } from "./settingsUi";
 import { ArrowDown, ArrowUp, ClipboardList, Loader2, Lock, Plus, Save, Trash2 } from "lucide-react";
 import { PrimaryButton, SecondaryButton } from "../recruitment/ui";
 import { getPortalFormSettings, savePortalFormSettings } from "../../../service/docsSetupService";
@@ -28,6 +29,7 @@ export default function PortalFormsSettings() {
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState(null);
   const [errors, setErrors] = useState({});
+  const [savedSnap, setSavedSnap] = useState(null);     // hidden + added fields as last loaded or saved
 
   useEffect(() => {
     let live = true;
@@ -37,8 +39,12 @@ export default function PortalFormsSettings() {
       .then((res) => {
         if (!live) return;
         setData(res);
-        setHidden(res.fields.filter((f) => f.hidden).map((f) => f.key));
-        setAdded((res.added_fields || []).map((f) => ({ ...f, options: f.options || [], rule: f.rule || "", help: f.help || "" })));
+        const h = res.fields.filter((f) => f.hidden).map((f) => f.key);
+        const a = (res.added_fields || []).map((f) => ({ ...f, options: f.options || [], rule: f.rule || "", help: f.help || "" }));
+        setHidden(h);
+        setAdded(a);
+        setErrors({});
+        setSavedSnap(JSON.stringify({ hidden: h, added: a }));
       })
       .catch((e) => live && setMsg({ tone: "error", text: e?.message || "The form could not be loaded." }))
       .finally(() => live && setLoading(false));
@@ -54,6 +60,21 @@ export default function PortalFormsSettings() {
     return next;
   });
 
+  const dirty = !loading && savedSnap !== null && JSON.stringify({ hidden, added }) !== savedSnap;
+  const discard = () => {
+    if (savedSnap === null) return;
+    const snap = JSON.parse(savedSnap);
+    setHidden(snap.hidden);
+    setAdded(snap.added);
+    setErrors({});
+  };
+  // switching to another form reloads it: unsaved edits on this one are lost, so ask first
+  const pickForm = (id) => {
+    if (id === form) return;
+    if (dirty && !window.confirm("You have unsaved changes to this form. Leave them and switch forms?")) return;
+    setForm(id);
+  };
+
   const validate = () => {
     const errs = {};
     added.forEach((f, i) => {
@@ -65,7 +86,7 @@ export default function PortalFormsSettings() {
   };
 
   const save = async () => {
-    if (!validate()) return;
+    if (!validate()) return false;
     setSaving(true);
     setMsg(null);
     try {
@@ -78,21 +99,27 @@ export default function PortalFormsSettings() {
       };
       const res = await savePortalFormSettings(form, payload);
       setData(res);
-      setAdded((res.added_fields || []).map((f) => ({ ...f, options: f.options || [], rule: f.rule || "", help: f.help || "" })));
+      const a = (res.added_fields || []).map((f) => ({ ...f, options: f.options || [], rule: f.rule || "", help: f.help || "" }));
+      setAdded(a);
+      setSavedSnap(JSON.stringify({ hidden, added: a }));
       setMsg({ tone: "ok", text: `Saved as version ${res.version}. New hires who have not submitted the form see it now; submitted forms keep their fields.` });
+      return true;
     } catch (e) {
       setMsg({ tone: "error", text: e?.message || "The form could not be saved." });
+      return false;
     } finally {
       setSaving(false);
     }
   };
+
+  useSettingsSection("portal-forms", { dirty, label: "Forms new hires fill in", save, discard });
 
   return (
     <SettingsCard id="portal-forms" icon={ClipboardList} title="Forms new hires fill in"
       help="Hide optional questions or add your own to the forms on the pre-onboarding page. Core questions are always asked.">
       <div role="tablist" aria-label="Form" className="flex flex-wrap gap-2">
         {FORMS.map((f) => (
-          <button key={f.id} role="tab" type="button" aria-selected={form === f.id} onClick={() => setForm(f.id)}
+          <button key={f.id} role="tab" type="button" aria-selected={form === f.id} onClick={() => pickForm(f.id)}
             className={`rounded-xl border px-3 py-1.5 text-sm ${form === f.id ? "border-blue-300 bg-blue-50 font-medium text-blue-800" : "border-gray-200 text-gray-600 hover:bg-gray-50"}`}>
             {f.label}
           </button>

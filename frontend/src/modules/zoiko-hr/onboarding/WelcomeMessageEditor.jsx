@@ -37,7 +37,7 @@ const box = (invalid) => `w-full rounded-xl border ${invalid ? "border-rose-300"
 
 const FieldError = ({ msg, id }) => (msg ? <p id={id} role="alert" className="mt-1 inline-flex items-center gap-1 text-xs text-rose-600"><AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{msg}</p> : null);
 
-export default function WelcomeMessageEditor({ message, signature, autoInvite, onMessage, onSignature, errors = {},
+export default function WelcomeMessageEditor({ message, signature, autoInvite, linkDays, onMessage, onSignature, errors = {},
   defaultMessage, defaultSignature, placeholders = DEFAULT_PLACEHOLDERS }) {
   const area = useRef(null);
   const [tab, setTab] = useState("email");
@@ -59,7 +59,9 @@ export default function WelcomeMessageEditor({ message, signature, autoInvite, o
     const t = setTimeout(async () => {
       setLoadingPreview(true);
       try {
-        const out = await previewWelcomeMessage({ welcome_message: message, welcome_signature: signature, auto_send_portal_invite: autoInvite });
+        const days = Number(linkDays);
+        const out = await previewWelcomeMessage({ welcome_message: message, welcome_signature: signature, auto_send_portal_invite: autoInvite,
+          portal_link_days: Number.isInteger(days) && days >= 1 && days <= 180 ? days : undefined });
         if (live) { setPreview(out); setPreviewError(""); }
       } catch (err) {
         if (live) setPreviewError(err?.message || "The preview could not be loaded.");
@@ -68,7 +70,7 @@ export default function WelcomeMessageEditor({ message, signature, autoInvite, o
       }
     }, 450);
     return () => { live = false; clearTimeout(t); };
-  }, [message, signature, autoInvite]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [message, signature, autoInvite, linkDays]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const insert = (token) => {
     const el = area.current;
@@ -87,7 +89,9 @@ export default function WelcomeMessageEditor({ message, signature, autoInvite, o
   const sendTest = async () => {
     setTest({ state: "sending", text: "" });
     try {
-      const out = await sendTestWelcomeMessage({ welcome_message: message, welcome_signature: signature, auto_send_portal_invite: autoInvite });
+      const days = Number(linkDays);
+      const out = await sendTestWelcomeMessage({ welcome_message: message, welcome_signature: signature, auto_send_portal_invite: autoInvite,
+        portal_link_days: Number.isInteger(days) && days >= 1 && days <= 180 ? days : undefined });
       setTest({ state: "sent", text: `Test email sent to ${out?.to || "you"}.` });
     } catch (err) {
       setTest({ state: "error", text: err?.message || "The test email could not be sent." });

@@ -1,7 +1,10 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { fetchAllPages } from "../../../service/fetchAllPages";
 import { NavLink, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Users, Plus, Search, AlertCircle, Mail, Phone, MapPin, Calendar, Briefcase, ExternalLink, ArrowLeft, ChevronLeft, ChevronRight, Edit2, Eye, Trash2, Clock, User, UserPlus, X, Upload, CloudUpload, Sparkles, FileText, Loader2, CheckCircle2 } from "lucide-react";
 import { Avatar, Card, KpiCard, KpiGrid, PersonCell, PrimaryButton, RecruitmentLayout, SecondaryButton, StatusPill, th, useInsights } from "./ui";
+import DocumentPreviewModal from "../../../components/DocumentPreviewModal";
+import CareersApplications from "./CareersApplications";
 import { getCandidates, getCandidateById, createCandidate, updateCandidate, deleteCandidate, updateCandidateStatus, getRequisitions, parseCV, uploadCandidateResume, getCandidateResumeFile } from "../../../service/hrService";
 import { formatDate as formatDateUtil } from "../../../utils/dateTime";
 import { validateCandidateForm, serverFieldErrors, candidatePayload, placeFromLocation } from "../../../utils/candidateForm";
@@ -142,7 +145,8 @@ export default function Candidates() {
   const [search, setSearch] = useState("");
   // BUG-61: the dashboard cards open this list already filtered (?status=active | hired | …)
   const [statusFilter, setStatusFilter] = useState(() => (CANDIDATE_STATUS_FILTERS.includes(searchParams.get("status")) ? searchParams.get("status") : ""));
-  const [sourceFilter, setSourceFilter] = useState("");
+  // ?source=careers (the careers page and its emails link here): applicants who came from the careers page
+  const [sourceFilter, setSourceFilter] = useState(() => (searchParams.get("source") === "careers" ? "Careers page" : searchParams.get("source") || ""));
   const [requisitionFilter, setRequisitionFilter] = useState(searchParams.get("requisition_id") || "");
   const [page, setPage] = useState(1);
   const [showModal, setShowModal] = useState(false);
@@ -158,6 +162,7 @@ export default function Candidates() {
   const returnFocusRef = useRef(null);
   const initialFormRef = useRef("");
   const [cvFile, setCvFile] = useState(null);          // the imported CV, saved as the resume once the candidate exists
+  const [resumePreview, setResumePreview] = useState(null);   // the CV shown in the viewer: { url, blob, filename, mimeType }
   const [resumeBusy, setResumeBusy] = useState("");    // "view" | "download" | "upload" while working
   const [resumeMsg, setResumeMsg] = useState("");
   const resumeInputRef = useRef(null);
@@ -174,7 +179,7 @@ export default function Candidates() {
     if (id) {
       Promise.all([
         getCandidateById(id),
-        getRequisitions({ per_page: 100 }).catch(() => ({ items: [] })),
+        fetchAllPages(getRequisitions).catch(() => ({ items: [] })),
       ]).then(([d, reqs]) => {
         if (!d) { setError("Candidate not found"); return; }
         setCandidate(d);
@@ -185,8 +190,8 @@ export default function Candidates() {
       }).finally(() => setLoading(false));
     } else {
       Promise.all([
-        getCandidates({ per_page: 100 }),
-        getRequisitions({ per_page: 100 }).catch(() => ({ items: [] })),
+        fetchAllPages(getCandidates),
+        fetchAllPages(getRequisitions).catch(() => ({ items: [] })),
       ]).then(([d, reqs]) => {
         setCandidates(Array.isArray(d) ? d : d?.items || d?.data || []);
         setRequisitions(Array.isArray(reqs) ? reqs : reqs?.items || reqs?.data || []);
@@ -232,7 +237,7 @@ export default function Candidates() {
   // requisitions are re-read whenever the form opens and when the tab regains focus, so one created a moment ago
   // (on the Job Requisitions page or in another tab) is offered straight away
   const refreshRequisitions = useCallback(() => {
-    getRequisitions({ per_page: 100 })
+    fetchAllPages(getRequisitions)
       .then((reqs) => setRequisitions(Array.isArray(reqs) ? reqs : reqs?.items || reqs?.data || []))
       .catch(() => {});
   }, []);
@@ -500,24 +505,30 @@ export default function Candidates() {
   };
 
   // BUG-12: the CV file kept with the candidate — open it, download it, or upload one when none is stored
+  // View shows the CV inside the page (PDF, Word, RTF, text and images all render there); a browser tab can only show
+  // PDFs and images, so opening a Word CV in a new tab gave a blank tab or a second download.
+  const closeResumePreview = () => setResumePreview((p) => { if (p?.url) URL.revokeObjectURL(p.url); return null; });
   const openResume = async (download) => {
     if (!candidate || resumeBusy) return;
     setResumeBusy(download ? "download" : "view");
     setResumeMsg("");
-    const win = download ? null : window.open("", "_blank");
     try {
       const blob = await getCandidateResumeFile(candidate.id, { download });
-      const url = URL.createObjectURL(blob);
+      const filename = candidate.resume_file_name || `cv-${candidate.id}`;
       if (download) {
+        const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = candidate.resume_file_name || `cv-${candidate.id}`;
+        a.download = filename;
         document.body.appendChild(a); a.click(); a.remove();
-      } else if (win) win.location.href = url;
-      else window.open(url, "_blank");
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      } else {
+        setResumePreview((p) => {
+          if (p?.url) URL.revokeObjectURL(p.url);
+          return { url: URL.createObjectURL(blob), blob, filename, mimeType: candidate.resume_mime_type || blob.type };
+        });
+      }
     } catch (err) {
-      if (win) win.close();
       setResumeMsg(err?.message || "The CV could not be opened.");
     } finally {
       setResumeBusy("");
@@ -934,11 +945,14 @@ export default function Candidates() {
               </div>
               {resumeMsg && <p role="status" className="mt-2 text-xs text-gray-700">{resumeMsg}</p>}
             </div>
+            <CareersApplications candidateId={candidate.id} />
             <div className="flex flex-wrap gap-2 mt-4">
               <button onClick={() => openEdit(candidate)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-600 border border-blue-200 rounded-lg hover:bg-blue-50"><Edit2 className="w-3.5 h-3.5" /> Edit</button>
               <button onClick={() => handleDelete(candidate.id)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-red-600 border border-red-200 rounded-lg hover:bg-red-50"><Trash2 className="w-3.5 h-3.5" /> Delete</button>
             </div>
           </div>
+          <DocumentPreviewModal preview={resumePreview} onClose={closeResumePreview}
+            onDownload={() => { closeResumePreview(); openResume(true); }} />
           <div className="bg-white rounded-xl border border-gray-200 p-5">
             <h3 className="text-base font-semibold text-gray-900 mb-4">Activity Timeline</h3>
             {act.length === 0 ? (

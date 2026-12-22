@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { getAssetRequests, createAssetRequest, approveAssetRequest, rejectAssetRequest, fulfillAssetRequest, cancelAssetRequest } from "../../../service/hrService";
+import { approveAssetRequest, rejectAssetRequest, fulfillAssetRequest, cancelAssetRequest } from "../../../service/hrService";
+import { getAssetRequests, createAssetRequest } from "../../../service/employee";
 import { formatDate } from "../../../utils/dateTime";
 import FulfillAssetDialog from "../../organization-admin/FulfillAssetDialog";
 

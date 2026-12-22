@@ -1,4 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
+import { fetchAllPages } from "../../../service/fetchAllPages";
+import OnboardingSetupNotice from "../onboarding/OnboardingSetupNotice";
 import { createPortal } from "react-dom";
 import { placeMenu } from "../../../utils/menuPlacement";
 import { NavLink, useNavigate, useSearchParams } from "react-router-dom";
@@ -363,9 +365,9 @@ export default function OfferManagement({ mode = "all" }) {
     setLoading(true);
     setLoadError(null);
     Promise.all([
-      getOffers({ per_page: 100 }),
-      getCandidates({ per_page: 100 }).catch(() => ({ items: [] })),
-      typeof hrApi.getRequisitions === "function" ? hrApi.getRequisitions({ per_page: 100 }).catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
+      fetchAllPages(getOffers),
+      fetchAllPages(getCandidates).catch(() => ({ items: [] })),
+      typeof hrApi.getRequisitions === "function" ? fetchAllPages(hrApi.getRequisitions).catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
       typeof hrApi.getDepartments === "function" ? hrApi.getDepartments().catch(() => []) : Promise.resolve([]),
       typeof hrApi.getHrEmployees === "function"
         ? hrApi.getHrEmployees({ per_page: 200, status: "active", include_all_roles: true }).catch(() => ({ items: [] }))
@@ -813,6 +815,14 @@ export default function OfferManagement({ mode = "all" }) {
     }, 100);
   };
 
+  // the letter's own spots typed in the panel: kept on the offer (or for every letter), then the unsent letter is made again
+  const saveLetterValues = async (values, everyOffer) => {
+    if (!previewOffer) return;
+    await recDocs.saveOfferLetterValues(previewOffer.id, values, everyOffer);
+    setNotice(everyOffer.length ? "Saved. Ticked ones are now used in every offer letter. The letter was updated." : "Saved. The letter was updated.");
+    await refreshLetter(previewOffer.id);
+  };
+
   const manageLetter = async (action, successText, { sends = false } = {}) => {
     if (!previewOffer) return;
     setBusyId(previewOffer.id);
@@ -976,6 +986,7 @@ export default function OfferManagement({ mode = "all" }) {
         />
       )}>
         <div className="space-y-6">
+          <OnboardingSetupNotice />
           {actionError && (
             <div className="flex items-center gap-2 break-words rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
               <AlertCircle className="h-4 w-4 shrink-0" /> {actionError}
@@ -1427,7 +1438,7 @@ export default function OfferManagement({ mode = "all" }) {
                   )}
                 </section>
                 {letterState.readiness?.missing_details?.length > 0 && !["ISSUED", "EXECUTED"].includes(letterState.data?.letter?.status) && (
-                  <LetterMissingDetails items={letterState.readiness.missing_details} onFill={fillLetterDetail} />
+                  <LetterMissingDetails items={letterState.readiness.missing_details} onFill={fillLetterDetail} onSaveValues={saveLetterValues} />
                 )}
                 {letterState.readiness && !letterState.data?.letter && (
                   <section className="rounded-xl border border-gray-200 p-4">
@@ -1569,9 +1580,101 @@ export function EmployerFillMessage({ result, onClose }) {
   );
 }
 
-export function LetterMissingDetails({ items, onFill }) {
-  const required = items.filter((i) => i.level === "required");
+/** "…bonus of up to [Percentage]% of your…": the spot's sentence with the spot itself marked. */
+function SpotSnippet({ snippet, own }) {
+  const mark = `[${own}]`;
+  const at = (snippet || "").indexOf(mark);
+  if (at < 0) return <span>{snippet}</span>;
+  return (
+    <span>
+      {snippet.slice(0, at)}
+      <mark className="rounded bg-amber-200/70 px-0.5 font-semibold text-amber-950">{mark}</mark>
+      {snippet.slice(at + mark.length)}
+    </span>
+  );
+}
+
+const OTHER = "__other__";
+
+/**
+ * The spots of the organisation's own letter that no detail of the offer fills ("[Percentage]% of your base salary",
+ * "[monthly / bi-weekly]"): typed in right here, for this offer, or once for every offer letter. Saving makes the letter
+ * again with them.
+ */
+export function LetterSpotFields({ spots, onSave }) {
+  const [values, setValues] = useState({});
+  const [other, setOther] = useState({});            // spots with choices where "Something else" was picked
+  const [every, setEvery] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const typed = spots.filter((sp) => (values[sp.key] || "").trim());
+  const save = async (event) => {
+    event.preventDefault();
+    if (!typed.length || !onSave) return;
+    setBusy(true); setError("");
+    try {
+      const payload = Object.fromEntries(typed.map((sp) => [sp.key, values[sp.key].trim()]));
+      await onSave(payload, typed.filter((sp) => every[sp.key]).map((sp) => sp.key));
+      setValues({}); setOther({}); setEvery({});
+    } catch (e) {
+      setError(e?.message || "These could not be saved. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form onSubmit={save} data-testid="offer-letter-spot-fields" className="mt-3 rounded-lg border border-amber-200 bg-white p-3">
+      <p className="text-xs font-semibold uppercase tracking-wide text-amber-900">Type these into your letter</p>
+      <p className="text-xs text-gray-600">Nothing on the offer fills these spots of your letter. What you type is used for this offer only, unless you tick “Every offer letter”.</p>
+      <ul className="mt-2 space-y-3">
+        {spots.map((sp) => {
+          const id = `spot-${sp.key.replace(/[^a-z0-9]+/gi, "-")}`;
+          const choices = sp.choices || [];
+          const useSelect = choices.length > 0 && !other[sp.key];
+          return (
+            <li key={sp.key} className="space-y-1.5">
+              <label htmlFor={id} className="block text-xs leading-relaxed text-gray-700"><SpotSnippet snippet={sp.snippet} own={sp.own} /></label>
+              {useSelect ? (
+                <select id={id} value={values[sp.key] || ""} disabled={busy}
+                  onChange={(e) => {
+                    if (e.target.value === OTHER) { setOther((o) => ({ ...o, [sp.key]: true })); setValues((v) => ({ ...v, [sp.key]: "" })); return; }
+                    setValues((v) => ({ ...v, [sp.key]: e.target.value }));
+                  }}
+                  className="w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100">
+                  <option value="">Choose…</option>
+                  {choices.map((c) => <option key={c} value={c}>{c}</option>)}
+                  <option value={OTHER}>Something else…</option>
+                </select>
+              ) : (
+                <input id={id} type="text" value={values[sp.key] || ""} maxLength={300} disabled={busy}
+                  placeholder={`What goes in place of [${sp.own}]`} autoFocus={Boolean(other[sp.key])}
+                  onChange={(e) => setValues((v) => ({ ...v, [sp.key]: e.target.value }))}
+                  className="w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100" />
+              )}
+              <label className="flex items-center gap-1.5 text-[11px] text-gray-600">
+                <input type="checkbox" checked={Boolean(every[sp.key])} disabled={busy} onChange={(e) => setEvery((x) => ({ ...x, [sp.key]: e.target.checked }))}
+                  className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600" />
+                Every offer letter (the same words for everyone)
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      {error && <p role="alert" className="mt-2 text-xs font-medium text-rose-700">{error}</p>}
+      <button type="submit" disabled={busy || !typed.length}
+        className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
+        {busy ? "Saving and updating the letter…" : typed.length && typed.length < spots.length ? `Save ${typed.length} of ${spots.length} and update the letter` : "Save and update the letter"}
+      </button>
+    </form>
+  );
+}
+
+export function LetterMissingDetails({ items, onFill, onSaveValues }) {
+  const spots = items.filter((i) => i.action === "letter_value" && i.spot).map((i) => i.spot);
+  const required = items.filter((i) => i.level === "required" && !(i.action === "letter_value" && i.spot));
   const recommended = items.filter((i) => i.level !== "required");
+  const blocking = required.length + spots.length;
   const group = (list, title, note) => list.length > 0 && (
     <div className="mt-3">
       <p className="text-xs font-semibold uppercase tracking-wide text-amber-900">{title}</p>
@@ -1607,15 +1710,16 @@ export function LetterMissingDetails({ items, onFill }) {
           <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
           <div className="min-w-0">
             <h3 className="font-semibold text-gray-900">
-              {required.length ? "Information missing from this offer letter" : "Some details would print blank in this offer letter"}
+              {blocking ? "Information missing from this offer letter" : "Some details would print blank in this offer letter"}
             </h3>
             <p className="text-sm text-gray-700">
-              {required.length
-                ? `The letter cannot be sent until ${required.length === 1 ? "this detail is" : `these ${required.length} details are`} filled in. After filling them in, regenerate the letter.`
+              {blocking
+                ? `The letter cannot be sent until ${blocking === 1 ? "this detail is" : `these ${blocking} details are`} filled in.${required.length ? " Details of the offer are filled in on the offer; the letter is then made again." : ""}`
                 : "The letter can be sent, but these details would be left blank. Fill them in for a complete letter."}
             </p>
           </div>
         </div>
+        {spots.length > 0 && <LetterSpotFields key={spots.map((sp) => sp.key).join("|")} spots={spots} onSave={onSaveValues} />}
         {group(required, "Required before sending")}
         {group(recommended, "Recommended", required.length ? "Otherwise printed as a blank." : "")}
       </div>

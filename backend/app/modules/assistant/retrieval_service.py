@@ -10,7 +10,7 @@ are all resolved in Postgres before any vector comparison runs.
 import datetime
 import re
 
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -117,6 +117,10 @@ def eligible_version_ids(
     today = datetime.date.today()
     platform_org = settings.PLATFORM_KNOWLEDGE_ORG_ID
     visible_orgs = {organization_id} | ({platform_org} if platform_org else set())
+    # Public content (the zoikohr.com product FAQ) counts only when it belongs to the one configured public-content
+    # organization. An is_public flag on any other organization's source is ignored, so no tenant can publish into
+    # every other tenant's assistant (or the anonymous website one) by ticking a box.
+    public_org = settings.PUBLIC_ORG_ID or 0
     # The request's automatic tenant scope would add organization_id = <tenant> and hide the platform-wide and public
     # sources this query is meant to include; the explicit organization/public filter below is the scope instead.
     rows = unscoped_for_system(
@@ -127,7 +131,7 @@ def eligible_version_ids(
                    KnowledgeApplicability.knowledge_source_version_id == KnowledgeSourceVersion.id)
         .filter(or_(
             KnowledgeSource.organization_id.in_(visible_orgs),
-            KnowledgeSource.is_public.is_(True),
+            and_(KnowledgeSource.is_public.is_(True), KnowledgeSource.organization_id == public_org),
         ))
         .filter(KnowledgeSource.status == KnowledgeStatus.PUBLISHED)
         .filter(
@@ -158,6 +162,8 @@ def eligible_version_ids(
         if version_id in seen:
             continue
         seen.add(version_id)
+        if source_org not in visible_orgs and not (public_org and source_org == public_org):
+            continue  # belt and braces: never another tenant's source, whatever the query returned
         if source_org == platform_org and source_org != organization_id and title in replaced:
             continue
         if canonical is None and title in SPEC_DOC_TITLES and not settings.ASSISTANT_USE_SPEC_DOCS:
@@ -257,11 +263,15 @@ def fragments_for_turn(db: Session, turn_id: int) -> tuple[str | None, list[dict
 def retrieve_public(db: Session, query_text: str, top_k: int = TOP_K) -> list[dict]:
     """Same shape as retrieve(), for the unauthenticated public assistant
     (zoikohr.com). Eligibility is KnowledgeSource.is_public == True instead
-    of an organization_id match — public content is explicitly opted-in per
-    source, regardless of which tenant authored it, so an anonymous visitor
-    is never scoped to any one organization. Applicability filters
+    of the caller's organization_id match. Only sources owned by the
+    configured public-content organization (HR_PUBLIC_ORG_ID) count: an
+    is_public flag on any tenant's own source is ignored, so no tenant can
+    put content in front of anonymous visitors. Applicability filters
     (worker_type/audience_role/jurisdiction) don't apply to a visitor with no
     account, so they're skipped entirely rather than passed as None."""
+    public_org = settings.PUBLIC_ORG_ID or 0
+    if not public_org:
+        return []  # no public-content organization configured: nothing is public
     query_vector = embeddings.embed_text(query_text)
     today = datetime.date.today()
 
@@ -269,6 +279,7 @@ def retrieve_public(db: Session, query_text: str, top_k: int = TOP_K) -> list[di
         db.query(KnowledgeSourceVersion.id)
         .join(KnowledgeSource, KnowledgeSource.id == KnowledgeSourceVersion.knowledge_source_id)
         .filter(KnowledgeSource.is_public.is_(True))
+        .filter(KnowledgeSource.organization_id == public_org)
         .filter(KnowledgeSource.status == KnowledgeStatus.PUBLISHED)
         .filter(
             (KnowledgeSourceVersion.effective_from.is_(None)) | (KnowledgeSourceVersion.effective_from <= today)

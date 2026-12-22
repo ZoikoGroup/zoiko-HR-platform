@@ -24,6 +24,51 @@ except ImportError:  # python-dotenv ships with pydantic-settings; never block s
     pass
 
 
+# The key signs every login token, signed file link and support grant, and the stored-file encryption key is derived
+# from it. These values are public (this repository's history, examples and CI), so a server using one would let anyone
+# sign a Super Admin login.
+KNOWN_PUBLIC_SECRET_KEYS = frozenset({
+    "test-secret", "secret", "secret-key", "secretkey", "changeme", "change-me", "change_me", "your-secret-key",
+    "your_secret_key", "replace-me", "replace_me", "ci-test-secret-key-not-for-production",
+    "zhr-test-only-secret-key-never-use-in-production",
+})
+TEST_SECRET_KEY = "zhr-test-only-secret-key-never-use-in-production"
+RECOMMENDED_SECRET_KEY_LENGTH = 32
+MAX_ACCESS_TOKEN_MINUTES = 60
+
+
+def _running_tests() -> bool:
+    import os
+    import sys
+    env = (os.getenv("ENVIRONMENT") or os.getenv("APP_ENV") or "").strip().lower()
+    return env in {"test", "testing"} or "pytest" in sys.modules or bool(os.getenv("PYTEST_CURRENT_TEST"))
+
+
+def checked_secret_key(value: str) -> str:
+    """The signing key to use, or a refusal to start. Tests get a fixed built-in key when none is set; everywhere else an
+    empty or publicly known key stops startup, and a short one is logged loudly (it can be guessed offline from any one
+    token, so rotate it)."""
+    key = (value or "").strip()
+    if _running_tests():
+        return key or TEST_SECRET_KEY
+    if not key:
+        raise ValueError(
+            "HR_SECRET_KEY is not set. Generate one with: "
+            "python -c \"import secrets; print(secrets.token_urlsafe(48))\"")
+    if key.lower() in KNOWN_PUBLIC_SECRET_KEYS:
+        raise ValueError(
+            "HR_SECRET_KEY is a publicly known value; anyone could sign logins with it. Generate a new one with: "
+            "python -c \"import secrets; print(secrets.token_urlsafe(48))\"")
+    if len(key) < RECOMMENDED_SECRET_KEY_LENGTH:
+        import logging
+        logging.getLogger("zoiko").error(
+            "[startup] HR_SECRET_KEY is only %d characters; a short key can be guessed from any one login token. "
+            "Replace it with at least %d random characters (secrets.token_urlsafe(48)). Every user will need to sign "
+            "in again, and support grants and signed links issued with the old key stop working.",
+            len(key), RECOMMENDED_SECRET_KEY_LENGTH)
+    return key
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -43,13 +88,26 @@ class Settings(BaseSettings):
     # ── JWT / Auth ────────────────────────────────────────────────────────
     # HR_ prefixed namespace — tokens issued here are unreadable by the
     # monolith and vice-versa, even with an identical SECRET_KEY.
-    # No default: an unset HR_SECRET_KEY must refuse startup, not silently
-    # fall back to a value anyone can read in this source file.
-    SECRET_KEY: str = Field(default="test-secret", validation_alias="HR_SECRET_KEY")
+    # No usable default: an unset HR_SECRET_KEY, or one anyone can read (this file, the examples, CI), refuses startup
+    # instead of silently signing logins, file links and support grants with a public value (_check_secret_key below).
+    # Only a test run gets a built-in value.
+    SECRET_KEY: str = Field(default="", validation_alias="HR_SECRET_KEY")
     ALGORITHM: str = Field(default="HS256", validation_alias="HR_ALGORITHM")
+    # Access tokens are short-lived; the client refreshes them silently (app/core/privacy/sessions.py). Capped at
+    # MAX_ACCESS_TOKEN_MINUTES whatever the environment says: a day-long token outlived a logout or a stolen laptop.
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(
-        default=1440, validation_alias="HR_ACCESS_TOKEN_EXPIRE_MINUTES"
-    )  # default = 1 day
+        default=30, validation_alias="HR_ACCESS_TOKEN_EXPIRE_MINUTES"
+    )
+    # A session ends after this many days without a refresh, and after SESSION_MAX_DAYS in all.
+    REFRESH_IDLE_DAYS: int = Field(default=7, validation_alias="HR_REFRESH_IDLE_DAYS")
+    SESSION_MAX_DAYS: int = Field(default=30, validation_alias="HR_SESSION_MAX_DAYS")
+    # Refresh token in an HttpOnly cookie instead of the response body (then page scripts can never read it). Turn on
+    # only when the app and the API share a site (e.g. app.example.com + api.example.com), or browsers that block
+    # third-party cookies will drop it. SameSite "lax" for a shared site; "none" needs HTTPS (Secure).
+    REFRESH_COOKIE: bool = Field(default=False, validation_alias="HR_REFRESH_COOKIE")
+    REFRESH_COOKIE_SAMESITE: str = Field(default="lax", validation_alias="HR_REFRESH_COOKIE_SAMESITE")
+    REFRESH_COOKIE_DOMAIN: str = Field(default="", validation_alias="HR_REFRESH_COOKIE_DOMAIN")
+    REFRESH_COOKIE_SECURE: bool = Field(default=True, validation_alias="HR_REFRESH_COOKIE_SECURE")
 
     # ── Support-grant capability signing (ZHR-PRIV-001 B06) ────────────────
     # The signing key for signed support capabilities. Empty -> a key derived from SECRET_KEY (fine for dev/test).
@@ -85,6 +143,22 @@ class Settings(BaseSettings):
     # Also log every statement (SQL truncated to 200 chars, no bound values)
     # per request — for N+1 hunting. Keep off on noisy services.
     LOG_QUERY_SQL: bool = Field(default=False, validation_alias="HR_LOG_QUERY_SQL")
+
+    @field_validator("SECRET_KEY", mode="after")
+    @classmethod
+    def _check_secret_key(cls, value: str) -> str:
+        return checked_secret_key(value)
+
+    @field_validator("ACCESS_TOKEN_EXPIRE_MINUTES", mode="after")
+    @classmethod
+    def _cap_access_token_minutes(cls, value: int) -> int:
+        if value > MAX_ACCESS_TOKEN_MINUTES or value < 1:
+            import logging
+            logging.getLogger("zoiko").warning(
+                "[startup] HR_ACCESS_TOKEN_EXPIRE_MINUTES=%s is outside 1..%d; using %d. Sessions stay signed in through "
+                "silent refresh, so a long access token only widens what a stolen one can do.",
+                value, MAX_ACCESS_TOKEN_MINUTES, min(max(value, 1), MAX_ACCESS_TOKEN_MINUTES))
+        return min(max(value, 1), MAX_ACCESS_TOKEN_MINUTES)
 
     @field_validator("DEBUG", mode="before")
     @classmethod
@@ -283,6 +357,10 @@ class Settings(BaseSettings):
     DOC_SIGN_OTP_TTL_MINUTES: int = Field(default=10, validation_alias="HR_DOC_SIGN_OTP_TTL_MINUTES")
     DOC_SIGN_OTP_MAX_ATTEMPTS: int = Field(default=5, validation_alias="HR_DOC_SIGN_OTP_MAX_ATTEMPTS")
 
+    # Careers page apply form: Cloudflare Turnstile (a free CAPTCHA). Both blank = no CAPTCHA (rate limiting and a hidden
+    # honeypot field still apply). Get the pair at dash.cloudflare.com > Turnstile, for the frontend's domain.
+    TURNSTILE_SITE_KEY: str = Field(default="", validation_alias=AliasChoices("HR_TURNSTILE_SITE_KEY", "TURNSTILE_SITE_KEY"))
+    TURNSTILE_SECRET_KEY: str = Field(default="", validation_alias=AliasChoices("HR_TURNSTILE_SECRET_KEY", "TURNSTILE_SECRET_KEY"))
     # ── Sign in with Google (app/modules/employee/google_auth.py) ───────────────
     # Blank = the "Continue with Google" button says it is not set up. Register {API_BASE_URL}/auth/google/callback as an
     # authorized redirect URI in the Google Cloud console (or set GOOGLE_REDIRECT_URI to the exact address registered there).

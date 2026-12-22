@@ -28,6 +28,7 @@ function mockShell(t) {
       file_types: ["pdf"], max_size_mb: 20 }),
     addRequestCategory: async () => ({ categories: [] }), updateRequestCategory: async () => ({ categories: [] }),
     deleteRequestCategory: async () => ({ categories: [] }),
+    reorderRequestCategories: async () => ({ categories: [] }),
     getPackageDocuments: async () => ({ documents: [], modes: [], signer_parties: [], engagement_profiles: [], addable_templates: [] }),
     savePackageDocuments: async () => ({}), addPackageDocument: async () => ({}), removePackageDocument: async () => ({}),
     customisePackageDocument: async () => ({}), createOrgTemplate: async () => ({}), decidePendingClause: async () => ({}),

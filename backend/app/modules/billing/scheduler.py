@@ -279,10 +279,62 @@ def _ensure_scheduler():
         replace_existing=True,
         misfire_grace_time=3600,
     )
+    # Sign-in sessions (app/core/privacy/sessions.py) that ended or expired more than 45 days ago, and stale lockout counters.
+    _scheduler.add_job(
+        privacy_ctx.scheduled(_purge_auth_rows, reason="scheduled job: deletes ended sign-in sessions of every organization"),
+        "cron",
+        hour=3,
+        minute=40,
+        id="auth_sessions_purge",
+        name="Delete old ended sign-in sessions and lockout counters",
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=6 * 3600,
+    )
+    # Outgoing mail (app/services/email_outbox.py): retries, rows a stopped process left behind (first run at start-up),
+    # senders that died mid-send, and deleting rows past retention. Claiming is atomic, so it never double-sends with the
+    # email worker threads of the other processes.
+    from app.services.email_outbox import sweep_job as _email_outbox_sweep
+    _scheduler.add_job(
+        privacy_ctx.scheduled(_email_outbox_sweep, reason="scheduled job: sends every organization's queued email"),
+        "interval",
+        seconds=30,
+        id="email_outbox_sweep",
+        name="Send due emails from the outbox, retry failures, purge old rows",
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=60,
+        next_run_time=datetime.now(timezone.utc),
+    )
     # Generated documents: reminders, expiry, HR-DOC-016 expiry items and digest, retention flags, policies for new joiners.
     from app.modules.doc_templates.jobs import register as _register_doc_template_jobs
     _register_doc_template_jobs(_scheduler)
     return _scheduler
+
+
+def _purge_auth_rows() -> None:
+    """Never raises: a maintenance job must not take the scheduler down."""
+    from datetime import timedelta as _td
+    from app.database import SessionLocal
+    from app.core.privacy import sessions as _sessions
+    from app.modules.employee.models import AuthThrottle
+    db = SessionLocal()
+    try:
+        removed = _sessions.purge_old_sessions(db)
+        stale = datetime.utcnow() - _td(days=2)
+        counters = db.query(AuthThrottle).filter(AuthThrottle.updated_at < stale,
+                                                 (AuthThrottle.locked_until.is_(None)) | (AuthThrottle.locked_until < stale)
+                                                 ).delete(synchronize_session=False)
+        db.commit()
+        if removed or counters:
+            logger.info("[auth] purged %d old session(s), %d stale lockout counter(s)", removed, counters)
+    except Exception as exc:
+        db.rollback()
+        logger.warning("[auth] purging old sessions failed: %s", exc)
+    finally:
+        db.close()
 
 
 def start_scheduler() -> bool:

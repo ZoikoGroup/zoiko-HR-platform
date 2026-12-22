@@ -15,8 +15,9 @@ const ALL_HREFS = [
   "/zoiko-hr/workforce-planning/succession", "/zoiko-hr/workforce-planning/job-descriptions",
   "/zoiko-hr/workforce-planning/reports",
 ];
-// Managers keep neither HR-only approvals nor job descriptions (server refuses them).
-const MANAGER_HREFS = ALL_HREFS.filter((h) => !["/zoiko-hr/compensation/approvals", "/zoiko-hr/workforce-planning/job-descriptions"].includes(h));
+// Managers keep neither HR-only approvals, job descriptions nor workforce reports and their exports (server refuses them).
+const MANAGER_HREFS = ALL_HREFS.filter((h) => !["/zoiko-hr/compensation/approvals", "/zoiko-hr/workforce-planning/job-descriptions",
+  "/zoiko-hr/workforce-planning/reports"].includes(h));
 
 const walk = (items) => items.flatMap((i) => [i, ...(i.children ? walk(i.children) : [])]);
 const navFor = (role) => walk(filterSectionsForRole(sections, role, ["hr"]).flatMap((s) => s.items));

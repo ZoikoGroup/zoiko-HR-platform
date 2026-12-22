@@ -2672,6 +2672,7 @@ class OnboardingNewHireUpdate(BaseModel):
     status: Optional[Literal["offer_sent", "offer_accepted", "pre_joining", "in_progress", "completed", "cancelled"]] = None
     joining_status: Optional[Literal["not_joined", "joined", "no_show", "deferred"]] = None
     force_complete: bool = False          # complete even with open checklist items / unapproved documents
+    force_reason: Optional[str] = Field(None, max_length=1000)   # required when force_complete skips open items
     tenant_id: Optional[str] = None
 
     @field_validator("candidate_name", mode="before")
@@ -3029,6 +3030,7 @@ class OnboardingWelcomePreview(BaseModel):
     welcome_message: Optional[str] = Field(None, max_length=2000)
     welcome_signature: Optional[str] = Field(None, max_length=120)
     auto_send_portal_invite: Optional[bool] = None
+    portal_link_days: Optional[int] = Field(None, ge=1, le=180)
 
 
 class OnboardingSettingsResponse(BaseModel):

@@ -1,16 +1,20 @@
-fastapi==0.111.0
+# Production dependencies only. Tests, lint and audits: requirements-dev.txt.
+# Every pin must install on Python 3.10, the production VM's Python (CI checks this in the backend-py310 job).
+# Newer releases of starlette, python-multipart, pillow, dnspython and fastembed need Python 3.11+.
+# FastAPI/Starlette pinned to the versions the whole test suite runs on (0.111 shipped a vulnerable Starlette).
+fastapi==0.141.1
+starlette==1.7.0              # newest for Python 3.10 (1.8 needs 3.11)
 uvicorn[standard]==0.29.0
 sqlalchemy>=2.0.31
-psycopg[binary]>=3.1.18
 
-python-dotenv==1.0.1
+python-dotenv==1.2.2
 pydantic[email]>=2.7.1
 pydantic-settings>=2.2.1
-PyJWT[crypto]==2.10.1
+PyJWT[crypto]==2.15.0
 passlib[bcrypt]==1.7.4
 bcrypt==4.0.1
-python-multipart==0.0.9
-pillow>=10.0.0
+python-multipart==0.0.32       # newest for Python 3.10; >=0.0.18: 0.0.9 had the multipart-boundary DoS (CVE-2024-53981 and earlier)
+pillow>=12.3.0               # 13.x needs Python 3.11
 pypdf>=4.0.0
 pymupdf>=1.24.0              # the organisation's own offer letter: kept page design, details redrawn in place
 pytesseract>=0.3.10
@@ -21,26 +25,28 @@ slowapi==0.1.10
 cachetools==7.1.7
 markupsafe==3.0.3
 jinja2==3.1.6
-pytest==9.1.1
-freezegun>=1.5.0
-httpx==0.28.1
+httpx==0.28.1                 # Google sign-in, integration webhooks (and FastAPI's TestClient)
 openpyxl==3.1.5
 email-validator==2.3.0
 # the MX check in app/core/email_quality.py (arrived only through email-validator before; if missing the check allows everything)
-dnspython==2.8.0
-psycopg2-binary==2.9.12
+dnspython==2.9.2; python_version >= "3.11"
+dnspython==2.8.0; python_version < "3.11"   # 2.9 (fixes GHSA-45c3-73f7-pv4m, GHSA-vvf4-9x63-8xvv) needs 3.11
+psycopg[binary]>=3.1.18        # the database driver: SQLAlchemy 2.1+ uses psycopg 3 for HR_DATABASE_URL=postgresql://…
+psycopg2-binary==2.9.12        # only for a URL that names it (postgresql+psycopg2://…); kept so such a URL still works
 certifi>=2024.2.2
 alembic==1.19.1
 apscheduler>=3.10.4,<4.0.0
 redis==8.1.0
 pyotp==2.10.0          # platform-account second factor (TOTP), app/core/privacy/mfa.py
-hypothesis>=6.100,<7   # property-based tests of the tenant boundary, tests/privacy
 
 # ── Assistant (HR chatbot) ────────────────────────────────────────────────
 groq==1.6.0
-fastembed==0.8.0
+fastembed==0.9.1             # newest for Python 3.10
 pgvector==0.5.0
 
 # ── Stripe (billing catalog sync, Section 17) ─────────────────────────────
 stripe>=9.0.0
 phonenumbers==8.13.55
+
+# ── Error tracking (opt-in: only used when HR_SENTRY_DSN is set; app/core/observability.py) ──
+sentry-sdk[fastapi]==2.19.2

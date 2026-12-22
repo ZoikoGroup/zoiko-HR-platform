@@ -109,21 +109,25 @@ Engine-only keys are bound by governance records (HR-DOC family) and are not off
 | `document.sha256` | Document SHA-256 | text | PLATFORM_META |  |
 | `document.title` | Document title | text | PLATFORM_META |  |
 | `document.verify_url` | Verification link | text | PLATFORM_META |  |
+| `employer.email` | Company e-mail | text | PERSONAL_BASIC |  |
 | `employer.hr_contact_email` | HR contact e-mail | text | PERSONAL_BASIC |  |
 | `employer.hr_contact_name` | HR contact name | text | PERSONAL_BASIC |  |
 | `employer.legal_name` | Employer legal name | text | PERSONAL_BASIC |  |
+| `employer.phone` | Company phone | text | PERSONAL_BASIC |  |
 | `employer.registered_address` | Employer registered address | text | PERSONAL_BASIC |  |
 | `employer.registration_label` | Employer registration type | text | PERSONAL_BASIC |  |
 | `employer.registration_number` | Employer registration number | text | PERSONAL_BASIC |  |
 | `employer.signatory_name` | Authorised signatory name | text | PERSONAL_BASIC |  |
 | `employer.signatory_title` | Authorised signatory title | text | PERSONAL_BASIC |  |
 | `employer.trading_name` | Employer trading name | text | PERSONAL_BASIC |  |
+| `employer.website` | Company website | text | PERSONAL_BASIC |  |
 | `employment.continuous_service_date` | Continuous service date | date | PERSONAL_BASIC |  |
 | `employment.contract_end_date` | Contract end date | date | PERSONAL_BASIC |  |
 | `employment.department` | Department | text | PERSONAL_BASIC |  |
 | `employment.employment_type` | Employment type (code) | text | PERSONAL_BASIC |  |
 | `employment.employment_type_label` | Employment type | text | PERSONAL_BASIC |  |
 | `employment.manager_name` | Manager name | text | PERSONAL_BASIC |  |
+| `employment.manager_title` | Manager job title | text | PERSONAL_BASIC |  |
 | `employment.pay_summary` | Pay summary | text | FINANCIAL |  |
 | `employment.position_title` | Position title | text | PERSONAL_BASIC |  |
 | `employment.probation_end_date` | Probation end date | date | PERSONAL_BASIC |  |
@@ -203,6 +207,7 @@ Engine-only keys are bound by governance records (HR-DOC family) and are not off
 | `offer.internship_end_date` | Internship end date | date | TENANT_CUSTOMER |  |
 | `offer.issue_date` | Offer date | date | TENANT_CUSTOMER |  |
 | `offer.learning_objectives` | Learning objectives | list | TENANT_CUSTOMER |  |
+| `offer.letter_values` | Offer letter fill-ins | text | FINANCIAL | yes |
 | `offer.mentor_name` | Mentor | text | PERSONAL_BASIC |  |
 | `offer.notice_period_days` | Notice period (days) | number | TENANT_CUSTOMER |  |
 | `offer.pay_amount` | Pay amount | text | FINANCIAL |  |

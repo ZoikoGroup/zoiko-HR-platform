@@ -13,5 +13,5 @@ test("Billing & Plan and Metrics have no Back to Dashboard button", () => {
 test("Pay Invoice goes back to Billing & Plan", () => {
   const s = src("PayInvoicePage.jsx");
   assert.ok(!s.includes("Back to Dashboard"));
-  assert.equal((s.match(/navigate\("\/organization-admin\/billing-and-plan"\)/g) || []).length, 2);
+  assert.equal((s.match(/navigate\("\/organization-admin\/billing-and-plan"\)/g) || []).length, 3);  // two back links + "View your plan" once paid
 });

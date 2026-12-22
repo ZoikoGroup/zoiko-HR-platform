@@ -204,7 +204,7 @@ def test_completion_produces_the_checklist_and_completion_records(world):
     h.employment_type = "full_time"
     h.status = "in_progress"
     world.db.commit()
-    r = world.put("a_hr", f"/hr/onboarding/new-hires/{h.id}", json={"status": "completed", "force_complete": True})
+    r = world.put("a_hr", f"/hr/onboarding/new-hires/{h.id}", json={"status": "completed", "force_complete": True, "force_reason": "Starts Monday; HR will chase the rest."})
     assert r.status_code == 200, r.text
     world.db.refresh(h)
     assert h.employee_id
@@ -239,3 +239,33 @@ def test_the_new_starter_form_opens_with_the_address_already_given_and_the_other
     assert r.status_code == 200, r.text
     details = world.client.get(f"/public/onboarding/{token2}").json()["details"]
     assert (details["address"], details["city"], details["state"], details["postal_code"]) ==         ("4 Lake View", "Hyderabad", "Telangana", "500001")
+
+
+# ── Audit 2026-12-17: a new pre-onboarding link replaces the old one; HR can revoke a link ───────────────────────────
+
+def test_a_new_link_replaces_every_older_one(world):
+    from app.modules.hr import onboarding_flow
+    h, first = _hire(world)
+    assert world.client.get(f"/public/onboarding/{first}/forms").status_code == 200
+    second = onboarding_flow.issue_portal_link(world.db, h, send=False)["url"].rsplit("/", 1)[1]
+    assert world.client.get(f"/public/onboarding/{first}/forms").status_code == 404, "the old link must stop working"
+    assert world.client.get(f"/public/onboarding/{second}/forms").status_code == 200
+    world.db.refresh(h)
+    assert "_token_hashes" not in (h.profile_details or {})
+
+
+def test_links_kept_by_the_old_history_list_no_longer_open_the_portal(world):
+    from app.modules.hr import onboarding_flow
+    h, current = _hire(world)
+    h.profile_details = {**(h.profile_details or {}), "_token_hashes": [onboarding_flow._hash("x" * 43)]}
+    world.db.commit()
+    assert world.client.get(f"/public/onboarding/{'x' * 43}/forms").status_code == 404
+    assert world.client.get(f"/public/onboarding/{current}/forms").status_code == 200
+
+
+def test_hr_can_revoke_a_link_sent_to_the_wrong_address(world):
+    h, token = _hire(world)
+    r = world.delete("a_hr", f"/hr/onboarding/new-hires/{h.id}/portal-invite")
+    assert r.status_code == 200 and r.json() == {"revoked": True}, r.text
+    assert world.client.get(f"/public/onboarding/{token}/forms").status_code == 404
+    assert world.delete("a_emp", f"/hr/onboarding/new-hires/{h.id}/portal-invite").status_code in (403, 404)

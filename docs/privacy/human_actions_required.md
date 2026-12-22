@@ -27,7 +27,7 @@ in `control_status.md`.
    banner for the tenant. Tenant: approve, "Revoke now", and the transparency page. All APIs exist; no React screen is
    built. Also expose the platform's detections/reconciliation to the on-call surface.
 
-7. **Rotate and delete `backend/add_mfa_cols.py`** (still open from Prompt 1 — it contains a hard-coded production URL).
+7. **Rotate the production database password** (still open from Prompt 1). The files that hard-coded it were deleted on 2026-12-17 (guarded by `tests/test_no_committed_secrets.py`), but the password remains in git history.
 
 8. **Move the application DB role** off the table owner so the Prompt 1 RLS policies bind (`db_roles.md`), then run the
    PostgreSQL privacy tests with `HR_PRIVACY_PG_ADMIN_URL`.

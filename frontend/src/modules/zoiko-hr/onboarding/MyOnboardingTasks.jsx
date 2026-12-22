@@ -3,7 +3,8 @@ import {
   errorMessage, getMyOnboardingTasks, setMyOnboardingTaskCompleted,
 } from "../../../service/onboardingPrompt2Service";
 
-export default function MyOnboardingTasks() {
+/** hideWhenEmpty: shown only to someone who has tasks (the employee dashboard: most employees never get one). */
+export default function MyOnboardingTasks({ hideWhenEmpty = false }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -37,8 +38,9 @@ export default function MyOnboardingTasks() {
     }
   };
 
+  if (hideWhenEmpty && !loading && !error && items.length === 0) return null;
   return (
-    <section aria-label="My onboarding tasks" className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+    <section id="my-onboarding-tasks" aria-label="My onboarding tasks" className="scroll-mt-24 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
       <div className="flex flex-wrap justify-between items-start gap-3">
         <div>
           <h2 className="text-lg font-semibold text-slate-900">My onboarding tasks</h2>

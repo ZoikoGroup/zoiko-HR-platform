@@ -1,0 +1,258 @@
+"""Where the signatures go on an organisation's own offer letter (its uploaded design).
+
+An offer letter drawn on the organisation's design (offer_letter_template._render_kept) is prepared for signing here:
+
+* the candidate's signature spot: the letter's own acceptance line ("Signature: ______", "Accepted by", "Candidate's
+  signature"). A sentence that only mentions signing ("Please sign and return a copy of this letter") is never a spot.
+  A letter without such a line gets a short "Accepted and agreed" block under its last line of text (on a new page only
+  when the page is full), so the candidate's signature is always on the letter itself, in one place;
+* the employer's signature spot: the signer's block (the space between "Sincerely," and the signatory's name) or an
+  "Authorised signatory" line. When the letter has one, the authorised signatory's signature (Onboarding Settings ›
+  Offer package) is printed there before the letter is sent: an offer letter with a signing block for the company is
+  never sent unsigned by the company.
+
+The spots are the named destinations renderer.stamp_signatures looks for, so the candidate's signature is stamped on its
+line when they sign (and the separate signature page is left out: see signing._finalize).
+"""
+from __future__ import annotations
+
+import io
+import logging
+import re
+from typing import Optional
+
+logger = logging.getLogger("zoiko.offer_letter.signing")
+
+_SIGN = re.compile(r"\b(signature|signed|signatory|sign here|sign)\b", re.I)
+_EMPLOYER = re.compile(r"\b(employer|authori[sz]ed|on behalf|for and on|company|director|hr manager|head of|for\s+[A-Z])",
+                       re.I)
+_PERSON = re.compile(r"\b(employee|candidate|accept\w*|agreed|acknowledg\w*|new hire|intern|i,|my)\b", re.I)
+_CLOSING = re.compile(r"^\s*(yours\s+(sincerely|faithfully|truly)|sincerely|best\s+regards|kind\s+regards|warm\s+regards|"
+                      r"regards|with\s+best\s+wishes|best\s+wishes|thank\s+you|thanks|respectfully|cordially)\b[\s,.!]*$", re.I)
+_DATE = re.compile(r"\bdate\b", re.I)
+_LABEL_MAX_WORDS = 7
+FOOTER_SHARE = 0.88             # text below this share of the page height is the design's footer
+SIGN_BOX_W = 150.0              # points: the widest a signature is drawn
+SIGN_BOX_H = 42.0               # … and the tallest
+MIN_GAP = 24.0                  # points free between the closing and the signer's name to sign there
+
+
+def _lines(page) -> list:
+    """[(fitz.Rect, text)] of a page's visual lines, top to bottom."""
+    import fitz
+    out = []
+    for b in page.get_text("dict")["blocks"]:
+        for ln in b.get("lines", []):
+            text = "".join(sp["text"] for sp in ln["spans"])
+            if text.strip():
+                out.append((fitz.Rect(ln["bbox"]), text))
+    out.sort(key=lambda t: (round(t[0].y0), t[0].x0))
+    merged: list = []
+    for rect, text in out:                         # spans of one line that PyMuPDF returns as separate lines
+        if merged and abs(merged[-1][0].y0 - rect.y0) < 2 and abs(merged[-1][0].y1 - rect.y1) < 2:
+            r0, t0 = merged[-1]
+            merged[-1] = (r0 | rect, f"{t0} {text}" if rect.x0 > r0.x0 else f"{text} {t0}")
+        else:
+            merged.append((rect, text))
+    return merged
+
+
+def is_signing_line(text: str) -> bool:
+    """A line that is a place to sign ("Signature: ____", "Candidate's signature", "Signed by:"), not a sentence that only
+    mentions signing ("Please sign and return a copy of this letter by 28 February")."""
+    t = " ".join(text.split())
+    if not _SIGN.search(t):
+        return False
+    if "___" in t or "...." in t:
+        return True
+    words = re.findall(r"[A-Za-z']+", t)
+    return len(words) <= _LABEL_MAX_WORDS and not t.rstrip().endswith(".")
+
+
+def _party(lines: list, i: int) -> str:
+    near = " ".join(t for _r, t in lines[max(0, i - 1): i + 1])
+    context = " ".join(t for _r, t in lines[max(0, i - 3): i + 1])
+    if _PERSON.search(near):
+        return "candidate"
+    return "employer" if _EMPLOYER.search(context) else "candidate"
+
+
+def _same(a: str, b: str) -> bool:
+    return " ".join(str(a or "").split()).casefold() == " ".join(str(b or "").split()).casefold()
+
+
+def find_spots(pdf: bytes, signer_name: str = "") -> dict:
+    """{"candidate": (page, x, y_line_bottom, free_above, date_spot|None) | None, "employer": (page, rect_of_space) | None}.
+
+    The employer's space is a fitz.Rect where its signature is drawn; the candidate's is the start of their line."""
+    import fitz
+    doc = fitz.open("pdf", pdf)
+    spots: dict = {"candidate": None, "employer": None}
+    try:
+        for page_no, page in enumerate(doc):
+            lines = _lines(page)
+            for i, (rect, text) in enumerate(lines):
+                if not is_signing_line(text):
+                    continue
+                party = _party(lines, i)
+                if spots[party] is not None:
+                    continue
+                label = _SIGN.search(text)
+                clip = fitz.Rect(page.rect.x0, rect.y0 - 1, page.rect.x1, rect.y1 + 1)
+                hits = page.search_for(label.group(0), clip=clip)
+                label_end = max((r.x1 for r in hits), default=rect.x0)
+                blanks = [r.x0 for r in page.search_for("___", clip=clip) if r.x0 >= label_end - 1]
+                x = min(blanks) if blanks else label_end + 6
+                above = [r.y1 for r, _t in lines if r.y1 <= rect.y0 + 0.5 and r.x1 > x and r.x0 < x + SIGN_BOX_W]
+                free = rect.y0 - (max(above) if above else rect.y0 - 60) + (rect.y1 - rect.y0) * 0.75
+                if party == "employer":
+                    top = rect.y1 - min(max(free, 14.0), SIGN_BOX_H)
+                    spots["employer"] = (page_no, fitz.Rect(x, top, x + SIGN_BOX_W, rect.y1 - 1))
+                    continue
+                date_spot = None
+                for rect2, text2 in lines[i: i + 3]:
+                    if rect2 is not rect and _SIGN.search(text2):
+                        break
+                    if _DATE.search(text2):
+                        clip2 = fitz.Rect(page.rect.x0, rect2.y0 - 1, page.rect.x1, rect2.y1 + 1)
+                        ds = [r for r in page.search_for("Date", clip=clip2) if rect2 is not rect or r.x0 > x]
+                        if ds:
+                            dblank = [r.x0 for r in page.search_for("___", clip=clip2) if r.x0 >= ds[0].x1 - 1]
+                            date_spot = (page_no, min(dblank) if dblank else ds[0].x1 + 6, rect2.y1)
+                            break
+                spots["candidate"] = (page_no, x, rect.y1, max(free, 12.0), date_spot)
+            if spots["employer"] is None and signer_name:
+                # the signer's block: "Sincerely," … (space) … the signatory's name
+                for i, (rect, text) in enumerate(lines):
+                    if not _same(text, signer_name) or i == 0:
+                        continue
+                    closing = next(((r, t) for r, t in reversed(lines[max(0, i - 3): i]) if _CLOSING.match(t)), None)
+                    if closing is None:
+                        continue
+                    gap_top = closing[0].y1 + 1
+                    if rect.y0 - gap_top >= MIN_GAP:     # room between "Sincerely," and the name: the signature goes there
+                        top = max(gap_top, rect.y0 - SIGN_BOX_H)
+                        spots["employer"] = (page_no, fitz.Rect(rect.x0, top, rect.x0 + SIGN_BOX_W, rect.y0 - 0.5))
+                    else:                                # no room: beside the signing block, never over its text
+                        block = [r for r, _t in lines[max(0, i - 3): i + 2] if r.y0 >= closing[0].y0 - 0.5]
+                        right = max(r.x1 for r in block) + 18
+                        width = min(SIGN_BOX_W, page.rect.width - 40 - right)
+                        bottom = max(r.y1 for r in block)
+                        spots["employer"] = (page_no, fitz.Rect(right, max(closing[0].y0, bottom - SIGN_BOX_H),
+                                                                right + max(width, 60), bottom))
+                    break
+    finally:
+        doc.close()
+    return spots
+
+
+def has_employer_spot(lines: list[str], mappings: list[dict]) -> bool:
+    """From an uploaded letter's text: does it have a block where the company signs (an authorised signatory line, or a
+    closing followed by the signatory's name)?"""
+    clean = [" ".join(str(t or "").split()) for t in lines]
+    for i, t in enumerate(clean):
+        if is_signing_line(t) and _EMPLOYER.search(" ".join(clean[max(0, i - 3): i + 1])) \
+                and not _PERSON.search(" ".join(clean[max(0, i - 1): i + 1])):
+            return True
+    signer = {(m.get("text") or "").strip().casefold() for m in mappings or [] if m.get("field") == "employer.signatory_name"}
+    for i, t in enumerate(clean):
+        if t.casefold() in signer and any(_CLOSING.match(x) for x in clean[max(0, i - 3): i]):
+            return True
+    return False
+
+
+def _fit(img_bytes: bytes, box) -> Optional[object]:
+    """The rect inside `box` (fitz.Rect) the picture fills keeping its shape, at the box's bottom-left."""
+    import fitz
+    from PIL import Image
+    try:
+        w, h = Image.open(io.BytesIO(img_bytes)).size
+    except Exception:
+        return None
+    scale = min(box.width / max(w, 1), box.height / max(h, 1))
+    dw, dh = w * scale, h * scale
+    return fitz.Rect(box.x0, box.y1 - dh, box.x0 + dw, box.y1)
+
+
+def _add_acceptance(doc, candidate_name: str) -> tuple:
+    """Draw "Accepted and agreed" with a signature and date line under the letter's last text (a new page if there is no
+    room). (page_no, x, y_line_bottom, free_above, date_spot)."""
+    import fitz
+    page_no = len(doc) - 1
+    page = doc[page_no]
+    h = page.rect.height
+    body = [r for r, _t in _lines(page) if r.y1 < h * FOOTER_SHARE]
+    left = min((r.x0 for r in body), default=56.0)
+    y = (max((r.y1 for r in body), default=72.0)) + 26
+    need = 92.0
+    if y + need > h * FOOTER_SHARE:
+        page = doc.new_page(width=page.rect.width, height=h)
+        page_no = len(doc) - 1
+        y = 72.0
+    heading = "Accepted and agreed" + (f" by {candidate_name}" if candidate_name else "")
+    page.insert_text((left, y), heading, fontname="hebo", fontsize=10.5, color=(0.1, 0.1, 0.1))
+    sig_y = y + 52
+    page.insert_text((left, sig_y), "Signature:", fontname="helv", fontsize=10, color=(0.1, 0.1, 0.1))
+    line_x = left + fitz.get_text_length("Signature:", fontname="helv", fontsize=10) + 8
+    page.draw_line((line_x, sig_y + 2), (line_x + 170, sig_y + 2), color=(0.35, 0.35, 0.35), width=0.6)
+    date_label_x = line_x + 190
+    page.insert_text((date_label_x, sig_y), "Date:", fontname="helv", fontsize=10, color=(0.1, 0.1, 0.1))
+    date_x = date_label_x + fitz.get_text_length("Date:", fontname="helv", fontsize=10) + 8
+    page.draw_line((date_x, sig_y + 2), (date_x + 90, sig_y + 2), color=(0.35, 0.35, 0.35), width=0.6)
+    return page_no, line_x, sig_y + 2, 40.0, (page_no, date_x, sig_y + 2)
+
+
+def prepare(pdf: bytes, *, signer_name: str = "", employer_signature: Optional[bytes] = None,
+            candidate_name: str = "") -> tuple[bytes, dict]:
+    """(PDF ready for signing, {"employer_spot", "employer_signed", "candidate_spot": "letter" | "added"}).
+
+    The employer's signature is drawn on its spot when given; the candidate's spot (the letter's own line, else an added
+    acceptance block) gets the signing marks renderer.stamp_signatures uses."""
+    import fitz
+    from pypdf import PdfReader, PdfWriter
+    from pypdf.generic import Destination, Fit
+    from app.modules.doc_templates.renderer import DATE_ANCHOR, SIGNATURE_ANCHOR
+    info = {"employer_spot": False, "employer_signed": False, "candidate_spot": None}
+    spots = find_spots(pdf, signer_name)
+    doc = fitz.open("pdf", pdf)
+    try:
+        if spots["employer"] is not None:
+            info["employer_spot"] = True
+            page_no, box = spots["employer"]
+            if employer_signature:
+                rect = _fit(employer_signature, box)
+                if rect is not None:
+                    doc[page_no].insert_image(rect, stream=employer_signature, keep_proportion=True, overlay=True)
+                    info["employer_signed"] = True
+        cand = spots["candidate"]
+        if cand is None:
+            cand = _add_acceptance(doc, candidate_name)
+            info["candidate_spot"] = "added"
+        else:
+            info["candidate_spot"] = "letter"
+        heights = [p.rect.height for p in doc]
+        drawn = doc.tobytes(garbage=3, deflate=True)
+    finally:
+        doc.close()
+    writer = PdfWriter(clone_from=PdfReader(io.BytesIO(drawn)))
+    page_no, x, line_bottom, free, date_spot = cand
+    marks = [(SIGNATURE_ANCHOR, page_no, x, heights[page_no] - line_bottom + 2, free)]
+    if date_spot is not None:
+        marks.append((DATE_ANCHOR, date_spot[0], date_spot[1], heights[date_spot[0]] - date_spot[2] + 2, 0))
+    for pattern, p_no, mx, my, zoom in marks:
+        for who in ("candidate", "employee"):
+            writer.add_named_destination_object(Destination(pattern.format(party=who), writer.pages[p_no].indirect_reference,
+                                                            Fit.xyz(left=mx, top=my, zoom=zoom or None)))
+    buf = io.BytesIO()
+    writer.write(buf)
+    return buf.getvalue(), info
+
+
+def anchored_parties(pdf: bytes) -> set[str]:
+    """The parties whose signature line is marked in this PDF (their signature is stamped on the document itself)."""
+    from pypdf import PdfReader
+    try:
+        names = {str(k).lstrip("/") for k in PdfReader(io.BytesIO(pdf)).named_destinations}
+    except Exception:
+        return set()
+    return {n[len("zsig-"):] for n in names if n.startswith("zsig-")}

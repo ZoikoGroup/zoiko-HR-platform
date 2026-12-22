@@ -17,7 +17,10 @@ How it works:
     2. Build key: resp:{org}:{user}:{method}:{path}:{sorted_query_params_hash}
        — scoped to the verified user, so one user's data (or role-specific
        view) is never served to another user, even inside the same org.
-    3. Redis GET — on hit, return cached JSON immediately (skips DB).
+    3. Redis GET — on hit, re-run the account check every route runs
+       (get_current_user: active, session not ended, organization not
+       deleted or blocked) and only then return the cached JSON; a caller
+       who fails it goes through to the route and gets its real answer.
     4. On miss, pass through to the app, intercept the response, serialize
        the JSON body, and store in Redis with a per-route TTL.
 
@@ -163,6 +166,8 @@ _WRITE_INVALIDATION = [
     (r"/public/documents/sign", "/hr/onboarding"),
     # the new hire's portal (details, forms, acknowledgements) changes what HR's onboarding and package screens show
     (r"/public/onboarding", "/hr/onboarding"),
+    # an application from the careers page adds a candidate: Recruitment's lists and counts must show it at once
+    (r"/public/careers", "/hr/recruitment"),
     (r"/hr/learning", "/hr/learning"),
     (r"/hr/recruitment", "/hr/recruitment"),
     (r"/hr/workforce", "/hr/workforce"),
@@ -182,6 +187,8 @@ _WRITE_INVALIDATION = [
     # Any billing write (checkout confirm, plan change, payment) must drop the
     # cached billing/overview and subscription reads for the org immediately.
     (r"/billing", "/billing"),
+    # ...and the organization reads that show the plan and the free-evaluation countdown (dashboard banner).
+    (r"/billing", "/hr/organization"),
 ]
 
 
@@ -234,6 +241,28 @@ def _extract_identity(request: Request) -> Optional[tuple]:
     return org_id, hashlib.sha256(ident.encode()).hexdigest()[:16]
 
 
+def _caller_still_allowed(request: Request) -> bool:
+    """Run the same account check every route runs (core.dependencies.get_current_user) before a cached copy is served:
+    deactivated accounts, sessions ended by a password or role change, deleted organizations, evaluation/billing blocks
+    and pending temporary passwords are all refused exactly as on an uncached request. One indexed lookup; the
+    expensive part of the response stays cached. Any failure (refusal or error) means "don't serve from the cache"."""
+    from app.core.dependencies import get_current_user
+    from app.database import SessionLocal
+
+    token = request.headers.get("Authorization", "")[7:]
+    db = SessionLocal()
+    try:
+        get_current_user(request=request, token=token, db=db)
+        return True
+    except Exception:
+        return False
+    finally:
+        try:
+            db.rollback()
+        finally:
+            db.close()
+
+
 def _extract_org_id(request: Request) -> Optional[int]:
     """Organization id from a valid token (None when absent/invalid)."""
     identity = _extract_identity(request)
@@ -266,8 +295,14 @@ def invalidate_org_reads(org_id: Optional[int], prefix: str) -> None:
         logger.debug("[cache] invalidation failed for org %s '%s': %s", org_id, prefix, exc)
 
 
+# POSTs that only render something (a preview, a test e-mail to yourself) change no data: they must not empty the cache.
+_READ_ONLY_POSTS = (r"^/hr/onboarding/settings/welcome-(preview|test)/?$",)
+
+
 def _get_invalidation_prefixes(path: str) -> list[str]:
     """Return the cache key prefixes to invalidate for a given write path."""
+    if any(re.match(p, path) for p in _READ_ONLY_POSTS):
+        return []
     prefixes = []
     for pattern, prefix in _WRITE_INVALIDATION:
         if re.match(pattern, path):
@@ -345,7 +380,10 @@ class CacheMiddleware(BaseHTTPMiddleware):
 
             try:
                 raw = await run_in_threadpool(redis_client.get, cache_key)  # a network call: keep it off the event loop
-                if raw is not None:
+                # A valid signature is not enough: the account may have been deactivated, its password or role changed,
+                # or its organization deleted or blocked since the copy was stored. Serve the copy only to a caller the
+                # route itself would still let in; anyone else goes through to the route and gets its real answer.
+                if raw is not None and await run_in_threadpool(_caller_still_allowed, request):
                     return JSONResponse(
                         content=json.loads(raw),
                         headers={"X-Cache": "HIT"},

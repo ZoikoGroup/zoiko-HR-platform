@@ -11,3 +11,4 @@ __pycache__
 tests
 backend_stdout.log
 backend_stderr.log
+.env.*

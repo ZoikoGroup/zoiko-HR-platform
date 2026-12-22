@@ -62,13 +62,15 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
 
       - name: Install backend dependencies
         working-directory: backend
         run: |
           pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
 
       - name: Create the CI database role
         env:
@@ -97,7 +99,22 @@ jobs:
 
       - name: Run DB migrations
         working-directory: backend
+        # HR_SECRET_KEY above is a published CI-only value, which the app refuses outside a test run (app/config.py);
+        # this step imports the app's settings outside pytest, so it says it is a test run.
+        env:
+          ENVIRONMENT: testing
         run: python -m alembic upgrade head
+
+      # Migrations vs models on the migrated database (type, nullability and index drift a migration introduced). Reported,
+      # not yet blocking: the baseline migration builds tables from today's models, so it cannot see a model change that has
+      # no migration at all — tests/test_migrations_cover_models.py (blocking, in the test shards) catches that one.
+      # Make this blocking (remove continue-on-error) once a run shows it clean.
+      - name: Check migrations match the models (alembic check)
+        working-directory: backend
+        continue-on-error: true
+        env:
+          ENVIRONMENT: testing
+        run: python -m alembic check
 
       - name: Verify migrated schema and CI privileges
         env:
@@ -134,6 +151,91 @@ jobs:
     steps:
       - name: All backend test shards passed
         run: test "${{ needs.backend-tests.result }}" = "success"
+
+  # The production VM runs Python 3.10 while the tests above run on 3.12. A pin that needs a newer Python passed CI and
+  # then failed the deploy at "pip install" (Dec 2026: starlette 1.8, python-multipart 0.0.35, pillow 13, dnspython
+  # 2.9, fastembed 0.10). This job installs exactly what production installs, on production's Python, and starts the app.
+  backend-py310:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install production requirements on the VM's Python
+        working-directory: backend
+        run: pip install -r requirements.txt
+
+      - name: App starts
+        working-directory: backend
+        env:
+          ENVIRONMENT: testing
+          HR_DATABASE_URL: sqlite:////tmp/py310.db
+          HR_REDIS_URL: ""
+        run: python -c "import app.main; print('app imports on', __import__('sys').version)"
+
+      # Report-only: on Python 3.10 the fixes for pillow (13.0), filelock (4.2.1+) and dnspython (2.9) do not exist, as
+      # they need Python 3.11+, so this lists ~85 advisories the VM cannot patch. They are not new: the VM already ran
+      # older versions. The cure is moving the VM to Python 3.12 (what CI and the Dockerfile use); then make this step
+      # blocking again (remove continue-on-error). The blocking audit of the pinned versions is in lint-and-audit.
+      - name: Audit what production installs on 3.10 (report only until the VM runs Python 3.12)
+        working-directory: backend
+        continue-on-error: true
+        run: |
+          pip install "pip-audit==2.9.0"
+          pip-audit -r requirements.txt --progress-spinner off --ignore-vuln GHSA-rr9w-vmjp-9cg9
+
+  # Lint (rules that find real bugs only: backend/ruff.toml, frontend/eslint.config.js) and known-vulnerability audits of
+  # what production installs. Secret scanning runs inside the backend suite (tests/test_no_committed_secrets.py).
+  lint-and-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Backend lint (ruff)
+        working-directory: backend
+        run: |
+          pip install "ruff==0.14.10" "pip-audit==2.9.0"
+          ruff check .
+
+      - name: Backend dependency audit (pip-audit, production requirements)
+        working-directory: backend
+        # GHSA-rr9w-vmjp-9cg9 (Pillow ImageMath integer division can crash the process): every Pillow release up to
+        # 13.0.0 is affected and no fixed version exists yet. The app never uses ImageMath, and
+        # tests/test_no_imagemath.py keeps it that way. Drop this ignore once Pillow ships a fix, and raise the pin.
+        run: pip-audit -r requirements.txt --progress-spinner off --ignore-vuln GHSA-rr9w-vmjp-9cg9
+
+      - name: Frontend lint (eslint)
+        working-directory: frontend
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: "true"
+        run: |
+          npm ci
+          npm run lint
+
+      - name: Frontend dependency audit (npm audit, shipped packages)
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
 
   frontend:
     runs-on: ubuntu-latest

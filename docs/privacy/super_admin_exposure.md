@@ -17,7 +17,7 @@ Found by reading every route (`endpoint_inventory.md`), the platform pages and t
 | 11 | Platform sidebar offered tenant product pages (`/zoiko-hr`, `/payroll`, shared Documents / Expenses) | navigation only | D01 | removed from the allow-list and navigation |
 | 12 | Platform used `/hr/admin/users` to create, reset and suspend tenant users | accounts | A01 | `/super-admin/users` for organization admins only (create, reset link, suspend, activate) |
 | 13 | Assistant admin routes reachable with `organization_id` | knowledge base, handoffs | A01 | `/assistant/*` is DATA_PLANE |
-| 14 | `backend/add_mfa_cols.py` has a production database URL with a password in it | the database | secrets | **Not fixed here: rotate the password and delete the file** |
+| 14 | `backend/add_mfa_cols.py` has a production database URL with a password in it | the database | secrets | Files deleted 2026-12-17 and guarded by `tests/test_no_committed_secrets.py`. **Still open: rotate the password** (it remains in git history) |
 | 15 | A plain employee could read a colleague's full record (salary, CTC, phone, personal e-mail, address) through the employee list and detail, and the org-wide reports and export | pay, contact | E02, E06, T05 | field visibility by viewer (`core/privacy/employee_view.py`); reports and export are administrator-only |
 
 No impersonation, "login as" or tenant switcher exists in the code (checked in the backend and the frontend).

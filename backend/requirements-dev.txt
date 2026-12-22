@@ -1,0 +1,9 @@
+# Everything needed to run the tests, lint and audits (CI and local). Production installs requirements.txt only.
+-r requirements.txt
+
+pytest==9.1.1
+freezegun>=1.5.0
+hypothesis>=6.100,<7          # property-based tests of the tenant boundary, tests/privacy
+
+ruff==0.14.10
+pip-audit==2.9.0

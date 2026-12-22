@@ -7,8 +7,8 @@
  *   jurisdiction, or mark an optional clause "not used". Until a required clause has wording, every document that uses it stays
  *   a watermarked draft and is never sent to a new hire. Zoiko HR does not write legal clauses for you.
  */
-import { useEffect, useMemo, useState } from "react";
-import { useSectionHash } from "./settingsUi";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSectionHash, useSettingsSection, announceSettingsSaved } from "./settingsUi";
 import { CheckCircle2, ChevronDown, Download, FileText, ImagePlus, Loader2, Save, Scale, ShieldAlert, Trash2 } from "lucide-react";
 import { PrimaryButton, SecondaryButton, StatusPill } from "../recruitment/ui";
 import { deleteOfferPackageLogo, deleteOfferPackageSignature, getOfferPackageLogo, getOfferPackageSettings, getOfferPackageSignature,
@@ -118,7 +118,7 @@ export function ImageCard({ kind, hasImage, onChanged, onMessage }) {
 }
 
 /** Wording proposed by "Set up docs for your organisation": never printed until counsel approves it here. */
-function PendingClause({ clause, onDone, onMessage }) {
+function PendingClause({ clause, onDone, onMessage, canDecide = true }) {
   const [ref, setRef] = useState("");
   const [busy, setBusy] = useState(false);
   const decide = async (approve) => {
@@ -137,12 +137,16 @@ function PendingClause({ clause, onDone, onMessage }) {
     <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/60 p-3">
       <p className="text-xs font-semibold text-amber-900">Proposed wording from your own documents – needs counsel sign-off. It is not printed until it is approved.</p>
       <p className="whitespace-pre-line text-sm text-gray-800">{clause.pending.text}</p>
+      {!canDecide ? (
+        <p className="text-xs text-amber-900">An organisation admin approves or discards proposed wording.</p>
+      ) : (
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <input aria-label="Counsel reference for the proposed wording" className={`${inputCls} sm:max-w-xs`} value={ref}
           placeholder="Counsel reference (required to approve)" onChange={(e) => setRef(e.target.value)} />
         <PrimaryButton onClick={() => decide(true)} disabled={busy}>Approve wording</PrimaryButton>
         <SecondaryButton onClick={() => decide(false)} disabled={busy}>Discard</SecondaryButton>
       </div>
+      )}
     </div>
   );
 }
@@ -163,10 +167,27 @@ const TEXT_FIELDS = [
   ["jurisdiction", "Primary jurisdiction (for counsel)", "e.g. United Kingdom"],
 ];
 
+const sameValue = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/** The settings and clauses that differ from what was loaded (clauses sent whole, so a cleared one still clears). */
+export function changedOfferPackageValues(form, clauses, loaded, skipKeys = []) {
+  const payload = {};
+  for (const [k, v] of Object.entries(form || {})) {
+    if (!skipKeys.includes(k) && !sameValue(v, loaded?.form?.[k])) payload[k] = v;
+  }
+  const changedClauses = {};
+  for (const [k, v] of Object.entries(clauses || {})) {
+    if (!sameValue(v, loaded?.clauses?.[k])) changedClauses[k] = v;
+  }
+  if (Object.keys(changedClauses).length) payload.clauses = changedClauses;
+  return payload;
+}
+
 export default function OfferPackageSettings() {
   const [data, setData] = useState(null);
   const [form, setForm] = useState({});
   const [clauses, setClauses] = useState({});
+  const loaded = useRef({ form: {}, clauses: {} });   // what the server last returned: Save sends only what changed since
   const [open, setOpen] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -183,10 +204,12 @@ export default function OfferPackageSettings() {
   }, [hash]);
 
   const hydrate = (res) => {
+    const nextClauses = Object.fromEntries(res.clauses.map((c) => [c.key, {
+      text: c.text || "", not_applicable: !!c.not_applicable, counsel_reference: c.counsel_reference || "" }]));
+    loaded.current = { form: { ...res.settings }, clauses: nextClauses };
     setData(res);
     setForm({ ...res.settings });
-    setClauses(Object.fromEntries(res.clauses.map((c) => [c.key, {
-      text: c.text || "", not_applicable: !!c.not_applicable, counsel_reference: c.counsel_reference || "" }])));
+    setClauses(nextClauses);
   };
 
   useEffect(() => {
@@ -205,11 +228,16 @@ export default function OfferPackageSettings() {
     setSaving(true);
     setMsg(null);
     try {
-      const payload = { ...Object.fromEntries(Object.entries(form).filter(([k]) => !COMPANY_PROFILE_KEYS.includes(k))), clauses };
+      // Only what was changed here is sent. Sending every value as loaded wiped wording and terms saved elsewhere on this page
+      // since (Missing details): an empty clause is how the server is told to remove one.
+      const payload = changedOfferPackageValues(form, clauses, loaded.current, COMPANY_PROFILE_KEYS);
       hydrate(await saveOfferPackageSettings(payload));
       setMsg({ tone: "ok", text: "Offer package settings saved. Documents generated from now on use them; documents already sent are not changed." });
+      announceSettingsSaved();
+      return true;
     } catch (e) {
       setMsg({ tone: "error", text: e?.message || "The settings could not be saved." });
+      return false;
     } finally {
       setSaving(false);
     }
@@ -230,6 +258,21 @@ export default function OfferPackageSettings() {
     } finally {
       setDownloading(false);
     }
+  };
+
+  const dirty = !loading && Object.keys(changedOfferPackageValues(form, clauses, loaded.current, COMPANY_PROFILE_KEYS)).length > 0;
+  useSettingsSection("offer-package", { dirty, label: "Document terms & clause wording", save,
+    discard: () => { setForm({ ...loaded.current.form }); setClauses(loaded.current.clauses); } });
+
+  const canDecideClauses = data?.can_decide_clauses !== false;   // approving proposed wording is an organisation admin's
+  // counsel's decision on one proposed clause reloads the card; edits not yet saved elsewhere in it are kept
+  const afterDecision = (key) => (res) => {
+    const edits = changedOfferPackageValues(form, clauses, loaded.current, []);
+    hydrate(res);
+    const { clauses: clauseEdits = {}, ...formEdits } = edits;
+    delete clauseEdits[key];
+    if (Object.keys(formEdits).length) setForm((f) => ({ ...f, ...formEdits }));
+    if (Object.keys(clauseEdits).length) setClauses((c) => ({ ...c, ...clauseEdits }));
   };
 
   const setClause = (key, patch) => setClauses((p) => ({ ...p, [key]: { ...p[key], ...patch } }));
@@ -318,7 +361,7 @@ export default function OfferPackageSettings() {
                     {isOpen && (
                       <div className="space-y-2 px-4 pb-4">
                         <p className="text-xs italic text-gray-500">Drafting note: {c.note}</p>
-                        {c.pending && <PendingClause clause={c} onDone={hydrate} onMessage={setMsg} />}
+                        {c.pending && <PendingClause clause={c} onDone={afterDecision(c.key)} onMessage={setMsg} canDecide={canDecideClauses} />}
                         {c.standard_text && !(v.text || "").trim() && !v.not_applicable && (
                           <p className="rounded-xl border border-blue-100 bg-blue-50/60 px-3 py-2 text-xs text-blue-900">
                             Until you add your own wording, the documents print this standard wording (with your engagement's terms, e.g. "Employee"):

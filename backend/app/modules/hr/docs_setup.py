@@ -1406,11 +1406,48 @@ _COMPANY_PLACEHOLDERS = {
 }
 
 
+# the company details a sample document prints (offer_letter_company.detect) → the onboarding field that prints the
+# organisation's own value instead
+SAMPLE_COMPANY_FIELDS = {
+    "employer.legal_name": "company.legal_name", "employer.trading_name": "company.short_name",
+    "employer.registered_address": "employer.registered_address", "employer.phone": "company.phone",
+    "employer.email": "company.onboarding_return_email", "employer.hr_contact_email": "company.onboarding_return_email",
+    "employer.website": "company.website", "employer.registration_number": "company.cin",
+    "employer.signatory_name": "employer.signatory_name", "employer.signatory_title": "employer.signatory_title",
+}
+
+
+def sample_company_values(chunks: list[dict], seen: set, org_names: Optional[list] = None) -> list[dict]:
+    """The company details printed in an uploaded document (its company name, address, phone, e-mail, website,
+    registration number and signer), each as the placeholder of the organisation's own value: whatever company the file
+    came from, issued documents show the organisation's details from Company Profile; only the design and wording stay.
+    A value the organisation has not entered is asked for in Settings › Missing details before anything is issued."""
+    from app.modules.hr import offer_letter_company as CO
+    lines = [ln.strip() for ch in chunks for ln in str(ch.get("text") or "").splitlines() if ln.strip()]
+    out = []
+    try:
+        found = CO.detect(lines, taken={t.lower() for t in seen}, org_names=org_names or [])
+    except Exception:
+        logger.warning("company details of an uploaded document could not be read", exc_info=True)
+        return out
+    for m in found:
+        key = SAMPLE_COMPANY_FIELDS.get(m.get("field"))
+        text = (m.get("text") or "").strip()
+        if not key or key not in C.FIELDS or len(text) < 3 or text in seen:
+            continue
+        chunk = next((ch["id"] for ch in chunks if text in str(ch.get("text") or "")), None)
+        out.append({"text": text, "key": key, "label": C.FIELDS[key][0], "chunk_id": chunk, "confirmed": True,
+                    "source": "company"})
+    return out
+
+
 def _fill_template_placeholders(db, s: DocsSetupSession) -> None:
     """Every template is filled automatically: sample personal values (a candidate's name, salary, dates) and the company's
     own details become placeholders, so the template prints the hire's data and the organisation's settings. The admin can
     change any of them in Map documents."""
     company: dict[str, set[str]] = {}
+    from app.modules.hr.offer_letter_template import _org_names
+    org_names = list(_org_names(db, s.organization_id))
     from app.modules.hr import company_profile as CP
     prof = CP.get_profile(db, s.organization_id)
     for prof_key, ph_key in _COMPANY_PLACEHOLDERS.items():
@@ -1452,6 +1489,9 @@ def _fill_template_placeholders(db, s: DocsSetupSession) -> None:
             blanks = [b for b in blanks if b["key"] in ALWAYS_KNOWN or b["key"] in FORM_OPTIONAL]
         phs = [{**x, "confirmed": True} for x in sample_values(chunks)] + blanks
         seen = {x["text"] for x in phs}
+        for x in sample_company_values(chunks, seen, org_names):     # another company's name, address, contacts …
+            phs.append(x)
+            seen.add(x["text"])
         for key, values in company.items():
             for value in sorted(values, key=len, reverse=True):
                 if value in text and value not in seen:
@@ -2370,7 +2410,8 @@ def preview_pdf(db, actor, s: DocsSetupSession, file_id: int) -> bytes:
         media = "application/vnd.openxmlformats-officedocument.wordprocessingml.document" if m.get("edited_docx_key") else f.media_type
         drawn = DM.preview_file(design, media, m.get("placeholders") or [], title,
                                 next(iter(_org_names(db, actor.organization_id)), ""),
-                                known=OPK.company_values(db, actor.organization_id))
+                                known=OPK.company_values(db, actor.organization_id),
+                                logo=OPK.logo_bytes(db, actor.organization_id))
         if drawn:
             return drawn
     blocks, _w = build_template_content(db, f)

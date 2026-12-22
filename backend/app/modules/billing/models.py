@@ -269,7 +269,7 @@ class BillingWorkerState(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     employee_id = Column(Integer, ForeignKey("employees.id"), unique=True, nullable=False)
-    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
     commercial_state = Column(
         CaseInsensitiveEnum(WorkerCommercialState), default=WorkerCommercialState.PENDING_REVIEW, nullable=False,
     )
@@ -526,7 +526,7 @@ class BillingIdempotencyKey(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     idempotency_key = Column(String(255), nullable=False)
-    organization_id = Column(Integer, nullable=False)
+    organization_id = Column(Integer, nullable=False, index=True)
     endpoint = Column(String(200), nullable=False)
     request_body_hash = Column(String(64), nullable=False)  # SHA-256 of JSON body
     result_status_code = Column(Integer, nullable=False)

@@ -298,6 +298,11 @@ def _extra(key):
     return lambda ctx: ctx.extra.get(key)
 
 
+def _website(url):
+    import re as _re
+    return _re.sub(r"^https?://", "", (url or "").strip(), flags=_re.I).rstrip("/") or None
+
+
 def _sig(party):
     return lambda ctx: ctx.signatures.get(party)
 
@@ -311,15 +316,25 @@ register("org.logo", "Organization logo", "image", L.PERSONAL_BASIC, lambda c: _
 register("employer.legal_name", "Employer legal name", "text", L.PERSONAL_BASIC,
          lambda c: _attr(c.entity, "legal_name") or _profile_value(c, "legal_name"),
          "Example Employer Ltd")
-register("employer.trading_name", "Employer trading name", "text", L.PERSONAL_BASIC, lambda c: _attr(c.entity, "trading_name"),
+register("employer.trading_name", "Employer trading name", "text", L.PERSONAL_BASIC,
+         lambda c: (_attr(c.entity, "trading_name") or _profile_value(c, "short_name")
+                    or _attr(c.organization, "display_name", "organization_name") or _attr(c.entity, "legal_name")
+                    or _profile_value(c, "legal_name")),
          "Example")
+# the company's contacts as its Company Profile lists them (an uploaded offer letter prints its own company's: they become these)
+register("employer.phone", "Company phone", "text", L.PERSONAL_BASIC, lambda c: _profile_value(c, "phone"), "+44 20 0000 0000")
+register("employer.email", "Company e-mail", "text", L.PERSONAL_BASIC,
+         lambda c: _profile_value(c, "general_email") or _profile_value(c, "hr_contact_email"), "hello@example.com")
+register("employer.website", "Company website", "text", L.PERSONAL_BASIC, lambda c: _website(_profile_value(c, "website")),
+         "www.example.com")
 register("employer.registered_address", "Employer registered address", "text", L.PERSONAL_BASIC,
          lambda c: _entity_address(c) or _profile_address(c),
          "1 Sample Street, Sample City, 00000, United Kingdom")
 register("employer.registration_label", "Employer registration type", "text", L.PERSONAL_BASIC, _registration_label,
          "Company number")
 register("employer.registration_number", "Employer registration number", "text", L.PERSONAL_BASIC,
-         lambda c: _attr(c.entity, "registration_number"), "00000000")
+         lambda c: (_attr(c.entity, "registration_number") or _profile_value(c, "cin")
+                    or _profile_value(c, "other_registration_number")), "00000000")
 register("employer.signatory_name", "Authorised signatory name", "text", L.PERSONAL_BASIC,
          lambda c: _full_name(_signatory_employee(c)) if c.signatory is not None else _profile_value(c, "signatory_name"),
          "Sam Signatory")
@@ -353,6 +368,22 @@ register("candidate.postal_address", "Candidate postal address", "text", L.PERSO
 register("employment.position_title", "Position title", "text", L.PERSONAL_BASIC, _position_title, "Senior Analyst")
 register("employment.department", "Department", "text", L.PERSONAL_BASIC, lambda c: _attr(_department(c), "name"), "Operations")
 register("employment.manager_name", "Manager name", "text", L.PERSONAL_BASIC, lambda c: _full_name(_manager(c)), "Morgan Manager")
+
+
+def _manager_title(ctx):
+    """The reporting manager's job title ("Engineering Manager"), from their designation, else their job title."""
+    m = _manager(ctx)
+    if m is None:
+        return None
+    if getattr(m, "designation_id", None):
+        from app.modules.hr.models import Designation
+        d = ctx.cached(("desig", m.designation_id), lambda: ctx.db.get(Designation, m.designation_id))
+        if d is not None and getattr(d, "title", None):
+            return d.title
+    return _attr(m, "job_title")
+
+
+register("employment.manager_title", "Manager job title", "text", L.PERSONAL_BASIC, _manager_title, "Head of Operations")
 register("employment.work_location", "Work location", "text", L.PERSONAL_BASIC, _work_location, "Sample City, United Kingdom")
 register("employment.work_country_name", "Work country", "text", L.PERSONAL_BASIC,
          lambda c: regions.country_name(_work_country(c)), "United Kingdom")

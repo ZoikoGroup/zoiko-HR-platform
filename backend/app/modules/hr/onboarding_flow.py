@@ -124,7 +124,48 @@ def get_settings(db: Session, organization_id: int) -> OnboardingSettings:
         db.add(row)
         db.commit()
         db.refresh(row)
+    elif prune_stale_settings(db, organization_id, row):
+        db.commit()
+        db.refresh(row)
     return row
+
+
+def _live_template_ids(db: Session, organization_id: int, ids) -> set:
+    if not ids:
+        return set()
+    return {i for (i,) in db.query(OnboardingChecklist.id).filter(
+        OnboardingChecklist.id.in_(list(ids)), OnboardingChecklist.organization_id == organization_id,
+        OnboardingChecklist.onboarding_new_hire_id.is_(None), OnboardingChecklist.is_deleted == False).all()}  # noqa: E712
+
+
+def prune_stale_settings(db: Session, organization_id: int, row: OnboardingSettings = None) -> bool:
+    """Drop from the saved settings what no longer exists: an upload category switched off or removed, a checklist template
+    deleted. Left in, it was invisible on the Settings page (only live ones are listed, so it could not be unticked), every
+    automation Save was refused because of it, and starting a new hire's onboarding failed and rolled back: no documents
+    were requested and the pre-onboarding link was never e-mailed. True when something was removed (the caller commits)."""
+    from app.modules.hr import onboarding_org_settings as OS
+    if row is None:
+        row = db.query(OnboardingSettings).filter(OnboardingSettings.organization_id == organization_id).first()
+        if row is None:
+            return False
+    changed = False
+    cats = list(row.required_document_categories or [])
+    if cats:
+        active = OS.active_keys(db, organization_id)
+        kept = [c for c in cats if c in active]
+        if kept != cats:
+            row.required_document_categories = kept
+            changed = True
+    ids = [int(i) for i in (row.auto_template_ids or [])]
+    if ids:
+        live = _live_template_ids(db, organization_id, ids)
+        kept_ids = [i for i in ids if i in live]
+        if kept_ids != ids:
+            row.auto_template_ids = kept_ids
+            changed = True
+    if changed:
+        logger.info("onboarding settings for organization %s: removed categories/templates that no longer exist", organization_id)
+    return changed
 
 
 def update_settings(db: Session, organization_id: int, data: dict) -> OnboardingSettings:
@@ -139,18 +180,23 @@ def update_settings(db: Session, organization_id: int, data: dict) -> Onboarding
         data["welcome_signature"] = (data["welcome_signature"] or "").strip() or WM.DEFAULT_WELCOME_SIGNATURE
     if "auto_template_ids" in data and data["auto_template_ids"] is not None:
         ids = sorted({int(i) for i in data["auto_template_ids"]})
-        found = {i for (i,) in db.query(OnboardingChecklist.id).filter(
+        found = _live_template_ids(db, organization_id, ids)
+        # The organisation's own template deleted since the page loaded: dropped quietly (it can't be unticked any more).
+        deleted = {i for (i,) in db.query(OnboardingChecklist.id).filter(
             OnboardingChecklist.id.in_(ids), OnboardingChecklist.organization_id == organization_id,
-            OnboardingChecklist.onboarding_new_hire_id.is_(None), OnboardingChecklist.is_deleted == False).all()}  # noqa: E712
-        if found != set(ids):
+            OnboardingChecklist.onboarding_new_hire_id.is_(None), OnboardingChecklist.is_deleted == True).all()}  # noqa: E712
+        if set(ids) - found - deleted:
             raise BadRequestException("One of the selected checklist templates no longer exists.")
-        data["auto_template_ids"] = ids
+        data["auto_template_ids"] = [i for i in ids if i in found]
     if "required_document_categories" in data and data["required_document_categories"] is not None:
         from app.modules.hr import onboarding_org_settings as OS
-        active = OS.active_keys(db, organization_id)        # the organisation's own upload categories
-        bad = [c for c in data["required_document_categories"] if c not in active]
+        known = OS.category_map(db, organization_id)        # the organisation's own upload categories, switched off ones too
+        bad = [c for c in data["required_document_categories"] if c not in known]
         if bad:
             raise BadRequestException(f"Unknown document categories: {', '.join(bad)}.")
+        # a category switched off since the page loaded is dropped quietly rather than refusing the whole Save
+        data["required_document_categories"] = [c for c in dict.fromkeys(data["required_document_categories"])
+                                                 if known[c].active]
     for field, value in data.items():
         if value is not None:
             setattr(row, field, value)
@@ -371,7 +417,9 @@ def portal_url(token: str) -> str:
 
 
 def issue_portal_link(db: Session, hire: OnboardingNewHire, send: bool = True) -> dict:
-    """A fresh link. Older valid links remain active until expired. Emails it to the new hire when send=True."""
+    """A fresh link that REPLACES every older one: only the newest link opens the portal. That is what lets HR take back a
+    link sent to the wrong address (resend, or revoke_portal_link). E-mails that should not change the link the new hire
+    already has use current_portal_url() instead. Emails it to the new hire when send=True."""
     if hire.status not in ACTIVE_STATUSES:
         raise BadRequestException("A pre-onboarding link can only be sent while onboarding is active.")
     settings = get_settings(db, hire.organization_id)
@@ -381,17 +429,10 @@ def issue_portal_link(db: Session, hire: OnboardingNewHire, send: bool = True) -
     if hire.joining_date:
         expires = max(expires, datetime.combine(hire.joining_date, datetime.min.time()) + timedelta(days=7))
 
-    # Preserve previous token hash so any already emailed links continue working
     new_hash = _hash(token)
-    details = dict(hire.profile_details or {})
-    token_hashes = list(details.get("_token_hashes") or [])
-    if hire.portal_token_hash and hire.portal_token_hash not in token_hashes:
-        token_hashes.append(hire.portal_token_hash)
-    if new_hash not in token_hashes:
-        token_hashes.append(new_hash)
-    details["_token_hashes"] = token_hashes
-    hire.profile_details = details
-
+    _forget_old_links(hire)
+    _set_detail(hire, REVOKED_KEY, None)               # a link HR sends on purpose ends an earlier revoke
+    _set_detail(hire, EXPIRY_NOTICE_KEY, None)
     hire.portal_token_hash = new_hash
     try:
         from app.core.crypto import encrypt_secret
@@ -424,23 +465,56 @@ def issue_portal_link(db: Session, hire: OnboardingNewHire, send: bool = True) -
     return {"url": portal_url(token), "expires_at": expires, "email_sent": sent}
 
 
+def _forget_old_links(hire: OnboardingNewHire) -> None:
+    """Drop the list of older link hashes an earlier version kept (it let every link ever sent keep working)."""
+    details = dict(hire.profile_details or {})
+    if "_token_hashes" in details:
+        details.pop("_token_hashes", None)
+        hire.profile_details = details
+
+
+REVOKED_KEY = "_portal_revoked_at"
+EXPIRY_NOTICE_KEY = "_portal_expiry_notified"
+
+
+def _set_detail(hire: OnboardingNewHire, key: str, value) -> None:
+    details = dict(hire.profile_details or {})
+    if value is None:
+        if key not in details:
+            return
+        details.pop(key, None)
+    else:
+        details[key] = value
+    hire.profile_details = details
+
+
+def link_revoked(hire: OnboardingNewHire) -> bool:
+    """HR revoked the pre-onboarding link and has not sent a new one: nothing may e-mail the new hire a link."""
+    return bool((hire.profile_details or {}).get(REVOKED_KEY))
+
+
+def revoke_portal_link(db: Session, hire: OnboardingNewHire) -> None:
+    """Stop the current link working at once (sent to the wrong address, or no longer wanted). It stays revoked: no
+    reminder, document request or returned document sends a new one; only HR sending a new link ends it."""
+    _forget_old_links(hire)
+    _set_detail(hire, REVOKED_KEY, datetime.utcnow().isoformat())
+    hire.portal_token_hash = None
+    hire.portal_token_enc = None
+    hire.portal_expires_at = None
+    db.commit()
+    from app.modules.hr.service import log_onboarding_activity
+    log_onboarding_activity(db, hire.id, "Pre-onboarding link revoked",
+                            f"The pre-onboarding link for {hire.candidate_name} was revoked.", hire.organization_id)
+
+
 def hire_for_token(db: Session, token: str) -> OnboardingNewHire:
     if not token or len(token) < 20:
         raise NotFoundException("Pre-onboarding link")
     target_hash = _hash(token)
+    # one indexed lookup of the current link only: an older link stops working when a new one is issued
     hire = (db.query(OnboardingNewHire)
             .filter(OnboardingNewHire.portal_token_hash == target_hash, OnboardingNewHire.is_deleted == False)  # noqa: E712
             .first())
-    if hire is None:
-        # Check active new hires for token hash in history list
-        active_candidates = (db.query(OnboardingNewHire)
-                             .filter(OnboardingNewHire.is_deleted == False, OnboardingNewHire.status.in_(ACTIVE_STATUSES))
-                             .all())
-        for candidate in active_candidates:
-            token_list = (candidate.profile_details or {}).get("_token_hashes") or []
-            if target_hash in token_list:
-                hire = candidate
-                break
 
     if hire is None or hire.portal_expires_at is None or hire.portal_expires_at < datetime.utcnow() \
             or hire.status not in ACTIVE_STATUSES:
@@ -654,7 +728,12 @@ def start_onboarding(db: Session, hire: OnboardingNewHire) -> None:
                 db.rollback()
                 logger.warning("auto checklist %s could not be assigned to new hire %s", template_id, hire.id)
         if settings.required_document_categories:
-            request_documents(db, hire, list(settings.required_document_categories), notify=False)
+            try:
+                request_documents(db, hire, list(settings.required_document_categories), notify=False)
+            except Exception:
+                # never let a document request stop the pre-onboarding link below from going out
+                db.rollback()
+                logger.exception("requesting documents failed for new hire %s", hire.id)
         if settings.auto_send_portal_invite and hire.email and hire.status in ACTIVE_STATUSES:
             # on an offer acceptance the link goes out in the one offer-accepted welcome e-mail instead
             issue_portal_link(db, hire, send=not _INVITE_DEFERRED.get())
@@ -734,9 +813,11 @@ def notify_completed(db: Session, hire: OnboardingNewHire, employee) -> int:
 
 
 # ── other emails ─────────────────────────────────────────────────────────────────────────────────────────────────────
-def current_portal_url(db: Session, hire: OnboardingNewHire) -> Optional[str]:
-    """The live link the new hire already has (so a new email does not invalidate an older one), else a fresh one."""
-    if hire.status not in ACTIVE_STATUSES:
+def current_portal_url(db: Session, hire: OnboardingNewHire, renew: bool = True) -> Optional[str]:
+    """The live link the new hire already has (so a new email does not invalidate an older one). None when HR revoked it.
+    When it has expired (or was never sent): a fresh one if `renew` (an e-mail HR is sending now), recorded in the
+    activity log; else None (automatic e-mails such as reminders never renew a link on their own)."""
+    if hire.status not in ACTIVE_STATUSES or link_revoked(hire):
         return None
     if hire.portal_token_enc and hire.portal_expires_at and hire.portal_expires_at > datetime.utcnow():
         try:
@@ -746,7 +827,36 @@ def current_portal_url(db: Session, hire: OnboardingNewHire) -> Optional[str]:
                 return portal_url(token)
         except Exception:
             logger.warning("stored pre-onboarding link could not be read; issuing a new one")
-    return issue_portal_link(db, hire, send=False)["url"]
+    if not renew:
+        return None
+    had_link = bool(hire.portal_invited_at)
+    url = issue_portal_link(db, hire, send=False)["url"]
+    if had_link:
+        from app.modules.hr.service import log_onboarding_activity
+        log_onboarding_activity(db, hire.id, "Pre-onboarding link renewed",
+                                f"The previous pre-onboarding link for {hire.candidate_name} had expired, so a new one was "
+                                "sent with this e-mail.", hire.organization_id)
+    return url
+
+
+def _tell_hr_link_expired(db: Session, hire: OnboardingNewHire) -> bool:
+    """Once per expired link: HR is told in-app that a reminder could not go out because the link expired."""
+    mark = hire.portal_expires_at.isoformat() if hire.portal_expires_at else "none"
+    if (hire.profile_details or {}).get(EXPIRY_NOTICE_KEY) == mark:
+        return False
+    _set_detail(hire, EXPIRY_NOTICE_KEY, mark)
+    db.commit()
+    try:
+        from app.modules.super_admin.admin_notifications import notify_org_admins
+        notify_org_admins(db, org_id=hire.organization_id, title="Pre-onboarding link expired",
+                          message=f"{hire.candidate_name}'s pre-onboarding link has expired, so their reminder was not "
+                                  "sent. Send a new link from Onboarding › New Hires if they still need it.",
+                          notification_type="onboarding")
+        db.commit()                                     # notify_org_admins only adds the notice: it is saved here
+    except Exception:
+        db.rollback()
+        logger.exception("expired-link notice failed for new hire %s", hire.id)
+    return True
 
 
 def notify_document_request(db: Session, hire: OnboardingNewHire, documents: list[dict], is_reminder: bool = False) -> bool:
@@ -754,7 +864,11 @@ def notify_document_request(db: Session, hire: OnboardingNewHire, documents: lis
         return False
     try:
         from app.services.email_service import send_onboarding_document_request
-        url = current_portal_url(db, hire)
+        url = current_portal_url(db, hire, renew=not is_reminder)
+        if url is None:
+            if is_reminder and not link_revoked(hire):
+                _tell_hr_link_expired(db, hire)        # the reminder would carry a dead link: HR decides instead
+            return False                              # revoked: the new hire is not sent a link again
         return bool(send_onboarding_document_request(
             hire.email, _first_name(hire), _org_name(db, hire.organization_id), documents, url,
             joining_date_display=_date_display(hire.joining_date), is_reminder=is_reminder, db=db,
@@ -762,6 +876,22 @@ def notify_document_request(db: Session, hire: OnboardingNewHire, documents: lis
     except Exception:
         logger.exception("document request email failed")
         return False
+
+
+HR_TASKS_PATH = "/zoiko-hr/onboarding/checklists"
+MANAGER_TASKS_PATH = "/zoiko-hr#my-onboarding-tasks"
+EMPLOYEE_TASKS_PATH = "/employee/ess#my-onboarding-tasks"
+
+
+def task_link_for(emp) -> str:
+    """Where this person completes the onboarding tasks assigned to them: HR roles on the Checklists page, a manager on
+    their dashboard, anyone else (IT, facilities, a buddy) on their employee dashboard. Each is a page their role opens."""
+    role = getattr(getattr(emp, "role", None), "value", getattr(emp, "role", None))
+    if role in ("admin", "hr_admin", "super_admin"):
+        return HR_TASKS_PATH
+    if role == "manager":
+        return MANAGER_TASKS_PATH
+    return EMPLOYEE_TASKS_PATH
 
 
 def notify_task_assignees(db: Session, hire: OnboardingNewHire, items: list[OnboardingChecklistItem]) -> int:
@@ -772,10 +902,14 @@ def notify_task_assignees(db: Session, hire: OnboardingNewHire, items: list[Onbo
     if not by_person:
         return 0
     from app.modules.hr.hr_notifications import notify_employee
-    notify_employee(db, hire.organization_id, sorted(by_person), "onboarding.tasks_assigned",
-                    link="/zoiko-hr/onboarding/checklists")                   # A5: in-app, alongside the email
+    from app.modules.employee.models import Employee
+    people = {e.id: e for e in db.query(Employee).filter(Employee.id.in_(list(by_person))).all()}
+    by_link: dict[str, list] = {}
+    for emp_id in sorted(by_person):
+        by_link.setdefault(task_link_for(people.get(emp_id)), []).append(emp_id)
+    for link, ids in by_link.items():                                       # A5: in-app, alongside the email
+        notify_employee(db, hire.organization_id, ids, "onboarding.tasks_assigned", link=link)
     try:
-        from app.modules.employee.models import Employee
         from app.services.email_service import send_onboarding_task_assigned
         org = _org_name(db, hire.organization_id)
         n = 0
@@ -786,7 +920,7 @@ def notify_task_assignees(db: Session, hire: OnboardingNewHire, items: list[Onbo
             n += bool(send_onboarding_task_assigned(
                 emp.email, emp.first_name or "there", hire.candidate_name, hire.position, org,
                 [{"title": i.title, "due": i.due_date.strftime("%b %d, %Y") if i.due_date else None} for i in its],
-                f"{app_base()}/zoiko-hr/onboarding/checklists", _date_display(hire.joining_date), db=db,
+                f"{app_base()}{task_link_for(emp)}", _date_display(hire.joining_date), db=db,
                 organization_id=hire.organization_id))
         return n
     except Exception:

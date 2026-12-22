@@ -60,6 +60,7 @@ TABLES: dict[str, Level] = {
     "employee_lifecycle": L.PERSONAL_CONFIDENTIAL,
     "employee_reporting": L.PERSONAL_BASIC,
     "security_action_tokens": L.SECRET,
+    "auth_sessions": L.SECRET, "auth_throttles": L.SECRET,   # sign-in sessions (refresh-token ids, IP, browser) and lockout counters
     # money
     "employee_compensations": L.FINANCIAL, "employee_benefits": L.FINANCIAL, "benefits": L.FINANCIAL, "allowances": L.FINANCIAL,
     "pay_grades": L.FINANCIAL, "compensation_bands": L.FINANCIAL, "salary_components": L.FINANCIAL, "salary_revisions": L.FINANCIAL,
@@ -161,7 +162,8 @@ PREFIX_DEFAULTS: list[tuple[str, Level]] = [
     ("billing_", L.PLATFORM_META),            # Zoiko's own subscription billing for the tenant (NOT the tenant's own finance)
     ("commercial_", L.PLATFORM_META),
     ("chat_", L.PERSONAL_CONFIDENTIAL),
-    ("recruitment_", L.TENANT_CUSTOMER),      # applicants and candidates are the tenant's customers/contacts
+    ("recruitment_", L.TENANT_CUSTOMER),
+    ("careers_", L.TENANT_CUSTOMER),          # the public careers page, its job postings and the applications they bring      # applicants and candidates are the tenant's customers/contacts
     ("onboarding_", L.PERSONAL_CONFIDENTIAL),
     ("learning_", L.PERSONAL_BASIC),
     ("travel_", L.PERSONAL_CONFIDENTIAL),

@@ -258,9 +258,13 @@ export const ROLE_DISALLOWED_PREFIXES = {
     "/zoiko-hr/onboarding",
     // Recruitment settings are HR's (the privacy-settings API refuses managers)
     "/zoiko-hr/recruitment/settings",
+    // Publishing jobs on the public careers page is HR's (the careers API refuses managers)
+    "/zoiko-hr/recruitment/careers",
     // the Offboarding module is HR's; a manager decides a direct report's resignation in Offboarding Tasks
     "/zoiko-hr/offboarding",
     "/zoiko-hr/workforce-planning/job-descriptions",
+    // workforce reports and their exports (one is the succession pipeline) are HR-only on the server
+    "/zoiko-hr/workforce-planning/reports",
     "/zoiko-hr/compensation/approvals",
     "/zoiko-hr/employee-management/reports",
     "/zoiko-hr/learning/reports",

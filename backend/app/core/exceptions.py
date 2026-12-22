@@ -133,6 +133,15 @@ async def generic_exception_handler(request: Request, exc: Exception):
         "error": "INTERNAL_SERVER_ERROR",
         "message": "Something went wrong on the server. Please try again later.",
     }
+    # The id support needs to find this exact failure in the logs (and in the error tracker).
+    # Read from the request's scope: this handler runs in Starlette's outermost error layer, after the request-id layer
+    # has finished, so the id is not in the context any more and its header was never added to this reply.
+    from app.core.observability import HEADER as _RID_HEADER, request_id_of
+    rid = request_id_of(request)
+    extra_headers = {}
+    if rid:
+        content["request_id"] = rid
+        extra_headers[_RID_HEADER] = rid
     if settings.DEBUG:
         content["detail"] = f"{type(exc).__name__}: {exc}"
         content["path"] = f"{request.method} {request.url.path}"
@@ -140,5 +149,5 @@ async def generic_exception_handler(request: Request, exc: Exception):
     return JSONResponse(
         status_code=500,
         content=content,
-        headers=_cors_headers(request),
+        headers={**_cors_headers(request), **extra_headers},
     )

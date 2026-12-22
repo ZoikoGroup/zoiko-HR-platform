@@ -92,26 +92,74 @@ def _ics_escape(text: str) -> str:
     return (text or "").replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
 
 
-def interview_ics(interview, organization_name: str, cancel: bool = False) -> Optional[str]:
-    """An iCalendar invitation for the interview (METHOD:CANCEL withdraws it). None without a date."""
+_SEQUENCE_EPOCH = datetime(2024, 1, 1)
+
+
+def _ics_sequence(now: Optional[datetime] = None) -> int:
+    """A sequence number that only ever grows (minutes since 2024), so each update replaces the one before in every
+    calendar; it fits a 32-bit integer for the next 4,000 years."""
+    return max(0, int(((now or datetime.utcnow()) - _SEQUENCE_EPOCH).total_seconds() // 60))
+
+
+def _utc(local: datetime, zone: Optional[str]) -> Optional[datetime]:
+    """The interview's local time in UTC (None when its time zone is unknown)."""
+    if not zone:
+        return None
+    try:
+        from zoneinfo import ZoneInfo
+        from datetime import timezone as _tz
+        return local.replace(tzinfo=ZoneInfo(zone)).astimezone(_tz.utc).replace(tzinfo=None)
+    except Exception:
+        return None
+
+
+def _ics_person(kind: str, email: str, name: str, extra: str = "") -> str:
+    cn = (name or email or "").replace('"', "'")
+    return f'{kind};CN="{cn}"{extra}:mailto:{email}'
+
+
+def interview_ics(interview, organization_name: str, cancel: bool = False, attendees: Optional[list] = None,
+                  organizer_email: Optional[str] = None) -> Optional[str]:
+    """An iCalendar invitation for the interview (METHOD:CANCEL withdraws it). None without a date.
+
+    Times are written in UTC (…Z), which every calendar reads the same way, so the slot is right in each attendee's own
+    time zone without a VTIMEZONE block; an interview with no known time zone keeps its local (floating) time. The
+    organiser is the address the invitation is sent from and each attendee is listed, so Outlook and Google apply a
+    reschedule or a cancellation to the event they already have."""
     if not interview.interview_date:
         return None
     d = interview.interview_date
     stamp = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
-    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Zoiko HR//Recruitment//EN",
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Zoiko HR//Recruitment//EN", "CALSCALE:GREGORIAN",
              f"METHOD:{'CANCEL' if cancel else 'REQUEST'}", "BEGIN:VEVENT",
-             f"UID:interview-{interview.id}@zoikohr.com", f"DTSTAMP:{stamp}",
-             f"SEQUENCE:{int(datetime.utcnow().timestamp()) // 60 % 100000}"]
+             f"UID:interview-{interview.id}@zoikohr.com", f"DTSTAMP:{stamp}", f"SEQUENCE:{_ics_sequence()}"]
+    if organizer_email is None:
+        try:
+            from app.config import settings
+            organizer_email = getattr(settings, "SMTP_FROM_EMAIL", None)
+        except Exception:
+            organizer_email = None
+    if organizer_email:
+        lines.append(_ics_person("ORGANIZER", organizer_email, organization_name))
+    for email, name, _is_candidate in attendees or []:
+        if email:
+            lines.append(_ics_person("ATTENDEE", email, name,
+                                     ";CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=FALSE"))
     if interview.start_time:
-        sh, sm = (int(x) for x in interview.start_time.split(":"))
+        sh, sm = (int(x) for x in interview.start_time.split(":")[:2])
         start = datetime(d.year, d.month, d.day, sh, sm)
         if interview.end_time:
-            eh, em = (int(x) for x in interview.end_time.split(":"))
+            eh, em = (int(x) for x in interview.end_time.split(":")[:2])
             end = datetime(d.year, d.month, d.day, eh, em)
         else:
             end = start + timedelta(hours=1)
-        tz = f";TZID={interview.timezone}" if interview.timezone else ""
-        lines += [f"DTSTART{tz}:{start.strftime('%Y%m%dT%H%M%S')}", f"DTEND{tz}:{end.strftime('%Y%m%dT%H%M%S')}"]
+        if end <= start:
+            end = start + timedelta(hours=1)
+        start_utc, end_utc = _utc(start, interview.timezone), _utc(end, interview.timezone)
+        if start_utc and end_utc:
+            lines += [f"DTSTART:{start_utc.strftime('%Y%m%dT%H%M%SZ')}", f"DTEND:{end_utc.strftime('%Y%m%dT%H%M%SZ')}"]
+        else:
+            lines += [f"DTSTART:{start.strftime('%Y%m%dT%H%M%S')}", f"DTEND:{end.strftime('%Y%m%dT%H%M%S')}"]
     else:
         lines += [f"DTSTART;VALUE=DATE:{d.strftime('%Y%m%d')}", f"DTEND;VALUE=DATE:{(d + timedelta(days=1)).strftime('%Y%m%d')}"]
     where = interview.meeting_link or interview.location or ""
@@ -177,8 +225,9 @@ def notify_interview(db: Session, interview, kind: str, previous_display: Option
         common = dict(candidate_name=interview.candidate_name, position=interview.position, organization_name=org,
                       date_display=_date_display(interview.interview_date), time_display=_time_display(interview),
                       db=db, organization_id=interview.organization_id)
-        ics = interview_ics(interview, org, cancel=(kind == "cancelled"))
-        for email, name, is_candidate in _interview_recipients(db, interview):
+        recipients = _interview_recipients(db, interview)
+        ics = interview_ics(interview, org, cancel=(kind == "cancelled"), attendees=recipients)
+        for email, name, is_candidate in recipients:
             if kind == "cancelled":
                 ok = es.send_interview_cancelled(email, name, is_candidate, ics=ics, **common)
             else:
@@ -335,7 +384,7 @@ def notify_requisition_decision(db: Session, req, approved: bool, decider) -> bo
             requester.email, requester.first_name or "there", req.title, req.department, approved,
             _person_name(decider) if decider is not None else "an admin",
             f"{_app_base()}/zoiko-hr/recruitment/job-requisitions", db=db, organization_id=req.organization_id,
-            organization_name=_org_name(db, req.organization_id), sender=decider))
+            organization_name=_org_name(db, req.organization_id), sender=decider, reason=req.decision_comment))
     except Exception:
         logger.exception("requisition decision email failed")
         return False

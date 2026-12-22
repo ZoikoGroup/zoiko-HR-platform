@@ -38,6 +38,9 @@ def _token(email, role="employee", org=1):
 def world(monkeypatch):
     redis = FakeRedis()
     monkeypatch.setattr(cache_middleware, "get_redis", lambda: redis)
+    # These users exist only in their tokens; the account re-check on a hit is tested on its own below.
+    allowed = {"ok": True}
+    monkeypatch.setattr(cache_middleware, "_caller_still_allowed", lambda request: allowed["ok"])
     hits = {"n": 0}
     app = FastAPI()
     app.add_middleware(CacheMiddleware)
@@ -63,7 +66,7 @@ def world(monkeypatch):
         _who(authorization)
         return {"secret": "platform data", "n": hits["n"]}
 
-    return {"c": TestClient(app), "redis": redis, "hits": hits}
+    return {"c": TestClient(app), "redis": redis, "hits": hits, "allowed": allowed}
 
 
 def test_unauthenticated_request_cannot_read_a_cached_response(world):
@@ -187,6 +190,66 @@ def test_paths_without_a_ttl_are_never_cached(world):
         r = c.get("/hr/documents/1/file", headers=h)
         assert r.status_code == 200 and r.text == "file-body"
     assert not any("/file" in k for k in world["redis"].store)
+
+
+def test_a_cached_copy_is_not_served_once_the_account_check_fails(world):
+    # A leaver deactivated, a password/role change that ended the session, an organization deleted or blocked: the token
+    # still verifies, but the route would refuse it, so the cached copy must not be served either.
+    c = world["c"]
+    amy = _token("amy@example.com")
+    assert c.get("/hr/employees", headers=amy).json()["n"] == 1
+    assert c.get("/hr/employees", headers=amy).headers.get("x-cache") == "HIT"
+    world["allowed"]["ok"] = False
+    after = c.get("/hr/employees", headers=amy)
+    assert after.headers.get("x-cache") != "HIT"
+    assert after.json()["n"] == 2  # the route ran and gave its own answer (in the app, its 401/402/403)
+
+
+def test_the_hit_check_is_the_routes_own_account_check(monkeypatch):
+    from types import SimpleNamespace
+    import app.core.dependencies as deps
+    import app.database as database
+    from app.core.exceptions import UnauthorizedException
+
+    closed = []
+
+    class _Session:
+        def rollback(self):
+            pass
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(database, "SessionLocal", _Session)
+    seen = {}
+
+    def _check(request=None, token=None, db=None):
+        seen.update(token=token, db=db)
+        if token == "deactivated":
+            raise UnauthorizedException("Your account has been deactivated.")
+        return object()
+
+    monkeypatch.setattr(deps, "get_current_user", _check)
+    request = SimpleNamespace(headers={"Authorization": "Bearer good"})
+    assert cache_middleware._caller_still_allowed(request) is True
+    assert seen["token"] == "good" and isinstance(seen["db"], _Session)
+    request = SimpleNamespace(headers={"Authorization": "Bearer deactivated"})
+    assert cache_middleware._caller_still_allowed(request) is False
+    assert len(closed) == 2  # the session is always closed
+
+
+def test_a_database_error_during_the_check_means_no_cached_copy(monkeypatch):
+    from types import SimpleNamespace
+    import app.core.dependencies as deps
+    import app.database as database
+
+    monkeypatch.setattr(database, "SessionLocal", lambda: SimpleNamespace(rollback=lambda: None, close=lambda: None))
+
+    def _boom(**_k):
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr(deps, "get_current_user", _boom)
+    assert cache_middleware._caller_still_allowed(SimpleNamespace(headers={"Authorization": "Bearer x"})) is False
 
 
 def test_write_invalidation_runs_off_the_event_loop(monkeypatch):

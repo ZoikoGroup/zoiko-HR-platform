@@ -73,6 +73,34 @@ def _role_str(user) -> str:
     return user.role.value if hasattr(user.role, "value") else str(user.role)
 
 
+def _ensure_can_manage_user(current_user, target, action: str) -> str:
+    """One rule for every action on another person's account (edit, deactivate, delete, activate, suspend, archive,
+    reset password): you may only manage a role you are allowed to create (ROLE_CREATION_RULES). So an HR Admin manages
+    managers and employees but not another HR Admin - before, an HR Admin could reset a peer HR Admin's password to a
+    temporary one shown on screen and sign in as them, or demote them. Your own account is handled by each route's own
+    self-rules. A Super Admin is not limited here (platform rules apply elsewhere). Returns the target's role."""
+    from app.core.dependencies import ROLE_CREATION_RULES
+
+    target_role = _role_str(target)
+    if target.id == current_user.id:
+        return target_role
+    actor_role = _role_str(current_user)
+    if actor_role == UserRole.SUPER_ADMIN.value:
+        return target_role
+    if target_role not in ROLE_CREATION_RULES.get(actor_role, []):
+        raise HTTPException(
+            status_code=403,
+            detail=f"You do not have permission to {action} users with role '{target_role}'. "
+                   f"You can only manage roles below your own.",
+        )
+    return target_role
+
+
+# Accounts that can manage other people. Their passwords are only ever reset by an emailed link: a temporary password
+# shown to whoever pressed the button would let them sign in as that administrator.
+_LINK_ONLY_RESET_ROLES = {"super_admin", "admin", "billing_admin", "hr_admin"}
+
+
 def _may_use_profile(current_user, employee_id: int) -> bool:
     """Bank and identity details belong to their owner; admins/HR may open any profile in the organization."""
     if current_user.id == employee_id:
@@ -363,6 +391,13 @@ def get_me(
     summary="Logout",
 )
 def logout(current_user=Depends(get_current_user), request: Request = None, db: Session = Depends(get_db)):
+    # End this session: its access token and its refresh token stop working now, not when they would have expired.
+    # (Other devices keep their own sessions.)
+    from app.core.privacy import sessions as _sessions
+    from app.core.security import decode_access_token
+    auth = (request.headers.get("Authorization", "") if request else "")
+    payload = decode_access_token(auth[7:]) if auth.startswith("Bearer ") else None
+    _sessions.end_session(db, (payload or {}).get("sid"), reason="logout")
     ip = get_client_ip(request) if request else None
     audit = AuditLog(
         action=AuditAction.LOGOUT,
@@ -441,8 +476,12 @@ def mfa_step_up(request: Request, data: StepUpRequest, db: Session = Depends(get
     db.commit()
     from datetime import timedelta
     from app.config import settings as _settings
+    from app.core.security import decode_access_token
+    _auth = request.headers.get("Authorization", "")
+    _sid = ((decode_access_token(_auth[7:]) or {}) if _auth.startswith("Bearer ") else {}).get("sid")
     token = create_access_token(data={"sub": current_user.email, "role": "super_admin", "id": current_user.id, "organization_id": None,
-                                      "aud": "zoiko-hr", "mfa_at": int(_time.time())},
+                                      "aud": "zoiko-hr", "mfa_at": int(_time.time()),
+                                      **({"sid": _sid} if _sid else {})},          # stays part of the same session (logout ends it)
                                 expires_delta=timedelta(minutes=max(int(_settings.PLATFORM_IDLE_TIMEOUT_MINUTES), 1)))
     return {"access_token": token, "token_type": "bearer"}
 
@@ -453,9 +492,16 @@ def mfa_step_up(request: Request, data: StepUpRequest, db: Session = Depends(get
     summary="Refresh access token",
     description="Send a valid refresh token, get a new access token.",
 )
-def refresh_token(data: RefreshRequest, db: Session = Depends(get_db)):
+def refresh_token(request: Request, data: Optional[RefreshRequest] = Body(None), db: Session = Depends(get_db)):
     from app.core.security import decode_access_token, create_access_token
     from app.core.exceptions import UnauthorizedException
+    from app.core import refresh_cookie
+
+    # the body (default), or the HttpOnly cookie when HR_REFRESH_COOKIE is on (refresh_cookie.py)
+    raw_refresh = (data.refresh_token if data is not None and data.refresh_token else None) or refresh_cookie.read(request)
+    if not raw_refresh:
+        raise UnauthorizedException("Invalid or expired refresh token.")
+    data = RefreshRequest(refresh_token=raw_refresh)
 
     payload = decode_access_token(data.refresh_token)
     if not payload or "id" not in payload:
@@ -500,6 +546,15 @@ def refresh_token(data: RefreshRequest, db: Session = Depends(get_db)):
     if token_predates_password_change(payload, employee):
         raise UnauthorizedException("Your password was changed. Please log in again.")
 
+    # Single-use refresh tokens (app/core/privacy/sessions.py): this one is spent now and the next one is returned. An old
+    # one coming back means a copy exists somewhere: the session is ended for everyone holding it.
+    from datetime import datetime as _dt
+    from app.core.privacy import sessions as _sessions
+    try:
+        session_row, _ = _sessions.rotate(db, payload, employee)
+    except _sessions.SessionEnded:
+        raise UnauthorizedException("Your session has ended. Please sign in again.")
+
     role_value = employee.role.value if hasattr(employee.role, "value") else employee.role
     ttl = None
     if role_value == "super_admin":
@@ -512,7 +567,14 @@ def refresh_token(data: RefreshRequest, db: Session = Depends(get_db)):
         "id": employee.id,
         "organization_id": employee.organization_id,
         "aud": "zoiko-hr",
+        "sid": session_row.id,
     }, expires_delta=ttl)
+    refresh_ttl = min(_sessions.refresh_idle(), session_row.expires_at - _dt.utcnow())
+    next_refresh = create_access_token(data={
+        "sub": employee.email, "id": employee.id, "organization_id": employee.organization_id, "aud": "zoiko-hr",
+        "typ": "refresh", "sid": session_row.id, "jti": session_row.refresh_jti,
+    }, expires_delta=refresh_ttl)
+    db.commit()
     from app.modules.employee.schema import EmployeeResponse as EmpResp
     emp_data = EmpResp.model_validate(employee).model_dump()
     if employee.organization_id:
@@ -521,7 +583,7 @@ def refresh_token(data: RefreshRequest, db: Session = Depends(get_db)):
 
     return {
         "access_token": new_token,
-        "refresh_token": data.refresh_token,
+        "refresh_token": next_refresh,
         "token_type": "bearer",
         "employee": employee_serialized,
     }
@@ -794,18 +856,8 @@ def update_user(
         db, user_id, current_user.organization_id, skip_org_filter,
     )
     
-    # Validate role hierarchy: what roles can the current user edit?
-    current_role = _role_str(current_user)
-    target_role = existing_user.role.value if hasattr(existing_user.role, 'value') else str(existing_user.role)
-    
-    if current_role == "hr_admin":
-        # HR Admin cannot edit ADMIN or SUPER_ADMIN roles
-        if target_role in [UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.BILLING_ADMIN]:
-            raise HTTPException(
-                status_code=403,
-                detail=f"You do not have permission to edit users with role '{target_role}'. HR Admins can only edit HR staff and employees."
-            )
-    
+    target_role = _ensure_can_manage_user(current_user, existing_user, "edit")
+
     old_role = target_role
     if data.role is not None and data.role.value != old_role:
         if existing_user.id == current_user.id:
@@ -856,18 +908,8 @@ def deactivate_user(
         db, user_id, current_user.organization_id, skip_org_filter,
     )
     
-    # Validate role hierarchy
-    current_role = _role_str(current_user)
-    target_role = existing_user.role.value if hasattr(existing_user.role, 'value') else str(existing_user.role)
-    
-    if current_role == "hr_admin":
-        # HR Admin cannot deactivate ADMIN or SUPER_ADMIN roles
-        if target_role in [UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.BILLING_ADMIN]:
-            raise HTTPException(
-                status_code=403,
-                detail=f"You do not have permission to deactivate users with role '{target_role}'."
-            )
-    
+    _ensure_can_manage_user(current_user, existing_user, "deactivate")
+
     return service.deactivate_organization_user(
         db, user_id,
         organization_id=current_user.organization_id,
@@ -894,17 +936,7 @@ def hard_delete_user(
     )
     target_name = existing_user.full_name
 
-    # Validate role hierarchy
-    current_role = _role_str(current_user)
-    target_role = existing_user.role.value if hasattr(existing_user.role, 'value') else str(existing_user.role)
-
-    if current_role == "hr_admin":
-        # HR Admin cannot delete ADMIN or SUPER_ADMIN roles
-        if target_role in [UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.BILLING_ADMIN]:
-            raise HTTPException(
-                status_code=403,
-                detail=f"You do not have permission to delete users with role '{target_role}'."
-            )
+    _ensure_can_manage_user(current_user, existing_user, "delete")
 
     if user_id == current_user.id:
         raise HTTPException(status_code=400, detail="You cannot delete your own account.")
@@ -938,18 +970,8 @@ def activate_user(
         db, user_id, current_user.organization_id, skip_org_filter,
     )
     
-    # Validate role hierarchy
-    current_role = _role_str(current_user)
-    target_role = existing_user.role.value if hasattr(existing_user.role, 'value') else str(existing_user.role)
-    
-    if current_role == "hr_admin":
-        # HR Admin cannot activate ADMIN or SUPER_ADMIN roles
-        if target_role in [UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.BILLING_ADMIN]:
-            raise HTTPException(
-                status_code=403,
-                detail=f"You do not have permission to activate users with role '{target_role}'."
-            )
-    
+    _ensure_can_manage_user(current_user, existing_user, "activate")
+
     return service.activate_organization_user(
         db, user_id,
         organization_id=current_user.organization_id,
@@ -973,11 +995,7 @@ def suspend_user(
     existing_user = service.get_organization_user(
         db, user_id, current_user.organization_id, skip_org_filter,
     )
-    current_role = _role_str(current_user)
-    target_role = existing_user.role.value if hasattr(existing_user.role, 'value') else str(existing_user.role)
-    if current_role == "hr_admin":
-        if target_role in [UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.BILLING_ADMIN]:
-            raise HTTPException(status_code=403, detail=f"Cannot suspend user with role '{target_role}'.")
+    _ensure_can_manage_user(current_user, existing_user, "suspend")
     return service.suspend_organization_user(
         db, user_id,
         organization_id=current_user.organization_id,
@@ -1001,11 +1019,7 @@ def archive_user(
     existing_user = service.get_organization_user(
         db, user_id, current_user.organization_id, skip_org_filter,
     )
-    current_role = _role_str(current_user)
-    target_role = existing_user.role.value if hasattr(existing_user.role, 'value') else str(existing_user.role)
-    if current_role == "hr_admin":
-        if target_role in [UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.BILLING_ADMIN]:
-            raise HTTPException(status_code=403, detail=f"Cannot archive user with role '{target_role}'.")
+    _ensure_can_manage_user(current_user, existing_user, "archive")
     return service.archive_organization_user(
         db, user_id,
         organization_id=current_user.organization_id,
@@ -1033,29 +1047,23 @@ def reset_user_password(
         db, user_id, current_user.organization_id, skip_org_filter,
     )
 
-    current_role = _role_str(current_user)
-    target_role = existing_user.role.value if hasattr(existing_user.role, 'value') else str(existing_user.role)
-
-    if current_role == "hr_admin":
-        # HR Admin cannot reset password for ADMIN or SUPER_ADMIN roles
-        if target_role in [UserRole.ADMIN.value, UserRole.SUPER_ADMIN.value, UserRole.BILLING_ADMIN.value]:
-            raise HTTPException(
-                status_code=403,
-                detail=f"You do not have permission to reset password for users with role '{target_role}'."
-            )
-    if current_role == "admin" and target_role == UserRole.SUPER_ADMIN.value:
+    target_role = _ensure_can_manage_user(current_user, existing_user, "reset the password of")
+    if _role_str(current_user) != UserRole.SUPER_ADMIN.value and target_role == UserRole.SUPER_ADMIN.value:
         raise HTTPException(status_code=403, detail="Only a Super Admin can reset a Super Admin's password.")
+    method = data.method
+    if target_role in _LINK_ONLY_RESET_ROLES and existing_user.id != current_user.id:
+        method = "link"
 
     user, temp_password = service.reset_user_password(
         db, user_id,
         organization_id=current_user.organization_id,
         updated_by_id=current_user.id,
         skip_org_filter=skip_org_filter,
-        method=data.method,
+        method=method,
     )
     _audit_user_action(
         db, current_user, AuditAction.PASSWORD_RESET, user,
-        {"event": "user.password_reset", "method": data.method, "target_email": user.email,
+        {"event": "user.password_reset", "method": method, "target_email": user.email,
          "target_role": target_role, "organization_id": user.organization_id},
     )
     db.commit()
@@ -1228,6 +1236,10 @@ def deactivate_employee(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
+    target = service.get_organization_user(
+        db, employee_id, current_user.organization_id, _is_super_admin(current_user),
+    )
+    _ensure_can_manage_user(current_user, target, "deactivate")
     service.deactivate_employee(db, employee_id, current_user.organization_id, actor=current_user)
     return {"message": f"Employee {employee_id} has been deactivated successfully."}
 
@@ -1383,12 +1395,12 @@ def create_employee_mgmt(data: EmployeeCreate, db: Session = Depends(get_db), cu
     summary="Bulk import employees from Excel/CSV",
     dependencies=[Depends(get_current_admin)],
 )
-async def import_employees_mgmt(
+def import_employees_mgmt(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    contents = await file.read()
+    contents = file.file.read()
     filename = file.filename or "import.xlsx"
     result = service.import_employees_from_file(
         db=db,

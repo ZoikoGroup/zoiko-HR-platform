@@ -15,6 +15,28 @@ from app.modules.assistant.schemas import (
     KnowledgeSourceVersionCreate, KnowledgeSourceMetadataUpdate,
 )
 
+def _checked_public_flag(current_user, organization_id: int, requested, currently_public: bool = False):
+    """The value of is_public to store, or None to leave it alone.
+
+    A public source is served to every organization's assistant and to anonymous visitors on the website, so only a
+    Super Admin may make one, and only inside the public-content organization (HR_PUBLIC_ORG_ID). Anyone may turn it
+    off. A source that is already public and is sent back unchanged (the edit form sends every field) is left as is."""
+    if not requested:
+        return requested
+    if currently_public:
+        return None
+    from app.config import settings
+    from app.core.dependencies import _role_value
+    from app.core.exceptions import ForbiddenException
+    if _role_value(current_user.role) != "super_admin":
+        raise ForbiddenException("Only a Super Admin can make knowledge public. Public content is shown to every "
+                                 "organization and to website visitors.")
+    if not settings.PUBLIC_ORG_ID or organization_id != settings.PUBLIC_ORG_ID:
+        raise ForbiddenException("Public knowledge can only be added to the public-content organization "
+                                 "(HR_PUBLIC_ORG_ID).")
+    return True
+
+
 knowledge_router = APIRouter(prefix="/assistant/admin/knowledge", tags=["Assistant Admin - Knowledge"], dependencies=plan_gate.KNOWLEDGE_ADMIN)
 
 
@@ -55,7 +77,7 @@ def create_source(
         content_text=payload.content_text, jurisdiction_code=payload.jurisdiction_code,
         worker_type=payload.worker_type, audience_role=payload.audience_role,
         effective_from=payload.effective_from, effective_to=payload.effective_to,
-        is_public=payload.is_public,
+        is_public=bool(_checked_public_flag(current_user, organization_id, payload.is_public)),
     )
     audit_service.record(db, organization_id, "knowledge_source_created", "knowledge_source",
                           source.id, current_user.id)
@@ -106,11 +128,15 @@ def update_source(
     current_user=Depends(get_current_admin),
     organization_id: int = Depends(get_organization_id),
 ):
+    is_public = payload.is_public
+    if is_public:
+        existing = knowledge_service.get_source(db, organization_id, source_id)
+        is_public = _checked_public_flag(current_user, organization_id, is_public, bool(existing.is_public))
     source = knowledge_service.update_source_metadata(
         db, organization_id, source_id,
         title=payload.title, source_type=payload.source_type, authority_tier=payload.authority_tier,
         jurisdiction_code=payload.jurisdiction_code, worker_type=payload.worker_type, audience_role=payload.audience_role,
-        is_public=payload.is_public,
+        is_public=is_public,
     )
     audit_service.record(db, organization_id, "knowledge_source_updated", "knowledge_source",
                           source.id, current_user.id)

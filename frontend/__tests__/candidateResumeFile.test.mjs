@@ -42,6 +42,12 @@ test("BUG-12: a stored CV can be viewed and downloaded; BUG-13: no privacy-notic
   assert.equal(screen.queryByText(/Candidate privacy notice|Issue \/ resend notice|NO_ACTIVE_VARIANT/), null);
   fireEvent.click(screen.getByRole("button", { name: "View" }));
   await settle();
+  // View shows the CV inside the page (a browser tab can't show a Word CV): the viewer opens with the file's name
+  const viewer = screen.getByRole("dialog", { name: "Preview of ari-cv.pdf" });
+  assert.ok(viewer);
+  fireEvent.click(screen.getByRole("button", { name: "Close preview" }));
+  await settle();
+  assert.equal(screen.queryByRole("dialog", { name: "Preview of ari-cv.pdf" }), null);
   fireEvent.click(screen.getByRole("button", { name: "Download" }));
   await settle();
   assert.deepEqual(calls.file, [[11, { download: false }], [11, { download: true }]]);

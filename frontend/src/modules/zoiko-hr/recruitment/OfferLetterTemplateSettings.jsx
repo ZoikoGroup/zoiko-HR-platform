@@ -1,19 +1,21 @@
 /*
- * Recruitment › Settings › "Your offer letter". An organisation uploads its own offer letter (PDF, Word or a picture); the
- * details of the person it was written for (name, address, dates, role, pay, the company's name) are found and a fill-in
- * field is suggested for each. HR confirms or changes them, previews the letter and uses it: every offer letter is then made
+ * Recruitment › Settings › "Your offer letter". An organisation uploads its own offer letter (PDF, Word or a picture); only
+ * its design and structure are kept. The details of the person it was written for (name, address, dates, role, pay) are
+ * found and a fill-in field is suggested for each, and its company's own name, logo, address, contacts and signer are
+ * replaced by the organisation's (Company Profile and the logo in Onboarding settings: CompanySwap below). HR confirms or changes them, previews the letter and uses it: every offer letter is then made
  * on exactly that design, filled from the offer and the candidate. There is no default letter (2026-12-02): until a letter
  * is in use, no offer letter can be made. Letters already sent never change.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle, ArrowRight, CheckCircle2, Eye, FileSignature, FileUp, Loader2, Pencil, Plus, RotateCcw, Sparkles, Trash2, Upload, X,
+  AlertTriangle, ArrowRight, Building2, CheckCircle2, Eye, FileSignature, FileUp, Loader2, Pencil, Plus, RotateCcw, Sparkles, Trash2, Upload, X,
 } from "lucide-react";
 import SandboxedHtmlPreview from "../../../components/documents/SandboxedHtmlPreview";
 import useFlash from "../../../hooks/useFlash";
+import OnboardingSetupNotice from "../onboarding/OnboardingSetupNotice";
 import {
   activateOfferLetterTemplate, discardOfferLetterDraft, editOfferLetterTemplate, getOfferLetterTemplate, previewOfferLetterTemplate,
-  saveOfferLetterMappings, stopOfferLetterTemplate, uploadOfferLetterSample,
+  saveOfferLetterMappings, saveOfferLetterSpots, stopOfferLetterTemplate, uploadOfferLetterSample,
 } from "../../../service/offerLetterTemplateService";
 
 const REMOVE = "__remove__";
@@ -65,6 +67,130 @@ function FieldSelect({ value, onChange, options, label }) {
         </optgroup>
       ))}
     </select>
+  );
+}
+
+/** The sample's own company, and what every letter shows instead: the organisation's logo and company details. */
+export function CompanySwap({ company }) {
+  if (!company) return null;
+  const details = company.details || [];
+  const missing = details.filter((d) => d.missing);
+  const logoNote = company.logos_found
+    ? (company.has_logo ? "Replaced by your logo." : "Your logo is not uploaded yet: your company name is shown in its place.")
+    : (company.has_logo ? "No logo picture was found in your sample, so none is replaced." : "No logo picture was found in your sample.");
+  return (
+    <div className="overflow-hidden rounded-2xl border border-gray-200">
+      <div className="flex items-center gap-2 border-b border-gray-100 bg-gradient-to-r from-slate-50 to-white px-4 py-3">
+        <Building2 className="h-4 w-4 text-blue-600" aria-hidden="true" />
+        <div>
+          <h3 className="text-sm font-bold text-gray-900">Your company, not the sample's</h3>
+          <p className="text-xs text-gray-500">Only your sample's design and wording are kept. Its company's logo and details are replaced in every letter by your own, from your Company Profile.</p>
+        </div>
+      </div>
+      <ul className="divide-y divide-gray-100 text-sm">
+        <li className="grid gap-1 px-4 py-2.5 sm:grid-cols-[180px_1fr] sm:items-center">
+          <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Logo</span>
+          <span className={company.logos_found && !company.has_logo ? "text-amber-700" : "text-gray-800"}>
+            {company.logos_found ? `${company.logos_found} logo${company.logos_found > 1 ? "s" : ""} in your sample. ` : ""}{logoNote}
+            {company.logos_found > 0 && !company.has_logo && <> <a href={company.logo_href} className="font-semibold text-blue-700 underline">Upload your logo</a></>}
+          </span>
+        </li>
+        {details.map((d) => (
+          <li key={`${d.field}-${d.sample}`} className="grid gap-1 px-4 py-2.5 sm:grid-cols-[180px_1fr] sm:items-center">
+            <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">{d.label}</span>
+            <span className="min-w-0 break-words">
+              <span className="text-gray-400 line-through">{d.sample}</span>
+              <ArrowRight className="mx-1.5 inline h-3.5 w-3.5 text-gray-400" aria-hidden="true" />
+              {d.missing
+                ? <span className="font-semibold text-amber-700">Not in your Company Profile: it would be left blank</span>
+                : <span className="font-semibold text-gray-900">{d.value}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {missing.length > 0 && (
+        <p className="flex flex-wrap items-center gap-1.5 border-t border-amber-100 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Add {missing.map((d) => d.label.toLowerCase()).join(", ")} to your Company Profile so your letter shows them.
+          <a href={company.profile_href} className="font-semibold text-blue-700 underline">Open Company Profile</a>
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** "…bonus of up to [Percentage]% of your…" with the spot marked. */
+function Snippet({ snippet, own }) {
+  const mark = `[${own}]`;
+  const at = (snippet || "").indexOf(mark);
+  if (at < 0) return <>{snippet}</>;
+  return <>{snippet.slice(0, at)}<mark className="rounded bg-amber-100 px-0.5 font-semibold text-amber-900">{mark}</mark>{snippet.slice(at + mark.length)}</>;
+}
+
+/**
+ * The spots of the letter in use that no detail of an offer fills ("[Percentage]", "[monthly / bi-weekly]"): each is typed on
+ * every offer (in the offer's letter panel), or has the same words in every letter, set here.
+ */
+export function LetterSpots({ spots, canEdit, busy, onSave }) {
+  const initial = useMemo(() => Object.fromEntries((spots || []).map((sp) => [sp.key, sp.fixed ? { mode: "text", text: sp.fixed } : { mode: "offer", text: "" }])), [spots]);
+  const [rows, setRows] = useState(initial);
+  useEffect(() => setRows(initial), [initial]);
+  if (!spots?.length) return null;
+  const changed = spots.filter((sp) => {
+    const r = rows[sp.key] || {};
+    return r.mode === "text" ? r.text.trim() !== (sp.fixed || "") : Boolean(sp.fixed);
+  });
+  const incomplete = changed.some((sp) => rows[sp.key]?.mode === "text" && !rows[sp.key].text.trim());
+  const set = (key, patch) => setRows((r) => ({ ...r, [key]: { ...r[key], ...patch } }));
+  return (
+    <div className="overflow-hidden rounded-2xl border border-gray-200" data-testid="offer-letter-spots">
+      <div className="flex items-center gap-2 border-b border-gray-100 bg-gradient-to-r from-slate-50 to-white px-4 py-3">
+        <Pencil className="h-4 w-4 text-blue-600" aria-hidden="true" />
+        <div>
+          <h3 className="text-sm font-bold text-gray-900">Spots typed on each offer</h3>
+          <p className="text-xs text-gray-500">No detail of an offer fills these spots of your letter. HR types them in the offer's letter panel, or give a spot the same words for every letter here.</p>
+        </div>
+      </div>
+      <ul className="divide-y divide-gray-100">
+        {spots.map((sp) => {
+          const r = rows[sp.key] || { mode: "offer", text: "" };
+          return (
+            <li key={sp.key} className="grid gap-2 px-4 py-3 sm:grid-cols-[1fr_minmax(220px,300px)] sm:items-start">
+              <p className="text-sm text-gray-700"><Snippet snippet={sp.snippet} own={sp.own} /></p>
+              <div className="space-y-1.5">
+                <select aria-label={`How “${sp.own}” is filled`} value={r.mode} disabled={!canEdit || busy}
+                  onChange={(e) => set(sp.key, { mode: e.target.value, text: e.target.value === "text" && !r.text && sp.choices?.length === 1 ? sp.choices[0] : r.text })}
+                  className={select}>
+                  <option value="offer">Typed on each offer</option>
+                  <option value="text">The same words in every letter</option>
+                </select>
+                {r.mode === "text" && (
+                  sp.choices?.length > 1 && (!r.text || sp.choices.includes(r.text)) ? (
+                    <select aria-label={`Words for “${sp.own}”`} value={r.text} disabled={!canEdit || busy} onChange={(e) => set(sp.key, { text: e.target.value })} className={select}>
+                      <option value="">Choose…</option>
+                      {sp.choices.map((c) => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  ) : (
+                    <input aria-label={`Words for “${sp.own}”`} value={r.text} maxLength={300} disabled={!canEdit || busy} placeholder={`In place of [${sp.own}]`}
+                      onChange={(e) => set(sp.key, { text: e.target.value })} className={input} />
+                  )
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {canEdit && (
+        <div className="flex items-center justify-end gap-2 border-t border-gray-100 bg-gray-50/60 px-4 py-2.5">
+          {incomplete && <span className="mr-auto text-xs text-amber-700">Type the words for every spot set to “the same words”.</span>}
+          <button type="button" disabled={busy || !changed.length || incomplete}
+            onClick={() => onSave(Object.fromEntries(changed.map((sp) => [sp.key, rows[sp.key].mode === "text" ? `text:${rows[sp.key].text.trim()}` : ""])))}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-40">
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}Save spots
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -120,7 +246,8 @@ export default function OfferLetterTemplateSettings() {
     const res = await run("activate", activateOfferLetterTemplate, "Your letter is now used for every new offer letter.");
     if (res) setPreview(null);
   };
-  const setMapping = (i, patch) => { setMappings((ms) => ms.map((m, j) => (j === i ? { ...m, ...patch } : m))); setDirty(true); };
+  // a detail someone picked is theirs: later improvements to the suggestions never change it ("chosen")
+  const setMapping = (i, patch) => { setMappings((ms) => ms.map((m, j) => (j === i ? { ...m, ...patch, chosen: true } : m))); setDirty(true); };
   const removeMapping = (i) => { setMappings((ms) => ms.filter((_m, j) => j !== i)); setDirty(true); };
   const addMapping = () => {
     if (!extra.text.trim() || !extra.field) return;
@@ -137,6 +264,8 @@ export default function OfferLetterTemplateSettings() {
   const step = draft ? 1 : active ? 3 : 0;
 
   return (
+    <>
+    <OnboardingSetupNotice context="offer-letter" className="mb-4" />
     <section aria-labelledby="own-offer-letter" className="overflow-hidden rounded-2xl border border-gray-200/80 bg-white shadow-[0_2px_12px_rgba(10,17,40,0.04)]">
       <div className="relative overflow-hidden bg-gradient-to-r from-[var(--zhr-band-from)] via-[var(--zhr-band-via)] to-[var(--zhr-band-to)] px-5 py-5 text-white">
         <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-16 h-44 w-44 rounded-full bg-blue-500/20 blur-2xl" />
@@ -145,7 +274,7 @@ export default function OfferLetterTemplateSettings() {
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-white/10 ring-1 ring-inset ring-white/15"><FileSignature className="h-5 w-5 text-blue-200" /></span>
             <div>
               <h2 id="own-offer-letter" className="text-lg font-bold">Your offer letter</h2>
-              <p className="mt-0.5 max-w-2xl text-sm text-slate-300">Upload the offer letter your organisation uses. Every offer letter is then written in your words, with the candidate's and the offer's details filled in automatically.</p>
+              <p className="mt-0.5 max-w-2xl text-sm text-slate-300">Upload a sample offer letter. Its design and structure are used for every offer letter, with your company's name, logo, address and contacts and the candidate's and the offer's details filled in automatically.</p>
             </div>
           </div>
           <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset ${active ? "bg-emerald-400/15 text-emerald-200 ring-emerald-300/30" : "bg-white/10 text-slate-200 ring-white/20"}`}>
@@ -175,6 +304,13 @@ export default function OfferLetterTemplateSettings() {
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {(active.fields || []).map((f) => <span key={f.key} className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-200">{f.label}</span>)}
               </div>
+              {(active.company?.details || []).some((d) => d.missing) && (
+                <p className="mt-2 flex items-center gap-1.5 text-xs text-amber-700">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  Your letter prints company details missing from your Company Profile.
+                  <a href={active.company.profile_href} className="font-semibold text-blue-700 underline">Add them</a>
+                </p>
+              )}
             </div>
             <div className="flex shrink-0 flex-wrap gap-2">
               <button type="button" onClick={() => showPreview("active")} disabled={Boolean(busy)} className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50">
@@ -196,11 +332,16 @@ export default function OfferLetterTemplateSettings() {
           </div>
         )}
 
+        {active && !draft && (
+          <LetterSpots spots={active.spots} canEdit={canEdit} busy={busy === "spots"}
+            onSave={(spots) => run("spots", () => saveOfferLetterSpots(spots), "Saved. Letters not sent yet are made again with these words.")} />
+        )}
+
         {canEdit && !draft && (
           <label className="group flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-blue-200 bg-blue-50/40 px-6 py-8 text-center transition hover:border-blue-300 hover:bg-blue-50">
             {busy === "upload" ? <Loader2 className="h-8 w-8 animate-spin text-blue-500" /> : <span className="grid h-12 w-12 place-items-center rounded-2xl bg-white text-blue-600 shadow-sm ring-1 ring-blue-100"><FileUp className="h-6 w-6" /></span>}
             <span className="text-sm font-bold text-gray-900">{busy === "upload" ? "Reading your letter…" : active ? "Upload a different letter" : "Upload your offer letter"}</span>
-            <span className="max-w-md text-xs text-gray-500">Your letter is used exactly as designed (background, logo, fonts): only the person's details change. A PDF keeps the design best; a Word (.docx) file or a clear photo or screenshot (PNG, JPG) works too. There is no default letter: offer letters are only made from the one you upload here. A letter you have already sent to someone is fine: their details are found and replaced with fill-in fields.</span>
+            <span className="max-w-md text-xs text-gray-500">Only the letter's design and structure are used (layout, colours, fonts, wording). Its company's name, logo, address and contacts are replaced by yours from your Company Profile, and the person's details by each candidate's. A PDF keeps the design best; a Word (.docx) file or a clear photo or screenshot (PNG, JPG) works too. Any company's letter is fine, even one already sent to someone.</span>
             <input ref={fileRef} type="file" accept=".docx,.pdf,.png,.jpg,.jpeg,.webp" className="sr-only" aria-label="Offer letter file" disabled={Boolean(busy)}
               onChange={(e) => onFile(e.target.files?.[0])} />
           </label>
@@ -224,6 +365,8 @@ export default function OfferLetterTemplateSettings() {
                 {draft.warnings.map((w) => <li key={w} className="flex gap-2"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{w}</li>)}
               </ul>
             )}
+
+            <CompanySwap company={draft.company} />
 
             <div className="overflow-hidden rounded-2xl border border-gray-200">
               <div className="flex items-center gap-2 border-b border-gray-100 bg-gradient-to-r from-slate-50 to-white px-4 py-3">
@@ -290,5 +433,6 @@ export default function OfferLetterTemplateSettings() {
         )}
       </div>
     </section>
+    </>
   );
 }

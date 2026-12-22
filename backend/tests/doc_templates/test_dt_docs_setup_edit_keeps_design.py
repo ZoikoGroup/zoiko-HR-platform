@@ -86,7 +86,7 @@ def test_no_edit_returns_the_file_as_it_is():
 def test_the_preview_prints_the_companys_own_details_and_an_example_new_hire(monkeypatch):
     seen = {}
 
-    def fake_draw(kind, data, master, token_value, field_value, title):
+    def fake_draw(kind, data, master, token_value, field_value, title, logo=None, org_name=""):
         seen.update(legal=token_value("company.legal_name"), phone=token_value("company.phone"),
                     worker=token_value("worker.full_name"))
         return {"pdf": b"%PDF-1.4"}

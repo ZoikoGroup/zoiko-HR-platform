@@ -650,10 +650,17 @@ def login_employee(db: Session, data: LoginRequest) -> dict:
 
     # M5: no organization is known until the address and password are matched - the lookup reads across organizations,
     # and from the moment ONE account is resolved the request acts as that account (privacy_ctx.identified_as)
+    # wrong passwords are counted per account (app/core/privacy/throttle.py), not only per IP
+    from app.core.privacy import throttle
     with privacy_ctx.system_context(reason="sign-in: the accounts this address holds, in any organization"):
+        throttle.check(db, "login", str(data.email))
         matches = identity.password_matches(db, data.email, data.password)
         if getattr(data, "organization_id", None) is not None or getattr(data, "organization_code", None):
             matches = identity.narrow_to_organization(db, matches, data.organization_id, data.organization_code)
+        if not matches:
+            throttle.record_failure(db, "login", str(data.email))
+        else:
+            throttle.record_success(db, "login", str(data.email))
         employee, choices = identity.resolve_sign_in(db, matches)
         if employee is None:
             return identity.selection_response(db, str(data.email), choices)
@@ -765,10 +772,21 @@ def issue_login(db: Session, employee: Employee, mfa_code: Optional[str] = None,
         refresh_ttl = timedelta(hours=max(int(_s.PLATFORM_SESSION_MAX_HOURS), 1))
     # Employee BUG-6: two-factor sign-in for organisation accounts was removed; only platform accounts (above) use one.
 
+    # One session per sign-in (app/core/privacy/sessions.py): its id is in both tokens, so logout or a reused refresh
+    # token ends both at once. The refresh token is single-use; /auth/refresh hands out the next one.
+    from app.core.privacy import sessions as _sessions
+    if employee.role == UserRole.SUPER_ADMIN:
+        session_max = refresh_ttl                        # a platform session never outlives its maximum length
+    else:
+        refresh_ttl, session_max = _sessions.refresh_idle(), _sessions.session_max_age()
+    session_row = _sessions.start_session(db, employee, max_age=session_max)
+    db.commit()
+    claims["sid"] = session_row.id
     token = create_access_token(data=claims, expires_delta=access_ttl)
 
     refresh_token = create_access_token(
-        data={"sub": employee.email, "id": employee.id, "organization_id": employee.organization_id, "aud": "zoiko-hr", "typ": "refresh"},
+        data={"sub": employee.email, "id": employee.id, "organization_id": employee.organization_id, "aud": "zoiko-hr",
+              "typ": "refresh", "sid": session_row.id, "jti": session_row.refresh_jti},
         expires_delta=refresh_ttl,
     )
 
@@ -846,6 +864,19 @@ def verify_registration_otp(db: Session, registered_email: str, otp: str, consum
     if not registered_email or not otp:
         return False
     clean_email = registered_email.strip().lower()
+    # a 6-digit code: wrong guesses are counted per address, and a locked address's code is voided (throttle.py)
+    from app.core.privacy import throttle
+    throttle.check(db, "otp", clean_email)
+    ok = _verify_registration_otp(db, clean_email, otp, consume)
+    if ok:
+        throttle.record_success(db, "otp", clean_email)
+    elif throttle.record_failure(db, "otp", clean_email):
+        _revoke_outstanding_tokens(db, clean_email, SecurityActionPurpose.ORG_REGISTRATION_OTP)
+        db.commit()
+    return ok
+
+
+def _verify_registration_otp(db: Session, clean_email: str, otp: str, consume: bool) -> bool:
     clean_otp = str(otp).strip()
     token_hash = _token_hash(f"{clean_email}:{clean_otp}")
     now = datetime.utcnow()

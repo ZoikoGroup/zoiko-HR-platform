@@ -13,6 +13,7 @@ import { Briefcase, Copy, Loader2, Pencil, Plus, Save, Star, Trash2, Users, X } 
 import { PrimaryButton, SecondaryButton, StatusPill } from "../recruitment/ui";
 import { deleteEngagementProfile, deleteRoleProfile, getOnboardingProfiles, saveEngagementProfile, saveRoleProfile }
   from "../../../service/hrService";
+import { announceSettingsSaved } from "./settingsUi";
 import ProfileQuickSetup from "./ProfileQuickSetup";
 
 const inputCls = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100";
@@ -205,6 +206,7 @@ export default function OnboardingProfilesSettings() {
       setData(kind === "role" ? await saveRoleProfile(slug, payload) : await saveEngagementProfile(slug, payload));
       setEditing(null);
       setMsg({ tone: "ok", text: "Profile saved. Documents generated from now on use it." });
+      announceSettingsSaved();
     } catch (e) {
       setErrors(e?.detail?.errors || {});
       setMsg({ tone: "error", text: e?.message || "The profile could not be saved." });
@@ -220,6 +222,7 @@ export default function OnboardingProfilesSettings() {
     try {
       setData(kind === "role" ? await deleteRoleProfile(profile.slug) : await deleteEngagementProfile(profile.slug));
       setMsg({ tone: "ok", text: "Profile deleted." });
+      announceSettingsSaved();
     } catch (e) {
       setMsg({ tone: "error", text: e?.message || "The profile could not be deleted." });
     } finally {

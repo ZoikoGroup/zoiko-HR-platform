@@ -10,6 +10,15 @@ import {
   getCopilotUsage,
 } from "../../../service/assistantService";
 import { formatDate } from "../../../utils/dateTime";
+import { useAuth } from "../../../context/AuthContext";
+import { ROLES } from "../../../config/roles";
+
+// Public knowledge is shown to every organization and to website visitors, so only a Super Admin can make a source
+// public (the server enforces this too). Anyone may still turn an existing public source off.
+function useCanMakePublic() {
+  const { user } = useAuth();
+  return user?.role === ROLES.SUPER_ADMIN;
+}
 
 const SOURCE_TYPES = ["policy", "faq", "sop", "compliance", "handbook", "guide", "form"];
 // Readable labels for the seven knowledge categories. The keys stay in sync
@@ -113,6 +122,7 @@ function EditMetadataForm({ source, onCancel, onSaved }) {
     title: source.title, source_type: source.source_type, authority_tier: source.authority_tier,
     is_public: source.is_public,
   });
+  const canMakePublic = useCanMakePublic();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
@@ -144,10 +154,14 @@ function EditMetadataForm({ source, onCancel, onSaved }) {
           {TIERS.map((t) => <option key={t} value={t}>Tier {t}</option>)}
         </select>
       </div>
-      <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
-        <input type="checkbox" checked={form.is_public} onChange={(e) => setForm((f) => ({ ...f, is_public: e.target.checked }))} />
-        Visible on zoikohr.com (public, unauthenticated assistant)
-      </label>
+      {(canMakePublic || source.is_public) && (
+        <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+          <input type="checkbox" checked={form.is_public}
+            disabled={!canMakePublic && !form.is_public}
+            onChange={(e) => setForm((f) => ({ ...f, is_public: e.target.checked }))} />
+          Visible on zoikohr.com (public, unauthenticated assistant)
+        </label>
+      )}
       {error && <p className="text-[11px] font-semibold text-rose-600">{error}</p>}
       <div className="flex gap-1.5">
         <button disabled={busy} className="rounded-full bg-[var(--zhr-action-primary)] px-3 py-1 text-[11px] font-bold text-white disabled:opacity-50">
@@ -223,6 +237,7 @@ function CopilotUsageCard() {
 }
 
 export default function AdminKnowledgePage() {
+  const canMakePublic = useCanMakePublic();
   const [sources, setSources] = useState([]);
   const [typeCounts, setTypeCounts] = useState({});
   const [form, setForm] = useState(emptyForm);
@@ -408,10 +423,12 @@ export default function AdminKnowledgePage() {
               </div>
             )}
 
-            <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-              <input type="checkbox" checked={form.is_public} onChange={(e) => setForm((f) => ({ ...f, is_public: e.target.checked }))} />
-              Visible on zoikohr.com (public, unauthenticated assistant)
-            </label>
+            {canMakePublic && (
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                <input type="checkbox" checked={form.is_public} onChange={(e) => setForm((f) => ({ ...f, is_public: e.target.checked }))} />
+                Visible on zoikohr.com (public, unauthenticated assistant)
+              </label>
+            )}
 
             {error && <p className="text-xs font-semibold text-rose-600">{error}</p>}
             <button disabled={busy} className="rounded-full bg-[var(--zhr-action-primary)] px-4 py-2 text-sm font-bold text-white hover:bg-[var(--zhr-action-primary-hover)] disabled:opacity-50">

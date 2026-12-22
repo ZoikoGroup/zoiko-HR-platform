@@ -651,13 +651,13 @@ def policy_overview(db: Session = Depends(get_db), user=Depends(get_current_admi
 
 
 @router.post("/analyze", status_code=201)
-async def analyze_policy(file: UploadFile = File(...), db: Session = Depends(get_db), user=Depends(get_current_admin)):
+def analyze_policy(file: UploadFile = File(...), db: Session = Depends(get_db), user=Depends(get_current_admin)):
     """Upload the leave policy / handbook; the AI reads it and returns a draft to review (nothing is changed yet)."""
     from app.modules.hr.models import LeavePolicyImport
     name = (file.filename or "policy").strip()[:255]
     if not name.lower().endswith(ALLOWED_EXT):
         raise HTTPException(400, "Upload the policy as a PDF, Word (.docx) or text file.")
-    data = await file.read(MAX_FILE_BYTES + 1)
+    data = file.file.read(MAX_FILE_BYTES + 1)
     if not data:
         raise HTTPException(400, "The file is empty.")
     if len(data) > MAX_FILE_BYTES:

@@ -121,6 +121,17 @@ reg("offer.benefits_summary", "Benefits summary", "text", L.FINANCIAL, lambda c:
 reg("offer.equity", "Equity", "text", L.FINANCIAL, lambda c: getattr(_offer(c), "equity", None), None)
 
 
+def _letter_values(c):
+    """What HR typed on this offer for the spots of its organisation's own letter that no detail fills ("[Percentage]",
+    "[monthly / bi-weekly]"), as JSON {spot key: text}: read by offer_letter_template when the letter is drawn."""
+    import json
+    values = getattr(_offer(c), "letter_values", None)
+    return json.dumps(values, ensure_ascii=False) if isinstance(values, dict) and values else None
+
+
+register("offer.letter_values", "Offer letter fill-ins", "text", L.FINANCIAL, _letter_values, None, system_only=True)
+
+
 def _open_conditions(c):
     o = _offer(c)
     out = []

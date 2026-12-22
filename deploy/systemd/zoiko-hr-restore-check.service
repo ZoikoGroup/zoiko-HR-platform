@@ -1,0 +1,14 @@
+# Weekly proof that the newest off-site backup restores (backend/scripts/restore_rehearsal.py). docs/runbooks/backups.md
+[Unit]
+Description=Zoiko HR weekly restore rehearsal
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=REPLACE_WITH_DEPLOY_USER
+WorkingDirectory=/var/www/zoiko-hr-backend/app/backend
+EnvironmentFile=/etc/zoiko-hr/backup.env
+ExecStart=/var/www/zoiko-hr-backend/app/backend/venv/bin/python scripts/restore_rehearsal.py
+Nice=10
+TimeoutStartSec=4h

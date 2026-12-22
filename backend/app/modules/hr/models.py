@@ -1495,6 +1495,7 @@ class RecruitmentOffer(Base):
     conditions          = Column(JSON, nullable=True)            # [{type, description, due_by, status}]
     benefits_summary    = Column(Text, nullable=True)
     components          = Column(JSON, nullable=True)            # [{label, amount, frequency}]
+    letter_values       = Column(JSON, nullable=True)            # {spot key: text}: fill-ins of the organisation's own letter
     learning_objectives = Column(JSON, nullable=True)            # internships
     mentor_id           = Column(Integer, ForeignKey("employees.id"), nullable=True)
     academic_institution = Column(String(200), nullable=True)
@@ -2739,3 +2740,71 @@ class PerformanceImprovementPlan(Base):
     document_id            = Column(Integer, nullable=True)
     created_at             = Column(DateTime, server_default=func.now(), nullable=False)
     updated_at             = Column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=True)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# CAREERS PAGE: public job postings and the applications they bring in
+# ═══════════════════════════════════════════════════════════════════════════════
+
+class CareersSite(Base):
+    """One public careers page per organization, at /careers/<slug>."""
+    __tablename__ = "careers_sites"
+
+    id              = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, unique=True, index=True)
+    slug            = Column(String(60), nullable=False, unique=True, index=True)   # the short web name: /careers/<slug>
+    enabled         = Column(Boolean, nullable=False, default=True)
+    headline        = Column(String(200), nullable=True)
+    intro           = Column(Text, nullable=True)                                  # a short paragraph about the company
+    privacy_url     = Column(String(500), nullable=True)                           # own privacy notice; blank = the built-in one
+    application_form = Column(JSON, nullable=True)                                 # the apply form (careers_form.py); None = default
+    created_at      = Column(DateTime, server_default=func.now(), nullable=False)
+    updated_at      = Column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=True)
+
+
+class CareersPosting(Base):
+    """A requisition's public job page. It is live only while `published` and the requisition is open: holding or closing
+    the requisition takes it off the careers page without anyone remembering to."""
+    __tablename__ = "careers_postings"
+    __table_args__ = (UniqueConstraint("organization_id", "slug", name="uq_careers_posting_org_slug"),)
+
+    id              = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    requisition_id  = Column(Integer, ForeignKey("recruitment_requisitions.id"), nullable=False, unique=True, index=True)
+    slug            = Column(String(120), nullable=False)                          # /careers/<site>/jobs/<slug>
+    published       = Column(Boolean, nullable=False, default=False)
+    published_at    = Column(DateTime, nullable=True)
+    description     = Column(Text, nullable=True)                                  # the public job description
+    location        = Column(String(150), nullable=True)
+    work_mode       = Column(String(20), nullable=True)                            # onsite | hybrid | remote
+    range_min       = Column(Numeric(14, 2), nullable=True)                        # the advertised pay range (optional)
+    range_max       = Column(Numeric(14, 2), nullable=True)
+    range_currency  = Column(String(3), nullable=True)
+    range_period    = Column(String(10), nullable=True)                            # year | month | hour
+    views           = Column(Integer, nullable=False, default=0)
+    created_at      = Column(DateTime, server_default=func.now(), nullable=False)
+    updated_at      = Column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=True)
+
+
+class CareersApplication(Base):
+    """Every application sent from the careers page, with the applicant's consent and where it came from. A repeat
+    application from the same email for the same job is recorded against the existing candidate (`repeat`)."""
+    __tablename__ = "careers_applications"
+
+    id              = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    posting_id      = Column(Integer, ForeignKey("careers_postings.id"), nullable=True, index=True)
+    requisition_id  = Column(Integer, ForeignKey("recruitment_requisitions.id"), nullable=True, index=True)
+    candidate_id    = Column(Integer, ForeignKey("recruitment_candidates.id", ondelete="SET NULL"), nullable=True, index=True)
+    name            = Column(String(150), nullable=False)
+    email           = Column(String(255), nullable=False)
+    phone           = Column(String(50), nullable=True)
+    resume_file_name = Column(String(255), nullable=True)
+    repeat          = Column(Boolean, nullable=False, default=False)
+    consent_at      = Column(DateTime, nullable=False)                             # ticked the privacy-notice box
+    privacy_url     = Column(String(500), nullable=True)                           # the notice they agreed to
+    source          = Column(String(100), nullable=True)                           # ?source= / utm_source of the link they used
+    answers         = Column(JSON, nullable=True)                                  # [{key, label, type, value}] as asked then
+    ip_address      = Column(String(64), nullable=True)
+    user_agent      = Column(String(400), nullable=True)
+    created_at      = Column(DateTime, server_default=func.now(), nullable=False)

@@ -28,6 +28,7 @@ from app.modules.billing.models import (
     BillingAuditAction,
     BillingAuditLog,
     BillingCycle,
+    EvaluationStatus,
     BillingInvoice,
     BillingSubscription,
     BillingWebhookEvent,
@@ -302,43 +303,10 @@ def _handle_checkout_completed(db, event_id, data, full_event):
     # conversion, so trial and paid entitlements never remain simultaneously
     # active. Idempotent by construction — once converted, get_active_evaluation
     # returns None on any replay of this same (or a later) checkout event.
-    evaluation = billing_service.get_active_evaluation(db, org_id)
-    if evaluation:
-        plan_id_str = metadata.get("plan_id")
-        billing_cycle_str = metadata.get("billing_cycle")
-        if plan_id_str and billing_cycle_str:
-            try:
-                conversion = billing_service.convert_evaluation(
-                    db,
-                    evaluation_id=evaluation.id,
-                    plan_id=int(plan_id_str),
-                    billing_cycle=BillingCycle(billing_cycle_str),
-                    quantity_basis="self_serve_checkout",
-                    commercial_effective_at=datetime.utcnow(),
-                    approver="system:stripe_webhook",
-                )
-                _log_audit(
-                    db,
-                    organization_id=org_id,
-                    action=BillingAuditAction.EVALUATION_CONVERTED,
-                    entity_type="BillingConversion",
-                    entity_id=conversion.id,
-                    before={"evaluation_status": "active"},
-                    after={"evaluation_status": "converted", "conversion_id": conversion.id},
-                    source="stripe_webhook",
-                    stripe_event_id=event_id,
-                )
-            except BadRequestException as e:
-                logger.warning(
-                    "[webhook] Could not auto-convert evaluation %s for org %s: %s",
-                    evaluation.id, org_id, e,
-                )
-        else:
-            logger.warning(
-                "[webhook] checkout completed for org %s with active evaluation %s "
-                "but missing plan_id/billing_cycle metadata — cannot auto-convert",
-                org_id, evaluation.id,
-            )
+    _close_evaluation_on_payment(
+        db, org_id, event_id,
+        plan_id=metadata.get("plan_id"), billing_cycle=metadata.get("billing_cycle"),
+    )
 
     # Entitlements are computed from plan + status + quantity, so any of these
     # changing must drop the cached decisions before the next request reads them.
@@ -367,6 +335,82 @@ def _handle_checkout_completed(db, event_id, data, full_event):
 
     _sync_discounts(db, org_id)
     return {"status": "ok", "message": "checkout completed"}
+
+
+def _close_evaluation_on_payment(db, org_id, event_id, plan_id=None, billing_cycle=None):
+    """The organization now pays: its free evaluation must not stay running (ZHR-COM-ENT-001 §8 steps 7-8).
+
+    Called on every payment signal — checkout.session.completed, invoice.paid and an active
+    customer.subscription.updated — because Stripe does not order its events, a webhook endpoint may
+    not be subscribed to all of them, and the browser may never come back to confirm the checkout.
+    Converts the evaluation (BillingConversion row + audit). When the conversion is refused (seat
+    limit, missing plan, a contract-priced plan…) the evaluation is still ended — the customer has paid,
+    so the trial banner and countdown must go — and the refusal is logged as an error for billing to
+    follow up, instead of a warning nobody sees. Idempotent: a no-op once no ACTIVE evaluation remains.
+    Never raises."""
+    try:
+        evaluation = billing_service.get_active_evaluation(db, org_id)
+        if evaluation is None:
+            return None
+        subscription = db.query(BillingSubscription).filter(BillingSubscription.organization_id == org_id).first()
+        if subscription is None or subscription.status != SubscriptionStatus.ACTIVE:
+            return None
+        plan_id = plan_id or subscription.plan_id
+        cycle = _billing_cycle(billing_cycle) if billing_cycle else None
+        cycle = cycle or subscription.billing_cycle or BillingCycle.MONTHLY
+        if plan_id:
+            try:
+                conversion = billing_service.convert_evaluation(
+                    db,
+                    evaluation_id=evaluation.id,
+                    plan_id=int(plan_id),
+                    billing_cycle=cycle,
+                    quantity_basis="self_serve_checkout",
+                    commercial_effective_at=datetime.utcnow(),
+                    approver="system:stripe_webhook",
+                )
+                _log_audit(
+                    db,
+                    organization_id=org_id,
+                    action=BillingAuditAction.EVALUATION_CONVERTED,
+                    entity_type="BillingConversion",
+                    entity_id=conversion.id,
+                    before={"evaluation_status": "active"},
+                    after={"evaluation_status": "converted", "conversion_id": conversion.id},
+                    source="stripe_webhook",
+                    stripe_event_id=event_id,
+                )
+                return "converted"
+            except Exception as e:
+                db.rollback()
+                logger.error(
+                    "[webhook] Org %s paid but evaluation %s could not be converted (%s) — ending the evaluation "
+                    "so the trial stops; record the conversion manually.", org_id, evaluation.id, e,
+                )
+                evaluation = billing_service.get_active_evaluation(db, org_id)
+                if evaluation is None:
+                    return None
+        else:
+            logger.error("[webhook] Org %s paid but has no plan to convert evaluation %s to — ending it.",
+                         org_id, evaluation.id)
+        evaluation.status = EvaluationStatus.EVALUATION_ENDED
+        db.commit()
+        _log_audit(
+            db,
+            organization_id=org_id,
+            action=BillingAuditAction.EVALUATION_ENDED,
+            entity_type="OrganizationEvaluation",
+            entity_id=evaluation.id,
+            before={"evaluation_status": "active"},
+            after={"evaluation_status": "evaluation_ended", "reason": "paid_subscription_active"},
+            source="stripe_webhook",
+            stripe_event_id=event_id,
+        )
+        return "ended"
+    except Exception:
+        db.rollback()
+        logger.exception("[webhook] Closing the evaluation after payment failed for org %s", org_id)
+        return None
 
 
 def _sync_discounts(db, org_id):
@@ -460,6 +504,8 @@ def _handle_subscription_updated(db, event_id, data, full_event):
         stripe_event_id=event_id,
     )
 
+    db.commit()
+    _close_evaluation_on_payment(db, provider_ref.organization_id, event_id)
     _invalidate_entitlements(provider_ref.organization_id)
 
     if plan_changed:
@@ -571,6 +617,8 @@ def _handle_invoice_paid(db, event_id, data, full_event):
         _transition_subscription(
             db, subscription, SubscriptionStatus.ACTIVE, event_id, "invoice.paid"
         )
+        _invalidate_entitlements(org_id)
+    if _close_evaluation_on_payment(db, org_id, event_id):
         _invalidate_entitlements(org_id)
 
     # Payment recovered → close any open delinquency case and restore
@@ -1156,6 +1204,14 @@ def _invalidate_entitlements(organization_id: int) -> None:
         billing_service._invalidate_entitlement_cache(organization_id)
     except Exception as e:
         logger.error("[webhook] Entitlement cache invalidation failed for org %d: %s", organization_id, e)
+    # A webhook is not an HTTP write by the organization, so the response cache never saw it: drop the
+    # organization's cached billing and organization reads (plan, trial countdown) explicitly.
+    try:
+        from app.core.cache_middleware import invalidate_org_reads
+        for prefix in ("/billing", "/hr/organization", "/organization-admin"):
+            invalidate_org_reads(organization_id, prefix)
+    except Exception as e:
+        logger.error("[webhook] Response cache invalidation failed for org %d: %s", organization_id, e)
 
 
 def _metadata_org_id(data: dict | None) -> int | None:

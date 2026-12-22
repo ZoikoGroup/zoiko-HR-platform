@@ -419,10 +419,17 @@ OFFER_FIELD_SOURCES = (
     ("offer.", "This offer", "edit_offer", None),
     ("employer.signatory", "Set up offer letters (authorised signatory)", "setup_offer_letters", None),
     ("employer.hr_contact", "Your user profile (you prepare the letter)", None, "/organization-admin/organization"),
+    ("employer.phone", "Company Profile", None, "/zoiko-hr/onboarding/settings#company-profile"),
+    ("employer.email", "Company Profile", None, "/zoiko-hr/onboarding/settings#company-profile"),
+    ("employer.website", "Company Profile", None, "/zoiko-hr/onboarding/settings#company-profile"),
+    ("employer.registration_number", "Company Profile", None, "/zoiko-hr/onboarding/settings#company-profile"),
     ("employer.", "Set up offer letters (employing legal entity)", "setup_offer_letters", None),
 )
 # filled by the system when the letter is generated, never asked for
 OFFER_SYSTEM_FIELDS = {"document.date", "offer.reference", "offer.response_deadline", "document.number"}
+# the company's contacts an uploaded letter prints in its letterhead / footer: worth filling in (Company Profile), but a
+# letter is not held back for them - an empty one is simply left off the page
+OFFER_COMPANY_OPTIONAL = {"employer.phone", "employer.email", "employer.website", "employer.registration_number"}
 
 
 def _printed_fields(blocks) -> tuple[set, set]:
@@ -465,7 +472,8 @@ def offer_letter_missing_details(db, actor, offer: RecruitmentOffer, canonical_i
         toks = own_printed                                          # wording tokens and details mapped onto its design
         printed, guarded = set(toks), set()
         # the organisation's own letter prints each of these in its sentences: none may be left blank when it is sent
-        contract = {"required": [k for k in toks if k not in OFFER_SYSTEM_FIELDS], "optional": []}
+        contract = {"required": [k for k in toks if k not in OFFER_SYSTEM_FIELDS and k not in OFFER_COMPANY_OPTIONAL],
+                    "optional": [k for k in toks if k in OFFER_COMPANY_OPTIONAL]}
     ctx = fields.FieldContext(db=db, organization=actor.organization, subject_type="candidate", subject=candidate,
                               entity=_letter_entity(db, actor, offer), requester=actor, canonical_id=canonical_id,
                               source=offer, language="en", sample=False)
@@ -503,7 +511,31 @@ def offer_letter_missing_details(db, actor, offer: RecruitmentOffer, canonical_i
                         "action": action, "href": href})
     if own_blocks is not None:
         out += _letter_problems(db, actor, offer, canonical_id, printed)
+        out += _employer_signature_gap(db, actor.organization_id)
     return out
+
+
+SIGNATURE_HREF = "/zoiko-hr/onboarding/settings#offer-package"
+
+
+def _employer_signature_gap(db, organization_id: int) -> list:
+    """The organisation's own letter has a block where the company signs ("Sincerely," above the signatory's name, or an
+    "Authorised signatory" line): the authorised signatory's signature is printed there before the letter is sent, so it
+    is required. Upload it in Onboarding Settings › Offer package."""
+    from app.modules.hr import offer_letter_template as own_letter
+    try:
+        if not own_letter.needs_employer_signature(own_letter.active_template(db, organization_id)):
+            return []
+        from app.modules.hr import onboarding_package
+        if onboarding_package.signature_bytes(db, organization_id):
+            return []
+    except Exception:
+        logger.warning("offer letter: the employer signature check failed for org %s", organization_id, exc_info=True)
+        return []
+    return [{"key": "employer.signature", "label": "Authorised signatory's signature", "level": "required",
+             "where": "Onboarding Settings › Offer package", "action": None, "href": SIGNATURE_HREF,
+             "detail": "Your offer letter has a signing block for the company. Upload the signatory's signature so it is "
+                       "signed before it goes to the candidate."}]
 
 
 def _letter_problems(db, actor, offer: RecruitmentOffer, canonical_id: str, printed: set) -> list:
@@ -516,10 +548,12 @@ def _letter_problems(db, actor, offer: RecruitmentOffer, canonical_id: str, prin
     if offer.response_deadline and not offer.issued_at and _as_date(offer.response_deadline) < date.today():
         out.append({"key": "offer.response_deadline", "level": "required", "where": "This offer", "action": "edit_offer", "href": None,
                     "label": "Response deadline (the date on this offer has passed)"})
-    for label in own_letter.unfilled_spots(db, actor.organization_id, canonical_id):
-        out.append({"key": f"letter:{label}"[:120], "level": "required", "action": None,
-                    "label": f"“{label}” in your offer letter (choose the detail that fills it)",
-                    "where": "Recruitment Settings › Your offer letter", "href": "/zoiko-hr/recruitment/settings#own-offer-letter"})
+    for spot in own_letter.open_spots(db, actor.organization_id, canonical_id, offer):
+        # nothing of the offer fills it ("[Percentage]% of your base salary"): HR types it here, for this offer (or once for
+        # every letter), in the place it is shown
+        out.append({"key": f"letter:{spot['key']}", "level": "required", "action": "letter_value", "href": None,
+                    "label": f"“{spot['label']}” in your offer letter", "where": "Type it in here for this offer",
+                    "spot": {"key": spot["key"], "own": spot["own"], "snippet": spot["snippet"], "choices": spot["choices"]}})
     return out
 
 
@@ -1020,14 +1054,15 @@ def _can_remake(db, actor, offer: RecruitmentOffer, doc: GeneratedDocument) -> b
     return bool(r.allowed)
 
 
-def refresh_outdated_letter(db, actor, offer: RecruitmentOffer) -> Optional[GeneratedDocument]:
+def refresh_outdated_letter(db, actor, offer: RecruitmentOffer, force: bool = False) -> Optional[GeneratedDocument]:
     """An offer letter made before offer letters were printed on the organisation's letterhead, and NOT yet sent, is
     replaced by a fresh one (same template, terms and approval rules) so HR previews and sends the current design.
-    Sent letters are final and are never touched; when a fresh letter could not be made now, the old one is kept."""
+    Sent letters are final and are never touched; when a fresh letter could not be made now, the old one is kept.
+    `force`: made again although its design is current (what HR typed into its spots changed)."""
     current = _letter(db, offer)
     if (current is None or current.status not in OFFER_IN_PROGRESS or offer.issued_at
             or current.canonical_id not in OFFER_LETTERS
-            or _is_current_design(db, offer, current)
+            or (not force and _is_current_design(db, offer, current))
             or not _can_remake(db, actor, offer, current)):
         return current
     kind, cid = current.release_mode, current.canonical_id
@@ -1041,6 +1076,44 @@ def refresh_outdated_letter(db, actor, offer: RecruitmentOffer) -> Optional[Gene
         fresh = generate_offer_letter(db, actor, offer, waive_approval=offer_letters_without_approval(db, actor.organization_id))
     logger.info("offer %s: letter %s replaced by %s on the letterhead", offer.id, current.id, getattr(fresh, "id", None))
     return fresh
+
+
+def save_letter_values(db: Session, actor, offer: RecruitmentOffer, values: dict, every_offer: list) -> dict:
+    """What HR typed for the spots of the organisation's own letter that nothing of the offer fills ("[Percentage]",
+    "[monthly / bi-weekly]"). Kept on the offer; the ones in `every_offer` also become the words of that spot in every
+    letter (Recruitment Settings; organization and HR admins only). An unsent letter is made again with them."""
+    from app.modules.hr import offer_letter_spots as S, offer_letter_template as own_letter
+    access.require_hr(actor)
+    if offer.issued_at:
+        raise HTTPException(409, "This offer letter has already been sent: it cannot change any more.")
+    active = own_letter.active_template(db, actor.organization_id)
+    if not active:
+        raise HTTPException(409, own_letter.TEMPLATE_REQUIRED)
+    known = {sp.get("key") for sp in own_letter.letter_spots(active) if sp.get("key")}
+    cleaned = {}
+    for key, value in (values or {}).items():
+        if key not in known:
+            raise HTTPException(422, "Your offer letter has changed since this page was opened. Reload it and try again.")
+        cleaned[key] = own_letter.clean_spot_text(value)
+    every = [k for k in (every_offer or []) if k in cleaned]
+    if every and not own_letter._can_edit(actor):
+        raise HTTPException(403, "Only an organization admin or HR admin can set the words used in every offer letter.")
+    if any(not cleaned[k] for k in every):
+        raise HTTPException(422, "Type the words to use in every offer letter.")
+    merged = {**own_letter.offer_values(offer), **cleaned}
+    offer.letter_values = {k: v for k, v in merged.items() if v} or None
+    db.commit()
+    if every:
+        own_letter.set_spot_fields(db, actor, {k: S.TEXT + cleaned[k] for k in every})
+    try:
+        refresh_outdated_letter(db, actor, offer, force=True)
+        db.commit()
+    except HTTPException:
+        db.rollback()                 # the letter cannot be made yet (another detail is missing): the values are kept
+    except Exception:
+        db.rollback()
+        logger.exception("offer %s: the letter could not be made again after its fill-ins changed", offer.id)
+    return {"letter_values": own_letter.offer_values(offer)}
 
 
 def _own_letter_gaps(db: Session, actor, offer: RecruitmentOffer, canonical_id: str) -> list:
@@ -1176,7 +1249,7 @@ def resend_offer_letter(db: Session, actor, offer: RecruitmentOffer) -> Generate
     candidate = db.get(RecruitmentCandidate, offer.candidate_id) if offer.candidate_id else None
     if candidate is None or not (candidate.email or "").strip():
         raise HTTPException(409, "The linked candidate needs an email address before the offer can be resent.")
-    from app.modules.doc_templates import signing, notify, fields
+    from app.modules.doc_templates import signing, notify, fields, state
     doc.recipient_email = candidate.email
     doc.recipient_name = fields._full_name(candidate)
     raw, expires = signing.issue_candidate_token(db, doc)
@@ -1303,6 +1376,7 @@ def request_withdrawal(db, actor, offer: RecruitmentOffer, data: dict) -> Genera
     db.commit()
     if not offer.candidate_id:
         offer.status = OfferStatus.WITHDRAWN                   # nobody to notify: an internal draft is simply withdrawn
+        _release_candidate(db, offer)
         db.commit()
         return None
     return doc_service.generate(db, actor, canonical_id=WITHDRAWAL, subject_type="candidate", subject_id=offer.candidate_id,
@@ -1362,6 +1436,12 @@ def on_offer_executed(db, doc):
     onboarding_flow.send_offer_accepted_welcome(db, db.get(RecruitmentOffer, offer.id) or offer, deferred_mail=held)
 
 
+def _release_candidate(db, offer) -> bool:
+    """The candidate goes back to Interview when this offer ended without a hire (recruitment_service)."""
+    from app.modules.hr import recruitment_service
+    return recruitment_service.release_candidate_after_offer(db, offer)
+
+
 def on_offer_declined(db, doc):
     from app.modules.doc_templates.signing import signatures
     from app.modules.hr import recruitment_notify
@@ -1374,6 +1454,7 @@ def on_offer_declined(db, doc):
     declined = next((s for s in signatures(db, doc) if s.decision == "DECLINED"), None)
     offer.status = OfferStatus.REJECTED                        # shown as "Declined"
     offer.decline_reason = getattr(declined, "decline_reason", None)
+    _release_candidate(db, offer)
     db.commit()
     recruitment_notify.notify_offer_outcome(db, offer, accepted=False)
 
@@ -1387,6 +1468,7 @@ def on_offer_expired(db, doc):
         return
     if offer.status in (OfferStatus.PENDING, OfferStatus.APPROVED, OfferStatus.COUNTERED):
         offer.status = OfferStatus.EXPIRED
+        _release_candidate(db, offer)
         db.commit()
 
 
@@ -1411,6 +1493,7 @@ def on_withdrawal_issued(db, doc):
         except HTTPException:
             db.rollback()
     offer.status = OfferStatus.WITHDRAWN
+    _release_candidate(db, offer)
     db.commit()
 
 
@@ -1613,6 +1696,16 @@ def get_privacy_settings(db: Session = Depends(get_db), user=Depends(get_current
 @router.put("/privacy-settings")
 def put_privacy_settings(body: PrivacySettingsBody, db: Session = Depends(get_db), user=Depends(get_current_user)):
     return save_privacy_settings(db, user, body.model_dump(exclude_unset=True))
+
+
+class LetterValuesBody(BaseModel):
+    values: dict[str, str] = Field(default_factory=dict)
+    every_offer: list[str] = Field(default_factory=list)
+
+
+@router.put("/offers/{offer_id}/letter-values")
+def put_letter_values(offer_id: int, body: LetterValuesBody, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return save_letter_values(db, user, _offer(db, user, offer_id), body.values, body.every_offer)
 
 
 @router.get("/offers/{offer_id}/document")

@@ -66,6 +66,10 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 - **PERSONAL_BASIC**: `overtime_request_id`, `shift_id`, `created_by`, `updated_by`
 - **PERSONAL_CONFIDENTIAL**: `employee_id`, `date`, `status`, `check_in`, `check_out`, `break_start`, `break_end`, `total_hours`, `notes`, `overtime_authorized_hours`, `check_in_at`, `check_out_at`, `work_date_tz`, `source`, `late_minutes`, `break_minutes`, `worked_minutes`, `overtime_minutes`, `status_locked`, `auto_marked`
 
+## `auth_sessions` (default SECRET; most sensitive column rank 6)
+- **PLATFORM_META**: `id`, `created_at`
+- **SECRET**: `employee_id`, `refresh_jti`, `previous_refresh_jti`, `rotated_at`, `last_used_at`, `expires_at`, `revoked_at`, `revoke_reason`, `ip_address`, `user_agent`
+
 ## `authorised_signatories` (default PERSONAL_BASIC; most sensitive column rank 2)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
 - **PERSONAL_BASIC**: `entity_id`, `employee_id`, `signatory_title`, `authority_scope`, `max_risk_level`, `valid_from`, `valid_to`, `approved_by`, `status`, `created_by`
@@ -152,6 +156,20 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 ## `billing_worker_states` (default PLATFORM_META; most sensitive column rank 2)
 - **PLATFORM_META**: `id`, `organization_id`, `commercial_state`, `worker_commercial_category`, `billing_inclusion_rule_version`, `effective_start`, `effective_end`, `updated_at`
 - **PERSONAL_BASIC**: `employee_id`
+
+## `careers_applications` (default TENANT_CUSTOMER; most sensitive column rank 3)
+- **PLATFORM_META**: `id`, `organization_id`, `created_at`
+- **PERSONAL_BASIC**: `posting_id`, `requisition_id`, `candidate_id`
+- **TENANT_CUSTOMER**: `name`, `email`, `phone`, `resume_file_name`, `repeat`, `consent_at`, `privacy_url`, `source`, `answers`, `ip_address`, `user_agent`
+
+## `careers_postings` (default TENANT_CUSTOMER; most sensitive column rank 3)
+- **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
+- **PERSONAL_BASIC**: `requisition_id`
+- **TENANT_CUSTOMER**: `slug`, `published`, `published_at`, `description`, `location`, `work_mode`, `range_min`, `range_max`, `range_currency`, `range_period`, `views`
+
+## `careers_sites` (default TENANT_CUSTOMER; most sensitive column rank 3)
+- **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
+- **TENANT_CUSTOMER**: `slug`, `enabled`, `headline`, `intro`, `privacy_url`, `application_form`
 
 ## `chat_action_evidence` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`
@@ -915,7 +933,7 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 ## `recruitment_offers` (default TENANT_CUSTOMER; most sensitive column rank 5)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
 - **PERSONAL_BASIC**: `candidate_id`, `created_by`, `employer_entity_id`, `mentor_id`, `document_id`, `amends_offer_id`
-- **TENANT_CUSTOMER**: `candidate_name`, `position`, `remuneration_type`, `currency`, `pay_period`, `employment_type`, `engagement_profile_slug`, `work_country`, `entity_name`, `entity_id_type`, `entity_country`, `entity_address`, `entity_city`, `entity_region`, `entity_postal_code`, `equity`, `joining_date`, `status`, `notes`, `department_id`, `reporting_manager_id`, `work_location`, `work_region`, `work_arrangement`, `hours_per_week`, `work_pattern`, `contract_end_date`, `internship_end_date`, `probation_months`, `notice_period_days`, `response_deadline`, `conditions`, `benefits_summary`, `components`, `learning_objectives`, `academic_institution`, `approved_by`, `approved_at`, `issued_at`, `accepted_at`, `welcome_email_sent_at`, `withdrawal_reason_category`, `withdrawal_reason_note`, `withdrawal_condition`, `withdrawal_legal_review`, `withdrawal_requested_by`
+- **TENANT_CUSTOMER**: `candidate_name`, `position`, `remuneration_type`, `currency`, `pay_period`, `employment_type`, `engagement_profile_slug`, `work_country`, `entity_name`, `entity_id_type`, `entity_country`, `entity_address`, `entity_city`, `entity_region`, `entity_postal_code`, `equity`, `joining_date`, `status`, `notes`, `department_id`, `reporting_manager_id`, `work_location`, `work_region`, `work_arrangement`, `hours_per_week`, `work_pattern`, `contract_end_date`, `internship_end_date`, `probation_months`, `notice_period_days`, `response_deadline`, `conditions`, `benefits_summary`, `components`, `letter_values`, `learning_objectives`, `academic_institution`, `approved_by`, `approved_at`, `issued_at`, `accepted_at`, `welcome_email_sent_at`, `withdrawal_reason_category`, `withdrawal_reason_note`, `withdrawal_condition`, `withdrawal_legal_review`, `withdrawal_requested_by`
 - **FINANCIAL**: `salary`, `entity_tax_id`
 - **SPECIAL_CATEGORY**: `fixed_term_reason`, `decline_reason`
 
