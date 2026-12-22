@@ -111,82 +111,98 @@ async def lifespan(application: FastAPI):
             logger.debug("AI client warm-up skipped", exc_info=True)
     import threading as _threading
     _threading.Thread(target=_warm_ai_client, name="ai-client-warmup", daemon=True).start()
-    try:  # uploaded files on a disk that is wiped on redeploy is the usual cause of "file not available on the server"
-        from app.modules.hr.documents.storage_service import storage_config_problems
-        for problem in storage_config_problems():
-            logger.warning("[startup] Document storage: %s", problem)
-    except Exception:  # a settings check must never stop the app from starting
-        logger.debug("document storage check failed", exc_info=True)
+    # Everything below only reports, seeds idempotent rows or starts background jobs, and on the production VM it costs a
+    # minute or more of database round trips. Run it in a thread so the worker answers requests (and the deploy's health
+    # check) within seconds instead of after it (Dec 2026: startup reached ~2 min and every deploy rolled back). Tests run
+    # it inline so their behaviour is unchanged.
+    def _after_start() -> None:
+        try:  # uploaded files on a disk that is wiped on redeploy is the usual cause of "file not available on the server"
+            from app.modules.hr.documents.storage_service import storage_config_problems
+            for problem in storage_config_problems():
+                logger.warning("[startup] Document storage: %s", problem)
+        except Exception:  # a settings check must never stop the app from starting
+            logger.debug("document storage check failed", exc_info=True)
 
-    # Entitlement matrix visibility: report count so an empty table is never silent.
-    try:
-        from sqlalchemy import text as _sql_text, inspect as _inspect
-        with engine.connect() as _conn:
-            _count = _conn.execute(
-                _sql_text("SELECT COUNT(*) FROM plan_entitlement_mappings")
-            ).scalar()
-        if _count == 0:
-            logger.warning(
-                "[startup] plan_entitlement_mappings: 0 rows — "
-                "entitlement matrix not yet approved."
-            )
-        else:
-            logger.info("[startup] plan_entitlement_mappings: %d rows.", _count)
-    except Exception:
-        # Table may not exist yet on a fresh DB before migration runs.
-        logger.info("[startup] plan_entitlement_mappings: table not yet created.")
-
-    # Platform settings: seed any default keys missing from the table. Runs on
-    # every boot (not just first bootstrap) so a setting added after a
-    # platform was already bootstrapped — and bootstrap subsequently disabled,
-    # per the README's recommendation — still gets its default row.
-    try:
-        from app.modules.super_admin.router import _seed_platform_settings
-        from app.database import SessionLocal as _SessionLocal
-
-        _settings_db = _SessionLocal()
+        # Entitlement matrix visibility: report count so an empty table is never silent.
         try:
-            created = _seed_platform_settings(_settings_db)
-            if created:
-                logger.info("[startup] Platform settings: seeded %d missing key(s).", created)
-        finally:
-            _settings_db.close()
-    except Exception as e:
-        logger.warning("[startup] Platform settings seed could not run: %s", e)
+            from sqlalchemy import text as _sql_text, inspect as _inspect
+            with engine.connect() as _conn:
+                _count = _conn.execute(
+                    _sql_text("SELECT COUNT(*) FROM plan_entitlement_mappings")
+                ).scalar()
+            if _count == 0:
+                logger.warning(
+                    "[startup] plan_entitlement_mappings: 0 rows — "
+                    "entitlement matrix not yet approved."
+                )
+            else:
+                logger.info("[startup] plan_entitlement_mappings: %d rows.", _count)
+        except Exception:
+            # Table may not exist yet on a fresh DB before migration runs.
+            logger.info("[startup] plan_entitlement_mappings: table not yet created.")
 
-    # Background jobs run in exactly one process, however many workers/containers are serving requests. A process that
-    # loses the startup election keeps watching and takes the jobs over if the leader goes away (app/core/leader.py).
-    from app.core.leader import acquire_background_leadership, watch_for_leadership
-    from app.database import engine as _engine
+        # Platform settings: seed any default keys missing from the table. Runs on
+        # every boot (not just first bootstrap) so a setting added after a
+        # platform was already bootstrapped — and bootstrap subsequently disabled,
+        # per the README's recommendation — still gets its default row.
+        try:
+            from app.modules.super_admin.router import _seed_platform_settings
+            from app.database import SessionLocal as _SessionLocal
 
-    if acquire_background_leadership(_engine):
-        _start_leader_work()
+            _settings_db = _SessionLocal()
+            try:
+                created = _seed_platform_settings(_settings_db)
+                if created:
+                    logger.info("[startup] Platform settings: seeded %d missing key(s).", created)
+            finally:
+                _settings_db.close()
+        except Exception as e:
+            logger.warning("[startup] Platform settings seed could not run: %s", e)
+
+        # Background jobs run in exactly one process, however many workers/containers are serving requests. A process that
+        # loses the startup election keeps watching and takes the jobs over if the leader goes away (app/core/leader.py).
+        from app.core.leader import acquire_background_leadership, watch_for_leadership
+        from app.database import engine as _engine
+
+        if acquire_background_leadership(_engine):
+            _start_leader_work()
+        else:
+            logger.info("[startup] Another process runs the background jobs; this one only serves requests.")
+            watch_for_leadership(_engine, _start_leader_work)
+
+        # Support-access revocation fan-out (ZHR-PRIV-001 Phase 7): a revocation on one node must be known to the others
+        # within the cache TTL. Best effort - without Redis each node still bounds staleness by its own TTL.
+        try:
+            from app.modules.support_access import cache as _support_cache
+
+            _support_cache.start_subscriber()
+        except Exception as e:
+            logger.warning("[startup] Support-access revocation subscriber could not start: %s", e)
+
+        # Route→feature sweep (Prompt 6): report FEATURE_KEYS with zero mapped
+        # routes and flag any mapped route that no longer exists (drift). Report-only
+        # by design; enable hard enforcement via HR_ENFORCE_ENTITLEMENTS.
+        try:
+            from app.modules.billing.route_entitlement_map import sweep_route_entitlement_map
+
+            sweep_route_entitlement_map(application)
+            logger.info(
+                "[startup] Route entitlement map: %d routes mapped.",
+                len(__import__("app.modules.billing.route_entitlement_map", fromlist=["ROUTE_ENTITLEMENT_MAP"]).ROUTE_ENTITLEMENT_MAP),
+            )
+        except Exception as e:
+            logger.warning("[startup] Entitlement map sweep could not run: %s", e)
+
+    from app.config import _running_tests
+    if _running_tests():
+        _after_start()
     else:
-        logger.info("[startup] Another process runs the background jobs; this one only serves requests.")
-        watch_for_leadership(_engine, _start_leader_work)
-
-    # Support-access revocation fan-out (ZHR-PRIV-001 Phase 7): a revocation on one node must be known to the others
-    # within the cache TTL. Best effort - without Redis each node still bounds staleness by its own TTL.
-    try:
-        from app.modules.support_access import cache as _support_cache
-
-        _support_cache.start_subscriber()
-    except Exception as e:
-        logger.warning("[startup] Support-access revocation subscriber could not start: %s", e)
-
-    # Route→feature sweep (Prompt 6): report FEATURE_KEYS with zero mapped
-    # routes and flag any mapped route that no longer exists (drift). Report-only
-    # by design; enable hard enforcement via HR_ENFORCE_ENTITLEMENTS.
-    try:
-        from app.modules.billing.route_entitlement_map import sweep_route_entitlement_map
-
-        sweep_route_entitlement_map(application)
-        logger.info(
-            "[startup] Route entitlement map: %d routes mapped.",
-            len(__import__("app.modules.billing.route_entitlement_map", fromlist=["ROUTE_ENTITLEMENT_MAP"]).ROUTE_ENTITLEMENT_MAP),
-        )
-    except Exception as e:
-        logger.warning("[startup] Entitlement map sweep could not run: %s", e)
+        def _after_start_safely() -> None:
+            try:
+                _after_start()
+            except Exception:
+                logger.exception("[startup] Background startup tasks failed")
+        _threading.Thread(target=_after_start_safely, name="startup-tasks", daemon=True).start()
 
     yield
     try:
