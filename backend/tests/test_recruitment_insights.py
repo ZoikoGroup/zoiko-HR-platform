@@ -72,7 +72,10 @@ def test_dashboard_numbers_come_from_the_rows(env):
     assert k["offer_acceptance_rate"]["value"] == 100.0
     assert all(len(v["series"]) == 8 for v in k.values())
     assert k["active_candidates"]["previous"] == 1 and k["active_candidates"]["current"] == 2
-    assert {p["key"]: p["count"] for p in d["pipeline"]} == {"sourced": 3, "applied": 1, "screening": 0, "interview": 1, "offer": 0, "hired": 1}
+    # HR Admin BUG-13: Ana (interview) and Ben (applied) each have an offer in progress, so they are at the Offer stage and
+    # the Offer stage matches the "Offers in progress" card
+    assert {p["key"]: p["count"] for p in d["pipeline"]} == {"sourced": 3, "applied": 0, "screening": 0, "interview": 0, "offer": 2, "hired": 1}
+    assert next(p["count"] for p in d["pipeline"] if p["key"] == "offer") == k["offers_in_progress"]["value"]
     health = {h["department"]: h for h in d["requisition_health"]}
     assert health["Engineering"]["in_progress"] == 1 and health["Design"]["filled"] == 1
     assert d["upcoming_interviews"][0]["candidate_name"] == "Ana" and d["upcoming_interviews"][0]["interviewer"] == "Lee T"
@@ -211,3 +214,29 @@ def test_requisition_department_filter_offers_every_active_department(env):
     assert [n.lower() for n in names].count("engineering") == 1                # one entry per name, whatever its case
     assert "Old team" not in names and "Elsewhere" not in names
     assert names == sorted(names, key=str.lower)
+
+
+def test_offers_in_progress_and_the_offer_stage_agree_and_the_candidates_list_shows_the_offer_stage(env):
+    """HR Admin BUG-13: the card said 1 offer in progress while the pipeline's Offer stage said 0, because creating an offer
+    left the candidate at Interview. Creating an offer now moves them to Offer, and older rows are put right on reading."""
+    _reqs, cands, _ivs = _seed(env)
+    listed = {c["name"]: c["status"] for c in env.c.get("/hr/recruitment/candidates", params={"per_page": 100}).json()["items"]}
+    assert listed["Ana"] == "offer" and listed["Ben"] == "offer" and listed["Cy"] == "hired", "existing rows are put right"
+    assert env.c.get("/hr/recruitment/candidates", params={"status": "offer"}).json()["total"] == 2
+
+    fresh = RecruitmentCandidate(name="Dee", email="dee@x.test", position="Engineer", organization_id=1,
+                                 status=RecruitmentCandidateStatus.SCREENING, applied_at=NOW, created_at=NOW)
+    env.db.add(fresh)
+    env.db.commit()
+    from app.modules.hr import recruitment_service as S
+    S.promote_offer_candidates(env.db, 1)
+    env.db.refresh(fresh)
+    assert fresh.status == RecruitmentCandidateStatus.SCREENING, "no offer, no move"
+    env.db.add(RecruitmentOffer(candidate_id=fresh.id, candidate_name="Dee", position="Engineer", salary=100,
+                                status=OfferStatus.PENDING, organization_id=1, created_at=NOW))
+    env.db.commit()
+    d = _get(env, "dashboard")
+    stage = {p["key"]: p["count"] for p in d["pipeline"]}
+    assert stage["offer"] == d["kpis"]["offers_in_progress"]["value"] == 3
+    # promotion is scoped to the organisation asked about
+    assert S.promote_offer_candidates(env.db, 2) == 0, "another organisation's candidates are never touched"

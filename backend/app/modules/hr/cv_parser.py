@@ -500,6 +500,33 @@ def _extract_position(text: str) -> Optional[str]:
     return None
 
 
+# Words that show a line lists skills or tools, never a place (HR Admin BUG-20)
+_NOT_PLACE_WORDS = {
+    "sql", "mysql", "mongodb", "postgresql", "postgres", "oracle", "java", "javascript", "typescript", "python", "react",
+    "angular", "vue", "node", "html", "css", "excel", "word", "powerpoint", "tableau", "power", "bi", "aws", "azure",
+    "docker", "kubernetes", "git", "github", "jira", "selenium", "testing", "manual", "automation", "agile", "scrum",
+    "basic", "advanced", "intermediate", "beginner", "english", "hindi", "telugu", "tamil", "kannada", "communication",
+    "skills", "tools", "languages", "frameworks", "linux", "windows", "c", "c++", "c#", "php", "django", "flask", "spring",
+    "api", "rest", "postman", "figma", "photoshop", "sap", "erp", "crm", "salesforce", "hadoop", "spark", "redis",
+}
+
+
+def _looks_like_place(line: str) -> bool:
+    """True when every comma-separated part reads like a place: Title-case words ("Bengaluru", "New Delhi") or a
+    two-letter state code ("TX"), and no word that belongs to a skills or tools list."""
+    for part in line.split(","):
+        words = part.strip().split()
+        if not words:
+            return False
+        for w in words:
+            if w.lower().strip(".'") in _NOT_PLACE_WORDS:
+                return False
+            if not (re.fullmatch(r"[A-Z][a-z'.\-]+", w) or re.fullmatch(r"[A-Z]{2}", w)
+                    or w.lower() in ("de", "da", "del", "la", "of", "on", "upon", "am", "an")):
+                return False
+    return True
+
+
 def _extract_location(text: str, country_iso: Optional[str] = None) -> Optional[str]:
     for line in _lines(text)[:40]:
         match = _LOCATION_LABELS.match(line)
@@ -522,8 +549,9 @@ def _extract_location(text: str, country_iso: Optional[str] = None) -> Optional[
                 # BUG-9: "Country: India" is the place "India", not a city called "Country: India"
                 line = re.sub(r"^\s*(?:country|nationality|state|region)\s*[:\-–]\s*", "", line, flags=re.IGNORECASE)
                 return _clean_title(line)[:120]
-        # "Bangalore, Karnataka" / "Austin, TX" without a country
-        if re.fullmatch(r"[A-Z][A-Za-z .'\-]+(?:,\s*[A-Z][A-Za-z .'\-]+){1,2}", line):
+        # "Bangalore, Karnataka" / "Austin, TX" without a country. HR Admin BUG-20: a skills line such as
+        # "MySQL, MongoDB, Basic SQL" has the same shape, so every part must read like a place name.
+        if re.fullmatch(r"[A-Z][A-Za-z .'\-]+(?:,\s*[A-Z][A-Za-z .'\-]+){1,2}", line) and _looks_like_place(line):
             return _clean_title(line)[:120]
     # Last resort: a well-known city anywhere in the text.
     known = ("bangalore", "bengaluru", "mumbai", "delhi", "new delhi", "hyderabad", "chennai", "pune",

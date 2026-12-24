@@ -371,3 +371,45 @@ def test_another_organizations_candidate_is_not_found(env):
     env.db.add(other)
     env.db.commit()
     assert env.c.get(f"/hr/recruitment/careers/candidates/{other.id}/applications").status_code == 404
+
+
+def _docx_cv(lines):
+    import io
+    from docx import Document
+    doc = Document()
+    for line in lines:
+        doc.add_paragraph(line)
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def test_a_skills_line_in_the_cv_is_never_taken_as_the_applicants_location(env):
+    """HR Admin BUG-20: an applicant's Location showed "MySQL, MongoDB, Basic SQL", a line from the CV's skills."""
+    from app.modules.hr.models import RecruitmentCandidate
+    req = _open_requisition(env)
+    slug = _publish(env, req)["job_url"].rsplit("/", 1)[1]
+    cv = _docx_cv(["Yaswanth Babu", "yaswanth@example.com", "Manual Tester", "Skills", "MySQL, MongoDB, Basic SQL",
+                   "Manual Testing, Selenium, Jira"])
+    docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    _ok(_apply(env, "acme-labs", slug, name="Yaswanth Babu", email="yaswanth@example.com",
+               file={"resume": ("Yaswanth_CV.docx", cv, docx)}))
+    cand = env.db.query(RecruitmentCandidate).filter(RecruitmentCandidate.email == "yaswanth@example.com").one()
+    assert cand.location is None, "no place in the CV: left blank for HR or the candidate to fill in"
+
+    cv2 = _docx_cv(["Priya Rao", "priya@example.com", "Bengaluru, Karnataka", "Skills", "Java, Python, React"])
+    _ok(_apply(env, "acme-labs", slug, name="Priya Rao", email="priya@example.com", file={"resume": ("Priya_CV.docx", cv2, docx)}))
+    priya = env.db.query(RecruitmentCandidate).filter(RecruitmentCandidate.email == "priya@example.com").one()
+    assert priya.location == "Bengaluru, Karnataka", "a real place is still read"
+
+
+def test_an_applicant_name_with_digits_is_refused_with_a_message(env):
+    """HR Admin BUG-21: "29 Yaswanth" became a candidate's name."""
+    from app.modules.hr.models import RecruitmentCandidate
+    req = _open_requisition(env)
+    slug = _publish(env, req)["job_url"].rsplit("/", 1)[1]
+    r = _apply(env, "acme-labs", slug, name="29 Yaswanth", email="y29@example.com")
+    assert r.status_code == 422, r.text
+    assert "Use letters only" in r.text and "name" in r.text, r.text
+    assert env.db.query(RecruitmentCandidate).filter(RecruitmentCandidate.email == "y29@example.com").count() == 0
+    _ok(_apply(env, "acme-labs", slug, name="Anne-Marie O'Neil", email="am@example.com"))

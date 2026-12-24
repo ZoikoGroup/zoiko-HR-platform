@@ -224,7 +224,12 @@ def dashboard(db, org: int, today: date) -> dict:
         "offer_acceptance_rate": _acceptance(offers, today),
     }
 
-    by_status = Counter(_val(c.status) for c in cands)
+    # BUG-13: a candidate with an offer in progress counts at the Offer stage, the same offers the card counts
+    offered = {o.candidate_id for o in offers if o.candidate_id and _val(o.status) in in_progress}
+    def stage(c):
+        st = _val(c.status)
+        return "offer" if c.id in offered and st in ("applied", "screening", "interview") else st
+    by_status = Counter(stage(c) for c in cands)
     total = len(cands)
     pipeline = [{"key": "sourced", "label": "Sourced", "count": total}] + [
         {"key": k, "label": k.capitalize(), "count": by_status.get(k, 0)} for k in ("applied", "screening", "interview", "offer", "hired")]

@@ -3,6 +3,8 @@ import { ArrowDown, ArrowUp, Loader2, Lock, Plus, Trash2 } from "lucide-react";
 import { getCareersApplicationForm, saveCareersApplicationForm } from "../../../service/careersService";
 import { Card } from "./ui";
 
+export const SAVED_NOTICE_MS = 4000;
+
 const input = "mt-1 w-full rounded-lg border px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100";
 const okBorder = "border-gray-300";
 const badBorder = "border-red-400";
@@ -144,6 +146,12 @@ export default function ApplicationFormEditor() {
   const [saved, setSaved] = useState("");
   const [loadError, setLoadError] = useState("");
   const [state, setState] = useState({ busy: false, error: "", field: "", done: "" });
+  // HR Admin BUG-22: "Saved…" closes itself after a few seconds (errors stay until the next change)
+  useEffect(() => {
+    if (!state.done) return undefined;
+    const t = setTimeout(() => setState((s) => (s.done ? { ...s, done: "" } : s)), SAVED_NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [state.done]);
 
   const load = useCallback(async () => {
     try {

@@ -589,7 +589,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Top Candidate Sources · Hiring pipeline, open requisitions, and recruitment telemetry · Show open requisitions · Show candidates not yet hired or rejected · Show upcoming interviews · Show offers not yet accepted or declined · Show hired candidates · Show issued offers and their responses · Candidates you add or who apply appear here by stage. · (r[p.key] ? ( · HEALTH_VISIBLE && ( · Live candidate stages · Add departments, then raise requisitions to see their health here. · The dashboard could not be refreshed. Check your connection and try again. · Interviews This Week · Offers In Progress · Time to Hire · Offer Acceptance Rate · Nothing to compare with in the previous period"
+   "about": "Top Candidate Sources · Hiring pipeline, open requisitions, and recruitment telemetry · Show open requisitions · Show candidates not yet hired or rejected · Show upcoming interviews · Show offers not yet accepted or declined · Show hired candidates · Show issued offers and their responses · Candidates you add or who apply appear here by stage. · (r[p.key] ? ( · HEALTH_VISIBLE && ( · Live candidate stages · click a stage to see its candidates · Add departments, then raise requisitions to see their health here. · The dashboard could not be refreshed. Check your connection and try again. · Interviews This Week · Offers In Progress · Time to Hire · Offer Acceptance Rate"
   },
   {
    "section": "PRODUCTS",
@@ -618,7 +618,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Publish open jobs on a public page, share them on LinkedIn and take applications online. · Review applications from the careers page · Jobs on the careers page · Open jobs not on the careers page · PNG, JPG or WebP, up to 2 MB. A wide logo on a transparent background looks best. The same logo heads your emails and documents. · Open careers page · Your careers page · Not set up yet · Publish an open requisition below (or from Job Requisitions › ⋯ › Careers page) to put it on your careers page. · Every open requisition is published. New ones appear here once they're approved. · Careers page is public · Turn off to hide the page and every job on it at once."
+   "about": "Publish open jobs on a public page, share them on LinkedIn and take applications online. · Show the jobs on the careers page · Show views for each job · Review applications from the careers page · Review applications from the last 7 days · Jobs on the careers page · Open jobs not on the careers page · PNG, JPG or WebP, up to 2 MB. A wide logo on a transparent background looks best. The same logo heads your emails and documents. · Open careers page · Your careers page · Not set up yet · Publish an open requisition below (or from Job Requisitions › ⋯ › Careers page) to put it on your careers page. · Every open requisition is published. New ones appear here once they're approved."
   },
   {
    "section": "PRODUCTS",

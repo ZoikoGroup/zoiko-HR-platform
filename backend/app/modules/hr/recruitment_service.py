@@ -556,6 +556,35 @@ def create_candidate(db: Session, data: CandidateCreate, organization_id: Option
     return candidate
 
 
+# HR Admin BUG-13: a candidate with an offer being prepared, approved or negotiated is at the Offer stage. The documents
+# flow never moved them there (only the retired e-mail send did), so the dashboard said "1 offer in progress" while the
+# pipeline's Offer stage said 0.
+OFFER_IN_PROGRESS = (OfferStatus.DRAFT, OfferStatus.PENDING, OfferStatus.APPROVED, OfferStatus.COUNTERED)
+_BEFORE_OFFER = (RecruitmentCandidateStatus.APPLIED, RecruitmentCandidateStatus.SCREENING, RecruitmentCandidateStatus.INTERVIEW)
+
+
+def promote_offer_candidates(db: Session, organization_id: Optional[int], candidate_id: Optional[int] = None) -> int:
+    """Move every candidate still before the Offer stage who has an offer in progress to Offer. Idempotent; returns how
+    many moved (and commits only when something did)."""
+    offered = db.query(RecruitmentOffer.candidate_id).filter(RecruitmentOffer.candidate_id.isnot(None),
+                                                            RecruitmentOffer.status.in_(OFFER_IN_PROGRESS))
+    if organization_id:
+        offered = offered.filter(RecruitmentOffer.organization_id == organization_id)
+    if candidate_id:
+        offered = offered.filter(RecruitmentOffer.candidate_id == candidate_id)
+    q = db.query(RecruitmentCandidate).filter(RecruitmentCandidate.id.in_(offered.subquery().select()),
+                                              RecruitmentCandidate.status.in_(_BEFORE_OFFER))
+    if organization_id:
+        q = q.filter(RecruitmentCandidate.organization_id == organization_id)
+    moved = 0
+    for cand in q.all():
+        cand.status = RecruitmentCandidateStatus.OFFER
+        moved += 1
+    if moved:
+        db.commit()
+    return moved
+
+
 def get_candidates(
     db: Session,
     organization_id: Optional[int] = None,
@@ -568,6 +597,7 @@ def get_candidates(
     source: Optional[str] = None,
 ) -> dict:
     per_page = min(per_page, 100)
+    promote_offer_candidates(db, organization_id)
     query = db.query(RecruitmentCandidate)
     if source:                                          # "careers" = applied from the careers page
         query = query.filter(func.lower(RecruitmentCandidate.source) == ("careers page" if source == "careers" else source.lower()))
@@ -1335,6 +1365,9 @@ def create_offer(db: Session, data: OfferCreate, organization_id: Optional[int] 
     db.add(offer)
     db.commit()
     db.refresh(offer)
+    if offer.candidate_id:
+        promote_offer_candidates(db, offer.organization_id, offer.candidate_id)
+        db.refresh(offer)
     return offer
 
 
