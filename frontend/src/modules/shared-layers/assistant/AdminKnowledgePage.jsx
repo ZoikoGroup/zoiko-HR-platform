@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import ScheduledFollowUps from "./ScheduledFollowUps";
 import PageHeader from "../../../components/PageHeader";
 import {
   BookOpen, CheckCircle2, Plus, ShieldOff, Search, ChevronDown, ChevronUp, Archive, PauseCircle,
@@ -375,6 +376,8 @@ export default function AdminKnowledgePage() {
         </div>
         {controlError && <p role="alert" className="mt-3 text-xs font-semibold text-rose-600">{controlError}</p>}
       </div>
+
+      <ScheduledFollowUps />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">

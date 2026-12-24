@@ -266,7 +266,7 @@ def employee_roster(db: Session, organization_id: int) -> DataAnswer:
         return DataAnswer("No active employees are listed in your organization yet.", False)
     members = (
         base.options(joinedload(Employee.designation))   # read per member below
-        .order_by(Employee.full_name)
+        .order_by(Employee.first_name, Employee.last_name, Employee.id)   # full_name is a Python property, not a column
         .limit(ROSTER_LIMIT)
         .all()
     )

@@ -14,8 +14,8 @@ import HandoffPanel from "./HandoffPanel";
 import MyTicketsPanel from "./MyTicketsPanel";
 import HistoryRail from "./HistoryRail";
 import VoiceConsentPanel from "./VoiceConsentPanel";
-import { speechLanguage, useReadAloud, useVoiceInput } from "./useVoice";
-import { createPrivacyRequest, recordVoiceAcknowledgment } from "../../../service/assistantService";
+import { speechLanguage, useReadAloud, useVoiceInput, useVoiceLease } from "./useVoice";
+import { createPrivacyRequest, recordVoiceAcknowledgment, transcribeSpeech } from "../../../service/assistantService";
 import { formatTime12h } from "../../../utils/dateTime";
 
 // First-run content follows the Chatbot Detailed Wireframe v1.0 anatomy
@@ -92,10 +92,15 @@ export default function ConversationView({
   // Dictated words land in the box to check and send (never sent on their own); an answer is read aloud only when the
   // person asks, and only answers the server marks safe to speak (no personal or pay data).
   const [voiceCapsOverride, setVoiceCaps] = useState(null);
-  const voiceCaps = voiceCapsOverride || capabilities?.voice || null;
+  const serverVoiceCaps = voiceCapsOverride || capabilities?.voice || null;
+  // V-13: the capabilities are a signed lease; if it lapses without a fresh answer, voice is off until a refresh works
+  const voiceCaps = useVoiceLease(serverVoiceCaps);
+  const leaseRef = useRef("");
+  leaseRef.current = serverVoiceCaps?.lease || "";
   const readAloud = useReadAloud();
   const spokenRef = useRef(false);               // the text in the box came from dictation
   const voice = useVoiceInput({
+    transcribe: (blob, language, signal, context) => transcribeSpeech(blob, language, signal, context, leaseRef.current),
     sessionLimitSeconds: voiceCaps?.session_limit_seconds || 120,
     onText: (t, { cancelled } = {}) => { spokenRef.current = !cancelled && Boolean(t.trim()); setInput(t); },
   });
@@ -109,14 +114,16 @@ export default function ConversationView({
   // Turned off (by the organization, the platform or a restriction) while in use: stop at once.
   useEffect(() => { if (!inputOn) voice.abort(); }, [inputOn]);            // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!playbackOn) readAloud.stop(); }, [playbackOn]);   // eslint-disable-line react-hooks/exhaustive-deps
-  // Re-check the policy while voice can be used: on focus and every 60 s, so a switch-off reaches open panels.
+  // Renew the lease while voice can be used: on focus and every refresh_seconds (30 s, half the lease), so a switch-off
+  // reaches open panels and a lapsed lease is renewed as soon as the server answers again.
+  const refreshMs = (serverVoiceCaps?.refresh_seconds || 30) * 1000;
   useEffect(() => {
-    if (!refreshCapabilities || !(voiceCaps?.input?.enabled || voiceCaps?.playback?.enabled)) return undefined;
+    if (!refreshCapabilities || !(serverVoiceCaps?.input?.enabled || serverVoiceCaps?.playback?.enabled)) return undefined;
     const tick = () => { refreshCapabilities(); };
-    const timer = setInterval(tick, 60000);
+    const timer = setInterval(tick, refreshMs);
     window.addEventListener("focus", tick);
     return () => { clearInterval(timer); window.removeEventListener("focus", tick); };
-  }, [refreshCapabilities, voiceCaps?.input?.enabled, voiceCaps?.playback?.enabled]);
+  }, [refreshCapabilities, refreshMs, serverVoiceCaps?.input?.enabled, serverVoiceCaps?.playback?.enabled]);
 
   const acknowledge = async (mode, choice) => {
     const caps = await recordVoiceAcknowledgment(mode, voiceCaps?.[mode]?.notice?.version, speechLanguage(), choice);
@@ -480,6 +487,7 @@ export default function ConversationView({
                   streamingText={streamingTurnId === turn.id ? streamingText : ""}
                   onWorkflowExecuted={() => {}}
                   readAloud={playbackOn ? { ...readAloud, speak: requestReadAloud } : null}
+                  onAsk={(question) => submit(question)}
                 />
               </div>
             ))}

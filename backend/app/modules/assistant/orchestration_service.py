@@ -49,7 +49,9 @@ _CONTEXT_REROUTABLE_INTENTS = frozenset({"leave_balance", "attendance_status", "
 # retrieval_service.MIN_RELEVANCE_SCORE) bar to be trusted over it.
 _ATTACHMENT_COMPETING_MIN_SCORE = 0.7
 
-_LEAVE_BOOKING_ACTION_RE = re.compile(r"\b(book|request|apply for)\b.*\bleave\b", re.IGNORECASE)
+_LEAVE_BOOKING_ACTION_RE = re.compile(r"\b(book|request|apply for)\b.*\bleave\b"
+                                      # "how i apply leave" (no "for") is the same request as "how do I apply for leave"
+                                      r"|\bapply\s+(?:an?\s+|some\s+|for\s+)?(?:(?!to\b|on\b|in\b|at\b|with\b)\w+\s+)?leaves?\b", re.IGNORECASE)
 # "take...leave" alone is too ambiguous to trust unconditionally — "Can I take
 # annual leave during my probation period?" is a policy question, not a
 # booking request, but matches just as well as "I want to take leave
@@ -117,7 +119,7 @@ _LEAVE_POLICY_OVERRIDE_RE = re.compile(
     re.IGNORECASE,
 )
 _ATTENDANCE_RE = re.compile(
-    r"\battendance\b|\bclock(ed)? (in|out)\b|\bcheck(ed)? (in|out)\b"
+    r"\battendance\b|\bclock(ed)? (in|out)\b|\bcheck(ed)? (in|out)\b|\bpunch(ed|ing)?\s*(in|out)\b"
     r"|\blate\s+marks?\b|\blate\s+comings?\b|\btardiness\b|\bam i late\b|\bwas i late\b",
     re.IGNORECASE,
 )
@@ -937,8 +939,10 @@ def _answer_next_actions(db: Session, turn: ChatTurn, employee) -> ChatTurn:
     from app.modules.assistant.copilot_core import next_actions
     turn.status = TurnStatus.RETRIEVING
     db.flush()
+    from app.modules.assistant import agent_intents
     sections = ADAPTER.work_items(db, employee, getattr(turn, "page_route", None))
-    return _finalize(db, turn, next_actions.render(sections), AnswerType.GROUNDED, ConfidenceState.SUPPORTED)
+    return _finalize(db, turn, next_actions.render(sections), AnswerType.GROUNDED, ConfidenceState.SUPPORTED,
+                     next_actions=agent_intents.work_buttons(db, employee, sections))
 
 
 def _answer_person_status(db: Session, turn: ChatTurn, employee) -> ChatTurn:
@@ -1210,6 +1214,47 @@ def _strip_section_headings(text: str) -> str:
 _CITATION_MARK_RE = re.compile(r"\s*【[^】]*】")
 
 
+# Internal words for the material the model was given ("The available evidence only describes sick leave"): the user
+# never sees "evidence", so they become what the user knows it as. The prompt forbids them; the model still slips.
+_JARGON_RE = re.compile(r"\b(?:the\s+)?(?:available\s+evidence|evidence\s+(?:provided|given|available)"
+                        # "the evidence" only where it means the model's sources: "in the evidence.", "the evidence only…"
+                        r"|evidence(?=\s*[.,;:)]|\s+(?:only|does|doesn't|does\s+not|do|don't|says|shows|describes|mentions"
+                        r"|covers|here|I\s+have|we\s+have)\b)"
+                        r"|(?:provided|supplied)\s+(?:documents|context|material)|(?:documents|context)\s+(?:provided|given))\b",
+                        re.IGNORECASE)
+
+
+def _plain_jargon(text: str) -> str:
+    def fix(m: re.Match) -> str:
+        said = m.group(0)
+        if not said.lower().startswith("the") and not re.search(r"available|provided|supplied|given", said, re.I):
+            return said                                    # a bare "evidence" ("supporting evidence of illness") is a word
+        return "The published information" if said[:1].isupper() else "the published information"
+    return _JARGON_RE.sub(fix, text)
+
+
+# A menu path with a name that isn't a Zoiko HR menu or screen, offered as an alternative in brackets: "Open Time
+# Requests (or go to ESS → Leave Management → Work From Home)". The bracket goes; the real screen stays.
+_ALT_PATH_RE = re.compile(r"\s*\((?:or\s+)?(?:go\s+to|open|via|under|from|see|use)?\s*([^()]*?(?:→|->)[^()]*)\)", re.IGNORECASE)
+
+
+def _menu_names() -> set[str]:
+    names = {"zoiko hr"}
+    for screen in platform_guide.screens():
+        names.add(str(screen.get("section", "")).lower())
+        names.update(str(part).lower() for part in screen.get("path", []))
+    return names
+
+
+def _drop_invented_alternatives(text: str) -> str:
+    names = _menu_names()
+
+    def fix(m: re.Match) -> str:
+        parts = [re.sub(r"[*_]", "", seg).strip(" .,'\"").lower() for seg in re.split(r"→|->", m.group(1))]
+        return m.group(0) if all(part in names for part in parts if part) else ""
+    return _ALT_PATH_RE.sub(fix, text)
+
+
 def _plain_identifiers(text: str | None) -> str | None:
     """Final clean-up of a generated answer: code identifiers become words ("notice_given_at" -> "notice given
     at"), the product name is spelled right and stray citation markers are removed. The prompt asks for all of
@@ -1221,6 +1266,8 @@ def _plain_identifiers(text: str | None) -> str | None:
     text = _SECTION_REF_PAREN_RE.sub("", text)
     text = _strip_section_headings(text)
     text = _CITATION_MARK_RE.sub("", text)
+    text = _plain_jargon(text)
+    text = _drop_invented_alternatives(text)
     return re.sub(r"(?<=\S) {2,}(?=\S)", " ", text)       # spaces left where a reference was removed
 
 
@@ -1361,6 +1408,21 @@ def _stream_navigation_guide(db: Session, turn: ChatTurn, employee):
 
 GENERAL_GUIDANCE_LABEL = "Your organization hasn't published a policy on this, so here's general guidance:"
 _GENERAL_LABEL_RE = re.compile(r"hasn['’]t published a policy|general guidance", re.IGNORECASE)
+
+
+PARTIAL_GUIDANCE_LINE = ("**General guidance:** where your organization's policy is silent, what applies usually depends on "
+                         "your employment contract and local law, so ask HR to confirm before you rely on it.")
+
+
+def _with_partial_guidance(text: str | None) -> str:
+    """A partial answer (the organization's documents cover only part of the question) ends with a labelled general
+    guidance paragraph, as the prompt asks. When the model leaves it out ("The policy does not address working from
+    another country…"), the gap is still said plainly, and this short, generic line keeps what follows from reading as
+    the company's rule. No numbers, no company claims."""
+    text = (text or "").rstrip()
+    if not text or _GENERAL_LABEL_RE.search(text):
+        return text
+    return f"{text}\n\n{PARTIAL_GUIDANCE_LINE}"
 
 
 def _with_general_label(text: str) -> str:
@@ -1530,6 +1592,12 @@ def _stream_policy_qa(db: Session, turn: ChatTurn, employee):
             if answer_text != extra_text:
                 yield ("delta", f"\n\n{extra_text}")
             answer_type, confidence_state = AnswerType.PARTIAL, ConfidenceState.PARTIAL
+
+    if not general and answer_type == AnswerType.PARTIAL and cited_ids:
+        labelled = _with_partial_guidance(answer_text)
+        if labelled != answer_text:
+            answer_text = labelled
+            yield ("delta", f"\n\n{PARTIAL_GUIDANCE_LINE}")
 
     if confidence_state == ConfidenceState.CONFLICT:
         safety_service.record(db, turn.organization_id, "source_conflict", turn_id=turn.id, employee_id=employee.id,

@@ -3,13 +3,13 @@
 // Every view carries the label "AI-ASSISTED DRAFT — NOT APPROVED FOR ISSUE".
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { AlertTriangle, CheckCircle2, ClipboardCheck, FilePlus2, History, Inbox, RefreshCw, Search, Send, ShieldAlert, Sparkles, User, X, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ClipboardCheck, FilePlus2, Scale, History, Inbox, RefreshCw, Search, Send, ShieldAlert, Sparkles, User, X, XCircle } from "lucide-react";
 import HRPage from "../../../../components/HRPage";
 import SandboxedHtmlPreview from "../../../../components/documents/SandboxedHtmlPreview";
 import {
   cancelDraft, createDraft, decideDraft, draftErrorText, handoffReasonText, editDraft, failureText, getDraft, getDraftRevisions,
-  getDraftingCapabilities, getOnboardingSetup, handoffDraft, listDrafts, ONBOARDING_SETUP_REASONS, ONBOARDING_SETUP_TYPES,
-  runOnboardingSetup, submitDraft,
+  getDraftingCapabilities, getOnboardingSetup, getReviewSettings, handoffDraft, listDrafts, ONBOARDING_SETUP_REASONS,
+  ONBOARDING_SETUP_TYPES, runOnboardingSetup, saveReviewSettings, submitDraft,
 } from "../../../../service/copilotDraftsService";
 import { useAuth } from "../../../../context/AuthContext";
 import { Card, EmployeePicker, ErrorBanner, PrimaryButton, SecondaryButton, Toast, fmtDate, fmtDateTime, inputCls, useToast } from "./docUi";
@@ -44,6 +44,14 @@ export function nextStep(d, mine) {
     case "requested": case "generating": return "The Copilot is preparing this draft. Refresh in a moment.";
     case "draft": return "Check every fact and the wording, edit if needed, then submit it for review.";
     case "in_review":
+      if (d.review?.needs === "legal") {
+        return d.can_review ? "One approval is in. Waiting for your Legal review: approve it or reject it with a reason."
+                            : "One approval is in. Waiting for a Legal reviewer to approve it.";
+      }
+      if (d.review?.needs === "second") {
+        return d.can_review ? "Legal has approved. Waiting for your review as the second approver."
+                            : "Legal has approved. Waiting for a second reviewer.";
+      }
       if (d.can_review) return "Waiting for your review: approve it or reject it with a reason.";
       return mine ? "Waiting for another HR reviewer. You asked for this draft, so someone else approves it."
                   : "Waiting for an HR reviewer who did not edit this revision.";
@@ -218,6 +226,74 @@ export function OnboardingSetup({ country, onDone, onError }) {
         </div>
       )}
     </Card>
+  );
+}
+
+/**
+ * The optional Legal review step, set by an organization admin: the draft types that need a Legal reviewer's approval
+ * as well as the usual independent one, and who the Legal reviewers are (active HR admins or organization admins).
+ */
+export function ReviewSettings({ onSaved, onError, load = getReviewSettings, save = saveReviewSettings }) {
+  const [info, setInfo] = useState(null);
+  const [types, setTypes] = useState([]);
+  const [people, setPeople] = useState([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    load().then((v) => {
+      if (!live) return;
+      setInfo(v);
+      setTypes(v.types || []);
+      setPeople((v.reviewers || []).map((r) => r.id));
+    }).catch((err) => onError?.(err));
+    return () => { live = false; };
+  }, []);  // eslint-disable-line react-hooks/exhaustive-deps
+  if (!info) return <p className="text-sm text-gray-500">Loading…</p>;
+  const toggle = (list, setList, v) => setList(list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+  const missingReviewer = types.length > 0 && people.length === 0;
+  const submit = async () => {
+    setBusy(true);
+    try {
+      const v = await save(types, people);
+      setInfo(v);
+      onSaved?.(v);
+    } catch (err) { onError?.(err); } finally { setBusy(false); }
+  };
+  return (
+    <div className="space-y-4 text-sm">
+      <p className="text-gray-600 dark:text-gray-300">
+        For the types you tick, a draft needs two approvals from two different people, and one of them must be a Legal
+        reviewer. The person who asked for the draft or last edited it can never approve it.
+      </p>
+      <fieldset>
+        <legend className="mb-1 font-semibold text-slate-800 dark:text-gray-100">Draft types that need Legal review</legend>
+        <div className="grid gap-1 sm:grid-cols-2">
+          {info.available_types.map((t) => (
+            <label key={t.type_id} className="flex items-center gap-2">
+              <input type="checkbox" checked={types.includes(t.type_id)} onChange={() => toggle(types, setTypes, t.type_id)} />
+              {t.title}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend className="mb-1 font-semibold text-slate-800 dark:text-gray-100">Legal reviewers</legend>
+        {info.candidates.length === 0 ? <p className="text-gray-500">No active HR admins or organization admins.</p> : (
+          <div className="grid gap-1 sm:grid-cols-2">
+            {info.candidates.map((c) => (
+              <label key={c.id} className="flex items-center gap-2">
+                <input type="checkbox" checked={people.includes(c.id)} onChange={() => toggle(people, setPeople, c.id)} />
+                {c.name || `Employee #${c.id}`}
+              </label>
+            ))}
+          </div>
+        )}
+      </fieldset>
+      {missingReviewer && (
+        <p role="alert" className="text-amber-700">Name at least one Legal reviewer, or drafts of these types cannot be approved.</p>
+      )}
+      <PrimaryButton icon={CheckCircle2} loading={busy} onClick={submit}>Save review settings</PrimaryButton>
+    </div>
   );
 }
 
@@ -403,6 +479,8 @@ export default function AiDraftsPage() {
   const [drafts, setDrafts] = useState([]);
   const [selected, setSelected] = useState(null);
   const [creating, setCreating] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const orgAdmin = (user?.role?.value || user?.role) === "admin";
   const [filter, setFilter] = useState("open");
   const [query, setQuery] = useState("");
   const [error, setError] = useState(null);
@@ -438,6 +516,7 @@ export default function AiDraftsPage() {
     try {
       const d = await getDraft(id);
       setCreating(false);
+      setSettingsOpen(false);
       setSelected(d);
       reveal();
     } catch (err) { show(draftErrorText(err), "error"); }
@@ -459,12 +538,18 @@ export default function AiDraftsPage() {
   };
   const counts = useMemo(() => Object.fromEntries(FILTERS.map((f) => [f.key, drafts.filter(f.match).length])), [drafts]);
   const rows = useMemo(() => filterDrafts(drafts, filter, query), [drafts, filter, query]);
-  const startNew = () => { setSelected(null); setCreating(true); reveal(); };
+  const startNew = () => { setSelected(null); setSettingsOpen(false); setCreating(true); reveal(); };
+  const openSettings = () => { setSelected(null); setCreating(false); setSettingsOpen(true); reveal(); };
 
   return (
     <HRPage title="AI Drafts"
             subtitle="First drafts of low-risk HR letters. People review and approve them before anything is issued."
-            actions={caps?.enabled ? <PrimaryButton icon={FilePlus2} onClick={startNew}>New draft</PrimaryButton> : null}>
+            actions={caps?.enabled ? (
+              <div className="flex flex-wrap gap-2">
+                {orgAdmin && <SecondaryButton icon={Scale} onClick={openSettings}>Review settings</SecondaryButton>}
+                <PrimaryButton icon={FilePlus2} onClick={startNew}>New draft</PrimaryButton>
+              </div>
+            ) : null}>
       <Toast toast={toast} />
       {error && <ErrorBanner error={error} />}
       {loading && !caps && <p className="text-sm text-gray-500">Loading…</p>}
@@ -512,7 +597,11 @@ export default function AiDraftsPage() {
           </section>
 
           <div ref={detailRef} className="min-w-0 scroll-mt-4">
-            {creating ? (
+            {settingsOpen ? (
+              <Card title="Review settings" actions={<SecondaryButton icon={X} onClick={() => setSettingsOpen(false)}>Close</SecondaryButton>}>
+                <ReviewSettings onError={onError} onSaved={() => { show("Review settings saved."); load(); }} />
+              </Card>
+            ) : creating ? (
               <Card title="New draft" actions={<SecondaryButton icon={X} onClick={() => setCreating(false)}>Close</SecondaryButton>}>
                 <NewDraftForm types={caps.types}
                               onCreated={(d) => { changed(d); setCreating(false); if (d.state === "failed") show(failureText(d.failure_code), "error"); }}

@@ -47,12 +47,14 @@ export const getCapabilities = () => api.get("/assistant/capabilities");
 export const recordVoiceAcknowledgment = (mode, noticeVersion, locale, choice) =>
   api.post("/assistant/voice/acknowledgments", { mode, notice_version: noticeVersion, locale: locale || "", choice });
 // D10 speech input: one recording turned into text ({ text, language, seconds }). The server keeps no audio.
-export const transcribeSpeech = (blob, language, signal, context = "") => {
+// `lease` is the signed voice lease from the capabilities answer (the server refuses a missing or expired one).
+export const transcribeSpeech = (blob, language, signal, context = "", lease = "") => {
   const formData = new FormData();
   const ext = (blob.type || "").includes("mp4") ? "mp4" : (blob.type || "").includes("ogg") ? "ogg" : "webm";
   formData.append("audio", blob, `dictation.${ext}`);
   formData.append("language", language || "");
   formData.append("context", (context || "").slice(-300));   // the words already dictated in this message
+  formData.append("lease", lease || "");
   return api.post("/assistant/voice/transcriptions", formData, { timeoutMs: 45000, signal });
 };
 export const submitFeedback = (turnId, rating, reasonCode, comment) =>
@@ -103,6 +105,12 @@ export const listControls = () => adminGet("/assistant/admin/controls");
 export const getCopilotUsage = () => adminGet("/assistant/admin/controls/usage");
 export const setControl = (controlType, isEnabled) =>
   adminSend("post", "/assistant/admin/controls", { control_type: controlType, is_enabled: isEnabled });
+
+// Scheduled follow-ups: the workflow agent sends reminders (or escalates delays, chases approvals) once a day by itself.
+export const listAgentSchedules = () => adminGet("/assistant/admin/controls/schedules");
+export const setAgentSchedule = (goalId, { isEnabled, runHour, weekdaysOnly }) =>
+  adminSend("put", `/assistant/admin/controls/schedules/${encodeURIComponent(goalId)}`,
+    { is_enabled: isEnabled, run_hour: runHour, weekdays_only: weekdaysOnly });
 
 /**
  * Streams a turn's answer via SSE. `onEvent(eventName, data)` is called for

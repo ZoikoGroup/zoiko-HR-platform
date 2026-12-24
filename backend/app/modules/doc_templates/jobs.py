@@ -258,3 +258,9 @@ def register(scheduler) -> None:
         register_drafting_jobs(scheduler)
     except Exception:
         logger.exception("drafting jobs could not be registered")
+    # Copilot workflow agent: reminders, escalations and approval chasing an organization scheduled for a daily hour.
+    try:
+        from app.modules.assistant.agent.schedules import register as register_agent_schedules
+        register_agent_schedules(scheduler)
+    except Exception:
+        logger.exception("Copilot agent schedules could not be registered")

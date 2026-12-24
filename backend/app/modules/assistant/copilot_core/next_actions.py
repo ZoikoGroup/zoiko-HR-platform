@@ -39,7 +39,7 @@ _PROCESS = r"(?:\s+(?:onboarding|offboarding|exit|clearance|joining)(?:\s+(?:sta
 _PERSON_RES = [re.compile(p, re.IGNORECASE) for p in (
     rf"^\s*what(?:'s|\s+is|s)\s+(?:left|pending|outstanding|remaining|missing|still\s+open|open)\s+(?:for|on|with)\s+{_NAME}(?:'s)?{_PROCESS}\s*\??\s*$",
     rf"^\s*(?:outstanding|pending|open|remaining)\s+(?:items|tasks|documents|work)\s+for\s+{_NAME}(?:'s)?{_PROCESS}\s*\??\s*$",
-    rf"^\s*(?:what\s+is\s+the\s+)?(?:status|progress)\s+(?:of|for|on)\s+{_NAME}(?:'s)?{_PROCESS}\s*\??\s*$",
+    rf"^\s*(?:what(?:\'s|’s|\s+is|s)\s+the\s+)?(?:status|progress)\s+(?:of|for|on)\s+{_NAME}(?:'s)?{_PROCESS}\s*\??\s*$",
     rf"^\s*(?:how\s+is|how's|where\s+is|where\s+are\s+we\s+with)\s+{_NAME}'s\s+(?:onboarding|offboarding|exit|clearance|joining)\b.*$",
     rf"^\s*{_NAME}'s\s+(?:onboarding|offboarding|exit|clearance)(?:\s+(?:status|progress|case))?\s*\??\s*$",
     rf"^\s*what\s+does\s+{_NAME}\s+still\s+(?:need|have)\s+to\s+do\s*\??\s*$",

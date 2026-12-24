@@ -181,6 +181,11 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 - **PERSONAL_BASIC**: `goal_id`, `subject_id`, `requester_id`, `turn_id`
 - **PERSONAL_CONFIDENTIAL**: `goal_version`, `subject_type`, `state`, `snapshot_hash`, `fingerprint`, `row_version`, `idempotency_key`, `expires_at`, `confirmed_at`, `finished_at`, `stop_code`
 
+## `chat_agent_schedules` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
+- **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
+- **PERSONAL_BASIC**: `goal_id`, `run_as_id`, `last_plan_id`, `updated_by`
+- **PERSONAL_CONFIDENTIAL**: `is_enabled`, `run_hour`, `weekdays_only`, `last_run_on`, `last_outcome`
+
 ## `chat_agent_steps` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`
 - **PERSONAL_BASIC**: `plan_id`, `step_id`
@@ -206,7 +211,7 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 ## `chat_draft_decisions` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`
 - **PERSONAL_BASIC**: `draft_id`, `revision_id`, `reviewer_id`
-- **PERSONAL_CONFIDENTIAL**: `decision`, `reviewer_role`, `content_hash`, `artifact_hash`, `reason_code`, `note_enc`, `superseded_at`
+- **PERSONAL_CONFIDENTIAL**: `decision`, `reviewer_role`, `review_stage`, `content_hash`, `artifact_hash`, `reason_code`, `note_enc`, `superseded_at`
 
 ## `chat_draft_revisions` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`
@@ -245,6 +250,11 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 
 ## `chat_operational_controls` (default PLATFORM_META; most sensitive column rank 0)
 - **PLATFORM_META**: `id`, `organization_id`, `control_type`, `is_enabled`, `updated_by`, `updated_at`
+
+## `chat_outbox_events` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
+- **PLATFORM_META**: `id`, `organization_id`
+- **PERSONAL_BASIC**: `event_id`, `correlation_id`, `policy_decision_id`
+- **PERSONAL_CONFIDENTIAL**: `event_type`, `schema_version`, `resource_ref`, `actor_ref`, `resource_version`, `outcome`, `attributes`, `occurred_at`
 
 ## `chat_privacy_requests` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`

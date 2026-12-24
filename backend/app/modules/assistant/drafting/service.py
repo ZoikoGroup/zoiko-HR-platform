@@ -95,7 +95,13 @@ def etag(d: ChatDraft) -> str:
 
 def _audit(db, d: ChatDraft, event: str, actor_id: int | None, **extra) -> None:
     payload = {"type_id": d.type_id, "category": d.category, "state": d.state, "row_version": d.row_version, **extra}
-    audit_service.record(db, d.organization_id, event, "chat_draft", d.id, actor_id, payload)
+    row = audit_service.record(db, d.organization_id, event, "chat_draft", d.id, actor_id, payload)
+    # IMP-10: the same change as an outbox event, in the same transaction (metadata only; see assistant/outbox.py)
+    from app.modules.assistant import outbox
+    outbox.publish(db, d.organization_id, outbox.DRAFT_EVENTS[event], resource_ref=f"chat_draft:{d.id}", actor_id=actor_id,
+                   resource_version=d.row_version, outcome=d.state, correlation_id=f"chat_draft:{d.id}",
+                   policy_decision_id=f"chat_audit_events:{row.id}" if getattr(row, "id", None) else None,
+                   attributes={"type_id": d.type_id, "category": d.category, **extra})
 
 
 def _move(d: ChatDraft, target: S) -> None:
@@ -392,20 +398,34 @@ def decide(db: Session, user, draft_id: int, if_match: str | None, *, decision: 
     if revision_id != rev.id or content_hash != rev.content_hash:
         raise DraftError(409, "STALE_REVISION")
     m = revision_manifest(rev)
+    from app.modules.assistant.drafting import legal_review
+    review = legal_review.status(db, d)
+    stage = legal_review.STAGE_REVIEW
     if decision == "approved":
+        refusal = legal_review.may_approve(db, d, user, review)
+        if refusal:
+            raise DraftError(403 if refusal == "LEGAL_REVIEW_REQUIRED" else 409, refusal)
         if _refresh_if_sources_changed(db, d, rev, m):
             raise DraftError(409, "SOURCE_CHANGED", draft=d)
+        stage = legal_review.stage_for(db, d, user, review)
     elif decision == "rejected":
         if reason_code not in REJECT_REASONS:
             raise DraftError(422, "VALIDATION_FAILED", fields=["reason_code"])
     else:
         raise DraftError(422, "VALIDATION_FAILED", fields=["decision"])
     db.add(ChatDraftDecision(organization_id=d.organization_id, draft_id=d.id, revision_id=rev.id, decision=decision,
-                             reviewer_id=user.id, reviewer_role=policy.role_of(user), content_hash=rev.content_hash,
-                             artifact_hash=rev.artifact_hash, reason_code=reason_code, note_enc=_enc(note)))
-    _move(d, S.APPROVED_FOR_HANDOFF if decision == "approved" else S.REJECTED)
+                             reviewer_id=user.id, reviewer_role=policy.role_of(user), review_stage=stage,
+                             content_hash=rev.content_hash, artifact_hash=rev.artifact_hash, reason_code=reason_code,
+                             note_enc=_enc(note)))
+    db.flush()
+    if decision == "rejected":
+        _move(d, S.REJECTED)
+    elif legal_review.status(db, d)["complete"]:
+        _move(d, S.APPROVED_FOR_HANDOFF)
+    else:
+        d.row_version = (d.row_version or 0) + 1           # stays in review, waiting for the next approval (new ETag)
     _audit(db, d, "draft_decision_recorded", user.id, decision=decision, revision=rev.seq,
-           content_hash=rev.content_hash, artifact_hash=rev.artifact_hash, reason_code=reason_code)
+           content_hash=rev.content_hash, artifact_hash=rev.artifact_hash, reason_code=reason_code, review_stage=stage)
     db.commit()
     return d
 
@@ -437,6 +457,9 @@ def handoff(db: Session, user, draft_id: int, if_match: str | None) -> ChatDraft
     _require_etag(d, if_match)
     if d.state != S.APPROVED_FOR_HANDOFF.value:
         raise DraftError(409, "INVALID_STATE")
+    from app.modules.assistant.drafting import legal_review
+    if not legal_review.status(db, d)["complete"]:        # re-checked at handoff: Legal review added since approval
+        raise DraftError(409, "LEGAL_REVIEW_REQUIRED")
     reason = handoff_status(db, user, d)
     if reason:
         raise DraftError(409, reason)
@@ -492,8 +515,15 @@ def _person_name(db: Session, organization_id: int, employee_id: int | None) -> 
     return " ".join(x for x in (e.first_name, e.last_name) if x).strip() or None
 
 
+def _legal_may_approve(db: Session, d: ChatDraft, user, review: dict) -> bool:
+    from app.modules.assistant.drafting import legal_review
+    return d.state != S.IN_REVIEW.value or legal_review.may_approve(db, d, user, review) is None
+
+
 def serialize(db: Session, user, d: ChatDraft, *, with_content: bool = False) -> dict:
+    from app.modules.assistant.drafting import legal_review
     rev = current_revision(db, d)
+    review = legal_review.status(db, d)
     out = {
         "id": d.id, "type_id": d.type_id, "title": registry.TYPES[d.type_id].title, "category": d.category,
         "state": d.state, "etag": etag(d), "label": policy.LABEL, "label_detail": policy.LABEL_DETAIL,
@@ -503,7 +533,10 @@ def serialize(db: Session, user, d: ChatDraft, *, with_content: bool = False) ->
         "revision": {"id": rev.id, "seq": rev.seq, "author_kind": rev.author_kind, "content_hash": rev.content_hash,
                      "artifact_hash": rev.artifact_hash} if rev else None,
         "can_review": user.id != d.requester_id and d.state == S.IN_REVIEW.value
-                      and not (rev and rev.author_kind == "person" and rev.author_id == user.id),
+                      and not (rev and rev.author_kind == "person" and rev.author_id == user.id)
+                      and _legal_may_approve(db, d, user, review),
+        # the optional Legal review step: required?, approvals so far, and what is still needed ("legal" / "second")
+        "review": review,
         "handoff": d.handoff_reference,
         # only asked once it matters (it runs the document engine's dry-run preflight)
         "handoff_disabled_reason": handoff_status(db, user, d)

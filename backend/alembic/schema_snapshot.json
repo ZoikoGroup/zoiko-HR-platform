@@ -1,5 +1,5 @@
 {
- "head": "e5f7a9c1d3b6",
+ "head": "g2c4e6a8b0d1",
  "schema": {
   "allowances": {
    "allowance_type": "VARCHAR(100) NOT NULL",
@@ -646,6 +646,21 @@
    "turn_id": "INTEGER",
    "updated_at": "DATETIME"
   },
+  "chat_agent_schedules": {
+   "created_at": "DATETIME NOT NULL",
+   "goal_id": "VARCHAR(40) NOT NULL",
+   "id": "INTEGER NOT NULL",
+   "is_enabled": "BOOLEAN NOT NULL",
+   "last_outcome": "VARCHAR(300)",
+   "last_plan_id": "INTEGER",
+   "last_run_on": "DATE",
+   "organization_id": "INTEGER NOT NULL",
+   "run_as_id": "INTEGER",
+   "run_hour": "INTEGER NOT NULL",
+   "updated_at": "DATETIME",
+   "updated_by": "INTEGER",
+   "weekdays_only": "BOOLEAN NOT NULL"
+  },
   "chat_agent_steps": {
    "created_at": "DATETIME NOT NULL",
    "detail": "VARCHAR(300)",
@@ -712,6 +727,7 @@
    "note_enc": "TEXT",
    "organization_id": "INTEGER NOT NULL",
    "reason_code": "VARCHAR(40)",
+   "review_stage": "VARCHAR(10)",
    "reviewer_id": "INTEGER NOT NULL",
    "reviewer_role": "VARCHAR(30)",
    "revision_id": "INTEGER NOT NULL",
@@ -822,6 +838,21 @@
    "organization_id": "INTEGER",
    "updated_at": "DATETIME",
    "updated_by": "INTEGER"
+  },
+  "chat_outbox_events": {
+   "actor_ref": "VARCHAR(40) NOT NULL",
+   "attributes": "JSON",
+   "correlation_id": "VARCHAR(64)",
+   "event_id": "VARCHAR(32) NOT NULL",
+   "event_type": "VARCHAR(60) NOT NULL",
+   "id": "INTEGER NOT NULL",
+   "occurred_at": "DATETIME NOT NULL",
+   "organization_id": "INTEGER NOT NULL",
+   "outcome": "VARCHAR(40)",
+   "policy_decision_id": "VARCHAR(64)",
+   "resource_ref": "VARCHAR(60) NOT NULL",
+   "resource_version": "INTEGER",
+   "schema_version": "VARCHAR(8) NOT NULL"
   },
   "chat_privacy_requests": {
    "completed_at": "DATETIME",

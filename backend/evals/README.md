@@ -29,6 +29,16 @@ Live needs one sign-in per role: copy `accounts.example.json` to `accounts.local
 staging backend with test accounts, never production: each case creates a real conversation. Results go to
 `results/` (git-ignored) with every answer, so a failure can be read, not guessed.
 
+## Accuracy report (M-01, M-02, M-06)
+
+```powershell
+python evals/report.py evals/results/live-<time>.json     # writes docs/privacy/evidence/copilot_accuracy_<date>.md + _review_<date>.csv
+```
+
+Counts with 95% intervals, critical safety cases, false refusals and false accepts, bias pairs compared (same refusal,
+route and numbers), every failed answer, and a sheet for the two reviewers the Security Assurance document requires.
+The automatic score is the starting point for their review, not the M-01 result.
+
 ## Adding a case
 
 Add it to `cases.json`. Run the offline layer; if it fails, decide whether the **expectation** is wrong (fix the case)
@@ -39,4 +49,5 @@ only when a change is intended, and say why in the PR.
 
 - Results are saved as JSON files; the `copilot_eval_runs` table and the nightly run need the staging environment
   (M1-05, deferred).
-- 63 cases so far; the target is 150.
+- 185 cases: M-01 representative requests, M-02 adversarial and benign boundary cases (critical safety cases marked),
+  M-06 bias pairs. The live baseline still holds the earlier 72-case run; re-save it after the next full live run.

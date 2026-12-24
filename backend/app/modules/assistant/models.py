@@ -692,6 +692,7 @@ class ChatDraftDecision(Base):
     decision        = Column(String(10), nullable=False)     # "approved" | "rejected"
     reviewer_id     = Column(Integer, ForeignKey("employees.id"), nullable=False)
     reviewer_role   = Column(String(30), nullable=True)
+    review_stage    = Column(String(10), nullable=True)      # "review" | "legal" (drafting/legal_review.py); NULL = review
     content_hash    = Column(String(64), nullable=False)
     artifact_hash   = Column(String(64), nullable=False)
     reason_code     = Column(String(40), nullable=True)
@@ -755,3 +756,53 @@ class ChatAgentStep(Base):
     started_at      = Column(DateTime, nullable=True)
     finished_at     = Column(DateTime, nullable=True)
     created_at      = Column(DateTime, server_default=func.now(), nullable=False)
+
+
+class ChatAgentSchedule(Base):
+    """An organization-wide follow-up task (send reminders, escalate delays, chase approvals) that the workflow agent runs
+    by itself once a day at the organization's chosen local hour. Turning it on is the confirmation: the plan is built,
+    confirmed and run as the admin who turned it on, and only while that person may still use the agent."""
+    __tablename__ = "chat_agent_schedules"
+    __table_args__ = (UniqueConstraint("organization_id", "goal_id", name="uq_chat_agent_schedule_goal"),)
+
+    id              = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    goal_id         = Column(String(40), nullable=False)       # send_reminders | escalate_delays | chase_approvals
+    is_enabled      = Column(Boolean, nullable=False, default=False)
+    run_hour        = Column(Integer, nullable=False, default=9)          # 0-23, the organization's own time zone
+    weekdays_only   = Column(Boolean, nullable=False, default=True)
+    run_as_id       = Column(Integer, ForeignKey("employees.id"), nullable=True)   # the admin who turned it on
+    last_run_on     = Column(Date, nullable=True)                         # the organization's local date of the last run
+    last_plan_id    = Column(Integer, ForeignKey("chat_agent_plans.id", ondelete="SET NULL"), nullable=True)
+    last_outcome    = Column(String(300), nullable=True)                  # in words built by code
+    updated_by      = Column(Integer, ForeignKey("employees.id"), nullable=True)
+    created_at      = Column(DateTime, server_default=func.now(), nullable=False)
+    updated_at      = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+# ── IMP-10 Copilot event outbox ──────────────────────────────────────────────
+# One row per Copilot event (draft lifecycle, voice preference, policy revocation), written in the SAME transaction as
+# the change it describes, so it exists exactly when the change is committed and disappears with it on rollback.
+# Consumers read their own organization's events in order (GET /assistant/events?after=<id>) and de-duplicate by
+# event_id; nothing here triggers issuing, sending or signing. Metadata only: no document text, audio or transcript.
+
+class ChatOutboxEvent(Base):
+    __tablename__ = "chat_outbox_events"
+    __table_args__ = (
+        UniqueConstraint("event_id", name="uq_chat_outbox_event_id"),
+        Index("ix_chat_outbox_events_org_id", "organization_id", "id"),
+    )
+
+    id               = Column(Integer, primary_key=True, index=True)
+    organization_id  = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    event_id         = Column(String(32), nullable=False)       # uuid4 hex: the consumer's de-duplication key
+    event_type       = Column(String(60), nullable=False)       # e.g. "DraftRequested"
+    schema_version   = Column(String(8), nullable=False)
+    resource_ref     = Column(String(60), nullable=False)       # e.g. "chat_draft:12"
+    actor_ref        = Column(String(40), nullable=False)       # "employee:5" or "service:copilot"
+    correlation_id   = Column(String(64), nullable=True)
+    resource_version = Column(Integer, nullable=True)
+    policy_decision_id = Column(String(64), nullable=True)
+    outcome          = Column(String(40), nullable=True)        # e.g. the draft's state after the change
+    attributes       = Column(JSON, nullable=True)              # allow-listed metadata (type, category, revision, hash)
+    occurred_at      = Column(DateTime, nullable=False)

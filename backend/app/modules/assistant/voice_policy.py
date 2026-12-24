@@ -142,17 +142,77 @@ def record(db: Session, organization_id: int, employee_id: int, *, mode: str, no
             raise StaleNotice(notice_version)
     payload = {"mode": mode, "notice_version": notice_version, "locale": (locale or "")[:35], "choice": choice,
                "processing_mode": INPUT_PROCESSING if mode == INPUT else PLAYBACK_PROCESSING}
-    audit_service.record(db, organization_id, EVENT, "employee", employee_id, employee_id, payload)
+    row = audit_service.record(db, organization_id, EVENT, "employee", employee_id, employee_id, payload)
+    # IMP-10: VoicePreferenceChanged in the same transaction (mode, choice and notice version only)
+    from app.modules.assistant import outbox
+    outbox.publish(db, organization_id, outbox.VOICE_PREFERENCE_CHANGED, resource_ref=f"voice_preference:{employee_id}",
+                   actor_id=employee_id, outcome=choice, policy_decision_id=f"chat_audit_events:{row.id}",
+                   attributes={"mode": mode, "choice": choice, "notice_version": notice_version})
     return payload
 
 
-def capabilities(db: Session, organization_id: int, employee_id: int) -> dict:
-    """What the client may offer, per mode, with the notice it must show first."""
+# ── Capability lease (IMP-02, V-13) ─────────────────────────────────────────────────────────────────────────────────
+# The capabilities answer is a short signed lease: which modes this person may use, under which policy revision, until
+# when. The client refreshes it every 30 s while voice is offered and stops voice itself when it lapses (for example when
+# the connection drops). The transcription route refuses a request without a valid, current lease for speech input, on
+# top of re-checking the live policy, so a stale page cannot keep dictating.
+LEASE_SECONDS = 60
+LEASE_REFRESH_SECONDS = 30
+
+
+def _lease_key() -> bytes:
+    import hashlib
+
     from app.config import settings
-    return {
-        "mode": INPUT_PROCESSING,
-        "playback_mode": PLAYBACK_PROCESSING,
-        "session_limit_seconds": min(SESSION_LIMIT_SECONDS, settings.STT_MAX_SECONDS),
+    return hashlib.sha256(b"zoiko-hr-copilot-voice-lease-v1|" + str(settings.SECRET_KEY).encode()).digest()
+
+
+def policy_revision(modes: dict) -> str:
+    """A short fingerprint of the effective voice policy for this person (modes on, notices accepted, notice versions)."""
+    import hashlib
+    import json
+    core = {m: [bool(v["enabled"]), bool(v["acknowledged"]), v["notice"]["version"]] for m, v in sorted(modes.items())}
+    return hashlib.sha256(json.dumps(core, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def issue_lease(organization_id: int, employee_id: int, modes: list[str], revision: str, now: float) -> tuple[str, int]:
+    import base64
+    import hashlib
+    import hmac
+    import json
+    expires = int(now) + LEASE_SECONDS
+    body = base64.urlsafe_b64encode(json.dumps({"o": organization_id, "e": employee_id, "m": sorted(modes), "r": revision,
+                                                "x": expires}, separators=(",", ":")).encode()).decode().rstrip("=")
+    sig = base64.urlsafe_b64encode(hmac.new(_lease_key(), body.encode(), hashlib.sha256).digest()).decode().rstrip("=")
+    return f"{body}.{sig}", expires
+
+
+def lease_allows(token: str | None, organization_id: int, employee_id: int, mode: str, now: float | None = None) -> bool:
+    """A lease signed by this server, for this person and organization, covering `mode`, and not yet expired."""
+    import base64
+    import hashlib
+    import hmac
+    import json
+    import time
+    if not token or token.count(".") != 1 or len(token) > 1000:
+        return False
+    body, sig = token.split(".")
+    want = base64.urlsafe_b64encode(hmac.new(_lease_key(), body.encode(), hashlib.sha256).digest()).decode().rstrip("=")
+    if not hmac.compare_digest(want, sig):
+        return False
+    try:
+        data = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+    except Exception:
+        return False
+    return (data.get("o") == organization_id and data.get("e") == employee_id and mode in (data.get("m") or [])
+            and int(data.get("x") or 0) > (time.time() if now is None else now))
+
+
+def capabilities(db: Session, organization_id: int, employee_id: int, now: float | None = None) -> dict:
+    """What the client may offer, per mode, with the notice it must show first, as a signed lease (see above)."""
+    import datetime as _dt
+    import time
+    modes = {
         INPUT: {
             "enabled": mode_enabled(db, organization_id, INPUT, employee_id),
             "acknowledged": acknowledged(db, organization_id, employee_id, INPUT),
@@ -163,6 +223,27 @@ def capabilities(db: Session, organization_id: int, employee_id: int) -> dict:
             "acknowledged": acknowledged(db, organization_id, employee_id, PLAYBACK),
             "notice": NOTICES[PLAYBACK],
         },
+    }
+    revision = policy_revision(modes)
+    usable = [m for m, v in modes.items() if v["enabled"] and v["acknowledged"]]
+    lease, expires = issue_lease(organization_id, employee_id, usable, revision, time.time() if now is None else now)
+    return {
+        **_capabilities_head(),
+        **modes,
+        "policy_revision": revision,
+        "lease": lease,
+        "expires_at": _dt.datetime.fromtimestamp(expires, _dt.timezone.utc).isoformat().replace("+00:00", "Z"),
+        "lease_seconds": LEASE_SECONDS,
+        "refresh_seconds": LEASE_REFRESH_SECONDS,
+    }
+
+
+def _capabilities_head() -> dict:
+    from app.config import settings
+    return {
+        "mode": INPUT_PROCESSING,
+        "playback_mode": PLAYBACK_PROCESSING,
+        "session_limit_seconds": min(SESSION_LIMIT_SECONDS, settings.STT_MAX_SECONDS),
     }
 
 
