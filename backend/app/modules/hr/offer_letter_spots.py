@@ -47,7 +47,16 @@ def is_generic(label: str) -> bool:
     return all(w in _GENERIC_WORDS for w in words)
 
 
+_CODE = re.compile(r"^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$|^(HRA|PF|EPF|LTA|ESI|ESIC|TDS)$")
+
+
+def is_code(own: str) -> bool:
+    """A spot written as a field code ("[BASIC_SALARY]", "[HRA]"): the template means a value there in every letter."""
+    return bool(_CODE.match(str(own or "").strip()))
+
+
 def is_component(label: str, components_in_table: int = 0) -> bool:
+    label = str(label or "").replace("_", " ")
     return bool(COMPONENT.search(label or "") or (components_in_table and _BASIC.search(label or "")))
 
 
@@ -71,7 +80,7 @@ def resolve(own: str, before: str = "", row_label: str = "", mapped: str = "") -
     empty cell); `mapped`: the detail a person confirmed for it in Recruitment Settings."""
     from app.modules.hr.offer_letter_template import field_for_label
     context = row_label or context_label(before)
-    if not mapped and is_component(own):
+    if not mapped and is_component(own, 1 if is_code(own) else 0):
         return ""
     own_field = field_for_label(own, before) if own else ""
     context_field = field_for_label(context) if context and not is_component(context) else ""
@@ -227,7 +236,8 @@ def row_spots(label: str, text: str, mapped: dict, components: int = 0) -> Optio
     for m in PLACEHOLDER.finditer(text or ""):
         own = next(g for g in m.groups() if g)
         chosen = mapped.get(m.group(0).lower(), "")
-        absent = component and not (chosen and is_component(own))       # "[HRA]" someone chose a detail for is filled
+        # "[HRA]" someone chose a detail for is filled; a code nobody chose one for is typed on each offer
+        absent = component and not (chosen and is_component(own)) and not is_code(own)
         field = "" if absent else resolve(own, text[: m.start()], label, chosen)
         out.append({"needle": m.group(0), "own": own, "field": field, "component": absent})
     return out or None

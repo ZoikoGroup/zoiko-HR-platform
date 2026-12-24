@@ -290,6 +290,8 @@ def _spot_field(m: dict, before: str, more_follows: bool) -> tuple[str, Optional
     # "Date of Joining   [DD/MM/YYYY]" in a table drawn on the page: the words before it are its label
     label = before.strip(" :") if before and not more_follows and len(before) <= 45 else ""
     mapped = "" if m.get("auto") else m["field"]
+    if not mapped and S.is_code(own) and S.is_component(own, 1):
+        return "", own                                    # "[BASIC_SALARY]": typed on each offer
     if not (mapped and S.is_component(own)) and (S.is_component(own) or (label and S.is_component(label))):
         return S.NOT_OFFERED, own
     return S.resolve(own, before, label, mapped), own          # "" = nothing in the letter says which detail it is
@@ -307,8 +309,16 @@ def _slot_value(slot: dict, value_of: Callable[[str], str]) -> str:
 def _on_hand_line(words: list, by_line: dict, run: list) -> bool:
     """Is this run on a line meant for the person's own hand (a signature or acceptance line)?"""
     from app.modules.hr.offer_letter_template import _HAND
-    line = " ".join(words[i]["t"] for i in by_line[words[run[0]]["line"]])
-    return bool(_HAND.search(line))
+    from app.modules.hr.offer_letter_template import under_acceptance
+    first = words[run[0]]
+    line = " ".join(words[i]["t"] for i in by_line[first["line"]])
+    if _HAND.search(line):
+        return True
+    # "Candidate Acceptance:" / name / "Date: ____": the lines right above it, in the same column
+    size = max(first["y1"] - first["y0"], 1)
+    above = sorted(((max(words[i]["y0"] for i in ids), [words[i]["t"] for i in ids if words[i]["x1"] > first["x0"] - size]) for ids in by_line.values()
+                    if 0 < first["y0"] - max(words[i]["y0"] for i in ids) < size * 9), key=lambda a: a[0])
+    return under_acceptance([" ".join(t) for _y, t in above if t])
 
 
 # ── drawing ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -380,6 +390,8 @@ _CASED_FIELDS = ("employer.", "candidate.full_name", "candidate.first_name", "em
 
 def _cased(value: str, sample: str, field: str) -> str:
     """A detail written in capitals in the template ("ACME INDUSTRIES", "PRIYA SHARMA") is written in capitals again."""
+    if str(sample or "").strip().startswith("["):         # "[COMPANY_NAME]" is a code, not a name in capitals
+        return value
     letters = [c for c in str(sample or "") if c.isalpha()]
     if value and len(letters) >= 3 and str(sample).isupper() and str(field or "").startswith(_CASED_FIELDS):
         return value.upper()
@@ -1105,6 +1117,8 @@ def _replace_in_paragraph(p, needle: str, value) -> bool:
         if callable(value):
             new, eaten = value(full[:at], full[end:])
             at -= eaten
+        if new.endswith(".") and full[end:end + 1] == ".":
+            new = new[:-1]                             # "… at Acme Pvt. Ltd." ends the sentence: one full stop
         for r in runs:
             t = r.text
             a, b = pos, pos + len(t)
@@ -1197,6 +1211,8 @@ def fill_spots(doc, mappings: list[dict], value_of: Callable[[str], str], found:
                             _replace_in_paragraph(p, s["needle"], writer(s["field"]))
                     else:
                         _write_cell(cells[i + 1], cells[i], writer(s["field"])("", "")[0])
+        if found is None and len(rows) > 1 and len(table.rows) == 1:
+            table._tbl.getparent().remove(table._tbl)    # every row was left out: no heading over nothing
 
     for p in M._paragraphs(doc):
         text = "".join(r.text for r in p.runs) if p.runs else (p.text or "")
@@ -1251,7 +1267,7 @@ def render_docx(data: bytes, mappings: list[dict], value_of: Callable[[str], str
         return key
     ordered = sorted([m for m in mappings if m.get("field") and m.get("field") != "__remove__" and str(m.get("text") or "").strip()],
                      key=lambda m: len(str(m["text"])), reverse=True)
-    from app.modules.hr.offer_letter_template import _HAND
+    from app.modules.hr.offer_letter_template import _HAND, under_acceptance
     for m in ordered:
         needle, value = " ".join(str(m["text"]).split()), value_of(m["field"]) or ""
         value = _cased(value, needle, m["field"])
@@ -1265,8 +1281,8 @@ def render_docx(data: bytes, mappings: list[dict], value_of: Callable[[str], str
         def written(before, after, f=m["field"], n=needle):
             text, eaten = S.written(f, before, after, value_of)
             return mark(_cased(text, n, f)), eaten
-        for p in paragraphs:
-            if blank_line and _HAND.search(p.text or ""):
+        for n, p in enumerate(paragraphs):
+            if blank_line and (_HAND.search(p.text or "") or under_acceptance([q.text for q in paragraphs[max(0, n - 6): n]])):
                 continue                                 # "Date: ____" beside a signature is the signer's own to fill
             if _replace_in_paragraph(p, needle, mark(value) if blank_line else written):
                 hit = True
@@ -1303,9 +1319,10 @@ def _complete_leftovers(doc, value_of: Callable[[str], str], token_value: Option
     "Date: ______". Signing lines ("Signature: ______") are left to write on. `value_of` takes the label's field
     (offer-letter names, see offer_letter_template.field_for_label); `token_value` a {{token}} left in the file."""
     from app.modules.hr import onboarding_docx_master as M
-    from app.modules.hr.offer_letter_template import PLACEHOLDER, _blank_lines, field_for_label
+    from app.modules.hr.offer_letter_template import PLACEHOLDER, _blank_lines, field_for_label, under_acceptance
     token = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
-    for p in list(M._paragraphs(doc)):
+    everything = list(M._paragraphs(doc))
+    for n, p in enumerate(everything):
         text = "".join(r.text for r in p.runs) if p.runs else (p.text or "")
         emptied = False
         if token_value is not None and token.search(text):
@@ -1321,7 +1338,8 @@ def _complete_leftovers(doc, value_of: Callable[[str], str], token_value: Option
             emptied = emptied or not value
             _replace_in_paragraph(p, m.group(0), value)
         text = "".join(r.text for r in p.runs) if p.runs else (p.text or "")
-        for whole, label, field in _blank_lines(text):
+        by_hand = under_acceptance([q.text for q in everything[max(0, n - 6): n]])
+        for whole, label, field in [] if by_hand else _blank_lines(text):
             value = value_of(field) or ""
             emptied = emptied or not value
             _replace_in_paragraph(p, whole, f"{label} {value}".strip())

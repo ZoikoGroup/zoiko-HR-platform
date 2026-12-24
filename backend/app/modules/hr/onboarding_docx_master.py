@@ -21,8 +21,8 @@ signatures are stamped where the person signs. The block renderer is used only w
 upload (the file no longer matches it) or the file cannot be read. The readiness rules are the same either way: a document is
 only issued when every value it prints is present.
 
-Paragraph-level filling keeps each paragraph's style, numbering and alignment; a paragraph that contained a placeholder
-takes the formatting of its first run.
+Filling keeps each paragraph's style, numbering and alignment and the format of every word around a placeholder; the value
+takes the format of the placeholder it replaces.
 """
 from __future__ import annotations
 
@@ -172,8 +172,9 @@ def fill(data: bytes, value_of: Callable[[str], Optional[str]], replacements: Op
     import docx
     doc = docx.Document(io.BytesIO(data))
     left: list = []
+    from app.modules.hr.docx_edit import paragraph_text, write_text
     for p, prefix in _paragraphs(doc, with_context=True):
-        original = "".join(r.text for r in p.runs) if p.runs else p.text
+        original = paragraph_text(p._p)
         if not original:
             continue
         text = _apply_replacements(original, replacements or [], prefix)
@@ -184,148 +185,29 @@ def fill(data: bytes, value_of: Callable[[str], Optional[str]], replacements: Op
             if v is None:
                 left.append(tok)
                 return m.group(0)
-            return str(v).replace("**", "")
+            v = str(v).replace("**", "")
+            return v[:-1] if v.endswith(".") and m.string[m.end():m.end() + 1] == "." else v     # "Pvt. Ltd." ends the sentence
         text = _TOKEN.sub(sub, text)
         if text != original:
-            _set_text(p, text)
+            write_text(p._p, text)                     # every other word keeps its own format
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue(), list(dict.fromkeys(left))
 
 
 # ── edits written into the file (BUG-33) ────────────────────────────────────────────────────────────────────────────
-def _units(blocks: list) -> list:
-    """The text units of editable blocks, in order: ("text", t) for a heading, paragraph or list item, ("cell", t) per table
-    cell (header cells first)."""
-    out = []
-    for b in blocks or []:
-        t = (b or {}).get("type")
-        if t in ("heading", "paragraph"):
-            out.append(("text", str(b.get("text") or "")))
-        elif t == "list":
-            out.extend(("text", str(x or "")) for x in b.get("items") or [])
-        elif t == "table":
-            out.extend(("cell", str(c or "")) for c in b.get("columns") or [])
-            for row in b.get("rows") or []:
-                out.extend(("cell", str(c or "")) for c in row or [])
-    return out
-
-
 def _norm(text: str) -> str:
     text = _TOKEN.sub(" ", str(text or ""))
     text = re.sub(r"\[[^\]]*\]|_{2,}|\.{4,}", " ", text)
     return " ".join(re.sub(r"[^0-9a-z]+", " ", text.lower()).split())
 
 
-def _body_paragraphs(doc):
-    """(paragraph, kind, row prefix) in reading order: body paragraphs and every table cell's paragraphs ("cell")."""
-    from docx.table import Table
-    from docx.text.paragraph import Paragraph
-
-    def walk(parent, element, kind="text"):
-        for child in element.iterchildren():
-            tag = child.tag.rsplit("}", 1)[-1]
-            if tag == "p":
-                yield Paragraph(child, parent), kind
-            elif tag == "tbl":
-                table = Table(child, parent)
-                for row in table.rows:
-                    seen = set()
-                    for cell in row.cells:
-                        if id(cell._tc) in seen:
-                            continue                   # a merged cell repeats in python-docx
-                        seen.add(id(cell._tc))
-                        yield from walk(cell, cell._tc, "cell")
-            elif tag == "sdt":
-                content = child.find("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}sdtContent")
-                if content is not None:
-                    yield from walk(parent, content, kind)
-    yield from walk(doc, doc.element.body)
-
-
 def apply_block_edits(data: bytes, before: list, after: list, replacements: Optional[list] = None) -> Optional[bytes]:
-    """The uploaded Word file with the admin's wording edits written into it, so its design (fonts, alignment, tables,
-    letterhead) is kept and only the edited text changes (BUG-33). `before` is the document's wording as it was shown for
-    editing, `after` the edited wording. Changed paragraphs and cells get their new text in their own formatting, removed
-    paragraphs are removed, added ones copy the paragraph before them. None when an edit cannot be placed in the file (a
-    table row or column added or removed, or text that cannot be found): the standard layout is used then."""
-    import copy
-    import difflib
-    import docx
-    from docx.text.paragraph import Paragraph
-    try:
-        doc = docx.Document(io.BytesIO(data))
-    except Exception:
-        return None
-    old, new = _units(before), _units(after)
-    if [u[1] for u in old] == [u[1] for u in new]:
-        return data
-    paras = [(p, kind, _norm(_apply_replacements("".join(r.text for r in p.runs) or p.text, replacements or [])))
-             for p, kind in _body_paragraphs(doc)]
-    paras = [x for x in paras if x[2]]
-    # each shown unit -> its paragraph in the file, in order
-    where, j = [], 0
-    for kind, text in old:
-        key = _norm(text)
-        found = None
-        if key:
-            best, best_k = 0.0, None
-            for k in range(j, min(len(paras), j + 60)):
-                if paras[k][1] != kind:
-                    continue
-                r = 1.0 if paras[k][2] == key else difflib.SequenceMatcher(None, paras[k][2], key).ratio()
-                if r > best:
-                    best, best_k = r, k
-                if r == 1.0:
-                    break
-            if best_k is not None and best >= 0.6:
-                found, j = paras[best_k][0], best_k + 1
-        where.append(found)
-    ops = difflib.SequenceMatcher(None, [u for u in old], [u for u in new], autojunk=False).get_opcodes()
-
-    def para_at(i):
-        return where[i] if 0 <= i < len(where) else None
-
-    def insert_after(anchor, text):
-        el = copy.deepcopy(anchor._p)
-        anchor._p.addnext(el)
-        p = Paragraph(el, anchor._parent)
-        _set_text(p, text)
-        return p
-
-    for tag, i1, i2, j1, j2 in ops:
-        if tag == "equal":
-            continue
-        olds, news = list(range(i1, i2)), [new[k] for k in range(j1, j2)]
-        if any(old[i][0] == "cell" for i in olds) or any(u[0] == "cell" for u in news):
-            if tag != "replace" or len(olds) != len(news):
-                return None                            # table structure changed: cannot keep the file's table
-        last = para_at(i1 - 1)
-        for n, i in enumerate(olds):
-            p = para_at(i)
-            if p is None:
-                if not _norm(old[i][1]):
-                    continue                           # an empty line in the wording: nothing to change in the file
-                return None
-            if n < len(news):
-                _set_text(p, news[n][1])
-                last = p
-            else:
-                p._p.getparent().remove(p._p)
-        for u in news[len(olds):]:
-            if last is None:                           # added at the very start: before the next paragraph, in its style
-                nxt = para_at(i2) or next((x for x in where if x is not None), None)
-                if nxt is None:
-                    return None
-                el = copy.deepcopy(nxt._p)
-                nxt._p.addprevious(el)
-                last = Paragraph(el, nxt._parent)
-                _set_text(last, u[1])
-                continue
-            last = insert_after(last, u[1])
-    buf = io.BytesIO()
-    doc.save(buf)
-    return buf.getvalue()
+    """The Word file with the admin's edits written into it, so its design (fonts, alignment, tables, letterhead) is kept and
+    only what was edited changes (BUG-33; see docx_edit). `before` is the document as it was shown for editing, `after` the
+    edited one. None when an edit cannot be placed in the file: the standard layout is used then."""
+    from app.modules.hr import docx_edit
+    return docx_edit.apply(data, before, after, clean=lambda t: _apply_replacements(t, replacements or []))
 
 
 def leftover_blanks(data: bytes) -> list[str]:
@@ -538,10 +420,16 @@ def preview_file(data: bytes, media_type: str, replacements: list, title: str, o
             return None
         from app.modules.hr.offer_letter_template import BLANK, keep_field
 
+        def missing(tok: str) -> str:
+            """A detail nobody filled in yet shows its name in the preview (‹Company phone›), never a hole in a sentence."""
+            from app.modules.hr import onboarding_package_content as C
+            label = C.FIELDS[tok][0] if tok in C.FIELDS else tok.split(".", 1)[-1].replace("_", " ").capitalize()
+            return f"\u2039{re.split(r'[,(]', label)[0].strip()}\u203a"
+
         def token_value(tok: str) -> Optional[str]:
             if tok.startswith("clause:"):
                 return ""                              # clause wording is set per organisation; the preview leaves it out
-            return known.get(tok) or example_value(tok, organization_name)
+            return known.get(tok) or example_value(tok, organization_name) or missing(tok)
 
         def field_value(key: str) -> str:
             if not key or key == BLANK:
@@ -565,6 +453,7 @@ def render_for_issue(db, ctx) -> Optional[dict]:
 
 # ── signing marks on a design ────────────────────────────────────────────────────────────────────────────────────────
 _SIGN_WORDS = re.compile(r"\b(signature|signed|signatory|sign here|sign)\b", re.I)
+_TO_SIGN = re.compile(r"\bsign (and|the|this|a|it|both|each|your)\b")      # "please sign and return": a request, not a line
 _EMPLOYER_WORDS = re.compile(r"\b(employer|authori[sz]ed|on behalf|for and on|director|hr manager|head of)\b", re.I)
 _FOR_COMPANY = re.compile(r"(?:^|\s)For\s+[A-Z]")                     # "For Acme Industries Pvt. Ltd."
 _PERSON_WORDS = re.compile(r"\b(employee|candidate|accepted|acknowledg\w*|new hire|intern|i,)", re.I)
@@ -589,8 +478,22 @@ def add_sign_anchors(pdf: bytes) -> bytes:
             starts = [r.x0 for r in page.search_for("___", clip=clip) if r.x0 >= x_from - 1]
             return min(starts) if starts else None
 
+        def drawn(page):
+            """The lines drawn on the page to sign or write on, left to right and top to bottom."""
+            out = []
+            for d in page.get_drawings():
+                for it in d["items"]:
+                    r = it[1] if it[0] == "re" else fitz.Rect(it[1], it[2]).normalize() if it[0] == "l" else None
+                    if r is not None and r.y1 - r.y0 <= 2 and 60 <= r.x1 - r.x0 <= page.rect.width * 0.55:
+                        out.append(r)
+            return sorted(out, key=lambda r: (round(r.y0), r.x0))
+
+        def over(rules, rect):
+            """The drawn line right above this label ("______" over "Employee Signature"), or None."""
+            return next((r for r in rules if -2 <= rect.y0 - r.y1 < 14 and r.x0 - 4 <= rect.x0 <= r.x1), None)
+
         for page_no, page in enumerate(doc):
-            lines = []
+            lines, rules = [], drawn(page)
             for b in page.get_text("dict")["blocks"]:
                 for ln in b.get("lines", []):
                     text = "".join(sp["text"] for sp in ln["spans"])
@@ -599,7 +502,7 @@ def add_sign_anchors(pdf: bytes) -> bytes:
             lines.sort(key=lambda t: (round(t[0].y0), t[0].x0))
             h = page.rect.height
             for i, (rect, text) in enumerate(lines):
-                if not _SIGN_WORDS.search(text):
+                if not _SIGN_WORDS.search(text) or _TO_SIGN.search(text) and "___" not in text:
                     continue
                 context = " ".join(t for _r, t in lines[max(0, i - 3): i + 1])
                 near = " ".join(t for _r, t in lines[max(0, i - 1): i + 1])
@@ -611,6 +514,14 @@ def add_sign_anchors(pdf: bytes) -> bytes:
                 label = page.search_for(_SIGN_WORDS.search(text).group(0), clip=clip)
                 label_end = max((r.x1 for r in label), default=rect.x0)
                 x = blank_after(page, clip, label_end)
+                rule = over(rules, rect) if x is None else None
+                if rule is not None:                     # signed on the line, not beside its label
+                    above = [r.y1 for r, _t in lines if r.y1 <= rule.y0 + 1 and r.x1 > rule.x0 and r.x0 < rule.x1]
+                    found[f"sig-{party}"] = (page_no, rule.x0 + 4, h - rule.y0 + 2, min(60, max(rule.y0 - max(above, default=rule.y0 - 60), 12.0)))
+                    day = next(((r, over(rules, r)) for r, t in lines if _DATE_WORD.search(t) and abs(r.y0 - rect.y0) < 6 and over(rules, r)), None)
+                    if day and not re.search(r"\d", page.get_textbox(day[0] + (0, 0, 120, 0))):
+                        found[f"date-{party}"] = (page_no, day[1].x0 + 4, h - day[1].y0 + 2, 0)
+                    continue
                 if x is None:
                     x = label_end + 6
                 above = [r.y1 for r, _t in lines if r.y1 <= rect.y0 + 0.5 and r.x1 > x and r.x0 < x + 175]
@@ -630,6 +541,23 @@ def add_sign_anchors(pdf: bytes) -> bytes:
                     dx = blank_after(page, clip2, d.x1) or d.x1 + 6
                     found[f"date-{party}"] = (page_no, dx, h - rect2.y1 + 2, 0)
                     break
+            # "For <Company>:" over a drawn line, with the name under it: no word says "signature"
+            for r in rules:
+                heads = [(t0, t) for t0, t in lines if t0.y1 <= r.y0 + 1 and r.y0 - t0.y1 < 70 and t0.x0 < r.x1 and t0.x1 > r.x0]
+                if not heads:
+                    continue
+                head, text = max(heads, key=lambda x: x[0].y1)
+                party = "candidate" if _PERSON_WORDS.search(text) or re.search(r"(?i)acceptance", text) else \
+                    "employer" if _FOR_COMPANY.search(text) or _EMPLOYER_WORDS.search(text) else None
+                if party is None or f"sig-{party}" in found:
+                    continue
+                found[f"sig-{party}"] = (page_no, r.x0 + 4, h - r.y0 + 2, min(60, max(r.y0 - head.y1, 12.0)))
+                for t0, t in lines:                      # "Date: ______" under the name
+                    if 0 <= t0.y0 - r.y1 < 50 and r.x0 - 4 <= t0.x0 <= r.x1 and _DATE_WORD.search(t):
+                        dx = blank_after(page, fitz.Rect(t0.x0, t0.y0 - 1, page.rect.x1, t0.y1 + 1), t0.x0)
+                        if dx is not None:
+                            found[f"date-{party}"] = (page_no, dx, h - t0.y1 + 2, 0)
+                        break
         doc.close()
         if not found:
             return pdf

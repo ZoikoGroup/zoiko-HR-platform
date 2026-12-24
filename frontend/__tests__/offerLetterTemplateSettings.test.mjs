@@ -34,6 +34,11 @@ async function mount(t, initial) {
     editOfferLetterTemplate: async () => ({ ...current }),
     stopOfferLetterTemplate: async () => { calls.push(["stop"]); return respond({ ...current, active: null }); },
     discardOfferLetterDraft: async () => respond({ ...current, draft: null }),
+    getOfferLetterDocument: async () => { calls.push(["document"]); return { version: "v1", blocks: [{ type: "paragraph", id: "p1", text: "Dear [NAME]," }] }; },
+    saveOfferLetterDocument: async (blocks, version) => { calls.push(["document-save", blocks, version]); return respond({ ...current, draft: { ...current.draft, word: "edited" } }); },
+    replaceOfferLetterWord: async (file) => { calls.push(["document-replace", file.name]); return respond({ ...current, draft: { ...current.draft, word: "replaced" } }); },
+    restoreOfferLetterUpload: async () => { calls.push(["restore"]); return respond({ ...current, draft: { ...current.draft, word: "converted" } }); },
+    downloadOfferLetterWord: async (name) => { calls.push(["download", name]); },
     saveOfferLetterSpots: async (spots) => { calls.push(["spots", spots]);
       return respond({ ...current, active: { ...current.active, spots: current.active.spots.map((sp) => (sp.key in spots ? { ...sp, fixed: spots[sp.key].replace(/^text:/, "") } : sp)) } }); },
   } });
@@ -94,4 +99,40 @@ test("people who cannot edit see the letter but no upload or changes", async (t)
   await mount(t, { ...EMPTY, can_edit: false });
   assert.equal(screen.queryByLabelText("Offer letter file"), null);
   assert.ok(screen.getByText(/Only an organization admin or HR admin/));
+});
+
+test("the letter is a Word document: edited on the page, or in Word and uploaded again", async (t) => {
+  const calls = await mount(t, { ...EMPTY, draft: { ...DRAFT, word: "converted" } });
+  assert.ok(screen.getByText("Converted to Word"));
+  fireEvent.click(screen.getByRole("button", { name: "Edit letter" }));
+  await settle();
+  const save = screen.getByRole("button", { name: "Save letter" });
+  assert.equal(save.disabled, true, "nothing to save yet");
+  assert.equal(screen.getByRole("button", { name: "Use this letter" }).disabled, true, "not while edits are open");
+  const line = screen.getByLabelText("Normal text, part 1");
+  line.textContent = "Hello [NAME],";
+  fireEvent.input(line);
+  await settle();
+  fireEvent.click(save);
+  await settle();
+  const [, blocks, version] = calls.find((c) => c[0] === "document-save");
+  assert.equal(blocks[0].text, "Hello [NAME],");
+  assert.equal(version, "v1");
+  assert.ok(screen.getByText("Edited"));
+  fireEvent.click(screen.getByRole("button", { name: "Download Word" }));
+  await settle();
+  assert.deepEqual(calls.at(-1), ["download", "Internship offer.docx"]);
+  fireEvent.change(screen.getByLabelText("Edited Word file"), { target: { files: [new File(["x"], "edited.docx")] } });
+  await settle();
+  assert.deepEqual(calls.at(-1), ["document-replace", "edited.docx"]);
+  window.confirm = () => true;
+  fireEvent.click(screen.getByRole("button", { name: "Use the uploaded letter again" }));
+  await settle();
+  assert.deepEqual(calls.at(-1), ["restore"]);
+});
+
+test("a picture of a letter cannot be edited, and says what to do", async (t) => {
+  await mount(t, { ...EMPTY, draft: { ...DRAFT, word: "none" } });
+  assert.ok(screen.getByText(/upload the letter as a PDF or Word file/));
+  assert.equal(screen.queryByRole("button", { name: "Edit letter" }), null);
 });

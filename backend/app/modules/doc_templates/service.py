@@ -138,6 +138,9 @@ def letterhead(entity, organization) -> dict:
         from app.modules.hr.file_storage import resolve_stored_file
         logo = resolve_stored_file(entity.logo_file)
     legal = entity.legal_name or org_legal
+    if _profile_legal_name(organization) and legal.strip().casefold() in {
+            str(getattr(organization, k, None) or "").strip().casefold() for k in ("organization_name", "display_name")}:
+        legal = org_legal                                # a stand-in named after the account (fields._own_entity)
     return {**_profile_signatory(organization), "legal_name": legal, "trading_name": entity.trading_name,
             "address": fields.REGISTRY["employer.registered_address"].source(fields.FieldContext(db=None, organization=organization,
                                                                                                  entity=entity)),
@@ -331,7 +334,7 @@ def generate(db, actor, *, canonical_id: str, subject_type: str, subject_id: Opt
     today = (effective_date or date.today())
     response_days = int(opts.get("response_days") or DEFAULT_RESPONSE_DAYS)
     ctx.document = {"number": number, "date": today, "title": d.title, "verify_url": verify_url(number),
-                    "response_deadline": today + timedelta(days=response_days)}
+                    "response_deadline": _answer_by(result.ctx.source, today + timedelta(days=response_days))}
     keys = set((v.field_contract or {}).get("required") or []) | set((v.field_contract or {}).get("optional") or [])
     for c in result.clauses.values():
         keys |= resolver.field_keys(c.text)
@@ -607,6 +610,15 @@ def supersede(db, doc: GeneratedDocument, actor, reason: str) -> GeneratedDocume
     signing.revoke_candidate_tokens(db, doc)
     db.commit()
     return doc
+
+
+def _answer_by(source, usual: date) -> date:
+    """The usual date to answer by, never after an offer's start date."""
+    from app.modules.hr.models import RecruitmentOffer
+    if not isinstance(source, RecruitmentOffer):
+        return usual
+    from app.modules.hr.recruitment_documents import answer_by
+    return min(usual, answer_by(source) or usual)
 
 
 def cancel(db, doc: GeneratedDocument, actor, reason: str, *, system_trigger: Optional[str] = None) -> GeneratedDocument:

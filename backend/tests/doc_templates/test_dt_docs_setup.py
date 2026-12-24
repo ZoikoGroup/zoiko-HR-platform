@@ -181,6 +181,9 @@ def test_the_wizard_without_ai_proposes_settings_with_quotes_and_conflicts(world
     for p in items:                                     # every proposal cites a file and the quote is in that file's text
         assert p["sources"], p
         for src in p["sources"]:
+            if src["file_id"] is None:                  # worked out from other details: it says so instead of citing a file
+                assert "your" in src["quote"].lower() or "admin" in src["quote"], src
+                continue
             f = world.db.get(DocsSetupFile, src["file_id"])
             assert any(DS.quote_found(src["quote"], c["text"]) for c in DS.chunks_of(f)), (p["target_key"], src["quote"])
     # suggestions arrive accepted; of conflicting values the strongest is accepted and the other is kept as an alternative
@@ -668,6 +671,48 @@ def test_map_documents_fills_every_detail_automatically_previews_and_edits_each_
     assert any("OUR OWN EDITED LINE" in p.text for p in kept.paragraphs), "the edit is in the Word file itself"
 
 
+def test_a_pdf_is_edited_as_word_downloaded_and_uploaded_again(world, no_ai):
+    import docx as _docx
+    sid = _session(world)["id"]
+    assert _upload(world, sid, "contract.pdf", label="tpl:new").status_code == 200
+    world.post("a_admin", f"/hr/onboarding/docs-setup/sessions/{sid}/analyse")
+    fid = world.get("a_admin", f"/hr/onboarding/docs-setup/sessions/{sid}").json()["files"][0]["id"]
+    base = f"/hr/onboarding/docs-setup/sessions/{sid}/mapping/{fid}"
+    choice = {"action": "new_document", "mode": "SIGN", "signers": ["candidate"], "title": "Employment agreement"}
+    r = world.put("a_admin", base, json=choice).json()["preview"]
+    assert r["word"] == "converted" and any(b["type"] == "heading" for b in r["blocks"])
+    blocks = r["blocks"] + [{"type": "paragraph", "text": "Added **here**.", "id": "n1"},
+                            {"type": "table", "columns": ["A", "B"], "rows": [["1", "2"]], "id": "n2"}]
+    r = world.put("a_admin", base, json={**choice, "blocks": blocks}).json()["preview"]
+    assert r["edited"] and r["design_kept"] is True, "edits of a PDF are written into its Word version"
+    assert world.get("a_admin", f"{base}/preview.pdf").status_code == 200
+    got = world.get("a_admin", f"{base}/document.docx")
+    assert got.status_code == 200 and "contract.docx" in got.headers["content-disposition"]
+    d = _docx.Document(io.BytesIO(got.content))
+    assert "Added here." in [p.text for p in d.paragraphs] and len(d.tables) == 1
+    assert world.get("b_admin", f"{base}/document.docx").status_code == 404
+    # edited in Word and uploaded again
+    d.add_paragraph("Typed in Word for {{worker.full_name}}.")
+    buf = io.BytesIO()
+    d.save(buf)
+    up = {"file": ("contract.docx", buf.getvalue(), DS.WORD_TYPE)}
+    assert world.post("b_admin", f"{base}/document", files=up).status_code == 404
+    r = world.post("a_admin", f"{base}/document", files=up)
+    assert r.status_code == 200, r.text
+    r = r.json()["preview"]
+    assert r["word"] == "replaced" and r["edited"] and "Typed in Word for {{worker.full_name}}." in json.dumps(r["blocks"])
+    assert world.post("a_admin", f"{base}/document", files={"file": ("x.docx", b"not word", DS.WORD_TYPE)}).status_code in (400, 415, 422)
+    # a further edit in the app is made on that copy, and Release uses it
+    r["blocks"][0]["text"] = "OUR AGREEMENT"
+    assert world.put("a_admin", base, json={**choice, "blocks": r["blocks"]}).json()["preview"]["design_kept"] is True
+    d = _docx.Document(io.BytesIO(world.get("a_admin", f"{base}/document.docx").content))
+    texts = [p.text for p in d.paragraphs]
+    assert "OUR AGREEMENT" in texts and "Typed in Word for {{worker.full_name}}." in texts
+    # and the first upload is still there to go back to
+    r = world.put("a_admin", base, json={**choice, "blocks": None}).json()["preview"]
+    assert r["word"] == "converted" and not r["edited"] and "Typed in Word" not in json.dumps(r["blocks"])
+
+
 def test_resetting_edits_uses_the_uploaded_wording_again(world, no_ai):
     s = _session(world)
     sid = s["id"]
@@ -719,3 +764,89 @@ def test_qa_r1_3_word_and_pdf_are_accepted_by_default_and_a_pdf_offer_letter_upl
     f = next(x for x in r.json()["files"] if x["filename"] == pdf)
     assert f["media_type"] == "application/pdf" and f["role"] == "template"
     assert _upload(world, s["id"], "notes.txt", data=b"Some notes", label=None).status_code == 422, "text files stay off"
+
+
+def test_a_missing_company_detail_can_be_added_while_previewing(world, no_ai):
+    from app.modules.hr import company_profile as CP
+    s = _session(world)
+    base = f"/hr/onboarding/docs-setup/sessions/{s['id']}"
+    assert _upload(world, s["id"], "offer_letter.docx", label="tpl:offer_letter").status_code == 200
+    world.post("a_admin", f"{base}/analyse")
+    offered = {f["key"] for f in world.get("a_admin", f"{base}/mapping-options").json()["company_fields"]}
+    found = {p["target_key"] for p in world.get("a_admin", f"{base}/proposals?target=company_profile").json()["items"]}
+    assert "reports_channel_text" in offered - found and "signatory_id" not in offered and "notice_rules" not in offered
+    add = lambda key, value: world.post("a_admin", f"{base}/proposals/manual",     # noqa: E731
+                                        json={"target": "company_profile", "target_key": key, "value": value})
+    assert add("notice_rules", "x").status_code == 422
+    assert add("reports_channel_text", "  ").status_code == 422
+    assert add("reports_email", "not an address").status_code == 422
+    r = add("reports_channel_text", "Teams: Daily reports")
+    assert r.status_code == 200 and r.json()["label"] == "Daily report channel" and r.json()["decision"] == "accepted", r.text
+    assert add("reports_channel_text", "again").status_code == 409
+    world.db.expire_all()
+    assert CP.get_profile(world.db, 1).get("reports_channel_text") != "Teams: Daily reports", "nothing is saved before Release"
+
+
+def test_required_details_the_documents_do_not_state_are_asked_for_in_the_review(world, no_ai):
+    from app.modules.hr import company_profile as CP
+    s = _session(world)
+    assert _upload(world, s["id"], "note.docx", _docx(["Welcome to the team. We look forward to working with you."])).status_code == 200
+    assert world.post("a_admin", f"/hr/onboarding/docs-setup/sessions/{s['id']}/analyse").json()["status"] == "review"
+    base = f"/hr/onboarding/docs-setup/sessions/{s['id']}/proposals"
+    view = world.get("a_admin", base).json()
+    needed = {n["key"]: n["kind"] for n in view["needed"]}
+    have = {p["target_key"] for p in view["items"] if p["decision"] != "rejected"}
+    missing = {"employee_notice" if m["key"] == "notice_rules" else m["key"] for m in CP.completeness(CP.get_profile(world.db, 1))["missing"]}
+    assert set(needed) == missing - have and needed
+    values = {"country": "India", "jurisdiction_country": "India", "employee_notice": {"value": 45, "unit": "calendar_days"},
+              "hr_contact_email": "hr@acme.example"}
+    for key in needed:
+        r = world.post("a_admin", f"{base}/manual", json={"target": "company_profile", "target_key": key, "value": values.get(key, "Pune")})
+        assert r.status_code == 200, (key, r.text)
+    assert world.get("a_admin", base).json()["needed"] == []
+    if "employee_notice" in needed:
+        assert world.post("a_admin", f"{base}/manual", json={"target": "company_profile", "target_key": "probation_notice", "value": "x"}).status_code == 422
+
+
+def test_blanks_written_as_codes_are_filled_and_unknown_ones_become_fields_hr_types(world, no_ai):
+    """"[COMPANY_LEGAL_NAME]" is the company's name wherever it stands; "[SPECIAL_ALLOWANCE]", which the platform does not
+    know, becomes a detail HR types for each new hire, so no raw code reaches one. Undo switches that field off."""
+    from app.modules.hr import onboarding_custom_fields as CF
+    blanks = {p["text"]: p for p in DS.blank_placeholders([{"id": "c1", "text":
+              "[COMPANY_LEGAL_NAME] (CIN [COMPANY_CIN]) offers [CANDIDATE_FULL_NAME] [SPECIAL_ALLOWANCE]. [NAME]"}])}
+    assert blanks["[COMPANY_LEGAL_NAME]"]["key"] == "company.legal_name" and blanks["[COMPANY_CIN]"]["key"] == "company.cin"
+    assert blanks["[CANDIDATE_FULL_NAME]"]["key"] == "worker.full_name"
+    assert blanks["[SPECIAL_ALLOWANCE]"]["field"]["type"] == "money"
+    assert "coded" not in blanks.get("[NAME]", {}), "a plain word is read from the words around it"
+
+    def release():
+        sid = _session(world)["id"]
+        letter = _docx([(1, "Offer of Employment"), "Dear [CANDIDATE_FULL_NAME],",
+                        "[COMPANY_LEGAL_NAME] is pleased to offer you the position of [JOB_TITLE].",
+                        "Special allowance: [SPECIAL_ALLOWANCE]", "Signed for [COMPANY_LEGAL_NAME]"])
+        assert _upload(world, sid, "offer.docx", letter, label="tpl:offer_letter").status_code == 200
+        world.post("a_admin", f"/hr/onboarding/docs-setup/sessions/{sid}/analyse")
+        r = world.post("a_admin", f"/hr/onboarding/docs-setup/sessions/{sid}/apply", headers={"Idempotency-Key": f"code{sid}"})
+        assert r.status_code == 200, r.text
+        world.db.expire_all()
+        return sid
+
+    def field():
+        return next(f for f in CF.fields(world.db, 1, include_inactive=True) if f["key"] == "special_allowance")
+    sid = release()
+    v = world.db.query(TemplateVariant).filter_by(canonical_id="PKG-HR-HIR-011", owner_organization_id=1).one()
+    text = json.dumps(v.content)
+    assert "{{custom.special_allowance}}" in text and "{{company.legal_name}}" in text and "[" + "SPECIAL" not in text
+    assert field()["active"] and field()["source"] == "hr" and field()["required"]
+    r = world.post("a_admin", f"/hr/onboarding/docs-setup/sessions/{sid}/undo")
+    assert r.status_code == 200, r.text
+    world.db.expire_all()
+    assert field()["active"] is False
+    release()
+    assert field()["active"] is True, "set up again: the same field is used again"
+
+
+def test_a_code_in_capitals_does_not_put_the_value_in_capitals():
+    from app.modules.hr.offer_letter_overlay import _cased
+    assert _cased("Kestrel Cloud", "[AUTHORIZED_SIGNATORY_NAME]", "employer.signatory_name") == "Kestrel Cloud"
+    assert _cased("Kestrel Cloud", "ACME INDUSTRIES", "employer.legal_name") == "KESTREL CLOUD"

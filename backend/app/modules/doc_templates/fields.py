@@ -160,6 +160,13 @@ def _entity_address(ctx):
     return ", ".join(p for p in parts if p) or None
 
 
+def _employer_address(ctx):
+    e = ctx.entity
+    if e is not None and _own_entity(ctx) is e and (e.address_lines or e.city or e.postal_code):
+        return _entity_address(ctx)
+    return _profile_address(ctx) or _entity_address(ctx)         # an entity that only names its country has no address
+
+
 def _registration_label(ctx):
     e = ctx.entity
     if e is None or not e.registration_number:
@@ -197,6 +204,17 @@ def _profile_address(ctx):
         return ", ".join(CP.address_parts(profile)) or None
     except Exception:
         return None
+
+
+def _own_entity(ctx):
+    """The legal entity, unless it is only the stand-in made from the account's name while the Company Profile holds the
+    company's real legal name: letters then print the profile's details, as the settings show them."""
+    e, legal = ctx.entity, _profile_value(ctx, "legal_name")
+    if e is None or not legal:
+        return e
+    same = lambda v: " ".join(str(v or "").split()).casefold()   # noqa: E731
+    account = {same(getattr(ctx.organization, k, None)) for k in ("organization_name", "display_name")} - {""}
+    return None if same(e.legal_name) in account and same(legal) != same(e.legal_name) else e
 
 
 def _signatory_employee(ctx):
@@ -314,10 +332,10 @@ register("org.display_name", "Organization name", "text", L.PERSONAL_BASIC,
          lambda c: _attr(c.organization, "display_name", "organization_name"), "Example Organisation")
 register("org.logo", "Organization logo", "image", L.PERSONAL_BASIC, lambda c: _attr(c.organization, "logo_url"), None)
 register("employer.legal_name", "Employer legal name", "text", L.PERSONAL_BASIC,
-         lambda c: _attr(c.entity, "legal_name") or _profile_value(c, "legal_name"),
+         lambda c: _attr(_own_entity(c), "legal_name") or _profile_value(c, "legal_name"),
          "Example Employer Ltd")
 register("employer.trading_name", "Employer trading name", "text", L.PERSONAL_BASIC,
-         lambda c: (_attr(c.entity, "trading_name") or _profile_value(c, "short_name")
+         lambda c: (_attr(_own_entity(c), "trading_name") or _profile_value(c, "short_name")
                     or _attr(c.organization, "display_name", "organization_name") or _attr(c.entity, "legal_name")
                     or _profile_value(c, "legal_name")),
          "Example")
@@ -328,7 +346,7 @@ register("employer.email", "Company e-mail", "text", L.PERSONAL_BASIC,
 register("employer.website", "Company website", "text", L.PERSONAL_BASIC, lambda c: _website(_profile_value(c, "website")),
          "www.example.com")
 register("employer.registered_address", "Employer registered address", "text", L.PERSONAL_BASIC,
-         lambda c: _entity_address(c) or _profile_address(c),
+         _employer_address,
          "1 Sample Street, Sample City, 00000, United Kingdom")
 register("employer.registration_label", "Employer registration type", "text", L.PERSONAL_BASIC, _registration_label,
          "Company number")

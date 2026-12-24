@@ -1116,7 +1116,7 @@ export default function OfferManagement({ mode = "all" }) {
                               { label: "Preview offer", icon: Eye, onClick: () => openPreview(o) },
                               !CLOSED.includes(o.status) && { label: "Edit", title: "Edit", icon: Edit2, onClick: () => openEdit(o) },
                               !WITHDRAW_BLOCKED.includes(o.status) && { label: "Request withdrawal", title: "Request offer withdrawal", icon: Undo2, onClick: () => openPreview(o, "withdraw") },
-                              { label: "Delete", title: "Delete", icon: Trash2, danger: true, disabled: busy, onClick: () => runAction(o, deleteOffer, { confirm: "Delete this offer permanently?", ok: "Offer deleted." }) },
+                              !o.issued_at && o.status !== "accepted" && { label: "Delete", title: "Delete", icon: Trash2, danger: true, disabled: busy, onClick: () => runAction(o, deleteOffer, { confirm: "Delete this offer permanently?", ok: "Offer deleted." }) },
                             ]} />
                           </div>
                         </td>
@@ -1476,7 +1476,8 @@ export default function OfferManagement({ mode = "all" }) {
                 {!letterState.loading && letterState.data && (
                   <section className="space-y-2 rounded-xl border border-gray-200 p-4">
                     <h3 className="font-semibold text-gray-900">Actions</h3>
-                    {!letterState.data?.approved_at && letterState.data?.status !== "approved" && (
+                    {!letterState.data?.approved_at && !letterState.data?.issued_at && letterState.data?.status !== "approved"
+                      && !CLOSED.includes(letterState.data?.status || previewOffer.status) && (
                       <button type="button" onClick={() => setWorkflowForm((prev) => ({ ...prev, mode: "approve" }))} className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700">
                         <ShieldCheck className="h-4 w-4" /> Approve offer
                       </button>

@@ -1090,7 +1090,7 @@ def company_values(db, organization_id: int) -> dict:
         law = f"the laws of {country}; the courts at {profile['jurisdiction_city']} have exclusive jurisdiction"
     values = {
         "company.legal_name": legal, "employer.legal_name": legal, "company.short_name": profile.get("short_name") or legal,
-        "company.address_block": "\n".join(lines) or None, "company.address_inline": ", ".join(lines) or None,
+        "company.address_block": "\n".join(lines) or None, "company.address_inline": F.inline_address(lines) or None,
         "company.cin": profile.get("cin"), "company.gstin": profile.get("gstin"), "company.phone": profile.get("phone"),
         "company.website": profile.get("website"),
         "company.onboarding_return_email": profile.get("onboarding_return_email") or profile.get("hr_contact_email"),
@@ -1178,7 +1178,7 @@ def _v2_values(db, hire, cfg: dict, offer, v1: dict) -> dict:
         "company.short_name": profile.get("short_name") or legal,
         "company.legal_name_with_associates": with_associates,
         "company.address_block": "\n".join(company_lines) or None,
-        "company.address_inline": ", ".join(company_lines) or None,
+        "company.address_inline": F.inline_address(company_lines) or None,
         "company.cin": profile.get("cin") or None,
         "company.gstin": profile.get("gstin") or None,
         "company.phone": profile.get("phone") or None,
@@ -1196,7 +1196,7 @@ def _v2_values(db, hire, cfg: dict, offer, v1: dict) -> dict:
         "worker.full_name_caps": F.name_caps(hire.candidate_name) or None,
         "worker.initials": initials or None,
         "worker.address_block": "\n".join(worker_lines) or None,
-        "worker.address_inline": ", ".join(worker_lines) or None,
+        "worker.address_inline": F.inline_address(worker_lines) or None,
         "engagement.programme_name": eng.get("programme_name") or None,
         "engagement.programme_short": eng.get("programme_short") or None,
         "engagement.party_term": eng.get("party_term") or None,
@@ -1740,8 +1740,8 @@ def _settings_path(key: str) -> Optional[str]:
     base = "/zoiko-hr/onboarding/settings#"
     if key in HIRE_INPUT_FIELDS or key == ADDRESS_INPUT:
         return None
-    if key == SIGNATURE_KEY:                       # uploaded with the logo, in the Offer package card
-        return base + "offer-package"
+    if key == SIGNATURE_KEY:                       # its own upload on the Settings page
+        return base + "signatory-signature"
     if key.startswith("clause."):
         return base + "company-profile-clauses"
     if key in ("employment.notice_text", "employment.employer_notice_text"):

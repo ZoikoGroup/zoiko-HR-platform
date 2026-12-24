@@ -1,9 +1,12 @@
-// Step 6: one summary of every change, one confirmation. Everything is applied together (or nothing is), templates are
-// drafts waiting for legal approval, clause wording waits for counsel, and nothing is sent to any new hire.
+// Step 3: one summary, one confirmation, one button. Release saves every setting and template together (or nothing), then
+// approves and releases the templates on the organisation admin's attestation. An HR admin saves them as drafts, which an
+// organisation admin releases. If only the second half fails, the settings stay saved and ReleasePanel offers it again.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, CheckCircle2, Loader2, RotateCcw, ShieldCheck } from "lucide-react";
-import { applyDocsSetup, getDocsSetupSummary, setDocsSetupOptions, undoDocsSetup } from "../../../../service/docsSetupService";
+import { AlertTriangle, CheckCircle2, FileCheck2, RotateCcw, Rocket } from "lucide-react";
+import { getStoredUser } from "../../../../service/api";
+import ZoikoLoader from "../../../../components/ZoikoLoader";
+import { applyDocsSetup, approveReleaseDocsSetup, getDocsSetupSummary, setDocsSetupOptions, undoDocsSetup } from "../../../../service/docsSetupService";
 import { Banner, errorText, formatValue } from "./shared";
 import ReleasePanel from "./ReleasePanel";
 import MissingDetailsCard from "../MissingDetailsCard";
@@ -50,9 +53,14 @@ function RoleTitles({ roles, titles, onChange, errors, showErrors, boxRef, disab
   );
 }
 
-export default function ApplyStep({ session, onSession }) {
+const NOT_TRIED = { result: null, error: "" };
+
+export default function ReleaseStep({ session, onSession, onBusy }) {
   const [summary, setSummary] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState("");                 // "saving" then "releasing" while Release runs
+  const [agree, setAgree] = useState(false);
+  const [outcome, setOutcome] = useState(NOT_TRIED);      // what the approval answered, for the panel after it
   const [error, setError] = useState("");
   const [undoMsg, setUndoMsg] = useState(null);
   const [released, setReleased] = useState(false);
@@ -63,10 +71,14 @@ export default function ApplyStep({ session, onSession }) {
   const [showRoleErrors, setShowRoleErrors] = useState(false);
   const rolesBox = useRef(null);
 
+  const undone = !!session.undone_at;
+  const canRelease = getStoredUser()?.role !== "hr_admin";        // the server lets only an organisation admin approve
+
   useEffect(() => {
+    if (undone) return;
     if (applied) { setSummary(session.applied_summary); return; }
     getDocsSetupSummary(session.id).then(setSummary).catch((e) => setError(errorText(e, "The summary could not be loaded.")));
-  }, [session.id, applied]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [session.id, applied, undone]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rolesNeedingTitle = askedRoles || summary?.roles_needing_title || [];
   const focusRoles = () => setTimeout(() => {
@@ -74,13 +86,27 @@ export default function ApplyStep({ session, onSession }) {
     box?.scrollIntoView?.({ block: "center", behavior: "smooth" });
     (box?.querySelector('input[aria-invalid="true"]') || box?.querySelector("input"))?.focus?.();
   }, 0);
-  const apply = async () => {
+  const release = async () => {
+    const needsApproval = summary.draft_templates > 0 || summary.clauses > 0;
     setError("");
     const titled = Object.fromEntries(rolesNeedingTitle.map((r) => [r.slug, (roleTitles[r.slug] || "").trim()]));
     if (rolesNeedingTitle.some((r) => !titled[r.slug])) { setShowRoleErrors(true); focusRoles(); return; }
     setBusy(true);
+    setPhase("saving");
+    onBusy?.(true);
     try {
-      onSession(await applyDocsSetup(session.id, idempotencyKey(session.id), titled));
+      const saved = await applyDocsSetup(session.id, idempotencyKey(session.id), titled);
+      if (needsApproval && canRelease) {
+        setPhase("releasing");
+        try {
+          const result = await approveReleaseDocsSetup(session.id, { attestation_accepted: true });
+          setOutcome({ result, error: "" });
+          setReleased(result.released === result.total);
+        } catch (e) {                                     // the settings are saved: only the approval is left to repeat
+          setOutcome({ result: null, error: errorText(e, "Your settings are saved, but the templates could not be released. Try again.") });
+        }
+      }
+      onSession(saved);
     } catch (e) {
       const d = e?.detail;
       if (d && (d.code === "ROLE_TITLE_REQUIRED" || d.code === "ROLE_TITLE_INVALID") && Array.isArray(d.roles)) {
@@ -93,6 +119,8 @@ export default function ApplyStep({ session, onSession }) {
         setError(errorText(e, "Nothing was changed. Try again."));
       }
     } finally {
+      setPhase("");
+      onBusy?.(false);
       setBusy(false);
     }
   };
@@ -116,12 +144,18 @@ export default function ApplyStep({ session, onSession }) {
   };
 
   const counts = useMemo(() => summary ? [
-    [summary.settings, "settings"], [summary.clauses, "clause wordings (waiting for counsel)"], [summary.draft_templates, "draft templates"],
-    [summary.new_package_documents, "new package documents"], [summary.package_changes, "package changes"],
+    [summary.settings, "settings"], [summary.clauses, "clause wordings"], [summary.draft_templates, "documents"],
+    [summary.package_changes, "package changes"],
     [summary.form_fields, "form questions"], [summary.categories, "upload categories"],
   ] : [], [summary]);
 
-  if (!summary) return error ? <Banner tone="error">{error}</Banner> : <p className="inline-flex items-center gap-2 text-sm text-gray-500"><Loader2 className="h-4 w-4 animate-spin" />Loading…</p>;
+  if (undone) return <Banner tone={undoMsg?.tone || "ok"}>{undoMsg?.text || "This setup was undone. Your earlier settings are back."}</Banner>;
+  if (!summary) return error ? <Banner tone="error">{error}</Banner> : <ZoikoLoader label="Preparing your summary…" className="py-16" />;
+  if (phase) {
+    return <ZoikoLoader size="lg" className="py-20" label={phase === "saving" ? "Saving your settings and documents…" : "Approving and releasing your documents…"}
+      detail="This can take a minute. Keep this page open." />;
+  }
+  const needsApproval = summary.draft_templates > 0 || summary.clauses > 0;
   const blocked = !applied && (summary.unresolved_conflicts?.length > 0);
   const pkg = summary.package;
   const toggleOnly = async (value) => {
@@ -133,21 +167,27 @@ export default function ApplyStep({ session, onSession }) {
   const created = summary.created || {};
   // uploaded as a template, yet it will not become a document of its own (e.g. the platform does not allow it): said plainly
   const notDocuments = (session.files || []).filter((f) => f.role === "template" && f.mapping?.action === "source_only");
+  const chosen = counts.filter(([n]) => n);
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {applied ? (
-        <Banner tone="ok">Applied {session.applied_at ? new Date(session.applied_at).toLocaleString() : ""}. Your settings are updated. Nothing was sent to any new hire.</Banner>
+        <Banner tone="ok">
+          {released ? "Released. Your documents are live and your settings are updated."
+            : `Your settings are saved${session.applied_at ? ` (${new Date(session.applied_at).toLocaleString()})` : ""}.`}
+        </Banner>
       ) : (
-        <p className="text-sm text-gray-600">Check what will change. Everything is applied together, or nothing is.</p>
+        <p className="text-sm text-gray-600">Check what will change, then release. Your settings and documents are saved together, or nothing is.</p>
       )}
-      <p className="text-base font-semibold text-gray-900">
-        {counts.filter(([n]) => n).map(([n, l]) => `${n} ${l}`).join(", ") || "No changes chosen yet."}
-      </p>
-      <ul className="space-y-1.5 text-sm">
-        <li className="flex items-start gap-2"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />Templates are created as drafts. After applying, one click approves and releases them here; from then on new hires' documents are generated from them automatically.</li>
-        <li className="flex items-start gap-2"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />Clause wording taken from your documents is approved together with the templates when you approve and release them.</li>
-        <li className="flex items-start gap-2"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />No document is sent to anyone.</li>
-      </ul>
+      {chosen.length ? (
+        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          {chosen.map(([n, l]) => (
+            <div key={l} className="flex flex-col-reverse justify-end rounded-xl border border-gray-200 p-3">
+              <dt className="text-xs text-gray-600">{n === 1 ? l.replace(/ies$/, "y").replace(/s$/, "") : l}</dt>
+              <dd className="text-2xl font-semibold tabular-nums text-gray-900">{n}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : <Banner tone="info">No changes chosen yet. Go back to Preview &amp; edit to convert a document or accept a detail.</Banner>}
       {pkg && !applied && (
         <div className="space-y-3 rounded-xl border border-gray-200 p-3 sm:p-4">
           <label className="flex items-start gap-2 text-sm text-gray-800">
@@ -160,7 +200,9 @@ export default function ApplyStep({ session, onSession }) {
           </label>
           <div>
             <p className="text-xs font-semibold text-emerald-700">New hires will get ({pkg.sent.length})</p>
-            <ul className="mt-1 list-disc pl-5 text-sm text-gray-800">{pkg.sent.map((t) => <li key={t}>{t}</li>)}</ul>
+            <ul className="mt-2 grid gap-1.5 text-sm text-gray-800 sm:grid-cols-2">
+              {pkg.sent.map((t) => <li key={t} className="flex items-start gap-2"><FileCheck2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />{t}</li>)}
+            </ul>
           </div>
         </div>
       )}
@@ -168,19 +210,19 @@ export default function ApplyStep({ session, onSession }) {
         <Banner tone="warn">
           <span className="font-semibold">{notDocuments.length === 1 ? "1 uploaded template will not become a document" : `${notDocuments.length} uploaded templates will not become documents`}</span>
           <ul className="mt-1 list-disc pl-5">
-            {notDocuments.map((f) => <li key={f.id}><span className="font-medium">{f.filename}</span>{f.mapping?.note ? ` – ${f.mapping.note}` : " – it is used only as a source of settings."}</li>)}
+            {notDocuments.map((f) => <li key={f.id}><span className="font-medium">{f.filename}</span>{f.mapping?.note ? ` – ${f.mapping.note}` : " – it is read for details only."}</li>)}
           </ul>
-          {!applied && <span className="mt-1 block">To change this, go back to Map documents and choose what each file becomes.</span>}
+          {!applied && <span className="mt-1 block">To change this, go back to Preview & edit and choose what each file becomes.</span>}
         </Banner>
       )}
       {summary.pending > 0 && !applied && (
         <Banner tone="info">
           {summary.pending === 1 ? "1 suggestion has a value that does not pass a check, so it is left out."
             : `${summary.pending} suggestions have values that do not pass a check, so they are left out.`}
-          {" "}To use {summary.pending === 1 ? "it" : "them"}, go back to Review settings and use Edit.
+          {" "}To use {summary.pending === 1 ? "it" : "them"}, go back to Preview & edit › Details found and use Edit.
         </Banner>
       )}
-      {blocked && <Banner tone="error">Settle the conflicting values in Review settings first.</Banner>}
+      {blocked && <Banner tone="error">Settle the conflicting values in Preview & edit › Details found first.</Banner>}
       {!applied && rolesNeedingTitle.length > 0 && (
         <RoleTitles roles={rolesNeedingTitle} titles={roleTitles} onChange={setRoleTitle} errors={roleErrors} showErrors={showRoleErrors}
           boxRef={rolesBox} disabled={busy} />
@@ -192,21 +234,37 @@ export default function ApplyStep({ session, onSession }) {
             <li key={i} className="break-words"><span className="text-gray-500">{c.area}:</span> {c.label} → <strong>{formatValue(c.value)}</strong></li>
           ))}
           {(summary.templates || []).map((t, i) => (
-            <li key={`t${i}`}><span className="text-gray-500">Draft template:</span> {t.file} → {t.action === "variant_of" ? `your version of ${t.category}` : `new document${t.title ? ` "${t.title}"` : ""}`}</li>
+            <li key={`t${i}`}><span className="text-gray-500">Document:</span> {t.file} → {t.action === "variant_of" ? `your version of ${t.category}` : `new document${t.title ? ` "${t.title}"` : ""}`}</li>
           ))}
         </ul>
       </details>
       {error && <Banner tone="error">{error}</Banner>}
       {!applied ? (
-        <button type="button" onClick={apply} disabled={busy || blocked}
-          className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}Apply these changes
-        </button>
+        <div className="space-y-4 rounded-2xl border border-blue-200 bg-blue-50/50 p-4 sm:p-5">
+          <p className="text-sm text-gray-700">
+            {!needsApproval ? "Your settings are updated. Nothing is sent to anyone."
+              : canRelease ? "From now on, new hires' documents are made from these. Hires whose package is already sent and waiting for one of them receive it on release; no one else is sent anything."
+                : "Your settings are updated and the documents are saved as drafts. An organisation admin then approves and releases them. Nothing is sent to anyone."}
+          </p>
+          {needsApproval && canRelease && (
+            <label className="flex items-start gap-2 text-sm text-gray-800">
+              <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-blue-600" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
+              I have reviewed these documents (including any contract or NDA) and accept responsibility for their content on behalf of my organisation.
+            </label>
+          )}
+          <button type="button" onClick={release} disabled={busy || blocked || !chosen.length || (needsApproval && canRelease && !agree)}
+            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
+            {needsApproval && canRelease ? <Rocket className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
+            {!needsApproval ? "Save settings" : canRelease ? "Approve and release" : "Save for approval"}
+          </button>
+        </div>
       ) : (
         <div className="space-y-3">
-          {!session.undone_at && <ReleasePanel sessionId={session.id} variantIds={created.variants || []} onReleased={() => setReleased(true)} />}
+          <ReleasePanel sessionId={session.id} variantIds={created.variants || []} canRelease={canRelease}
+            initialResult={outcome.result} initialError={outcome.error} onReleased={() => setReleased(true)} />
+          {!(created.variants || []).length && outcome.error && <Banner tone="error">{outcome.error}</Banner>}
           {/* once the templates are live, anything they still need is asked for right here, by name, with the documents it holds */}
-          {!session.undone_at && <MissingDetailsCard key={released ? "after-release" : "applied"} />}
+          <MissingDetailsCard key={released ? "after-release" : "applied"} />
           <div className="flex flex-wrap gap-2">
             {/* next step after the setup: Settings › Missing details lists anything the documents still need */}
             <Link to="/zoiko-hr/onboarding/settings#missing-details"

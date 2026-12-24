@@ -10,7 +10,7 @@
    "roles": [
     "admin"
    ],
-   "about": "Live counts across organization staff, leaves, and approvals · View all metrics · Engineering leads headcount · Configured roles & titles · All time-off accounted for · Hardware & licenses tracked · Evaluation Time Remaining · Contact sales to continue · Complete your company profile · Set up your own offer letter · Set up your onboarding documents · Review pre-onboarding settings · Show setup guide · Set up your offer letters and onboarding documents · Set up your documents · Zoiko HR › Onboarding › Settings › Onboarding documents › Company profile"
+   "about": "Live counts across organization staff, leaves, and approvals · View all metrics · Engineering leads headcount · Configured roles & titles · All time-off accounted for · Hardware & licenses tracked · Evaluation Time Remaining · Contact sales to continue · Complete your company profile · Set up your own offer letter · Set up your onboarding documents · Show setup guide · Set up your offer letters and onboarding documents · Set up your documents · Zoiko HR › Onboarding › Settings › Company profile · Add your legal name, registered address, logo, HR contact and the person who signs letters. Every offer letter and onboarding document takes these details from here. · Open company profile"
   },
   {
    "section": "ORGANIZATION ADMIN",
@@ -776,7 +776,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Configure legal, policy, and operational defaults for a consistent and automated onboarding experience. · Checklists assigned automatically · Documents requested from new hires · Email new hires their pre-onboarding link automatically · Before onboarding can be completed · All checklist items are done · All requested documents are approved · Clear all onboarding details? · This cannot be undone. · New hires, issued documents, submitted forms and audit history are kept. · Link valid for · Remind new hires about missing documents every · You have unsaved changes. · About these settings · 1. Onboarding documents · 2. New-hire automation · On this page · Set up docs for your organisation"
+   "about": "Upload your documents and let AI set up your onboarding. · Set up with AI · Saved. It applies to documents created from now on. · Not saved. Fix the highlighted fields and save again. · Leave without saving your changes? · Company and legal details · I confirm this wording is approved for use in our employment documents. · Defaults for every new hire · Printed when a new hire's offer does not say otherwise. · Set elsewhere in Settings · The check runs again after saving. · One per line · Saved. The list below shows what is still missing. · Save missing details · Employee Notice Period Rules"
   },
   {
    "section": "PRODUCTS",

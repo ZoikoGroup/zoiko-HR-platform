@@ -3,9 +3,10 @@
 //                       becomes a draft template, filled with placeholders for the hire's details and your settings.
 //   Other documents     handbooks, policies, forms: read for settings only.
 // Each file goes through the security checks and text reading as it is uploaded; its status is shown in words.
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FileText, LayoutTemplate, Library, Loader2, Trash2, UploadCloud } from "lucide-react";
 import { deleteDocsSetupFile, setDocsSetupFileLabel, uploadDocsSetupFile } from "../../../../service/docsSetupService";
+import ZoikoLoader from "../../../../components/ZoikoLoader";
 import { Banner, KIND_LABELS, errorText, inputCls } from "./shared";
 
 const ACCEPT_BY_KIND = {
@@ -105,9 +106,9 @@ function Section({ icon: Icon, title, help, choices, defaultChoice, files, accep
   const add = async (list) => {
     const picked = Array.from(list || []);
     if (!picked.length) return;
-    setState({ busy: picked.length, errors: [] });
+    setState((s) => ({ busy: s.busy + picked.length, errors: [] }));
     const errors = await onUpload(picked.map((file) => ({ file, label: defaultChoice })));
-    setState({ busy: 0, errors });
+    setState((s) => ({ busy: s.busy - picked.length, errors: [...s.errors, ...errors] }));
   };
   return (
     <section aria-labelledby={`${idPrefix}-title`} className="space-y-3 rounded-2xl border border-gray-200 p-4">
@@ -120,9 +121,7 @@ function Section({ icon: Icon, title, help, choices, defaultChoice, files, accep
       </div>
       {!locked && <DropZone id={`${idPrefix}-input`} accept={accept} help={dropHelp} onFiles={add} />}
       {state.busy > 0 && (
-        <p role="status" className="inline-flex items-center gap-2 text-sm text-blue-700">
-          <Loader2 className="h-4 w-4 animate-spin" />Uploading and checking {state.busy} file{state.busy === 1 ? "" : "s"}…
-        </p>
+        <ZoikoLoader size="sm" label={`Uploading and checking ${state.busy} file${state.busy === 1 ? "" : "s"}…`} />
       )}
       {state.errors.map((e) => <Banner key={e} tone="error">{e}</Banner>)}
       <p className="text-xs font-medium text-gray-700">Uploaded ({files.length})</p>
@@ -135,8 +134,12 @@ function Section({ icon: Icon, title, help, choices, defaultChoice, files, accep
   );
 }
 
-export default function UploadStep({ session, onSession, locked }) {
+export default function UploadStep({ session, onSession, onUploading, locked }) {
   const [errors, setErrors] = useState([]);
+  const [batches, setBatches] = useState(0);
+  // the wizard holds "Analyse documents" while files travel: an analysis started early would leave the late ones out
+  useEffect(() => { onUploading?.(batches > 0); }, [batches, onUploading]);
+  useEffect(() => () => onUploading?.(false), [onUploading]);
   const limits = session.limits || { files: 20, file_mb: 20, total_mb: 100 };
   // the server says which kinds it takes (Word and PDF unless the deployment narrows it)
   const kinds = session.file_types?.length ? session.file_types : ["docx", "pdf"];
@@ -173,7 +176,9 @@ export default function UploadStep({ session, onSession, locked }) {
         }
       }
     };
-    await Promise.all(Array.from({ length: Math.min(3, ready.length) }, worker));
+    setBatches((n) => n + 1);
+    try { await Promise.all(Array.from({ length: Math.min(3, ready.length) }, worker)); }
+    finally { setBatches((n) => n - 1); }
     if (latest) onSession(latest);
     return problems;
   };
@@ -200,9 +205,8 @@ export default function UploadStep({ session, onSession, locked }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-gray-600">
-        Upload your templates and your other documents separately; each file is uploaded as soon as you choose it. We read everything together: your templates become your own
-        onboarding documents, filled with placeholders for each hire's details and your company settings, and every document is
-        read for settings. Up to {limits.files} files, {limits.file_mb} MB each. {dropHelp} Uploaded files are deleted 30 days after you finish.
+        Your templates become your own onboarding documents, with each hire's details filled in. Your other documents are read for
+        company details and rules. Up to {limits.files} files, {limits.file_mb} MB each. {dropHelp} Uploaded files are deleted 30 days after you finish.
       </p>
       {errors.map((e) => <Banner key={e} tone="error">{e}</Banner>)}
       <div className="grid gap-4 lg:grid-cols-2">

@@ -172,8 +172,21 @@ def format_address_block(parts: dict, country: Optional[str] = None) -> str:
     return "\n".join(address_lines(parts, country))
 
 
+_ADDRESS_LABEL = re.compile(r"\b(?:District|State|PIN Code): ")
+
+
+def inline_address(lines: list) -> str:
+    """Printed address lines as one line for running text: the labels of the block layout are left out, and a district or
+    state that only repeats the city is not written twice."""
+    out: list[str] = []
+    for part in (x.strip() for ln in lines for x in _ADDRESS_LABEL.sub("", ln).split(", ")):
+        if part and not (out and out[-1].lower() == part.lower()):
+            out.append(part)
+    return ", ".join(out)
+
+
 def format_address_inline(parts: dict, country: Optional[str] = None) -> str:
-    return ", ".join(address_lines(parts, country))
+    return inline_address(address_lines(parts, country))
 
 
 def initials(name: Optional[str]) -> str:

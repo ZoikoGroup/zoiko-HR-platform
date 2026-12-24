@@ -81,12 +81,15 @@ GROUPS = {"company_profile": "Company details", "clause": "Clause wording", "eng
           "form_field": "Portal forms", "request_category": "Document requests"}
 LEGAL_KEYS = {"jurisdiction_country", "jurisdiction_city", "governing_law_text", "employee_notice", "employer_notice",
               "non_solicit_post_termination_months", "nda_non_compete_months", "nda_confidentiality_duration", "pay_frequency",
-              "pay_day_of_month"}
-COMPANY_KEYS = ("legal_name", "cin", "gstin", "pan", "address_line1", "city", "state", "postal_code", "country", "phone",
+              "pay_day_of_month", "probation_notice"}
+# notice periods are proposed as {value, unit} and saved as notice rules
+NOTICE_KEYS = {"employee_notice": "Notice period (employee)", "employer_notice": "Notice period (employer)",
+               "probation_notice": "Notice period during probation (employee)"}
+COMPANY_KEYS = ("legal_name", "short_name", "cin", "gstin", "pan", "address_line1", "city", "state", "postal_code", "country", "phone",
                 "website", "general_email", "hr_contact_name", "hr_contact_email", "onboarding_return_email", "signatory_name",
                 "signatory_title", "jurisdiction_country", "jurisdiction_city", "governing_law_text",
                 "non_solicit_post_termination_months", "nda_non_compete_months", "nda_confidentiality_duration", "pay_frequency",
-                "pay_day_of_month", "employee_notice", "employer_notice")
+                "pay_day_of_month", "employee_notice", "employer_notice", "probation_notice")
 ENGAGEMENT_KEYS = ("assessment_months", "assessment_label", "leave_rule", "work_schedule", "party_term")
 ROLE_KEYS = ("title", "about", "required_skills", "offer_responsibilities")
 OFFER_KEYS = ("leave_entitlement", "benefits_reference", "kpi_review_cycle", "response_days")
@@ -412,7 +415,33 @@ def ocr_image(image_bytes: bytes) -> str:
         raise
 
 
-def _pdf_chunks(data: bytes, warn) -> list[dict]:
+def _pdf_rows(data: bytes) -> dict:
+    """{page number: its texts, a table row as "label | value"} for the pages that have tables. BUG: a table used to become one
+    long paragraph, so the values lost their labels and company details were missed or mixed up with the new hire's."""
+    import fitz
+    from app.modules.hr import docs_company_facts as FACTS
+    out = {}
+    try:
+        with fitz.open(stream=data, filetype="pdf") as doc:
+            for pno, page in enumerate(doc, 1):
+                items = FACTS.page_chunks(page) if len(page.get_text().strip()) >= 20 else None
+                if not items:
+                    continue
+                texts, lines = [], []
+                for _y, text, row in items + [(0, "", True)]:
+                    if not row:
+                        lines.append(text)
+                        continue
+                    texts += _pdf_paragraphs("\n".join(lines)) + ([text] if text else [])
+                    lines = []
+                out[pno] = texts
+    except Exception:
+        logger.warning("the tables of an uploaded PDF could not be read", exc_info=True)
+        return {}
+    return out
+
+
+def _pdf_chunks(data: bytes, warn, rows: Optional[dict] = None) -> list[dict]:
     from pypdf import PdfReader
     reader = PdfReader(io.BytesIO(data))
     chunks = []
@@ -434,7 +463,7 @@ def _pdf_chunks(data: bytes, warn) -> list[dict]:
             if ocr:
                 warn("ocr_used", "Scanned pages were read with OCR. Check the proposals from them carefully.")
                 text = "\n\n".join(ocr)
-        for i, para in enumerate(_pdf_paragraphs(text), 1):
+        for i, para in enumerate((rows or {}).get(pno) or _pdf_paragraphs(text), 1):
             chunks.append({"page": pno, "paragraph": i, "text": para})
     return chunks
 
@@ -547,7 +576,8 @@ def _extract_file(db, f: DocsSetupFile, data: bytes, kind: str) -> None:
             warnings.append({"code": code, "message": message})
     try:
         if kind == "pdf":
-            chunks = _pdf_chunks(data, warn)
+            # a template keeps its running text (its blanks are matched there); a data sheet or policy is read row by row
+            chunks = _pdf_chunks(data, warn, None if is_template_label(f.label) else _pdf_rows(data))
         elif kind == "docx":
             chunks = _docx_chunks(data)
         else:
@@ -660,13 +690,13 @@ class _Collector:
     def __init__(self):
         self.items: list[dict] = []
 
-    def add(self, target, key, value, chunk, quote, confidence, label=None, origin="rules"):
+    def add(self, target, key, value, chunk, quote, confidence, label=None, origin="rules", stated=False):
         # template text with its blanks still in it ("[Number] days", "[System]", "____") is not a value
         if isinstance(value, str) and _BLANK.search(value):
             return
         key = profile_key(target, key)            # BUG-32: "UI Developer.title" -> "ui-developer.title"
         self.items.append({"target": target, "target_key": key, "value": value, "label": label, "confidence": confidence,
-                           "origin": origin, "source": {"file_id": chunk["file_id"], "chunk_id": chunk["id"], "page": chunk["page"],
+                           "origin": origin, "stated": stated, "source": {"file_id": chunk["file_id"], "chunk_id": chunk["id"], "page": chunk["page"],
                                                         "paragraph": chunk["paragraph"], "quote": quote}})
 
 
@@ -970,6 +1000,12 @@ Rules:
   leave it out.
 - Clause wording must be copied verbatim from the document, never rewritten or summarised.
 - Every proposal must include "quote": the exact text copied from the chunk it came from, and "chunk_id" of that chunk.
+- "company_profile" is about the EMPLOYER only. Never take a value of a candidate, employee or emergency contact (a home or
+  residential address, a personal e-mail or phone, a tax ID). A person's address is never the company's address.
+- Read every row of every table ("Label | [PLACEHOLDER] | Value"), and propose every listed key the document states.
+- Split the company's address: address_line1 is the building and street only; city, state, postal_code and country are separate.
+- From governing law and courts also propose jurisdiction_country (the country of the law) and jurisdiction_city (the courts' city).
+- website is the company's public website, never a help desk, support portal, careers page or another company's tool.
 - Use only the targets and keys listed below. Return JSON only, in this shape:
 {"kind": "<one of KINDS>", "kind_confidence": 0.0-1.0, "proposals": [{"target": "...", "key": "...", "value": ..., "quote": "...",
  "chunk_id": "...", "confidence": 0.0-1.0}]}
@@ -1112,7 +1148,7 @@ def validate_value(db, organization_id: int, target: str, key: str, value):
     errors: dict = {}
     try:
         if target == "company_profile":
-            if key in ("employee_notice", "employer_notice"):
+            if key in NOTICE_KEYS:
                 v = value if isinstance(value, dict) else {}
                 try:
                     n = int(v.get("value"))
@@ -1123,6 +1159,9 @@ def validate_value(db, organization_id: int, target: str, key: str, value):
                 return {"value": n, "unit": v["unit"]}, None
             if key not in CP.FIELDS:
                 return value, "Unknown setting."
+            if CP.FIELDS[key][2] == "country" and isinstance(value, str):
+                from app.core import regions
+                value = (regions.country_code_strict(value) or value).upper()      # "India" is as good as "IN"
             clean = CP._clean(key, value, errors)
             return clean, errors.get(key)
         if target in ("engagement_profile", "role_profile"):
@@ -1246,6 +1285,10 @@ def _current_value(db, organization_id: int, target: str, key: str, cache: dict)
         if "profile" not in cache:
             cache["profile"] = CP.get_profile(db, organization_id)
         prof = cache["profile"]
+        if key == "probation_notice":
+            rule = next((r for r in prof.get("notice_rules") or [] if r.get("employee_type") == CP.NOTICE_RULE_TYPE_ALL
+                         and r.get("applies_when") == "probation" and r.get("active")), None)
+            return {"value": rule["value"], "unit": rule["unit"]} if rule else None
         if key == "employee_notice":
             return {"value": prof.get("notice_period_value"), "unit": prof.get("notice_period_unit")} \
                 if prof.get("notice_period_value") is not None else None
@@ -1281,6 +1324,7 @@ def _norm_value(v) -> str:
 
 def _run_analysis(session_id: int, organization_id: int, bind, outer_db=None) -> None:
     from sqlalchemy.orm import Session
+    from app.modules.hr import docs_company_facts as FACTS
     db = outer_db or Session(bind=bind)
     try:
         s = db.get(DocsSetupSession, session_id)
@@ -1323,6 +1367,8 @@ def _run_analysis(session_id: int, organization_id: int, bind, outer_db=None) ->
                 return
         for i, f in enumerate(files, 1):
             _detect(file_chunks[f.id], f.detected_kind or "other", collector, {})
+            for target, key, value, ch, quote in FACTS.company_items(file_chunks[f.id]):
+                collector.add(target, key, value, ch, quote, 0.96, stated=True)
             kind = ai_kinds.get(f.id)
             if kind and not f.label and kind[0] in set(KIND_TO_CATEGORY) | {"handbook", "policy", "form", "other"}:
                 f.detected_kind, f.kind_confidence = kind[0], round(max(f.kind_confidence or 0, min(kind[1], 0.95)), 2)
@@ -1332,6 +1378,8 @@ def _run_analysis(session_id: int, organization_id: int, bind, outer_db=None) ->
                 return
         if not beat("Matching the details found to your settings…"):
             return
+        collector.items = FACTS.keep_company_facts(_tidy_company_items(collector.items), file_chunks)
+        _company_fallbacks(db, s, collector.items)
         _account_fallbacks(db, s, collector.items)
         _store_proposals(db, s, collector.items)
         if not beat("Preparing your templates…"):
@@ -1378,7 +1426,9 @@ _COMPANY_LINE = re.compile(r"(?i)\b(private limited|pvt\.? ltd|limited|ltd\.?|ll
 def _clean_name(filename: str) -> str:
     stem = re.sub(r"\.[A-Za-z0-9]+$", "", filename or "")
     stem = re.sub(r"^[\s\d._-]+", "", stem)                       # "03_offer_letter" -> "offer_letter"
-    return re.sub(r"[_-]+", " ", stem).strip()
+    name = " ".join(re.sub(r"[_-]+", " ", stem).split())
+    # "Template 4 - Emergency Information Sheet" -> "Emergency Information Sheet": the file's number is not the document's name
+    return re.sub(r"(?i)^(template|tpl|document|doc|form|annexure|appendix)\s*\d+[a-z]?[\s.:]+(?=\w)", "", name) or name
 
 
 def _title_lines(chunks: list) -> list:
@@ -1425,6 +1475,8 @@ def document_mode(title: str) -> tuple:
     """(mode, signers) a new document is sent with, from what it is: forms are completed, agreements signed, checklists and
     handbooks are for information, everything else is acknowledged."""
     t = title.lower()
+    if re.search(r"acknowledge?ment", t) and not re.search(r"\bform\b|agreement|contract", t):
+        return "ACKNOWLEDGE", []
     if re.search(r"form|details|information sheet|questionnaire", t):
         return "COMPLETE", []
     if re.search(r"agreement|contract|undertaking|declaration|consent|nda|letter", t):
@@ -1513,7 +1565,7 @@ def sample_company_values(chunks: list[dict], seen: set, org_names: Optional[lis
     for m in found:
         key = SAMPLE_COMPANY_FIELDS.get(m.get("field"))
         text = (m.get("text") or "").strip()
-        if not key or key not in C.FIELDS or len(text) < 3 or text in seen:
+        if not key or key not in C.FIELDS or len(text) < 3 or text in seen or re.search(r"(?i)^this agreement\b", text):
             continue
         chunk = next((ch["id"] for ch in chunks if text in str(ch.get("text") or "")), None)
         out.append({"text": text, "key": key, "label": C.FIELDS[key][0], "chunk_id": chunk, "confirmed": True,
@@ -1558,6 +1610,11 @@ def _fill_template_placeholders(db, s: DocsSetupSession) -> None:
                 elif p.target_key.endswith(".party_term"):
                     company.setdefault("engagement.party_term", set()).add(val.strip())
 
+    from app.modules.hr import docs_company_facts as FACTS
+    company_wide: dict = {}
+    for f in _files(db, s):
+        if role_of(f) != "template":
+            company_wide.update(FACTS.coded_values(chunks_of(f), _COMPANY_WIDE))
     for f in _files(db, s):
         m = dict(f.mapping or {})
         if m.get("action") not in ("variant_of", "new_document"):
@@ -1566,7 +1623,11 @@ def _fill_template_placeholders(db, s: DocsSetupSession) -> None:
         text = "\n".join(c["text"] for c in chunks)
         blanks = blank_placeholders(chunks)
         if m.get("action") == "new_document" and (m.get("mode") or "ACKNOWLEDGE") != "SIGN":
-            blanks = [b for b in blanks if b["key"] in ALWAYS_KNOWN or b["key"] in FORM_OPTIONAL]
+            blanks = [b for b in blanks if b.get("coded") or b["key"] in ALWAYS_KNOWN or b["key"] in FORM_OPTIONAL]
+        for b in blanks:
+            stated_value = company_wide.get(b["text"]) if b.get("field") else None
+            if stated_value:                       # "[IT_SUPPORT_EMAIL]" stated in a data sheet: the same for every hire
+                b["field"] = {**b["field"], "type": "text", "source": "fixed", "value": stated_value}
         phs = [{**x, "confirmed": True} for x in sample_values(chunks)] + blanks
         seen = {x["text"] for x in phs}
         for x in sample_company_values(chunks, seen, org_names):     # another company's name, address, contacts …
@@ -1580,6 +1641,41 @@ def _fill_template_placeholders(db, s: DocsSetupSession) -> None:
         m["placeholders"] = phs
         f.mapping = m
     db.flush()
+
+
+def _company_fallbacks(db, s: DocsSetupSession, items: list[dict]) -> None:
+    """Required company details that follow from others the documents do state: the law's country and the courts' city from the
+    governing-law wording, else from the registered address; the HR contact from an HR signatory. Each says where it comes
+    from, and none replaces a value that was found or is already saved."""
+    from app.modules.hr import company_profile as CP
+    from app.modules.hr import docs_company_facts as FACTS
+    profile = CP.get_profile(db, s.organization_id)
+
+    def best(key):
+        found = [i for i in items if i["target"] == "company_profile" and i["target_key"] == key]
+        return max(found, key=lambda i: (bool(i.get("stated")), i["confidence"]), default=None)
+
+    def add(key, value, src, confidence, why=None):
+        if not value or best(key) or profile.get(key):
+            return
+        source = {**src["source"], "quote": src["source"].get("quote")} if why is None else \
+            {"file_id": None, "chunk_id": None, "page": None, "paragraph": None, "quote": why}
+        items.append({"target": "company_profile", "target_key": key, "value": value, "label": CP.FIELDS[key][1],
+                      "confidence": confidence, "origin": "rules", "source": source})
+    law = best("governing_law_text")
+    if law:
+        for key, value in FACTS.law_facts(str(law["value"])).items():
+            add(key, value, law, 0.9)
+    country, city = best("country"), best("city")
+    if country is None and best("jurisdiction_country") is not None and best("address_line1") is not None:
+        add("country", best("jurisdiction_country")["value"], law, 0.6, "Your address names no country: this is the country of your governing law")
+    if country:
+        add("jurisdiction_country", country["value"], country, 0.5, "Not stated in your documents: taken from your company address")
+    if city:
+        add("jurisdiction_city", city["value"], city, 0.5, "Not stated in your documents: taken from your company address")
+    name, title = best("signatory_name"), best("signatory_title")
+    if name and title and re.search(r"(?i)\b(hr|human resources|people|talent)\b", str(title["value"])):
+        add("hr_contact_name", name["value"], name, 0.6, f"Not stated separately: your signatory is {title['value']}")
 
 
 def _account_fallbacks(db, s: DocsSetupSession, items: list[dict]) -> None:
@@ -1600,6 +1696,14 @@ def _account_fallbacks(db, s: DocsSetupSession, items: list[dict]) -> None:
     if "signatory_name" not in found and not profile.get("signatory_name") and len(name) >= 3:
         items.append({"target": "company_profile", "target_key": "signatory_name", "value": name, "label": "Signatory name",
                       "confidence": 0.5, "origin": "rules", "source": src})
+    src = {**src, "quote": "Not in your documents: the admin setting them up. Change it if someone else is the HR contact"}
+    if "hr_contact_name" not in found and not profile.get("hr_contact_name") and len(name) >= 3:
+        items.append({"target": "company_profile", "target_key": "hr_contact_name", "value": name, "label": "HR contact name",
+                      "confidence": 0.5, "origin": "rules", "source": src})
+    if "hr_contact_email" not in found and not profile.get("hr_contact_email") and admin.email:
+        items.append({"target": "company_profile", "target_key": "hr_contact_email", "value": admin.email, "label": "HR contact e-mail",
+                      "confidence": 0.5, "origin": "rules", "source": src})
+    src = {**src, "quote": "Not named in your documents: you sign for the company as the admin setting them up"}
     if "signatory_title" not in found and not profile.get("signatory_title"):
         items.append({"target": "company_profile", "target_key": "signatory_title", "value": title[:120], "label": "Signatory title",
                       "confidence": 0.5, "origin": "rules", "source": src})
@@ -1612,9 +1716,15 @@ def readable_label(target: str, key: str, label: Optional[str]) -> str:
         return label
     if target == "company_profile":
         from app.modules.hr import company_profile as CP
+        if key in NOTICE_KEYS:
+            return NOTICE_KEYS[key]
         spec = CP.FIELDS.get(key)
         if spec:
             return spec[1]
+    if target == "engagement_profile" and (key or "").endswith(".assessment_months"):
+        return "Probation (months)"
+    if target == "engagement_profile" and (key or "").endswith(".work_schedule"):
+        return "Working hours"
     words = (key or "").split(".")[-1].replace("_", " ").strip()
     return (words[:1].upper() + words[1:]) if words else (label or key)
 
@@ -1666,6 +1776,7 @@ def _store_proposals(db, s: DocsSetupSession, items: list[dict]) -> None:
             if all(x["chunk_id"] != it["source"]["chunk_id"] for x in m["sources"]):
                 m["sources"].append(it["source"])
             m["confidence"] = max(m["confidence"], it["confidence"])
+            m["stated"] = m.get("stated") or it.get("stated")
             if it["origin"] == "ai":
                 m["origin"] = "ai" if m["origin"] == "ai" else "rules"
         else:
@@ -1677,7 +1788,7 @@ def _store_proposals(db, s: DocsSetupSession, items: list[dict]) -> None:
     for (target, key), group in by_key.items():
         # legal names: the most frequent wins outright (a document names many companies); no conflict for that key
         if key == "legal_name":
-            group = sorted(group, key=lambda g: (-len(g["sources"]), -g["confidence"]))[:1]
+            group = sorted(group, key=lambda g: (not g.get("stated"), -len(g["sources"]), -g["confidence"]))[:1]
         kept = []
         current = _current_value(db, s.organization_id, target, key, cache)
         for m in group:
@@ -1687,9 +1798,9 @@ def _store_proposals(db, s: DocsSetupSession, items: list[dict]) -> None:
             kept.append((m, clean, problem))
         conflict = f"{target}:{key}" if len({_norm_value(c) for _m, c, _p in kept}) > 1 else None
         # Accepted for the admin by default (they edit or reject anything wrong, and confirm it all at Apply). Of values
-        # that disagree, the strongest (most sources, then confidence) is accepted and the others are kept as alternatives
+        # that disagree, the strongest (stated next to its own label, most sources, then confidence) is accepted and the others are kept as alternatives
         # the admin can switch to. A value that breaks its rule waits for an edit.
-        strength = lambda t: (len(t[0]["sources"]), t[0]["confidence"])          # noqa: E731
+        strength = lambda t: (bool(t[0].get("stated")), len(t[0]["sources"]), t[0]["confidence"])          # noqa: E731
         best = max((t for t in kept if not t[2]), key=strength, default=None)
         for item in kept:
             m, clean, problem = item
@@ -1725,8 +1836,24 @@ def proposals_view(db, s: DocsSetupSession, target: Optional[str] = None) -> dic
     areas: dict = {}
     for it in items:
         areas.setdefault(it["area"], []).append(it)
-    return {"items": items, "areas": [{"area": a, "items": v} for a, v in areas.items()],
+    return {"items": items, "areas": [{"area": a, "items": v} for a, v in areas.items()], "needed": needed_details(db, s),
             "unresolved_conflicts": unresolved_conflicts(db, s)}
+
+
+def needed_details(db, s: DocsSetupSession) -> list[dict]:
+    """The required company details that are neither saved nor among the accepted ones: the admin types them in the review,
+    so nothing the documents print is found missing only after the release."""
+    from app.modules.hr import company_profile as CP
+    profile = CP.get_profile(db, s.organization_id)
+    mine = _proposals(db, s, "company_profile")
+    have = {p.target_key for p in mine if p.decision != "rejected"}         # a pending one is already shown as needing an edit
+    out = []
+    for m in CP.completeness(profile)["missing"]:
+        key = "employee_notice" if m["key"] == "notice_rules" else m["key"]
+        if key not in have:
+            out.append({"key": key, "label": NOTICE_KEYS.get(key) or m["label"],
+                        "kind": "notice" if key in NOTICE_KEYS else CP.FIELDS[key][2]})
+    return out
 
 
 def decide(db, actor, s: DocsSetupSession, proposal_id: int, decision: str, final_value=None) -> dict:
@@ -1773,11 +1900,19 @@ def bulk_decide(db, actor, s: DocsSetupSession, target: Optional[str], min_confi
 
 
 def add_manual_proposal(db, actor, s: DocsSetupSession, data: dict) -> dict:
-    """Step 5 additions the admin makes (a form field, a category, a package change) are recorded as accepted proposals."""
+    """What the admin adds while previewing (a company detail the documents did not state, a form field, a category, a
+    package change) is recorded as an accepted proposal."""
     target, key = data.get("target"), str(data.get("target_key") or "")
-    if target not in ("form_field", "request_category", "package_document"):
-        raise HTTPException(422, "Only package, form and category changes can be added here.")
+    if target not in ("company_profile", "form_field", "request_category", "package_document"):
+        raise HTTPException(422, "Only company details and package, form and category changes can be added here.")
     value = data.get("value")
+    if target == "company_profile":
+        if key not in {x["key"] for x in addable_company_fields()}:
+            raise HTTPException(422, "Choose the company detail from the list.")
+        if value is None or not str(value).strip() or (key in NOTICE_KEYS and not isinstance(value, dict)):
+            raise HTTPException(422, "Type a value.")
+        if any(p.target_key == key and p.decision != "rejected" for p in _proposals(db, s, target)):
+            raise HTTPException(409, "This detail is already in the list. Use Edit to change it.")
     if target == "form_field" and not key:
         key = f"{(value or {}).get('form') or 'HR-ONB-001'}.{_slug((value or {}).get('label'))}"
         value = {k: v for k, v in (value or {}).items() if k != "form"}
@@ -1789,11 +1924,25 @@ def add_manual_proposal(db, actor, s: DocsSetupSession, data: dict) -> dict:
     if problem:
         raise HTTPException(422, {"code": "INVALID_VALUE", "message": problem})
     p = DocsSetupProposal(session_id=s.id, organization_id=s.organization_id, target=target, target_key=key,
-                          label=(value or {}).get("label") or key, proposed_value=clean, final_value=clean, confidence=1.0,
+                          label=readable_label(target, key, None) if target == "company_profile" else (value or {}).get("label") or key,
+                          current_value=_current_value(db, s.organization_id, target, key, {}),
+                          proposed_value=clean, final_value=clean, confidence=1.0,
                           sources=[], origin="manual", decision="accepted", decided_by=actor.id, decided_at=datetime.utcnow())
     db.add(p)
+    if target == "company_profile":
+        db.flush()
+        _fill_template_placeholders(db, s)          # the templates print the new detail from the settings
     db.commit()
     return ser_proposal(p, {})
+
+
+def addable_company_fields() -> list[dict]:
+    """The company details an admin may type in while previewing: the plain ones that documents print."""
+    from app.modules.hr import company_profile as CP
+    return [{"key": k, "label": label, "kind": kind} for k, (group, label, kind, _o) in CP.FIELDS.items()
+            if (group in ("identity", "address", "contacts", "signatory") and kind in ("text", "regid", "email", "url", "country"))
+            or k in ("jurisdiction_country", "jurisdiction_city", "governing_law_text")] + [
+        {"key": k, "label": label, "kind": "notice"} for k, label in NOTICE_KEYS.items()]
 
 
 # ── step 4: mapping each file ────────────────────────────────────────────────────────────────────────────────────────
@@ -1904,6 +2053,66 @@ FORM_OPTIONAL = {"employment.reports_to", "employment.department", "employment.w
                  "worker.employee_id", "worker.phone", "worker.address_inline"}
 
 
+# Blanks written as codes ("[COMPANY_LEGAL_NAME]"): the code itself says what goes there, wherever it stands in the document
+_CODE = re.compile(r"^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$|^[A-Z]{2,6}$")
+_CODED = {
+    "company.legal_name": "company legal name|legal name|company name|employer name|employer legal name|organization name|organisation name",
+    "company.short_name": "company brand name|brand name|company short name|trade name",
+    "company.address_inline": "company address|registered address|registered office|registered office address|office address|headquarters address|employer address",
+    "company.cin": "company cin|cin|cin number", "company.gstin": "company gstin|gstin", "company.pan": "company pan",
+    "company.website": "company website|website", "company.phone": "company phone|hr contact phone|hr phone|company contact number",
+    "company.onboarding_return_email": "hr contact email|hr email|company email",
+    "company.governing_law": "governing law|governing law jurisdiction", "company.jurisdiction_city": "jurisdiction city|jurisdiction",
+    "employer.signatory_name": "authorized signatory name|authorised signatory name|signatory name|authorized signatory|authorised signatory",
+    "employer.signatory_title": "authorized signatory title|authorised signatory title|signatory title|signatory designation|authorized signatory designation|authorised signatory designation",
+    "employer.signature": "authorized signatory signature|authorised signatory signature|company signature|employer signature",
+    "worker.full_name": "candidate full name|candidate name|employee name|employee full name|full name|new hire name",
+    "worker.email": "personal email|candidate email|employee email|email address", "worker.phone": "phone number|mobile number|candidate phone|employee phone|personal phone",
+    "worker.address_inline": "residential address|candidate address|employee address|home address|permanent address|current address",
+    "worker.employee_id": "employee id|employee code|employee number|emp id",
+    "employment.position_title": "job title|designation|position|position title|role title", "employment.department": "department|team",
+    "employment.reports_to": "reporting manager|manager name|line manager|reports to|supervisor",
+    "employment.start_date_long": "date of joining|joining date|start date|doj|commencement date",
+    "employment.work_location": "work location|work location mode|place of work|job location",
+    "employment.employment_type": "employment type", "employment.pay_amount": "annual ctc|ctc|annual salary|total ctc|salary|gross salary|base salary",
+    "employment.probation_period": "probation period|probation", "employment.notice_text": "notice period",
+    "engagement.work_schedule": "working hours|work schedule|office hours|work timings", "employment.leave_entitlement": "leave entitlement|annual leave",
+    "offer.response_deadline": "offer expiry date|acceptance deadline|response deadline|offer valid until",
+    "document.issue_date": "offer date|issue date|letter date|agreement date|document date|today date|date",
+    "document.reference": "reference number|document reference|letter reference",
+}
+_CODED = {name: key for key, names in _CODED.items() for name in names.split("|")}
+_ACRONYM = {"hra", "pf", "it", "id", "hr", "ctc", "esi", "lta", "pan", "uan", "vpn", "posh"}
+_COMPANY_WIDE = re.compile(r"\b(support|policy|helpdesk|help desk|portal|company|tier|handbook)\b")
+
+
+def _hr_field(code: str) -> dict:
+    """The document field a coded blank the platform has no value for becomes ("[SPECIAL_ALLOWANCE]"): HR types it for each new
+    hire, and the document waits until it is there, so a raw code never reaches anyone."""
+    words = code.lower().replace("_", " ")
+    label = " ".join(w.upper() if w in _ACRONYM else w for w in words.split())
+    kind = "date" if re.search(r"\b(date|deadline)\b", words) else \
+        "money" if re.search(r"\b(salary|allowance|hra|pf|gratuity|stipend|lta)\b", words) else "text"
+    from app.modules.hr import onboarding_custom_fields as CF
+    return {"key": CF.slug_for(words), "label": label[:1].upper() + label[1:], "type": kind, "source": "hr", "required": True}
+
+
+def _coded_blank(inner: str) -> Optional[tuple]:
+    """(field key, the new document field or None) of a blank written as a code, or None when it is not one."""
+    if not _CODE.match(inner):
+        return None
+    words = inner.lower().replace("_", " ")
+    key = _CODED.get(words)
+    if key is None and "_" not in inner and words not in _ACRONYM:
+        return None                                             # "[NAME]", "[TITLE]": read from the words around it
+    if key is None and _NOT_THE_HIRE.search(words):
+        return None                                             # an emergency contact, a bank account: the new hire writes it in
+    if key in C.FIELDS:
+        return key, None
+    field = _hr_field(inner)
+    return ("custom." + field["key"], field) if field["key"] else None
+
+
 def blank_placeholders(chunks: list[dict]) -> list[dict]:
     """The template's own blanks, each with the label before it, as placeholders for the hire's data. Notice ("[Number]
     days") becomes the notice sentence; a "Title" right after the company's signatory is the signatory's title."""
@@ -1918,6 +2127,14 @@ def blank_placeholders(chunks: list[dict]) -> list[dict]:
             label = re.sub(r"^[\s.,;]+", "", label)[-40:]
             low_label, low_inner = label.lower().strip(), inner.lower()
             key = None
+            coded = _coded_blank(inner) if m.group(1) else None
+            if coded:
+                last_end, last_key = m.end(), coded[0]
+                if ("", m.group(0)) not in seen:
+                    seen.add(("", m.group(0)))
+                    out.append({"text": m.group(0), "key": coded[0], "label": coded[1]["label"] if coded[1] else C.FIELDS[coded[0]][0],
+                                "chunk_id": ch["id"], "confirmed": True, "coded": True, **({"field": coded[1]} if coded[1] else {})})
+                continue
             if _NOT_THE_HIRE.search(low_label) and not re.search(r"for the company|signatory", low_label):
                 last_end, last_key = m.end(), None
                 continue
@@ -2036,10 +2253,10 @@ def set_mapping(db, actor, s: DocsSetupSession, file_id: int, data: dict) -> dic
                 if not isinstance(ph, dict) or not ph.get("text"):
                     continue
                 key = str(ph.get("key") or "")
-                if key and key not in C.FIELDS and key not in _org_tokens(db, actor.organization_id):
+                if key and key not in C.FIELDS and key not in _file_tokens(db, f):
                     raise HTTPException(422, f"Unknown placeholder {{{{{key}}}}}.")
                 samples[(ph["text"], ph.get("key") or "")] = {**ph, "text": ph["text"], "key": key,
-                                                               "label": C.FIELDS.get(key, (key,))[0]}
+                                                               "label": C.FIELDS[key][0] if key in C.FIELDS else ph.get("label") or key}
         m["placeholders"] = [{**v, "confirmed": True} for v in samples.values() if v.get("key")]
         # the admin's own edits of the document's wording (Edit document); kept until they reset them
         if "blocks" in (data or {}):
@@ -2047,20 +2264,41 @@ def set_mapping(db, actor, s: DocsSetupSession, file_id: int, data: dict) -> dic
                 m["edited_blocks"] = clean_edited_blocks(data["blocks"])
         elif previous.get("edited_blocks"):
             m["edited_blocks"] = previous["edited_blocks"]
+        if previous.get("word_key") and not ("blocks" in (data or {}) and data["blocks"] is None):
+            m["word_key"] = previous["word_key"]                  # the document as edited in Word and uploaded again
         _write_edits_into_file(db, f, m)
     f.mapping = m
     db.commit()
     return {"file": ser_file(f), "preview": mapping_preview(db, s, f)}
 
 
-def _file_blocks(db, f: DocsSetupFile) -> tuple[list, list]:
-    """(template blocks, fidelity warnings) for an uploaded file: Word files through the Word converter, others from their
+WORD_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+def _word_bytes(f: DocsSetupFile, m: Optional[dict] = None) -> Optional[bytes]:
+    """The document as an editable Word file before the edits made in the app: the copy edited in Word and uploaded again, the
+    uploaded Word file, or the uploaded PDF converted to Word. None for a scan or a text file (no layout to keep)."""
+    m = m if m is not None else (f.mapping or {})
+    store = storage.get_store()
+    if m.get("word_key"):
+        return store.get(m["word_key"])
+    data = store.get(f.storage_key)
+    if _is_docx(f):
+        return data
+    if f.media_type == "application/pdf" or data[:4] == b"%PDF":
+        from app.modules.hr import pdf_to_docx
+        return pdf_to_docx.word_of(data)
+    return None
+
+
+def _file_blocks(db, f: DocsSetupFile, m: Optional[dict] = None) -> tuple[list, list]:
+    """(template blocks, fidelity warnings) for an uploaded file, read from its Word version; a scan or a text file from its
     extracted paragraphs."""
-    data = storage.get_store().get(f.storage_key)
-    if f.media_type.endswith("wordprocessingml.document"):
+    data = _word_bytes(f, m)
+    if data is not None:
         from app.modules.hr import docx_import
         res = docx_import.convert(data)
-        return res["blocks"], res["warnings"]
+        return res["blocks"], res["warnings"] if _is_docx(f) else []
     blocks = []
     for i, ch in enumerate(chunks_of(f), 1):
         t = ch["text"].strip()
@@ -2068,7 +2306,7 @@ def _file_blocks(db, f: DocsSetupFile) -> tuple[list, list]:
             blocks.append({"type": "heading", "text": t.title() if t.isupper() else t, "level": 2, "id": f"u{i}"})
         else:
             blocks.append({"type": "paragraph", "text": t.replace("\n", "<br/>"), "id": f"u{i}"})
-    return blocks or [{"type": "paragraph", "text": "", "id": "u1"}], ["PDF and text files become plain paragraphs and headings. Upload the Word file to keep lists, tables and bold text."]
+    return blocks or [{"type": "paragraph", "text": "", "id": "u1"}], ["This file has no text layout to keep (a scan or a text file), so its wording is used on the standard design. Upload the Word file, or a PDF saved from Word, to keep its own design."]
 
 
 def _apply_placeholders(blocks: list, placeholders: list) -> list:
@@ -2137,6 +2375,12 @@ def _org_tokens(db, organization_id: int) -> set:
     return CF.tokens(db, organization_id)
 
 
+def _file_tokens(db, f: DocsSetupFile) -> set:
+    """The organisation's own fields, and the ones this file adds when the setup is released."""
+    return _org_tokens(db, f.organization_id) | {ph["key"] for ph in (f.mapping or {}).get("placeholders") or []
+                                                 if isinstance(ph, dict) and ph.get("field") and ph.get("key")}
+
+
 def unknown_placeholders(db, f: DocsSetupFile) -> list[dict]:
     """`{{…}}` placeholders written in the uploaded document that are neither platform fields, clause hooks nor the
     organisation's own fields, each with the field it could become (Map documents offers "Create field")."""
@@ -2146,7 +2390,7 @@ def unknown_placeholders(db, f: DocsSetupFile) -> list[dict]:
     except Exception:
         logger.exception("placeholders of docs setup file %s could not be read", f.id)
         return []
-    return [p for p in docx_import.check_placeholders(blocks, _org_tokens(db, f.organization_id))
+    return [p for p in docx_import.check_placeholders(blocks, _file_tokens(db, f))
             if not p["known"] and p.get("custom_key")]
 
 
@@ -2306,11 +2550,11 @@ def clean_edited_blocks(raw) -> list:
 
 def _shown_blocks(db, f: DocsSetupFile, m: dict) -> list:
     """The document's own wording as Edit document first shows it (before any edit), for mapping `m`."""
-    blocks, _w = _file_blocks(db, f)
+    blocks, _w = _file_blocks(db, f, m)
     blocks = strip_template_instructions(blocks)
     blocks = _apply_placeholders(blocks, m.get("placeholders") or [])
     blocks = _party_line_blanks(blocks, signed=_signed(m))
-    blocks = _unknown_placeholders_cleared(blocks, _org_tokens(db, f.organization_id))
+    blocks = _unknown_placeholders_cleared(blocks, _file_tokens(db, f))
     blocks = _blanks_as_lines(blocks)
     for b in blocks:
         b.pop("locked", None)
@@ -2323,15 +2567,17 @@ def _is_docx(f: DocsSetupFile) -> bool:
 
 def _write_edits_into_file(db, f: DocsSetupFile, m: dict) -> None:
     """BUG-33: the admin's wording edits are written into the uploaded Word file itself, so the document keeps its design
-    (alignment, fonts, tables) and only the edited text changes. `m["edited_docx_key"]` is that file; when an edit cannot
-    be placed in it (a table row added or removed), `m["design_kept"]` is False and the standard layout is used."""
+    (alignment, fonts, tables) and only what was edited changes; a PDF is converted to Word first. `m["edited_docx_key"]` is
+    that file; when an edit cannot be placed in it (a column of a table with merged cells), `m["design_kept"]` is False and the standard layout is used."""
     m.pop("edited_docx_key", None)
     m.pop("design_kept", None)
-    if not m.get("edited_blocks") or not _is_docx(f):
+    if not m.get("edited_blocks"):
         return
     from app.modules.hr import onboarding_docx_master as DM
     try:
-        data = storage.get_store().get(f.storage_key)
+        data = _word_bytes(f, m)
+        if data is None:                                          # a scan: there is no design to keep
+            return
         edited = DM.apply_block_edits(data, _shown_blocks(db, f, m), m["edited_blocks"], m.get("placeholders") or [])
     except Exception:
         logger.exception("docs setup file %s: the edits could not be written into the Word file", f.id)
@@ -2348,6 +2594,8 @@ def _design_bytes(f: DocsSetupFile, m: dict) -> Optional[bytes]:
     """The file whose design the document keeps: the uploaded one, or it with the admin's edits written in (BUG-33)."""
     if m.get("edited_blocks"):
         return storage.get_store().get(m["edited_docx_key"]) if m.get("edited_docx_key") else None
+    if m.get("word_key"):
+        return storage.get_store().get(m["word_key"])
     return storage.get_store().get(f.storage_key)
 
 
@@ -2361,7 +2609,7 @@ def editable_blocks(db, f: DocsSetupFile) -> list:
         blocks = strip_template_instructions(blocks)
         blocks = _apply_placeholders(blocks, m.get("placeholders") or [])
         blocks = _party_line_blanks(blocks, signed=_signed(m))
-    blocks = _unknown_placeholders_cleared(blocks, _org_tokens(db, f.organization_id))
+    blocks = _unknown_placeholders_cleared(blocks, _file_tokens(db, f))
     blocks = _blanks_as_lines(blocks)
     for b in blocks:
         b.pop("locked", None)
@@ -2409,13 +2657,15 @@ def build_template_content(db, f: DocsSetupFile) -> tuple[list, list]:
         warnings = (["Your edits were written into your Word file: its design (alignment, fonts, tables) is kept and only "
                      "the text you changed is different."] if m.get("design_kept") else
                     ["You edited this document's wording here; your edited version is used. One of the changes (for example "
-                     "a table row added or removed) could not be placed in your Word file, so the standard layout is used."])
+                     "a column in a table with merged cells) could not be placed in your Word file, so the standard layout is used."]
+                    if m.get("design_kept") is False else
+                    ["You edited this document's wording here; your edited version is used on the standard design."])
     else:
         blocks, warnings = _file_blocks(db, f)
         blocks = strip_template_instructions(blocks)
         blocks = _apply_placeholders(blocks, m.get("placeholders") or [])
         blocks = _party_line_blanks(blocks, signed=_signed(m))
-        blocks = _unknown_placeholders_cleared(blocks, _org_tokens(db, f.organization_id))
+        blocks = _unknown_placeholders_cleared(blocks, _file_tokens(db, f))
         blocks = _blanks_as_lines(blocks)
         for b in blocks:
             b.pop("locked", None)
@@ -2440,9 +2690,71 @@ def mapping_options(db, organization_id: int) -> dict:
         docs.append({"category": d["category"], "title": d["title"], "template_id": d["template_id"],
                      "customise_blocked": blocked_by_risk[risk]})
     return {"documents": docs, "modes": [{"value": m, "label": C.MODE_LABELS.get(m, m)} for m in ORG.MODES],
-            "signer_parties": list(ORG.SIGNER_PARTIES),
+            "signer_parties": list(ORG.SIGNER_PARTIES), "company_fields": addable_company_fields(),
+            "fields": [{"key": k, "label": v[0]} for k, v in C.FIELDS.items()],
             "engagement_profiles": [{"slug": p.get("slug"), "name": p.get("name") or p.get("slug")}
                                     for p in PR.engagement_profiles(db, organization_id) if p.get("slug")]}
+
+
+def _word_state(f: DocsSetupFile, m: dict) -> str:
+    """How the document is a Word file here: "uploaded" (a Word file), "converted" (a PDF made into Word), "replaced" (a
+    copy edited in Word and uploaded again) or "text" (a scan or a text file: only its wording)."""
+    if m.get("word_key"):
+        return "replaced"
+    if _is_docx(f):
+        return "uploaded"
+    return "converted" if _word_bytes(f, m) is not None else "text"
+
+
+def _mapped_file(db, actor, s: DocsSetupSession, file_id: int) -> DocsSetupFile:
+    f = db.get(DocsSetupFile, file_id)
+    if f is None or f.session_id != s.id or f.organization_id != actor.organization_id or f.deleted_at:
+        raise HTTPException(404, "File not found.")
+    if (f.mapping or {}).get("action") not in ("variant_of", "new_document"):
+        raise HTTPException(409, "Convert the file to a document first.")
+    return f
+
+
+def word_document(db, actor, s: DocsSetupSession, file_id: int) -> tuple[bytes, str]:
+    """(the .docx, file name) of the document with every edit in it and its details as {{fields}}, to edit in Word."""
+    from app.modules.hr import onboarding_docx_master as DM
+    from app.modules.hr import pdf_to_docx
+    f = _mapped_file(db, actor, s, file_id)
+    m = f.mapping
+    data = None
+    if m.get("edited_docx_key"):
+        data = storage.get_store().get(m["edited_docx_key"])
+    elif not m.get("edited_blocks"):
+        data = _word_bytes(f, m)
+    if data is None:
+        lines: list = []
+        for b in editable_blocks(db, f):
+            lines += [b["text"]] if b.get("text") else [str(x) for x in b.get("items") or []] + [
+                " | ".join(r) for r in ([b["columns"]] + b["rows"] if b.get("columns") else [])]
+        data = pdf_to_docx.from_paragraphs([x.replace("**", "").replace("<br/>", "\n") for x in lines])
+    data, _left = DM.fill(data, lambda _tok: None, m.get("placeholders") or [])
+    stem = re.sub(r"\.[A-Za-z0-9]{1,5}$", "", f.filename) or "document"
+    return data, f"{stem}.docx"
+
+
+def replace_word_document(db, actor, s: DocsSetupSession, file_id: int, data: bytes, filename: str) -> dict:
+    """The document edited in Word and uploaded again: it takes the place of the text and edits kept so far. The original
+    upload stays, so "Use the uploaded wording again" still goes back to it."""
+    from app.modules.hr import docs_intake, docx_import
+    if s.status != "review":
+        raise HTTPException(409, "Documents can be changed while the setup is being reviewed.")
+    f = _mapped_file(db, actor, s, file_id)
+    _rate_limit(actor.organization_id)
+    docs_intake.check(data, filename or "document.docx", max_bytes=MAX_FILE_BYTES, allowed=("docx",))
+    if not any(b.get("text") or b.get("items") or b.get("columns") for b in docx_import.convert(data)["blocks"]):
+        raise HTTPException(422, "No text was found in this Word file.")
+    m = {k: v for k, v in (f.mapping or {}).items() if k not in ("edited_blocks", "edited_docx_key", "design_kept")}
+    m["word_key"] = storage.get_store().put(f.organization_id, f"docs-setup-{f.id}-word-{hashlib.sha256(data).hexdigest()[:12]}.docx",
+                                            data, encrypt=True)
+    m.pop("auto", None)
+    f.mapping = m
+    db.commit()
+    return {"file": ser_file(f), "preview": mapping_preview(db, s, f)}
 
 
 def mapping_preview(db, s: DocsSetupSession, f: DocsSetupFile) -> dict:
@@ -2452,11 +2764,14 @@ def mapping_preview(db, s: DocsSetupSession, f: DocsSetupFile) -> dict:
         blocks, warnings = build_template_content(db, f)
         out["warnings"] = warnings
         out["blocks"] = editable_blocks(db, f)
-        out["edited"] = bool(m.get("edited_blocks"))
+        out["edited"] = bool(m.get("edited_blocks") or m.get("word_key"))
         out["design_kept"] = m.get("design_kept") if m.get("edited_blocks") else None
+        out["word"] = _word_state(f, m)
         out["fields"] = sorted({ph["key"] for ph in m.get("placeholders") or [] if ph.get("key")})
+        out["hire_fields"] = sorted({ph["field"]["label"] for ph in m.get("placeholders") or []
+                                     if (ph.get("field") or {}).get("source") == "hr"})
         out["unknown_placeholders"] = unknown_placeholders(db, f)
-        out["custom_fields"] = sorted(_org_tokens(db, f.organization_id))
+        out["custom_fields"] = sorted(_file_tokens(db, f))
         out["block_count"] = len(blocks)
         out["locked_count"] = sum(1 for b in blocks if b.get("locked"))
         if m.get("action") == "variant_of":
@@ -2487,10 +2802,14 @@ def preview_pdf(db, actor, s: DocsSetupSession, file_id: int) -> bytes:
         from app.modules.hr import onboarding_package as OPK
         from app.modules.hr.offer_letter_template import _org_names
         title = m.get("title") or (C.DOCS[m["category"]]["title"] if m.get("action") == "variant_of" else f.filename)
-        media = "application/vnd.openxmlformats-officedocument.wordprocessingml.document" if m.get("edited_docx_key") else f.media_type
+        media = WORD_TYPE if m.get("edited_docx_key") or m.get("word_key") else f.media_type
+        if media != WORD_TYPE and not _is_docx(f):
+            converted = _word_design(f)
+            design, media = (converted, WORD_TYPE) if converted else (design, media)
+        fixed = {ph["key"]: ph["field"]["value"] for ph in m.get("placeholders") or [] if (ph.get("field") or {}).get("value")}
         drawn = DM.preview_file(design, media, m.get("placeholders") or [], title,
                                 next(iter(_org_names(db, actor.organization_id)), ""),
-                                known=OPK.company_values(db, actor.organization_id),
+                                known={**OPK.company_values(db, actor.organization_id), **fixed},
                                 logo=OPK.logo_bytes(db, actor.organization_id))
         if drawn:
             return drawn
@@ -2664,8 +2983,8 @@ def apply(db, actor, s: DocsSetupSession, idempotency_key: Optional[str], role_t
             blocked = ORG_.customise_block(db, s.organization_id, m.get("category"))
             if blocked:
                 raise HTTPException(409, {"code": "CUSTOMISE_NOT_ALLOWED",
-                                          "message": f"{f.filename}: {blocked} In Map documents, choose \"Use only as a source "
-                                                     "of settings\" for it, or ask for the permission."})
+                                          "message": f"{f.filename}: {blocked} In Preview & edit, choose \"Read for details only\" "
+                                                     "for it, or ask for the permission."})
         if m.get("action") in ("variant_of", "new_document") and any(p.get("confirmed") is None for p in m.get("placeholders") or []):
             raise HTTPException(409, {"code": "PLACEHOLDERS_UNCONFIRMED",
                                       "message": f"Confirm or reject each proposed placeholder in {f.filename}."})
@@ -2680,6 +2999,7 @@ def apply(db, actor, s: DocsSetupSession, idempotency_key: Optional[str], role_t
             s.idempotency_key = idempotency_key[:80]
             s.settings_snapshot_before = storage.encrypt_text(json.dumps(snapshot(db, s.organization_id), default=str))
             _apply_settings(db, actor, s, created)
+            _apply_document_fields(db, actor, s, created)
             _apply_templates(db, actor, s, created)
             _apply_package_forms_categories(db, actor, s, created)
             s.status, s.applied_at, s.applied_by = "applied", datetime.utcnow(), actor.id
@@ -2714,11 +3034,14 @@ def _apply_settings(db, actor, s, created) -> None:
     for p in decided:
         if p.target != "company_profile":
             continue
-        if p.target_key == "employee_notice":
-            current = list(CP.get_profile(db, s.organization_id).get("notice_rules") or [])
+        if p.target_key in ("employee_notice", "probation_notice"):
+            stage = "any" if p.target_key == "employee_notice" else "probation"
+            current = profile.get("notice_rules")
+            if current is None:
+                current = list(CP.get_profile(db, s.organization_id).get("notice_rules") or [])
             v = p.final_value
-            rest = [r for r in current if not (r.get("employee_type") == CP.NOTICE_RULE_TYPE_ALL and r.get("applies_when") == "any")]
-            profile["notice_rules"] = rest + [{"employee_type": CP.NOTICE_RULE_TYPE_ALL, "applies_when": "any",
+            rest = [r for r in current if not (r.get("employee_type") == CP.NOTICE_RULE_TYPE_ALL and r.get("applies_when") == stage)]
+            profile["notice_rules"] = rest + [{"employee_type": CP.NOTICE_RULE_TYPE_ALL, "applies_when": stage,
                                                "value": v["value"], "unit": v["unit"], "active": True}]
         elif p.target_key == "employer_notice":
             profile["employer_notice_value"], profile["employer_notice_unit"] = p.final_value["value"], p.final_value["unit"]
@@ -2780,7 +3103,49 @@ def _save_profile(save, db, actor, slug, data, kind: str) -> None:
                              for k, v in (detail.get("errors") or {}).items() if not detail.get("message"))
         reason = (detail.get("message") or problems or "a value was refused").rstrip(".")
         raise HTTPException(e.status_code, {**detail, "message": f"{kind} “{name}” could not be saved: {reason}. "
-                                            "Go back to Review settings to change it, or untick it there."})
+                                            "Go back to Preview & edit to change or reject it."})
+
+
+def _apply_document_fields(db, actor, s, created) -> None:
+    """The fields the uploaded templates ask for and the platform does not have ("Special allowance") become the organisation's
+    own document fields. One it already has stays as it is, only switched on again."""
+    from app.modules.hr import onboarding_custom_fields as CF
+    current = CF.fields(db, s.organization_id, include_inactive=True)
+    have = {f["key"]: f for f in current}
+    changed = False
+    for f in _files(db, s):
+        m = _confirmed(f)
+        if m.get("action") not in ("variant_of", "new_document"):
+            continue
+        for ph in m.get("placeholders") or []:
+            field = ph.get("field")
+            if not field:
+                continue
+            old = have.get(field["key"])
+            if old is not None and old.get("active", True):
+                continue
+            if old is not None:
+                old["active"] = True
+            else:
+                have[field["key"]] = dict(field)
+                current.append(have[field["key"]])
+            changed = True
+            created.setdefault("custom_fields", []).append(field["key"])
+    if changed:
+        CF.save(db, actor, current)
+
+
+def _word_design(f: DocsSetupFile) -> Optional[bytes]:
+    """An uploaded PDF as Word, where the server can print Word files: longer details (a full company address) then push the
+    text down as they would in Word, instead of being squeezed onto the PDF's fixed lines."""
+    from app.modules.hr import onboarding_docx_master as DM
+    if _is_docx(f) or not DM.available():
+        return None
+    try:
+        return _word_bytes(f, {})
+    except Exception:
+        logger.warning("setup file %s could not be converted to Word; its PDF design is used", f.id, exc_info=True)
+        return None
 
 
 def _attach_word_master(db, f: DocsSetupFile, v, m: dict) -> None:
@@ -2792,7 +3157,10 @@ def _attach_word_master(db, f: DocsSetupFile, v, m: dict) -> None:
     try:
         from app.modules.hr import onboarding_docx_master as DM
         data = _design_bytes(f, m)
-        if m.get("edited_docx_key") or f.media_type.endswith("wordprocessingml.document"):
+        own_word = m.get("edited_docx_key") or m.get("word_key") or _is_docx(f)
+        converted = None if own_word else _word_design(f)
+        if own_word or converted:
+            data = converted or data
             DM.attach(db, v, data, replacements=m.get("placeholders") or [], filename=f.filename)
         elif f.media_type == "application/pdf" or data[:4] == b"%PDF":
             DM.attach_pdf(db, v, data, replacements=m.get("placeholders") or [], filename=f.filename)
@@ -3111,6 +3479,11 @@ def undo(db, actor, s: DocsSetupSession) -> dict:
                 continue
             if v.status in ("IN_DRAFT", "LEGAL_REVIEW", "LEGAL_APPROVED", "ACTIVE", "SUSPENDED"):
                 CT.withdraw_variant(db, actor, v, "RETIRED", f"Undo of Set up docs for your organisation (session {s.id}).")
+        mine = set(created.get("custom_fields") or [])
+        if mine:                                            # a retired template still names them: switched off, not deleted
+            from app.modules.hr import onboarding_custom_fields as CF
+            CF.save(db, actor, [{**x, "active": x.get("active", True) and x["key"] not in mine}
+                                for x in CF.fields(db, s.organization_id, include_inactive=True)])
         before_pkg = {r["id"]: r for r in snap["package"]}
         for r in db.query(OrgPackageDocument).filter(OrgPackageDocument.organization_id == s.organization_id).all():
             if r.id in before_pkg:
@@ -3198,6 +3571,8 @@ def purge_expired(db, now: Optional[datetime] = None) -> int:
                                             DocsSetupFile.deleted_at.is_(None)).all():
         _forget(f.storage_key)
         _forget(f.chunks_key)
+        for k in ("edited_docx_key", "word_key"):                 # a released template keeps its own copy
+            _forget((f.mapping or {}).get(k))
         f.deleted_at = now
         n += 1
     db.commit()

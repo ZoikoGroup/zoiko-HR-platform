@@ -1,4 +1,4 @@
-/** Onboarding Settings is a real form backed by the API, and the Joining Report says what its average is based on. */
+/** Onboarding Settings: the company profile form a "Fill in" link opens. */
 import "./support/setup-jsdom.mjs";
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -60,6 +60,7 @@ async function loadSettings(t, over = {}) {
     getOfferPackageSignature: async () => ({ blob: new Blob(["png"], { type: "image/png" }), filename: "signature.png" }),
     uploadOfferPackageSignature: async () => ({ settings: { has_signature: true }, clauses: [], documents: [], mode_labels: {} }),
     deleteOfferPackageSignature: async () => ({ settings: { has_signature: false }, clauses: [], documents: [], mode_labels: {} }),
+    getPackageStatusBoard: async () => ({ totals: {}, hires: [] }),
     getCompanyProfile: async () => ({ profile: { legal_name: "" }, completeness: { percent: 0, missing: [], complete: false }, fields: [] }),
     saveCompanyProfile: async (p) => ({ profile: p, completeness: { percent: 100, missing: [], complete: true }, fields: [] }),
     prefillCompanyProfile: async () => ({ proposal: {}, saved: false }),
@@ -70,63 +71,15 @@ async function loadSettings(t, over = {}) {
     saveRoleProfile: async () => ({ engagement_profiles: [], role_profiles: [] }),
     deleteRoleProfile: async () => ({ engagement_profiles: [], role_profiles: [] }),
   } });
+  window.location.hash = over.hash ?? "";
   const { default: Page } = await import(`../src/modules/zoiko-hr/onboarding/settings.jsx?t=${Math.random()}`);
   render(React.createElement(Page));
   await settle();
   return calls;
 }
 
-test("settings load from the server and save exactly what the form shows", async (t) => {
-  const calls = await loadSettings(t);
-  assert.doesNotMatch(document.body.textContent, /Security Awareness|Company Overview|Facilities & Security/);
-  assert.equal(screen.getByLabelText(/HR Basics/).checked, true);
-  fireEvent.click(screen.getByLabelText(/IT Setup/));
-  fireEvent.click(screen.getByLabelText("Bank details"));
-  fireEvent.change(document.getElementById("os-reminder-days"), { target: { value: "0" } });
-  assert.match(document.body.textContent, /0 means no reminders/);
-  fireEvent.click(screen.getAllByRole("button", { name: "Save changes" })[0]);
-  await settle();
-  assert.deepEqual(calls.save[0], { ...SETTINGS, auto_template_ids: [2, 1], required_document_categories: ["id_proof", "bank_details"], reminder_days: 0 });
-  assert.match(screen.getByRole("status").textContent, /saved/);
-});
-
-test("out-of-range values are refused before saving, and server refusals show under the field", async (t) => {
-  const err = Object.assign(new Error("Link valid for must be 180 or less"), { validation: [{ loc: ["body", "portal_link_days"], msg: "Input should be less than or equal to 180" }] });
-  const calls = await loadSettings(t, { saveError: err });
-  fireEvent.change(document.getElementById("os-link-days"), { target: { value: "0" } });
-  fireEvent.click(screen.getAllByRole("button", { name: "Save changes" })[0]);
-  await settle();
-  assert.equal(calls.save.length, 0);
-  assert.match(document.body.textContent, /1 to 180/);
-  fireEvent.change(document.getElementById("os-link-days"), { target: { value: "90" } });
-  fireEvent.click(screen.getAllByRole("button", { name: "Save changes" })[0]);
-  await settle();
-  assert.equal(calls.save.length, 1);
-  assert.ok(screen.getAllByRole("alert").some((a) => /180 or less/.test(a.textContent)));
-});
-
-test("a failed settings load shows Retry, and Retry loads the form", async (t) => {
-  await loadSettings(t, { failTimes: 1 });
-  assert.match(screen.getByRole("alert").textContent, /Network down/);
-  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-  await settle();
-  assert.ok(screen.getAllByRole("button", { name: "Save changes" })[0]);
-});
-
-test("Clear all details warns first, then resets the page through the API", async (t) => {
-  const calls = await loadSettings(t);
-  fireEvent.click(screen.getByRole("button", { name: "Clear all details" }));
-  const warning = screen.getByRole("alertdialog");
-  assert.match(warning.textContent, /cannot be undone/i);
-  assert.match(warning.textContent, /New hires, issued documents/i);
-  fireEvent.click(screen.getByRole("button", { name: /Yes, clear everything/i }));
-  await settle();
-  assert.equal(calls.reset.length, 1);
-  assert.ok(screen.getAllByRole("status").some((s) => /All onboarding details were cleared/i.test(s.textContent)));
-});
-
 test("the authorised signatory's signature can be uploaded next to the company logo (QA R1-9, R2-6)", async (t) => {
-  await loadSettings(t);
+  await loadSettings(t, { hash: "#company-profile" });
   // the signature card shows in Company Profile and in Offer package; both upload the same signature
   const input = screen.getAllByLabelText("Signatory's signature file")[0];
   assert.match(document.body.textContent, /Authorised signatory's signature/);

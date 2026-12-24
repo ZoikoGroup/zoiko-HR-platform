@@ -321,6 +321,8 @@ def _has_released_offer_variant(db, organization_id: int, offer: RecruitmentOffe
 
 def approve_offer(db, actor, offer: RecruitmentOffer, comment: Optional[str]) -> RecruitmentOffer:
     access.require_hr(actor)
+    if offer.issued_at:
+        raise HTTPException(409, "This offer was already sent to the candidate. Use Amend to change its terms.")
     if offer.status not in (OfferStatus.DRAFT, OfferStatus.PENDING, OfferStatus.COUNTERED):
         raise HTTPException(409, _cannot_approve_message(offer))
     if offer.created_by and offer.created_by == actor.id:
@@ -519,13 +521,13 @@ def offer_letter_missing_details(db, actor, offer: RecruitmentOffer, canonical_i
     return out
 
 
-SIGNATURE_HREF = "/zoiko-hr/onboarding/settings#offer-package"
+SIGNATURE_HREF = "/zoiko-hr/onboarding/settings#signatory-signature"
 
 
 def _employer_signature_gap(db, organization_id: int, own: bool = True) -> list:
     """The organisation's own letter has a block where the company signs ("Sincerely," above the signatory's name, or an
     "Authorised signatory" line): the authorised signatory's signature is printed there before the letter is sent, so it
-    is required. Upload it in Onboarding Settings › Offer package."""
+    is required. Upload it in Onboarding Settings › Authorised signature."""
     from app.modules.hr import offer_letter_template as own_letter
     try:
         if own and not own_letter.needs_employer_signature(own_letter.active_template(db, organization_id)):
@@ -537,9 +539,16 @@ def _employer_signature_gap(db, organization_id: int, own: bool = True) -> list:
         logger.warning("offer letter: the employer signature check failed for org %s", organization_id, exc_info=True)
         return []
     return [{"key": "employer.signature", "label": "Authorised signatory's signature", "level": "required",
-             "where": "Onboarding Settings › Offer package", "action": None, "href": SIGNATURE_HREF,
+             "where": "Onboarding Settings › Authorised signature", "action": None, "href": SIGNATURE_HREF,
              "detail": "Your offer letter has a signing block for the company. Upload the signatory's signature so it is "
                        "signed before it goes to the candidate."}]
+
+
+def _passed_deadline(offer: RecruitmentOffer) -> list:
+    if not offer.response_deadline or offer.issued_at or _as_date(offer.response_deadline) >= date.today():
+        return []
+    return [{"key": "offer.response_deadline", "level": "required", "where": "This offer", "action": "edit_offer", "href": None,
+             "label": "Response deadline (the date on this offer has passed)"}]
 
 
 def _letter_problems(db, actor, offer: RecruitmentOffer, canonical_id: str, printed: set) -> list:
@@ -549,9 +558,7 @@ def _letter_problems(db, actor, offer: RecruitmentOffer, canonical_id: str, prin
     if "employment.position_title" in printed and spots.reads_like_a_sentence(offer.position):
         out.append({"key": "employment.position_title", "level": "required", "where": "This offer", "action": "edit_offer", "href": None,
                     "label": f"Position title (“{offer.position[:60]}” reads like a sentence: enter the job title only)"})
-    if offer.response_deadline and not offer.issued_at and _as_date(offer.response_deadline) < date.today():
-        out.append({"key": "offer.response_deadline", "level": "required", "where": "This offer", "action": "edit_offer", "href": None,
-                    "label": "Response deadline (the date on this offer has passed)"})
+    out += _passed_deadline(offer)
     for spot in own_letter.open_spots(db, actor.organization_id, canonical_id, offer):
         # nothing of the offer fills it ("[Percentage]% of your base salary"): HR types it here, for this offer (or once for
         # every letter), in the place it is shown
@@ -565,9 +572,23 @@ def _as_date(value) -> date:
     return value.date() if isinstance(value, datetime) else value if isinstance(value, date) else date.fromisoformat(str(value)[:10])
 
 
+def answer_by(offer) -> Optional[date]:
+    """The last day an offer without its own deadline can be answered: its start date (None: no start date, or it is past)."""
+    start = getattr(offer, "joining_date", None)
+    start = _as_date(start) if start else None
+    return start if start is not None and start >= date.today() else None
+
+
 def _follow_offer_deadline(offer: RecruitmentOffer, doc: GeneratedDocument) -> None:
-    """The signing page's "Please sign by" is the offer's own response deadline, the date the letter prints."""
-    if offer is None or not offer.response_deadline or doc.execution_mode == "NONE":
+    """The signing page's "Please sign by" is the offer's own response deadline, the date the letter prints. Without one, the
+    usual time to answer never runs past the start date."""
+    if offer is None or doc.execution_mode == "NONE":
+        return
+    if not offer.response_deadline:
+        last = answer_by(offer)
+        if last is not None and doc.due_by and doc.due_by.date() > last:
+            doc.due_by = datetime.combine(last, datetime.min.time())
+            doc.expires_at = doc.due_by + timedelta(days=7)
         return
     deadline = _as_date(offer.response_deadline)
     if deadline >= date.today():
@@ -800,7 +821,7 @@ def generate_unreviewed_offer_draft(db, actor, offer: RecruitmentOffer, canonica
     today = date.today()
     days = int(starter.get("options", {}).get("response_days") or 14)
     ctx.document = {"number": number, "date": today, "title": definition.title,
-                    "response_deadline": today + timedelta(days=days)}
+                    "response_deadline": min(today + timedelta(days=days), answer_by(offer) or date.max)}
     rules = starter.get("clause_rules") or {}
     mandatory = list(rules.get("mandatory") or [])
     from app.modules.hr import offer_letter_template as own_letter
@@ -1128,7 +1149,7 @@ def _own_letter_gaps(db: Session, actor, offer: RecruitmentOffer, canonical_id: 
         return []
     if own_letter.active_template(db, actor.organization_id) is None:
         # the platform letter: its "For and on behalf of" block is signed (the uploaded signature) before it is sent
-        return _employer_signature_gap(db, actor.organization_id, own=False)
+        return _passed_deadline(offer) + _employer_signature_gap(db, actor.organization_id, own=False)
     return [g for g in offer_letter_missing_details(db, actor, offer, canonical_id) if g["level"] == "required"]
 
 
@@ -1305,6 +1326,22 @@ def amend_offer(db, actor, offer: RecruitmentOffer, changes: dict) -> dict:
             country_policy.check_country(db, offer.organization_id or actor.organization_id, code, what=label,
                                          previous=getattr(offer, field, None))
             changes[field] = code
+    # held to the same rules as a new or edited offer: real dates that are not past, pay above zero, matching pay terms
+    from pydantic import ValidationError
+    from app.core.field_rules import raise_if_errors
+    from app.modules.hr import recruitment_service
+    from app.modules.hr.schemas import OfferUpdate
+    extra = {k: v for k, v in changes.items() if k not in OfferUpdate.model_fields}
+    try:
+        checked = OfferUpdate.model_validate({k: v for k, v in changes.items() if k not in extra}).model_dump(exclude_unset=True)
+    except ValidationError as e:
+        raise_if_errors({str(err["loc"][0]) if err["loc"] else "changes": err["msg"].removeprefix("Value error, ") for err in e.errors()})
+    checked.pop("status", None)
+    json_safe(checked)
+    recruitment_service._check_offer_dates({"response_deadline": None, **checked}, offer)
+    recruitment_service._apply_offer_type(db, checked, offer.organization_id)
+    checked = recruitment_service._apply_offer_pay_rules(db, checked, offer.organization_id, offer)
+    changes = {**extra, **checked}
     for k, v in changes.items():
         if k in copy_cols and k not in ("candidate_id", "candidate_name", "organization_id"):
             setattr(new, k, v)

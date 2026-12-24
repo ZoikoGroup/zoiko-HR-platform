@@ -128,3 +128,21 @@ def _support_access_mfa_on(monkeypatch):
     loader reads here too. Without this, a local .env would silently disable the control the B06/B07 tests assert."""
     monkeypatch.setattr(settings, "SUPPORT_ACCESS_MFA_REQUIRED", True)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _no_real_mail_server(monkeypatch):
+    """backend/.env holds a real mail account. A test that forgets to fake one e-mail used to sign in to that server (and
+    wait for it, or send to a made-up address). Only a mail server on this machine can be reached; tests that fake smtplib
+    themselves replace this."""
+    import smtplib
+
+    def guarded(real):
+        def connect(host="", port=0, *args, **kwargs):
+            if str(host or "").lower() not in ("", "localhost", "127.0.0.1", "::1"):
+                raise smtplib.SMTPResponseException(550, b"Tests never send real e-mail")
+            return real(host, port, *args, **kwargs)
+        return connect
+
+    monkeypatch.setattr(smtplib, "SMTP", guarded(smtplib.SMTP))
+    monkeypatch.setattr(smtplib, "SMTP_SSL", guarded(smtplib.SMTP_SSL))

@@ -53,6 +53,29 @@ export async function getDocsSetupPreviewPdf(id, fileId) {
   return res.blob();
 }
 
+/** The document as a Word file (its edits in it, its details as {{fields}}), saved to the computer. */
+export async function downloadDocsSetupWord(id, fileId, filename) {
+  const res = await fetch(`${API_BASE_URL}${BASE}/sessions/${id}/mapping/${fileId}/document.docx`, {
+    headers: { Authorization: `Bearer ${getAccessToken()}` },
+  });
+  if (!res.ok) throw new Error("The Word file could not be made.");
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${String(filename || "document").replace(/\.[^.]+$/, "")}.docx`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** The document edited in Word, uploaded again: it is used from now on. */
+export const replaceDocsSetupWord = (id, fileId, file) => {
+  const fd = new FormData();
+  fd.append("file", file);
+  return api.post(`${BASE}/sessions/${id}/mapping/${fileId}/document`, fd, { timeoutMs: 180000 });
+};
+
 /** An uploaded file, fetched through its short-lived link and shown in the in-app viewer at the cited page. */
 export async function openDocsSetupSource(id, fileId, { page, chunk, filename } = {}) {
   const link = await getDocsSetupFileLink(id, fileId, { page, chunk });

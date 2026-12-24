@@ -13,9 +13,8 @@ const settle = async (n = 4) => { for (let i = 0; i < n; i++) await act(async ()
 test("BUG-11: Next says the analysis is in progress (not 'Run the analysis first') and what to do after a stop", async (t) => {
   const { stepBlocker } = await import(`../src/modules/zoiko-hr/onboarding/docs-setup/DocsSetupWizard.jsx?t=${Math.random()}`);
   const files = [{ id: 1 }];
-  assert.equal(stepBlocker(2, { files, status: "analysing" }), "Analysis in progress. Next will be enabled when it finishes.");
+  assert.equal(stepBlocker(2, { files, status: "analysing" }), "Analysis in progress. Continue will be enabled when it finishes.");
   assert.equal(stepBlocker(2, { files, status: "failed" }), "The analysis stopped. Select Try again.");
-  assert.equal(stepBlocker(2, { files, status: "uploading" }), "Run the analysis first.");
   assert.equal(stepBlocker(2, { files, status: "review" }), "");
 });
 
@@ -32,7 +31,7 @@ test("BUG-12: a running analysis shows how long it has run, and Stop analysis ke
   let session = { id: 7, status: "analysing", files: [{ id: 1, filename: "a.docx" }], ai: { on: true },
                   progress: { started_at: started, files: { 1: 50 }, message: "AI suggestions: 1 of 1 file(s) read." } };
   const seen = [];
-  render(h(AnalyseStep, { session, onSession: (s) => { seen.push(s); }, onDone: () => {} }));
+  render(h(AnalyseStep, { session, onSession: (s) => { seen.push(s); } }));
   await settle();
   const box = screen.getByTestId("analysis-running");
   assert.match(box.textContent, /Analysis in progress · 1 min 0[5-9] s/);

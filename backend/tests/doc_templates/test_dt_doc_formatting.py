@@ -56,3 +56,10 @@ def test_names_initials_and_notice_text():
     assert F.notice_text(1, "months") == "1 month's written notice"
     assert F.notice_text(None, "weeks") == ""
     assert F.pluralise(1, "day") == "day" and F.pluralise(2, "day") == "days"
+
+
+def test_an_address_inside_a_sentence_has_no_block_labels():
+    parts = {"address_line1": "Floor 6, WaveRock Tower 2", "city": "Hyderabad", "district": "Hyderabad", "state": "Telangana",
+             "postal_code": "500032"}
+    assert F.format_address_inline(parts, "IN") == "Floor 6, WaveRock Tower 2, Hyderabad, Telangana, 500032"
+    assert F.address_lines(parts, "IN")[-1] == "PIN Code: 500032", "the block layout keeps its labels"

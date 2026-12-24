@@ -1,4 +1,4 @@
-/** HR Admin BUG-18: a role read from the documents without a title is asked for on the Apply page (red, focused), and the
+/** HR Admin BUG-18: a role read from the documents without a title is asked for on the Release page (red, focused), and the
  * typed title is sent with Apply — no "title: Required" or "step 3" message. */
 import "./support/setup-jsdom.mjs";
 import { test, afterEach } from "node:test";
@@ -18,28 +18,28 @@ async function renderApply(t, { summary, applyImpl }) {
     approveReleaseDocsSetup: async () => ({}),
   } });
   t.mock.module("../src/modules/zoiko-hr/onboarding/MissingDetailsCard.jsx", { exports: { default: () => null } });
-  const { default: ApplyStep } = await import(`../src/modules/zoiko-hr/onboarding/docs-setup/ApplyStep.jsx?t=${Math.random()}`);
+  const { default: ReleaseStep } = await import(`../src/modules/zoiko-hr/onboarding/docs-setup/ReleaseStep.jsx?t=${Math.random()}`);
   const sessions = [];
-  render(React.createElement(ApplyStep, { session: { id: 9, status: "review", files: [] }, onSession: (s) => sessions.push(s) }));
+  render(React.createElement(ReleaseStep, { session: { id: 9, status: "review", files: [] }, onSession: (s) => sessions.push(s) }));
   await settle();
   return { calls, sessions };
 }
 
 const role = { slug: "role", name: "the role from Job Description.docx", fields: ["About the role"], files: ["Job Description.docx"] };
 
-test("the role's Title field is on the Apply page; Apply asks for it first, then sends it", async (t) => {
+test("the role's Title field is on the Release page; Apply asks for it first, then sends it", async (t) => {
   const { calls, sessions } = await renderApply(t, {
     summary: { settings: 2, changes: [], templates: [], unresolved_conflicts: [], roles_needing_title: [role] },
     applyImpl: () => ({ id: 9, status: "applied" }),
   });
   const input = screen.getByLabelText(/Title of the role from Job Description\.docx/);
-  fireEvent.click(screen.getByRole("button", { name: /Apply these changes/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
   await settle();
   assert.equal(calls.length, 0, "nothing is sent without the title");
   assert.equal(input.getAttribute("aria-invalid"), "true");
   assert.ok(screen.getByText("Type the job title."));
   fireEvent.change(input, { target: { value: " Software Tester " } });
-  fireEvent.click(screen.getByRole("button", { name: /Apply these changes/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
   await settle();
   assert.deepEqual(calls[0][2], { role: "Software Tester" });
   assert.equal(sessions[0].status, "applied");
@@ -58,12 +58,12 @@ test("a server answer that a role still needs a title shows the field instead of
       return { id: 9, status: "applied" };
     },
   });
-  fireEvent.click(screen.getByRole("button", { name: /Apply these changes/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
   await settle();
   assert.ok(screen.getByTestId("role-titles"));
   assert.match(document.body.textContent, /needs a title\. Type it below and apply again\./);
   fireEvent.change(screen.getByLabelText(/Title of the role/), { target: { value: "QA Engineer" } });
-  fireEvent.click(screen.getByRole("button", { name: /Apply these changes/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
   await settle();
   assert.deepEqual(calls[1][2], { role: "QA Engineer" });
 });

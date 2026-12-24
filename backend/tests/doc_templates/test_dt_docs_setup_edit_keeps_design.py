@@ -72,10 +72,12 @@ def test_added_and_removed_paragraphs():
     assert texts.index("Attach a recent photograph.") == 2
 
 
-def test_a_table_row_added_cannot_keep_the_design():
+def test_a_table_row_added_lands_in_the_files_table():
     after = [dict(b) for b in BEFORE]
     after[3] = {**BEFORE[3], "rows": BEFORE[3]["rows"] + [["Source", "Referral"]]}
-    assert DM.apply_block_edits(_file(), BEFORE, after) is None
+    d, _ = _read(DM.apply_block_edits(_file(), BEFORE, after))
+    assert [[c.text for c in r.cells] for r in d.tables[0].rows][2] == ["Source", "Referral"]
+    assert d.tables[0].cell(0, 1).text == "[Position]"
 
 
 def test_no_edit_returns_the_file_as_it_is():

@@ -23,8 +23,9 @@ import re
 import uuid
 from datetime import datetime
 from typing import Optional
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -300,8 +301,46 @@ def choices_in(label: str) -> list[str]:
     return parts
 
 
+# the onboarding documents' name of a detail -> the offer letter's (codes are read the same way in both)
+_FROM_DOCUMENT = {
+    "company.legal_name": "employer.legal_name", "company.short_name": "employer.trading_name",
+    "company.address_inline": "employer.registered_address", "company.cin": "employer.registration_number",
+    "company.website": "employer.website", "company.phone": "employer.phone",
+    "company.onboarding_return_email": "employer.hr_contact_email", "employer.signatory_name": "employer.signatory_name",
+    "employer.signatory_title": "employer.signatory_title", "worker.full_name": "candidate.full_name",
+    "worker.email": "candidate.email", "worker.address_inline": "candidate.postal_address",
+    "employment.position_title": "employment.position_title", "employment.department": "employment.department",
+    "employment.reports_to": "employment.manager_name", "employment.start_date_long": "employment.start_date",
+    "employment.work_location": "employment.work_location", "employment.employment_type": "employment.employment_type_label",
+    "employment.pay_amount": "offer.pay_annual", "employment.probation_period": "offer.probation_months",
+    "employment.notice_text": "offer.notice_period_days", "engagement.work_schedule": "offer.hours_per_week",
+    "offer.response_deadline": "offer.response_deadline", "document.issue_date": "document.date",
+    "document.reference": "offer.reference",
+}
+
+
+def _code_field(code: str) -> str:
+    """The detail of a spot written as a code ("[COMPANY_CIN]"); "" when the offer does not hold it ("[BASIC_SALARY]")."""
+    from app.modules.hr import docs_setup
+    from app.modules.hr import offer_letter_spots as S
+    words = code.lower().replace("_", " ")
+    known = docs_setup._CODED.get(words)
+    if known:
+        return _FROM_DOCUMENT.get(known, "")
+    if S.is_component(code, 1) or docs_setup._NOT_THE_HIRE.search(words):
+        return ""
+    field = _label_field(words, code)
+    # "[PROJECT_NAME]", "[EXAM_DATE]": a last word that says nothing about whose name or which date
+    return "" if field in ("candidate.full_name", "document.date") or words.endswith(" title") else field
+
+
 def field_for_label(label: str, before: str = "") -> str:
     """The detail a placeholder's label asks for ("" when it is not clear: the person chooses)."""
+    from app.modules.hr import offer_letter_spots as S
+    if str(label or "").strip() in FIELD_KEYS:
+        return str(label).strip()                   # "{{employment.start_date}}": inserted in the Word editor
+    if S.is_code(label):
+        return _code_field(str(label).strip())
     low = " ".join(str(label or "").lower().replace("_", " ").split())
     if "date" in low and re.search(r"\b(by|before|until)\s*$", (before or "").lower()):
         return "offer.response_deadline"            # "… return it by [Date]"
@@ -337,6 +376,12 @@ KEEP = "keep|"               # "keep|<label>|<field>": a blank line after a labe
 _BLANK_LINE = re.compile(r"([A-Za-z][A-Za-z0-9 .'/&()\-]{1,48}?)\s*[:\-–]?\s*(_{3,}|\.{6,}|…{2,})")
 # lines that are for the candidate's own hand (signing, accepting): their blanks are left to write on
 _HAND = re.compile(r"\b(sign|signature|signed|signatory|accept|acceptance|witness|place)\b", re.I)
+
+
+def under_acceptance(lines: list) -> bool:
+    """Do the short lines just above ("Candidate Acceptance:", the person's name) say this is where someone signs?"""
+    near = [t for t in (" ".join(str(x or "").split()) for x in lines) if t][-3:]
+    return any(len(t.split()) <= 8 and _HAND.search(t) for t in near)
 
 
 def keep_field(key: str) -> tuple[str, str]:
@@ -463,6 +508,8 @@ def detect(blocks: list, org_names: list[str], *, keep_design: bool = False) -> 
                 cells = [_clean(str(c or "")) for c in row]
                 for label, value in zip(cells[::2], cells[1::2]) if len(cells) % 2 == 0 else ():
                     field = field_for_label(label) if label and len(label) <= 60 and not S.is_component(label) else ""
+                    if S.for_period(field, "") in S.PAY and not re.search(r"\d", value):
+                        continue                         # "Component | Annual Allocation": a heading, not an amount
                     if field and 4 <= len(value) <= 80 and re.search(r"[A-Za-z]|\d[/.,-]\d", value) and not _PLACEHOLDER.search(value):
                         add(value, S.for_period(field, label), f"The value beside “{label}”.")
     # the person's name, from "Dear …"
@@ -515,7 +562,7 @@ def detect(blocks: list, org_names: list[str], *, keep_design: bool = False) -> 
     # the role
     for t in texts:
         m = _ROLE.search(t)
-        if m:
+        if m and not _PLACEHOLDER.search(m.group(1)):
             add(m.group(1), "employment.position_title", "The words after “role of” / “position of”.")
             break
     # pay
@@ -721,7 +768,7 @@ def printed_fields(db, organization_id: Optional[int], canonical_id: Optional[st
 
 
 # bumped when the way spots are filled changes: a letter that was made before and not sent yet is made again
-RENDER_VERSION = 3
+RENDER_VERSION = 4
 _SPOTS: dict = {}                        # (original file, its details) -> its spots; the file never changes under its key
 
 
@@ -938,7 +985,7 @@ def _summary(t: Optional[dict]) -> Optional[dict]:
 
 
 COMPANY_PROFILE_HREF = "/zoiko-hr/onboarding/settings#company-profile"
-LOGO_HREF = "/zoiko-hr/onboarding/settings#offer-package"
+LOGO_HREF = COMPANY_PROFILE_HREF             # the logo is uploaded at the top of the company profile
 
 
 def company_swap(db, organization_id: int, t: Optional[dict]) -> Optional[dict]:
@@ -975,7 +1022,8 @@ def view(db, actor) -> dict:
         "can_edit": _can_edit(actor),
         "active": (_summary(active) | {"company": company_swap(db, actor.organization_id, active),
                                        "spots": spots_view(active)}) if active else None,
-        "draft": (_summary(draft) | {"mappings": current_suggestions(draft.get("mappings") or []),
+        "draft": (_summary(draft) | {"word": draft.get("word") or {"docx": "uploaded", "pdf": "pdf"}.get(draft.get("kind"), "none"),
+                                     "mappings": current_suggestions(draft.get("mappings") or []),
                                      "company": company_swap(db, actor.organization_id, draft),
                                      "text": [b.get("text") for b in draft.get("blocks") or [] if b.get("type") in ("paragraph", "heading")][:200]})
         if draft else None,
@@ -1005,6 +1053,11 @@ def upload(db, actor, data: bytes, filename: str) -> dict:
     if not any(_clean(t) for t in _texts(blocks)):
         raise HTTPException(422, "No text was found in the file.")
     from app.modules.doc_templates import storage
+    if kind == "pdf" and _nameless_pdf(data):
+        # printed from a browser: its fonts have no names, so values could not be written in the letter's own look
+        word = _converted(data)
+        if word:
+            return _start_word_draft(db, actor, word, name, source=data)
     key = None
     try:
         ext = kind if kind != "image" else (lower.rsplit(".", 1)[-1] if "." in lower else "png")
@@ -1064,6 +1117,171 @@ def upload(db, actor, data: bytes, filename: str) -> dict:
     }
     _save(db, actor.organization_id, state)
     return view(db, actor)
+
+
+# ── the letter as a Word document that can be edited ────────────────────────────────────────────────────────────────
+WORD_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+_WORD_KEYS = ("word", "source_key", "source_kind")       # how the letter became Word, and the file first uploaded
+WORD_NOTE = "Your PDF was converted to Word so it can be edited and filled in with its own fonts. Check it in the preview."
+
+
+def _nameless_pdf(data: bytes) -> bool:
+    import fitz
+    try:
+        with fitz.open("pdf", data) as doc:
+            return any(not (f[3] or "").strip() for page in doc for f in page.get_fonts())
+    except Exception:
+        return False
+
+
+def _converted(data: bytes) -> Optional[bytes]:
+    from app.modules.hr import pdf_to_docx
+    return pdf_to_docx.word_of(data)
+
+
+def _put(actor, data: bytes, ext: str) -> str:
+    from app.modules.doc_templates import storage
+    try:
+        return storage.get_store().put(actor.organization_id, f"offer-letter-sample-{uuid.uuid4().hex[:12]}.{ext}", data, encrypt=True)
+    except Exception:
+        logger.warning("offer letter of org %s was not stored", actor.organization_id, exc_info=True)
+        raise HTTPException(503, "Your letter could not be stored just now. Please try again.")
+
+
+def _word_parts(actor, word: bytes) -> dict:
+    """What a draft holds about its Word file: the file, its PDF copy, its wording and its logos."""
+    from app.modules.hr import offer_letter_overlay as O
+    blocks, warnings = _blocks_from_docx(word)
+    if not any(_clean(t) for t in _texts(blocks)):
+        raise HTTPException(422, "No text was found in the Word file.")
+    try:
+        as_pdf = O.docx_to_pdf(word)
+    except Exception:
+        logger.warning("offer letter: the Word file could not be converted", exc_info=True)
+        as_pdf = None
+    layout = _layout_of("pdf", as_pdf) if as_pdf else None
+    if not layout:
+        raise HTTPException(422, "This Word file could not be opened. Save it again in Word as a .docx and upload that.")
+    return {"kind": "docx", "mode": "keep_design", "layout": None, "original_key": _put(actor, word, "docx"),
+            "pdf_key": _put(actor, as_pdf, "pdf"), "pdf_layout": layout, "blocks": blocks, "docx_logos": _docx_logo_count(word),
+            "warnings": warnings}
+
+
+def _found_in(db, actor, word: bytes, blocks: list) -> list:
+    org_names = _org_names(db, actor.organization_id)
+    found = [{k: v for k, v in m.items() if k != "paragraphs"} for m in detect(blocks, org_names, keep_design=True)]
+    return _with_company(found, _company_lines("docx", word, blocks), org_names)
+
+
+def _start_word_draft(db, actor, word: bytes, name: str, *, source: bytes) -> dict:
+    """An uploaded PDF as a draft whose design is its Word version; the PDF itself is kept to go back to."""
+    from app.modules.doc_templates import content
+    parts = _word_parts(actor, word)
+    state = _load(db, actor.organization_id)
+    state["draft"] = {**parts, "id": uuid.uuid4().hex[:12], "name": re.sub(r"\.[A-Za-z0-9]+$", "", name) or "Offer letter",
+                      "filename": name, "warnings": [WORD_NOTE], "mappings": _found_in(db, actor, word, parts["blocks"]),
+                      "word": "converted", "source_key": _put(actor, source, "pdf"), "source_kind": "pdf",
+                      "uploaded_at": datetime.utcnow().isoformat(timespec="seconds"), "uploaded_by": actor.id,
+                      "uploaded_by_name": content._name(actor)}
+    _save(db, actor.organization_id, state)
+    return view(db, actor)
+
+
+def _draft_word(db, actor) -> tuple:
+    """(settings row, draft, its Word file): the Word file itself, or the uploaded PDF converted now (nothing is saved)."""
+    _require_edit(actor)
+    state = _load(db, actor.organization_id)
+    draft = state.get("draft")
+    if not draft:
+        raise HTTPException(409, "Upload your offer letter first.")
+    if draft.get("kind") == "image":
+        raise HTTPException(409, "A picture cannot be turned into a Word document. Upload the letter as a PDF or Word file to edit it.")
+    data = _original(draft)
+    if data is None:
+        raise HTTPException(409, "The original file is not available. Upload the letter again to edit it.")
+    word = data if draft.get("kind") == "docx" else _converted(data)
+    if not word:
+        raise HTTPException(422, "This PDF could not be converted to Word. Save it as a Word (.docx) file and upload that.")
+    return state, draft, word
+
+
+def _version(draft: dict) -> str:
+    return hashlib.sha256(str(draft.get("original_key")).encode()).hexdigest()[:16]
+
+
+def draft_document(db, actor) -> dict:
+    """The letter's wording for the page editor."""
+    from app.modules.hr import docx_import
+    _state, draft, word = _draft_word(db, actor)
+    try:
+        blocks = docx_import.convert(word)["blocks"]
+    except Exception:
+        raise HTTPException(422, "The Word file could not be read. Upload the letter again.")
+    return {"blocks": blocks, "version": _version(draft)}
+
+
+def draft_docx(db, actor) -> tuple:
+    _state, draft, word = _draft_word(db, actor)
+    return word, f"{re.sub(r'[.][A-Za-z0-9]{1,5}$', '', draft.get('filename') or '') or 'Offer letter'}.docx"
+
+
+def _use_word(db, actor, state: dict, draft: dict, word: bytes, how: str) -> dict:
+    """The draft's design is now `word`. Details already chosen stay while their text is in the letter; only text that is new
+    in the letter is looked through for more details, so one that was set to "keep as written" does not come back."""
+
+    def wording(blocks, data, kind) -> str:
+        return " ".join(" ".join([*_texts(blocks), *_company_lines(kind, data or b"", blocks)]).split()).lower()
+    before = wording(draft.get("blocks") or [], _original(draft), draft.get("kind"))
+    parts = _word_parts(actor, word)
+    after = wording(parts["blocks"], word, "docx")
+    norm = lambda m: " ".join(str(m.get("text") or "").split()).lower()   # noqa: E731
+    spans_lines = lambda m: ", " in str(m.get("text") or "")              # noqa: E731  (an address over several lines)
+    kept = [m for m in draft.get("mappings") or [] if norm(m) in after or spans_lines(m)]
+    have = {norm(m) for m in kept}
+    new = [m for m in _found_in(db, actor, word, parts["blocks"]) if norm(m) not in have and norm(m) not in before]
+    source = {"source_key": draft.get("source_key") or draft.get("original_key"),
+              "source_kind": draft.get("source_kind") or draft.get("kind")}
+    warnings = [w for w in draft.get("warnings") or [] if w != WORD_NOTE]
+    draft.update({**parts, **source, "word": how, "warnings": warnings, "mappings": (kept + new)[:MAX_MAPPINGS]})
+    state["draft"] = draft
+    _save(db, actor.organization_id, state)
+    return view(db, actor)
+
+
+def save_document(db, actor, blocks, version: Optional[str]) -> dict:
+    """The letter as edited on the page, written into its Word file: only what was edited changes, the design stays."""
+    from app.modules.hr import docs_setup, docx_edit, docx_import
+    state, draft, word = _draft_word(db, actor)
+    if version != _version(draft):
+        raise HTTPException(409, "This letter was changed somewhere else. Close the editor and open it again.")
+    edited = docs_setup.clean_edited_blocks(blocks)
+    try:
+        out = docx_edit.apply(word, docx_import.convert(word)["blocks"], edited)
+    except Exception:
+        logger.exception("offer letter of org %s: the edits could not be written into the Word file", actor.organization_id)
+        out = None
+    if not out:
+        raise HTTPException(422, "One of these changes cannot be made here without losing the letter's design. Download the "
+                                 "Word file, change it in Word and upload it again.")
+    return _use_word(db, actor, state, draft, out, "edited")
+
+
+def replace_document(db, actor, data: bytes, filename: str) -> dict:
+    """The letter edited in Word on a computer and uploaded again."""
+    from app.modules.hr import docs_intake
+    state, draft, _word = _draft_word(db, actor)
+    docs_intake.check(data, filename or "letter.docx", max_bytes=MAX_BYTES, allowed=("docx",))
+    return _use_word(db, actor, state, draft, data, "replaced")
+
+
+def restore_upload(db, actor) -> dict:
+    """Back to the letter as it was first uploaded: every edit of its wording is dropped."""
+    _require_edit(actor)
+    draft = _load(db, actor.organization_id).get("draft") or {}
+    data = _original(draft, "source_key")
+    if data is None:
+        raise HTTPException(409, "The file you first uploaded is not available. Upload the letter again.")
+    return upload(db, actor, data, draft.get("filename") or f"offer-letter.{draft.get('source_kind') or 'docx'}")
 
 
 def _company_lines(kind: str, data: bytes, source: list) -> list[str]:
@@ -1156,7 +1374,12 @@ def preview_html(db, actor, which: str = "draft") -> str:
     from app.modules.hr import offer_letter_company as C
     own = C.org_details(db, actor.organization_id)
 
+    from app.modules.hr import offer_letter_spots as S
+    typed = {s["field"][len(S.ASK):]: f"‹{s['label']}›" for s in letter_spots(t) if (s.get("field") or "").startswith(S.ASK)}
+
     def value_of(key):                                    # a spot typed on each offer is shown as the template has it
+        if key == "offer.letter_values":
+            return json.dumps(typed)
         if key.startswith("employer.") and own.get(key):
             return own[key]                               # the organisation's own details, as every letter prints them
         return example_value(key, org_name)
@@ -1194,10 +1417,10 @@ def activate(db, actor) -> dict:
         raise HTTPException(422, "Choose where the candidate's name goes (map the name in your sample to "
                                  "“Candidate full name”) so every letter is addressed to the right person.")
     from app.modules.doc_templates import content
-    checksum = _checksum(blocks, draft.get("mappings") or [], draft.get("spot_fields") or {})
+    checksum = _checksum(blocks, draft.get("mappings") or [], draft.get("spot_fields") or {}, _edited_file(draft))
     state["active"] = {**{k: draft.get(k) for k in ("id", "name", "filename", "kind", "original_key", "warnings",
                                                     "uploaded_at", "uploaded_by", "uploaded_by_name", "mode", "layout",
-                                                    "pdf_key", "pdf_layout", "docx_logos", "spot_fields")},
+                                                    "pdf_key", "pdf_layout", "docx_logos", "spot_fields", *_WORD_KEYS)},
                        "blocks": blocks, "mappings": draft.get("mappings") or [], "checksum": checksum,
                        "activated_at": datetime.utcnow().isoformat(timespec="seconds"), "activated_by": actor.id,
                        "activated_by_name": content._name(actor)}
@@ -1211,12 +1434,19 @@ def activate(db, actor) -> dict:
     return view(db, actor)
 
 
-def _checksum(blocks: list, mappings: list, spot_fields: dict) -> str:
+def _edited_file(t: dict) -> Optional[str]:
+    """The edited Word file's key: a change of its look alone (bold, alignment) also makes unsent letters again."""
+    return t.get("original_key") if t.get("word") in ("edited", "replaced") else None
+
+
+def _checksum(blocks: list, mappings: list, spot_fields: dict, edited_file: Optional[str] = None) -> str:
     """What a letter is made from: its wording and every choice (leaving a spot out changes the letter, its table row goes,
     though not its wording; so does the fixed text chosen for a spot)."""
     choices = [[m.get("text"), m.get("field")] for m in mappings or []]
     if spot_fields:
         choices.append(sorted(spot_fields.items()))
+    if edited_file:
+        choices.append(["file", edited_file])
     return hashlib.sha256(json.dumps([blocks, choices], sort_keys=True).encode()).hexdigest()
 
 
@@ -1256,7 +1486,8 @@ def set_spot_fields(db, actor, changes: dict) -> dict:
             else:
                 raise HTTPException(422, f"“{choice}” cannot fill a spot of an offer letter.")
         t["spot_fields"] = fields_now
-    active["checksum"] = _checksum(active.get("blocks") or [], active.get("mappings") or [], active.get("spot_fields") or {})
+    active["checksum"] = _checksum(active.get("blocks") or [], active.get("mappings") or [], active.get("spot_fields") or {},
+                                   _edited_file(active))
     _save(db, actor.organization_id, state)
     _audit(db, actor, "recruitment.offer_letter_template.spots", {"keys": sorted(changes)})
     return view(db, actor)
@@ -1312,7 +1543,7 @@ def edit_active(db, actor) -> dict:
     blocks = reader(data)[0]
     state["draft"] = {**{k: active.get(k) for k in ("name", "filename", "kind", "original_key", "warnings", "uploaded_at",
                                                     "uploaded_by", "uploaded_by_name", "mode", "layout", "pdf_key",
-                                                    "pdf_layout", "docx_logos", "spot_fields")},
+                                                    "pdf_layout", "docx_logos", "spot_fields", *_WORD_KEYS)},
                       "id": uuid.uuid4().hex[:12], "blocks": blocks, "mappings": current_suggestions(active.get("mappings") or [])}
     _save(db, actor.organization_id, state)
     return view(db, actor)
@@ -1372,6 +1603,38 @@ def upload_template(file: UploadFile = File(...), db: Session = Depends(get_db),
 @router.put("/draft/mappings", summary="Confirm which text in the sample is filled with which field")
 def put_mappings(body: MappingBody, db: Session = Depends(get_db), user=Depends(get_current_user)):
     return save_mappings(db, user, body.mappings)
+
+
+class DocumentBody(BaseModel):
+    blocks: list[dict] = Field(..., max_length=2000)
+    version: Optional[str] = Field(None, max_length=40)
+
+
+@router.get("/draft/document", summary="The draft letter's wording for the page editor (a PDF is converted to Word)")
+def get_document(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return draft_document(db, user)
+
+
+@router.put("/draft/document", summary="Save the letter edited on the page into its Word file")
+def put_document(body: DocumentBody, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return save_document(db, user, body.blocks, body.version)
+
+
+@router.get("/draft/document.docx", summary="The draft letter as a Word file")
+def get_docx(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    data, name = draft_docx(db, user)
+    return Response(content=data, media_type=WORD_TYPE,
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}", "Cache-Control": "no-store"})
+
+
+@router.post("/draft/document", summary="Upload the letter again after editing it in Word")
+def post_document(file: UploadFile = File(...), db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return replace_document(db, user, file.file.read(MAX_BYTES + 1), file.filename or "letter.docx")
+
+
+@router.post("/draft/restore", summary="Go back to the letter as it was first uploaded")
+def post_restore(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return restore_upload(db, user)
 
 
 @router.get("/preview", summary="Preview the draft (or the letter in use) on the letterhead, fill-in spots shown")
