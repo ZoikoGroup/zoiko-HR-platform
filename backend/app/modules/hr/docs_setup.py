@@ -204,6 +204,7 @@ def unresolved_conflicts(db, s) -> list[str]:
 
 
 def view(db, s: DocsSetupSession) -> dict:
+    mark_if_stalled(db, s)
     props = _proposals(db, s)
     counts: dict = {}
     for p in props:
@@ -992,8 +993,8 @@ def _schema_text() -> str:
 def llm_call(messages: list[dict]) -> dict:
     """One JSON completion (tests replace this)."""
     from app.modules.assistant import llm_client
-    parsed, _run = llm_client.generate_json(messages, temperature=0.0)
-    return parsed
+    result = llm_client.generate(messages, json_mode=True, temperature=0.0, timeout=AI_CALL_TIMEOUT)
+    return llm_client.parse_json_response(result.text)
 
 
 def _ai_allowed(target: str, key: str) -> bool:
@@ -1010,22 +1011,29 @@ def _ai_allowed(target: str, key: str) -> bool:
     return False
 
 
-def _ai_all(files: list, file_chunks: dict, out: _Collector) -> dict:
+def _ai_all(files: list, file_chunks: dict, out: _Collector, on_file=None) -> dict:
     """The AI pass for every file, up to 4 at a time. Each file collects into its own list (merged afterwards in file order),
-    so results never mix. Returns {file id: (kind, confidence)}."""
+    so results never mix. Returns {file id: (kind, confidence)}. BUG-12: the whole pass has a time budget (AI_TOTAL_SECONDS);
+    a file not started by then is read without AI, so a slow or rate-limited provider can never hold the analysis forever.
+    on_file(done, total) runs on the calling thread after each file, for the progress shown on the page."""
     from concurrent.futures import ThreadPoolExecutor
     jobs = [(SimpleFile(f.id, f.filename), file_chunks[f.id]) for f in files if file_chunks.get(f.id)]
     results: dict = {}
+    deadline = time.monotonic() + AI_TOTAL_SECONDS
 
     def run(job):
         sf, chunks = job
+        if time.monotonic() > deadline:
+            return sf.id, None, []
         local = _Collector()
-        return sf.id, _ai_pass(sf, chunks, local), local.items
+        return sf.id, _ai_pass(sf, chunks, local, deadline), local.items
     with ThreadPoolExecutor(max_workers=min(4, max(1, len(jobs)))) as pool:
-        for fid, kind, items in pool.map(run, jobs):
+        for done, (fid, kind, items) in enumerate(pool.map(run, jobs), 1):
             out.items.extend(items)
             if kind:
                 results[fid] = kind
+            if on_file is not None:
+                on_file(done, len(jobs))
     return results
 
 
@@ -1035,7 +1043,7 @@ class SimpleFile:
         self.id, self.filename = id_, filename
 
 
-def _ai_pass(f, chunks: list[dict], out: _Collector) -> Optional[tuple]:
+def _ai_pass(f, chunks: list[dict], out: _Collector, deadline: Optional[float] = None) -> Optional[tuple]:
     by_id = {c["id"]: c for c in chunks}
     masked = [{"id": c["id"], "text": mask(c["text"])} for c in chunks]
     batches, cur, size = [], [], 0
@@ -1049,6 +1057,8 @@ def _ai_pass(f, chunks: list[dict], out: _Collector) -> Optional[tuple]:
         batches.append(cur)
     kind = None
     for batch in batches[:6]:
+        if deadline is not None and time.monotonic() > deadline:
+            break
         data = "\n".join(f'<chunk id="{c["id"]}">{_escape(c["text"])}</chunk>' for c in batch)
         messages = [{"role": "system", "content": SYSTEM_PROMPT + "\nTargets and keys:\n" + _schema_text()},
                     {"role": "user", "content": f"<document name=\"{_escape(f.filename)}\">\n{data}\n</document>\n"
@@ -1158,14 +1168,60 @@ def validate_value(db, organization_id: int, target: str, key: str, value):
 
 
 # ── step 2: analysis job ─────────────────────────────────────────────────────────────────────────────────────────────
+# BUG-12: an analysis that has not moved for this long has stopped (the server restarted, the worker was recycled): it is
+# shown as stopped with Try again, never as "analysing" for ever
+STALL_SECONDS = 420         # longer than the AI budget plus one AI call, so a slow run is never called stopped
+AI_CALL_TIMEOUT = 90          # one AI request
+AI_TOTAL_SECONDS = 240        # the whole AI pass; files left after that are read without AI
+
+
+def _now_iso() -> str:
+    return datetime.utcnow().replace(microsecond=0).isoformat() + "Z"
+
+
+def _stalled(s: DocsSetupSession) -> bool:
+    if s.status != "analysing":
+        return False
+    at = (s.progress or {}).get("at") or (s.progress or {}).get("started_at")
+    try:
+        seen = datetime.fromisoformat(str(at).rstrip("Z"))
+    except (TypeError, ValueError):
+        seen = s.updated_at if getattr(s, "updated_at", None) else None
+    return seen is None or (datetime.utcnow() - seen).total_seconds() > STALL_SECONDS
+
+
+def mark_if_stalled(db, s: DocsSetupSession) -> bool:
+    if not _stalled(s):
+        return False
+    step = (s.progress or {}).get("message") or ""
+    s.status = "failed"
+    s.error = ("The analysis stopped before it finished" + (f" (last step: {step.rstrip('.…')})" if step else "")
+               + ", usually because the server restarted. Your files are kept. Select Try again.")
+    s.progress = {**(s.progress or {}), "message": "Stopped."}
+    db.commit()
+    return True
+
+
+def stop_analysis(db, actor, s: DocsSetupSession) -> DocsSetupSession:
+    """BUG-12: stop a running analysis and keep the files (the setup stays open; Analyse starts again)."""
+    if s.status != "analysing":
+        raise HTTPException(409, "No analysis is running.")
+    s.status, s.error = "uploading", None
+    s.progress = {**(s.progress or {}), "message": "Analysis stopped. Your files are kept.", "at": _now_iso()}
+    db.commit()
+    return s
+
+
 def start_analysis(db, actor, s: DocsSetupSession) -> DocsSetupSession:
+    mark_if_stalled(db, s)
     if s.status not in ("uploading", "review", "failed"):
-        raise HTTPException(409, "This setup is already finished.")
+        raise HTTPException(409, "The analysis is already running." if s.status == "analysing" else "This setup is already finished.")
     files = _files(db, s)
     if not files:
         raise HTTPException(422, "Upload at least one document first.")
     s.status, s.error = "analysing", None
-    s.progress = {"files": {str(f.id): 0 for f in files}, "message": "Reading your documents…"}
+    s.progress = {"files": {str(f.id): 0 for f in files}, "message": "Reading your documents…", "started_at": _now_iso(),
+                  "at": _now_iso(), "total": len(files)}
     db.commit()
     bind = db.get_bind()
     if "pytest" in sys.modules:
@@ -1235,36 +1291,60 @@ def _run_analysis(session_id: int, organization_id: int, bind, outer_db=None) ->
         for p in _proposals(db, s):
             if p.decided_by is None and p.origin != "manual":
                 db.delete(p)
-        db.flush()
+        progress = dict(s.progress or {})
+
+        def beat(message=None) -> bool:
+            """BUG-12: save the progress (and the time it was seen) so the page shows where the analysis is, and a stopped
+            run can be told from a slow one. False when the admin stopped the analysis meanwhile."""
+            progress["at"] = _now_iso()
+            if message:
+                progress["message"] = message
+            s.progress = dict(progress)
+            db.commit()                     # never hold a transaction open across the slow AI calls
+            db.refresh(s)
+            return s.status == "analysing"
         ai = ai_status(db, organization_id)
         collector = _Collector()
-        progress = dict(s.progress or {})
         files = _files(db, s)
         file_chunks = {f.id: [{**c, "file_id": f.id} for c in chunks_of(f)] for f in files}
+        if not beat(f"Reading your documents ({len(files)} file(s))…"):
+            return
         ai_kinds: dict = {}
         if ai["on"]:
-            ai_kinds = _ai_all(files, file_chunks, collector)
+            beat(f"Getting AI suggestions for {len(files)} file(s). This can take a few minutes.")
+
+            def ai_done(done, total):
+                for f in files[:done]:
+                    progress.setdefault("files", {})[str(f.id)] = max(50, int(progress.get("files", {}).get(str(f.id), 0)))
+                beat(f"AI suggestions: {done} of {total} file(s) read.")
+            ai_kinds = _ai_all(files, file_chunks, collector, on_file=ai_done)
             s.ai_used = True
+            if s.status != "analysing":
+                return
         for i, f in enumerate(files, 1):
-            if i == 1 or i % 5 == 0:
-                db.refresh(s)
-                if s.status == "cancelled":
-                    return
             _detect(file_chunks[f.id], f.detected_kind or "other", collector, {})
             kind = ai_kinds.get(f.id)
             if kind and not f.label and kind[0] in set(KIND_TO_CATEGORY) | {"handbook", "policy", "form", "other"}:
                 f.detected_kind, f.kind_confidence = kind[0], round(max(f.kind_confidence or 0, min(kind[1], 0.95)), 2)
             _auto_map(db, f, organization_id)
             progress.setdefault("files", {})[str(f.id)] = 100
-            progress["message"] = f"Read {i} of {len(files)} file(s)."
-            s.progress = dict(progress)
-        db.commit()
+            if not beat(f"Read {i} of {len(files)} file(s)."):
+                return
+        if not beat("Matching the details found to your settings…"):
+            return
         _account_fallbacks(db, s, collector.items)
         _store_proposals(db, s, collector.items)
+        if not beat("Preparing your templates…"):
+            return
         _fill_template_placeholders(db, s)
+        db.flush()
+        db.refresh(s)
+        if s.status != "analysing":          # stopped while the last step ran: keep the admin's choice
+            db.rollback()
+            return
         s.status = "review"
         s.step = max(s.step or 1, 3)
-        s.progress = {**progress, "message": "Ready for review."}
+        s.progress = {**progress, "message": "Ready for review.", "at": _now_iso()}
         db.commit()
     except Exception as exc:
         logger.exception("docs setup analysis %s failed", session_id)

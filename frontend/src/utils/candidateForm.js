@@ -89,12 +89,15 @@ const hasPlace = (f) => ["country", "region", "city"].some((k) => String(f?.[k] 
  * names a country itself; regionsOf(code) -> the country's listed states (or null).
  */
 export function placeFromLocation(location, countryOf, regionsOf, isCountryName = () => false) {
-  const parts = String(location || "").split(/[,|]/).map((p) => p.trim()).filter(Boolean);
+  // BUG-9: "Country: India" / "City - Pune" give the value after the label, never the label itself
+  const parts = String(location || "").split(/[,|]/)
+    .map((p) => p.replace(/^\s*(?:current\s+)?(?:country|city|state|region|location|address|based\s+in|residence)\s*[:\-–]\s*/i, "").trim())
+    .filter(Boolean);
   if (!parts.length) return { country: "", region: "", city: "" };
   const country = countryOf(location) || "";
   const listed = (country && regionsOf(country)) || [];
   const region = listed.find((r) => parts.some((p) => p.toLowerCase() === r.toLowerCase())) || "";
-  const city = parts.find((p) => p.toLowerCase() !== region.toLowerCase() && !isCountryName(p)) || "";
+  const city = parts.find((p) => p.toLowerCase() !== region.toLowerCase() && !isCountryName(p) && !/[:\d@]/.test(p)) || "";
   return { country, region, city };
 }
 

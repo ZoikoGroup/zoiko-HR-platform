@@ -761,14 +761,14 @@
    "value": "98765abc10",
    "valid": false,
    "country": "IN",
-   "message": "Enter a valid phone number for India."
+   "message": "Enter a valid 10-digit mobile number."
   },
   {
    "rule": "phone",
    "value": "12345",
    "valid": false,
    "country": "IN",
-   "message": "Enter a valid phone number for India."
+   "message": "Enter a valid 10-digit mobile number."
   },
   {
    "rule": "phone",
@@ -781,7 +781,7 @@
    "rule": "phone",
    "value": "+91 12345",
    "valid": false,
-   "message": "Enter a valid phone number for India."
+   "message": "Enter a valid 10-digit mobile number."
   },
   {
    "rule": "postal_code",
@@ -1895,7 +1895,7 @@
    "rule": "phone",
    "value": "ggfghjkh#$%",
    "valid": false,
-   "message": "Enter a valid phone number for India.",
+   "message": "Enter a valid 10-digit mobile number.",
    "country": "IN"
   },
   {

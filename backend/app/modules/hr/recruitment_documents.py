@@ -194,7 +194,9 @@ def documents_for_source(db, organization_id: int, source_ref: str) -> dict:
     blocked = {}
     for r in (db.query(DecisionReceipt).filter(DecisionReceipt.organization_id == organization_id, DecisionReceipt.source_ref == source_ref,
                                                DecisionReceipt.outcome != "ALLOW").order_by(DecisionReceipt.id.desc()).all()):
-        later_ok = any(d.canonical_id == r.canonical_id and d.created_at and r.created_at and d.created_at >= r.created_at for d in docs)
+        # compared to the second: a document's time can be stored without the microseconds a receipt has
+        later_ok = any(d.canonical_id == r.canonical_id and d.created_at and r.created_at
+                       and d.created_at.replace(microsecond=0) >= r.created_at.replace(microsecond=0) for d in docs)
         if r.canonical_id not in blocked and not later_ok:
             blocked[r.canonical_id] = {"canonical_id": r.canonical_id, "outcome": r.outcome, "reasons": r.reasons or [], "at": r.created_at}
     return {"documents": [doc_service.serialize(d) for d in docs], "blocked": list(blocked.values())}
@@ -511,20 +513,22 @@ def offer_letter_missing_details(db, actor, offer: RecruitmentOffer, canonical_i
                         "action": action, "href": href})
     if own_blocks is not None:
         out += _letter_problems(db, actor, offer, canonical_id, printed)
-        out += _employer_signature_gap(db, actor.organization_id)
+    # E2E: the company's signing block is signed before the letter goes out, on the organisation's own letter and on the
+    # platform letter alike (its "For and on behalf of" block prints the uploaded signature)
+    out += _employer_signature_gap(db, actor.organization_id, own=own_blocks is not None)
     return out
 
 
 SIGNATURE_HREF = "/zoiko-hr/onboarding/settings#offer-package"
 
 
-def _employer_signature_gap(db, organization_id: int) -> list:
+def _employer_signature_gap(db, organization_id: int, own: bool = True) -> list:
     """The organisation's own letter has a block where the company signs ("Sincerely," above the signatory's name, or an
     "Authorised signatory" line): the authorised signatory's signature is printed there before the letter is sent, so it
     is required. Upload it in Onboarding Settings › Offer package."""
     from app.modules.hr import offer_letter_template as own_letter
     try:
-        if not own_letter.needs_employer_signature(own_letter.active_template(db, organization_id)):
+        if own and not own_letter.needs_employer_signature(own_letter.active_template(db, organization_id)):
             return []
         from app.modules.hr import onboarding_package
         if onboarding_package.signature_bytes(db, organization_id):
@@ -1120,8 +1124,11 @@ def _own_letter_gaps(db: Session, actor, offer: RecruitmentOffer, canonical_id: 
     """The organisation's own offer letter prints details in its sentences ("You will report to …"): it is never sent with
     one of them blank. Each missing one, as the Offers page lists it with "Fill in"."""
     from app.modules.hr import offer_letter_template as own_letter
-    if canonical_id not in own_letter.LETTER_IDS or own_letter.active_template(db, actor.organization_id) is None:
+    if canonical_id not in own_letter.LETTER_IDS:
         return []
+    if own_letter.active_template(db, actor.organization_id) is None:
+        # the platform letter: its "For and on behalf of" block is signed (the uploaded signature) before it is sent
+        return _employer_signature_gap(db, actor.organization_id, own=False)
     return [g for g in offer_letter_missing_details(db, actor, offer, canonical_id) if g["level"] == "required"]
 
 
@@ -1512,9 +1519,20 @@ def on_requisition_decided(db, req: RecruitmentRequisition, decider) -> None:
     requester = db.get(Employee, req.created_by) if req.created_by else None
     actor = requester if requester is not None and requester.is_active else decider
     prior = [{"approver_id": decider.id, "decided_at": req.decided_at, "comment": req.decision_comment, "source": "requisition approval"}]
-    doc = _try_generate(db, actor, canonical_id=REQUISITION_RECORD, subject_type="org", subject_id=None,
-                        source_ref=_ref("recruitment_requisition", req.id), trigger="recruitment_requisition.decided",
-                        prior_approvals=prior, issue=False)
+    gen = dict(canonical_id=REQUISITION_RECORD, subject_type="org", subject_id=None,
+               source_ref=_ref("recruitment_requisition", req.id), trigger="recruitment_requisition.decided",
+               prior_approvals=prior, issue=False)
+    doc = _try_generate(db, actor, **gen)
+    if doc is None:
+        # BUG-8: the record's template is not released for the organisation yet: release its unchanged starter when an
+        # admin has given the standing attestation for starters, then make the record (otherwise the popup explains it)
+        try:
+            from app.modules.hr.offer_letter_setup import provision_record_starter
+            if provision_record_starter(db, decider, REQUISITION_RECORD):
+                doc = _try_generate(db, actor, **gen)
+        except Exception:
+            db.rollback()
+            logger.warning("requisition record starter could not be provisioned for requisition %s", req.id, exc_info=True)
     if doc is not None and doc.status == "HUMAN_APPROVED":
         try:
             doc_service.issue(db, doc, decider, system_trigger="recruitment_requisition.decided")
@@ -1934,4 +1952,43 @@ def requisition_authorization(req_id: int, db: Session = Depends(get_db), user=D
     req = db.get(RecruitmentRequisition, req_id)
     if req is None or req.organization_id != user.organization_id:
         raise HTTPException(404, "Requisition not found")
-    return documents_for_source(db, user.organization_id, _ref("recruitment_requisition", req.id))
+    out = documents_for_source(db, user.organization_id, _ref("recruitment_requisition", req.id))
+    for item in out["blocked"]:                   # BUG-8: what happened and how to fix it, in plain words (no codes)
+        item.update(plain_block(item.get("reasons") or [], "hiring authorization record"))
+    from app.modules.employee.models import Employee
+    decider = db.get(Employee, req.decided_by) if req.decided_by else None
+    out["decision"] = {"decided_at": req.decided_at, "comment": req.decision_comment,
+                       "decided_by_name": " ".join(filter(None, [getattr(decider, "first_name", None),
+                                                                 getattr(decider, "last_name", None)])) or None} \
+        if req.decided_at else None
+    return out
+
+
+# BUG-8: why a record could not be made, as the person reading it understands it, and where it is fixed
+_PLAIN_REASONS = {
+    "NO_ACTIVE_VARIANT": ("The {what} template is not released for your organisation yet.",
+                          ("Release templates", "/zoiko-hr/documents/jurisdiction-packs")),
+    "NO_ACTIVE_PACK": ("Document templates are not set up for your organisation's country yet.",
+                       ("Set up templates", "/zoiko-hr/documents/jurisdiction-packs")),
+    "TENANT_VARIANTS_DISABLED": ("Your plan or settings do not allow your organisation's own templates.", None),
+    "NOT_ENTITLED": ("Your plan does not include this document.", ("See plans", "/organization-admin/billing-and-plan")),
+    "TEMPLATES_DISABLED": ("Document templates are switched off for your organisation.", None),
+    "NO_EMPLOYER_ENTITY": ("Your organisation's legal details are not set up yet.",
+                           ("Open Company Profile", "/zoiko-hr/onboarding/settings#company-profile")),
+    "EMPLOYER_ENTITY_INCOMPLETE": ("Your organisation's legal details are incomplete.",
+                                   ("Open Company Profile", "/zoiko-hr/onboarding/settings#company-profile")),
+    "NO_AUTHORISED_SIGNATORY": ("Nobody is set up to sign this document for the organisation.",
+                                ("Set up signatories", "/zoiko-hr/recruitment/settings")),
+}
+
+
+def plain_block(reasons: list, what: str) -> dict:
+    """{"message", "fix": {label, href} | None} for a blocked record's reason codes (e.g. "HR-HIR-001: NO_ACTIVE_VARIANT")."""
+    import re
+    codes = [m.group(0) for r in reasons for m in [re.search(r"[A-Z][A-Z_]{3,}$", str(r).strip())] if m]
+    for code in codes:
+        if code in _PLAIN_REASONS:
+            text, fix = _PLAIN_REASONS[code]
+            return {"message": text.format(what=what) + " The approval itself is recorded on the requisition.",
+                    "fix": {"label": fix[0], "href": fix[1]} if fix else None}
+    return {"message": f"The {what} could not be made yet. The approval itself is recorded on the requisition.", "fix": None}

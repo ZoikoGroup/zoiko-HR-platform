@@ -472,6 +472,47 @@ def provision_offer_starters_on_generation(db, actor, offer, canonical_id: str) 
     return released
 
 
+def provision_record_starter(db, actor, canonical_id: str) -> bool:
+    """Release an internal record's unchanged starter (e.g. HR-HIR-001, the hiring authorization record) for the
+    organisation's own country, under the same rule as offer letters: only with an admin's standing attestation (saved in
+    the offer letter setup) and a plan that allows organisation-approved templates. True when a version was released."""
+    actor = standing_attester(db, actor)
+    if actor is None:
+        return False
+    from app.core.regions import country_code_strict
+    from app.modules.doc_templates import hooks
+    org = getattr(actor, "organization", None)
+    entity = preflight.resolve_entity(db, actor.organization_id, None, None)
+    country = (getattr(entity, "country", None) or getattr(org, "country", None) or "").strip()
+    country = (country_code_strict(country) or country.upper()) if country else ""
+    definition = db.get(TemplateDefinition, canonical_id)
+    seed = starters.latest(db, canonical_id)
+    if not country or definition is None or not seed \
+            or not preflight.tenant_attestation_allowed(db, actor.organization_id, definition.legal_risk):
+        return False
+    pack = _pack(db, actor.organization_id, country)
+    if pack is not None and pack.status == "SUSPENDED":
+        return False
+    if pack is None or pack.status != "ACTIVE":
+        pack = _activate_pack(db, actor, country, content._name(actor), automatic=True)
+    if _active_variant(db, actor.organization_id, pack.id, canonical_id) is not None:
+        return True
+    rules = seed.get("clause_rules") or {}
+    mandatory = rules.get("mandatory") or []
+    if any(not (starters.starter_clause(db, key) or {}).get("text")
+           and preflight.find_clause(db, actor.organization_id, key, pack.id, "en", date.today()) is None for key in mandatory):
+        return False                                    # wording only counsel can give: left to the guided setup
+    for key in mandatory + (rules.get("optional") or []):
+        _release_clause(db, actor, pack, key, automatic=True)
+    variant = _release_template(db, actor, pack, canonical_id, content._name(actor), None, automatic=True)
+    db.commit()
+    try:
+        hooks.send(db, "variant_released", actor, variant, None)
+    except Exception:
+        pass
+    return True
+
+
 def can_auto_provision_offer_starters(db, actor, offer, canonical_id: str) -> bool:
     """Whether generation can complete setup from existing, unchanged starter wording."""
     actor = standing_attester(db, actor)

@@ -255,4 +255,4 @@ def anchored_parties(pdf: bytes) -> set[str]:
         names = {str(k).lstrip("/") for k in PdfReader(io.BytesIO(pdf)).named_destinations}
     except Exception:
         return set()
-    return {n[len("zsig-"):] for n in names if n.startswith("zsig-")}
+    return {n[len("zsig-"):] for n in names if n.startswith("zsig-") and not n.endswith("-r")}

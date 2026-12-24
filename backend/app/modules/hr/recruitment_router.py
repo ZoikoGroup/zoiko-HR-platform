@@ -122,7 +122,9 @@ def list_requisitions(
     status: Optional[RequisitionStatus] = Query(None, description="Filter by status"),
     department: Optional[str] = Query(None, description="Filter by department"),
 ):
-    return recruitment_service.get_requisitions(db, current_user.organization_id, page, per_page, search, status, department)
+    out = recruitment_service.get_requisitions(db, current_user.organization_id, page, per_page, search, status, department)
+    recruitment_service.annotate_approval(db, out["items"] if isinstance(out, dict) else getattr(out, "items", []), current_user)
+    return out
 
 
 @recruitment_router.post(
@@ -149,7 +151,9 @@ def get_requisition(
     db: Session = Depends(get_db),
     current_user=Depends(get_recruitment_reader),
 ):
-    return recruitment_service.get_requisition_by_id(db, req_id, current_user.organization_id)
+    req = recruitment_service.get_requisition_by_id(db, req_id, current_user.organization_id)
+    recruitment_service.annotate_approval(db, [req], current_user)
+    return req
 
 
 @recruitment_router.put(

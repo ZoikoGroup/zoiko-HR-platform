@@ -73,7 +73,7 @@ def test_requisition_to_employee(world, monkeypatch):
     offer = _ok(world.post("a_admin", "/hr/recruitment/offers", json={
         "candidate_id": cand["id"], "candidate_name": name, "position": "Backend Engineer", "salary": 1500000, "currency": "INR",
         "pay_period": "annual", "employment_type": "full_time", "work_country": "IN", "joining_date": START,
-        "work_location": "Hyderabad office", "work_arrangement": "hybrid", "hours_per_week": 40,
+        "work_location": "Hyderabad office", "work_arrangement": "hybrid", "hours_per_week": 40, "probation_months": 6,
         "reporting_manager_id": world.u["a_manager"].id}))
     world.db.expire_all()
     o = world.db.get(RecruitmentOffer, offer["id"])
@@ -268,7 +268,7 @@ def test_a_newly_hired_employee_gets_the_package_in_one_send(world):
     offer = _ok(world.post("a_admin", "/hr/recruitment/offers", json={
         "candidate_id": cand["id"], "candidate_name": name, "position": "QA Engineer", "salary": 900000, "currency": "INR",
         "pay_period": "annual", "employment_type": "full_time", "work_country": "IN", "joining_date": START,
-        "work_location": "Pune office", "work_arrangement": "hybrid", "hours_per_week": 40}))
+        "work_location": "Pune office", "work_arrangement": "hybrid", "hours_per_week": 40, "probation_months": 6}))
     _ok(world.post("a_admin", f"/hr/recruitment/offers/{offer['id']}/letter/issue"))
     _sign(world, [c for (_, t, c) in world.mail if t == "candidate_document_sign.html"][-1]["action_url"], name)
     world.db.expire_all()

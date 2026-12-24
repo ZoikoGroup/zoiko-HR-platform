@@ -194,7 +194,7 @@
    "num": "3",
    "title": "Job Title and Description",
    "items": [
-    "The {{engagement.party_term}} is engaged as **{{role.title}}**, reporting to {{employment.reports_to}}.",
+    "The {{engagement.party_term}} is engaged as **{{role.title}}**, reporting to {{employment.reports_to_sentence}}.",
     "{{employment.duties_paragraph}}",
     "The {{engagement.party_term}} will also carry out other reasonable duties that fit the role, set out in the Job Description."
    ],
@@ -586,7 +586,7 @@
    "type": "signature_block",
    "rows": [
     [
-     "For {{company.legal_name}} (Per)",
+     "For and on behalf of {{company.legal_name}}",
      "{{employer.signatory_name}}",
      "{{employer.signatory_title}}",
      "{{document.issue_date}}"

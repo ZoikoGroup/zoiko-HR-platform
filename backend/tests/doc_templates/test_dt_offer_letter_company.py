@@ -98,6 +98,7 @@ def test_the_organisations_own_letter_does_not_swap_its_name_for_itself():
 
 def test_a_pdf_sample_keeps_its_design_but_shows_the_organisations_company_and_logo(world, company):
     import fitz
+    world.remove_signature(1)   # a brand-new organisation: no signatory signature yet
     r = world.post("a_admin", f"{BASE}/upload", files={"file": ("Northwind offer.pdf", _sample_pdf(), "application/pdf")})
     assert r.status_code == 200, r.text
     draft = r.json()["draft"]

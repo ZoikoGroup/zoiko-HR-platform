@@ -19,7 +19,7 @@ test("an empty form says which fields are required, in plain words", () => {
 test("invalid values get a specific message", () => {
   const e = validateCandidateForm({ ...GOOD, email: "ann@", phone: "12345", experience: "99", resume_link: "abc" });
   assert.match(e.email, /valid email/);
-  assert.match(e.phone, /valid phone number for India/);                    // QA #13: the country-aware phone rule
+  assert.match(e.phone, /valid 10-digit mobile number/);                    // QA #13: the country-aware phone rule
   assert.match(e.experience, /between 0 and 60/);
   assert.match(e.resume_link, /http/);
   assert.deepEqual(validateCandidateForm({ ...GOOD, experience: "2.5" }), { experience: "Experience must be a whole number of years." });
@@ -209,4 +209,28 @@ test("a requisition created after the page loaded is offered when the form opens
   assert.ok(analyst && !analyst.disabled, "the new open requisition can be linked");
   assert.ok(designer && designer.disabled && /awaiting approval/.test(designer.textContent), "a pending one is visible, with the reason");
   assert.ok(!options.some((o) => o.textContent.includes("Old Role")), "closed requisitions are not offered");
+});
+
+// ── BUG-9 / BUG-10: a CV's place and phone are checked before they are filled in
+test("BUG-9: 'Country: India' from a CV fills the country, never the city; a city is filled only when it is valid", async (t) => {
+  await load(t, { parse: async () => ({ name: "Satti Reddy", email: "satti@x.com", position: "Analyst", location: "Country: India" }) });
+  fireEvent.change(document.getElementById("cv-import-input"), { target: { files: [cv()] } });
+  await settle();
+  assert.equal(document.getElementById("cand-city").value, "", "no 'Country: India' in City");
+  assert.doesNotMatch(document.querySelector(".fixed").textContent, /City[^.]*(invalid|valid place)/i);
+});
+
+test("BUG-10: an Indian number from a CV is shown without the trunk 0", async (t) => {
+  await load(t, { parse: async () => ({ name: "Satti Reddy", email: "satti@x.com", position: "Analyst", phone: "+91 81868 20135" }) });
+  fireEvent.change(document.getElementById("cv-import-input"), { target: { files: [cv()] } });
+  await settle();
+  assert.equal(document.getElementById("cand-phone").value, "81868 20135");
+});
+
+test("BUG-10: an invalid number read from a CV is red at once, with the 10-digit message for India", async (t) => {
+  await load(t, { parse: async () => ({ name: "Satti Reddy", email: "satti@x.com", position: "Analyst", phone: "+91 12345" }) });
+  fireEvent.change(document.getElementById("cv-import-input"), { target: { files: [cv()] } });
+  await settle();
+  assert.equal(document.getElementById("cand-phone").getAttribute("aria-invalid"), "true");
+  assert.match(document.querySelector(".fixed").textContent, /Enter a valid 10-digit mobile number\./);
 });

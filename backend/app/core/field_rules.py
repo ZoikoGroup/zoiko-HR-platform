@@ -303,6 +303,8 @@ _PHONE_CHARS = re.compile(r"^[0-9 +\-()]+$")
 
 
 def phone_message(country_iso_code: Optional[str]) -> str:
+    if (country_iso_code or "").upper() == "IN":          # BUG-10: say what an Indian number needs
+        return "Enter a valid 10-digit mobile number."
     return f"Enter a valid phone number for {country_name(country_iso_code) or 'the selected country'}."
 
 

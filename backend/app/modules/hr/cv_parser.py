@@ -519,6 +519,8 @@ def _extract_location(text: str, country_iso: Optional[str] = None) -> Optional[
         if regions is not None:
             code = regions.country_code(line)
             if code and (country_iso is None or code == country_iso):
+                # BUG-9: "Country: India" is the place "India", not a city called "Country: India"
+                line = re.sub(r"^\s*(?:country|nationality|state|region)\s*[:\-–]\s*", "", line, flags=re.IGNORECASE)
                 return _clean_title(line)[:120]
         # "Bangalore, Karnataka" / "Austin, TX" without a country
         if re.fullmatch(r"[A-Z][A-Za-z .'\-]+(?:,\s*[A-Z][A-Za-z .'\-]+){1,2}", line):

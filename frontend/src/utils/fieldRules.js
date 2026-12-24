@@ -196,7 +196,9 @@ function email(value) {
 
 // ── phone ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 export const DEFAULT_PHONE_REGION = "IN";
-export const phoneMessage = (iso) => `Enter a valid phone number for ${countryName(iso) || "the selected country"}.`;
+// BUG-10: Indian numbers say what is expected (10 digits) instead of a generic sentence
+export const phoneMessage = (iso) => (iso === "IN" ? "Enter a valid 10-digit mobile number."
+  : `Enter a valid phone number for ${countryName(iso) || "the selected country"}.`);
 
 function phone(value, country) {
   const text = String(value).trim();

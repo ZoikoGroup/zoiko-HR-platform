@@ -18,7 +18,8 @@ function split(value, fallbackIso) {
   const text = String(value || "").trim();
   if (text.startsWith("+")) {
     const parsed = parsePhoneNumberFromString(text);
-    if (parsed?.country) return { iso: parsed.country, national: parsed.formatNational() };
+    // BUG-10: the number without the trunk prefix ("81868 20135", never "081868 20135": the code box already says +91)
+    if (parsed?.country) return { iso: parsed.country, national: parsed.formatInternational().replace(/^\+\d+\s*/, "") };
     const code = text.match(/^\+(\d{1,3})\s*/);
     const iso = COUNTRY_CHOICES.find((c) => code && callingCode(c.code) === `+${code[1]}`)?.code || fallbackIso;
     return { iso, national: code ? text.slice(code[0].length) : text };

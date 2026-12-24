@@ -371,7 +371,35 @@ def notify_requisition_submitted(db: Session, req, requester) -> int:
         return 0
 
 
+def requisition_code(req) -> str:
+    return f"REQ-{int(req.id):04d}"
+
+
+def notify_requisition_decision_in_app(db: Session, req, approved: bool, decider) -> bool:
+    """BUG-6: the bell of the person who raised the requisition says it was approved (or rejected, with the reason),
+    linking straight to it. Independent of the e-mail. Not sent to someone who decided their own requisition."""
+    if not req.created_by or (decider is not None and req.created_by == getattr(decider, "id", None)):
+        return False
+    try:
+        from app.modules.hr.hr_notifications import notify_employee
+        who = _person_name(decider) if decider is not None else "an admin"
+        title = f"{requisition_code(req)} {req.title}"
+        if approved:
+            message = f"{title} was approved by {who} and is now open for candidates."
+        else:
+            reason = (req.decision_comment or "").strip()
+            message = f"{title} was rejected by {who}." + (f" Reason: {reason}" if reason else "")
+        notify_employee(db, req.organization_id, [req.created_by], "requisition.approved" if approved else "requisition.rejected",
+                        link=f"/zoiko-hr/recruitment/job-requisitions?open={req.id}", title=title[:120],
+                        message=message[:500])
+        return True
+    except Exception:
+        logger.exception("requisition decision notification failed")
+        return False
+
+
 def notify_requisition_decision(db: Session, req, approved: bool, decider) -> bool:
+    notify_requisition_decision_in_app(db, req, approved, decider)
     if not req.created_by or (decider is not None and req.created_by == decider.id):
         return False
     try:

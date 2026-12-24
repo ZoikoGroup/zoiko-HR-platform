@@ -297,6 +297,32 @@ def _other_deciders(db: Session, req: RecruitmentRequisition, actor) -> int:
             .count())
 
 
+OWN_REQUISITION_REASON = "You raised this requisition, so another admin or HR admin must approve it."
+ADMIN_ONLY_REASON = "Only an organization admin or HR admin can approve requisitions."
+
+
+def annotate_approval(db: Session, reqs, actor):
+    """Set `can_approve` / `approve_blocked_reason` on each requisition for `actor`, by the same rules approve uses: admins
+    and HR admins approve; the person who raised a requisition does not, while someone else in the organisation can."""
+    items = list(reqs or [])
+    if not items or actor is None:
+        return reqs
+    role = getattr(getattr(actor, "role", None), "value", None) or str(getattr(actor, "role", "") or "")
+    others = None
+    for req in items:
+        reason = None
+        if role not in ("admin", "hr_admin"):
+            reason = ADMIN_ONLY_REASON
+        elif req.created_by and req.created_by == getattr(actor, "id", None):
+            if others is None:
+                others = _other_deciders(db, req, actor)
+            if others:
+                reason = OWN_REQUISITION_REASON
+        req.can_approve = reason is None
+        req.approve_blocked_reason = reason
+    return reqs
+
+
 def _decide_requisition(db: Session, req: RecruitmentRequisition, actor, comment: Optional[str],
                         approving: bool = False) -> None:
     """Who decided, when and why. Separation of duties: the person who raised a requisition does not approve it while
@@ -305,7 +331,7 @@ def _decide_requisition(db: Session, req: RecruitmentRequisition, actor, comment
     if approving and actor is not None and req.created_by and req.created_by == getattr(actor, "id", None) \
             and _other_deciders(db, req, actor):
         raise HTTPException(403, {"code": "SEPARATION_OF_DUTIES",
-                                  "message": "You raised this requisition, so another admin or HR admin must approve it."})
+                                  "message": OWN_REQUISITION_REASON})
     req.decided_by = getattr(actor, "id", None)
     req.decided_at = datetime.utcnow()
     req.decision_comment = (comment or "").strip()[:2000] or None

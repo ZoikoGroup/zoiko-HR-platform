@@ -48,6 +48,8 @@ FIELDS: dict[str, tuple[str, str, bool, str | None]] = {
     "employment.position_title": ("Job title of the role", ZHR, True, None),
     "employment.department": ("Department or team", ZHR, False, "To be confirmed"),
     "employment.reports_to": ("Name of the line manager", ZHR, False, "To be confirmed before the start date"),
+    "employment.reports_to_sentence": ("The line manager, as written in a sentence", ZHR, False,
+                                       "a line manager who will be confirmed before the start date"),
     "employment.direct_reports": ("Number or roles of direct reports", ZHR, False, "None"),
     "employment.job_code": ("Job code or grade", ZHR, False, "Not graded"),
     "employment.employment_type": ("Employment type (full-time, part-time, fixed-term…)", ZHR, True, None),
@@ -122,7 +124,7 @@ FIELDS: dict[str, tuple[str, str, bool, str | None]] = {
     "engagement.programme_short": ("Programme short name", ZHR, False, ""),
     "engagement.party_term": ("What the person is called in the documents", ZHR, True, None),
     "engagement.engagement_term": ("What the engagement is called", ZHR, True, None),
-    "engagement.assessment_months": ("Length of the assessment / probation period (months)", ZHR, False, ""),
+    "engagement.assessment_months": ("Length of the assessment / probation period (months)", ZHR, True, None),
     "engagement.assessment_label": ("Name of the assessment / probation period", ZHR, True, None),
     "engagement.conversion_text": ("Programme structure and conversion pathway", ZHR, False, ""),
     "engagement.conversion_heading": ("Heading over the conversion / confirmation wording", ZHR, False, ""),
@@ -609,7 +611,7 @@ def _employment_contract():
         2: ["The employment starts on the Start Date.",
             "The Employee's period of continuous employment began on {{employment.continuous_service_date}}."],
         3: ["The Employee is employed as {{employment.position_title}} in {{employment.department}}, reporting to "
-            "{{employment.reports_to}}.",
+            "{{employment.reports_to_sentence}}.",
             "The main duties are set out in the Job Description. The Employee will also carry out other reasonable duties that "
             "fit the role.",
             "The Employee must perform the duties with reasonable care and follow lawful, reasonable instructions."],

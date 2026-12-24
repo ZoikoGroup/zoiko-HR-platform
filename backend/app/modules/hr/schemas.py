@@ -4371,6 +4371,9 @@ class RequisitionResponse(BaseModel):
     decided_by: Optional[int] = None
     decided_at: Optional[datetime] = None
     decision_comment: Optional[str] = None
+    # for the person asking (BUG-5): may they approve it, and if not, why (shown on the disabled Approve action)
+    can_approve: Optional[bool] = None
+    approve_blocked_reason: Optional[str] = None
 
     model_config = {"from_attributes": True}
 

@@ -78,6 +78,7 @@ def _complete_hire(world):
     P.save_hire_inputs(db, h, {"employment.work_location": "Remote (India)", "employment.working_hours": "45 hours per week",
                                "employment.base_pay": "600000", "job.role_purpose": "Builds the product.",
                                "employment.reports_to": "Morgan Lead", "role_profile_slug": "software-developer",
+                               "employment.probation_months": "6",
                                "worker.degree": "B.Tech Computer Science", "worker.institution": "Osmania University",
                                "employment.next_stage_title": "Associate Engineer"})
     return h
@@ -158,6 +159,8 @@ def test_the_signatory_signature_is_printed_in_the_employer_cell_and_under_the_s
 
 
 def test_signature_upload_is_stored_and_reaches_the_render_context(world):
+    world.remove_signature(1)
+    world.remove_signature(2)
     r = world.client.post("/hr/onboarding/package/signature", files={"file": ("sig.png", _png(), "image/png")},
                           headers=world._h("a_admin"))
     assert r.status_code == 200, r.text

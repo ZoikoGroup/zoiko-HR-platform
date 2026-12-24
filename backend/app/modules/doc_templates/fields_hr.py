@@ -240,8 +240,23 @@ reg("requisition.headcount", "Number of positions", "number", L.PERSONAL_BASIC, 
 reg("requisition.employment_type_label", "Employment type", "text", L.PERSONAL_BASIC,
     lambda c: EMPLOYMENT_TYPES.get(getattr(_requisition_of(c), "employment_type", None) or ""), "Full-time")
 reg("requisition.work_location", "Work location", "text", L.PERSONAL_BASIC, lambda c: getattr(_requisition_of(c), "location", None), "Leeds")
-reg("requisition.reason", "Reason", "text", L.PERSONAL_BASIC, lambda c: REQUISITION_REASONS.get(getattr(_requisition_of(c), "reason", None) or ""),
-    "Growth")
+def _requisition_reason(c):
+    """The requisition's reason; the form does not ask for one, so a requisition naming who it replaces is a replacement and
+    any other one is a new role (BUG-8: the authorization record was never made for lack of it)."""
+    r = _requisition_of(c)
+    if r is None:
+        return None
+    return REQUISITION_REASONS.get(getattr(r, "reason", None) or "") or \
+        REQUISITION_REASONS.get("replacement" if getattr(r, "replaces_employee_id", None) else "new_role")
+
+
+def _requisition_justification(c):
+    """The business justification, else the description the requisition was raised and approved with."""
+    r = _requisition_of(c)
+    return (getattr(r, "justification", None) or getattr(r, "description", None) or None) if r is not None else None
+
+
+reg("requisition.reason", "Reason", "text", L.PERSONAL_BASIC, _requisition_reason, "Growth")
 reg("requisition.replaces_employee_ref", "Replaces (employee ID)", "text", L.PERSONAL_BASIC,
     lambda c: (f"Employee #{_requisition_of(c).replaces_employee_id}" if getattr(_requisition_of(c), "replaces_employee_id", None) else None), None)
 reg("requisition.budget_range", "Budget range", "text", L.FINANCIAL, _budget, "38,000.00 – 45,000.00")
@@ -249,7 +264,7 @@ reg("requisition.currency", "Budget currency", "text", L.FINANCIAL, lambda c: ge
 reg("requisition.target_start_date", "Target start date", "date", L.PERSONAL_BASIC, lambda c: getattr(_requisition_of(c), "target_start_date", None), None)
 reg("requisition.headcount_plan_ref", "Headcount authorization", "text", L.PLATFORM_META,
     lambda c: (f"HC-{_requisition_of(c).headcount_id:05d}" if getattr(_requisition_of(c), "headcount_id", None) else None), None)
-reg("requisition.justification", "Business justification", "text", L.PERSONAL_BASIC, lambda c: getattr(_requisition_of(c), "justification", None),
+reg("requisition.justification", "Business justification", "text", L.PERSONAL_BASIC, _requisition_justification,
     "Demand in the region has doubled.")
 
 # ── approvals on the source record (requisition, headcount, position, succession, job description) ─────────────────

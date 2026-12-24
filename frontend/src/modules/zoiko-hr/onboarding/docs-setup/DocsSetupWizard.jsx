@@ -20,6 +20,9 @@ import { Banner, STEPS, errorText } from "./shared";
 export function stepBlocker(step, session) {
   if (!session) return "Loading…";
   if (step === 1 && !(session.files || []).length) return "Upload at least one document.";
+  // BUG-11: say what is happening, not "Run the analysis first" while it is already running
+  if (step === 2 && session.status === "analysing") return "Analysis in progress. Next will be enabled when it finishes.";
+  if (step === 2 && session.status === "failed") return "The analysis stopped. Select Try again.";
   if (step === 2 && session.status !== "review" && session.status !== "applied") return "Run the analysis first.";
   if (step === 3 && (session.unresolved_conflicts || []).length) return "Choose a value for every conflict first.";
   return "";

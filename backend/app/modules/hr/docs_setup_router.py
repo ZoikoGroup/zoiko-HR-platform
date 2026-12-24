@@ -119,6 +119,11 @@ def analyse(session_id: int, db: Session = Depends(get_db), user=Depends(get_cur
     return DS.view(db, DS.start_analysis(db, user, s))
 
 
+@router.post("/sessions/{session_id}/stop-analysis", summary="Stop a running analysis and keep the files")
+def stop_analysis(session_id: int, db: Session = Depends(get_db), user=Depends(get_current_admin)):
+    return DS.view(db, DS.stop_analysis(db, user, _s(db, user, session_id)))
+
+
 @router.post("/sessions/{session_id}/cancel")
 def cancel(session_id: int, db: Session = Depends(get_db), user=Depends(get_current_admin)):
     return DS.view(db, DS.cancel(db, user, _s(db, user, session_id)))

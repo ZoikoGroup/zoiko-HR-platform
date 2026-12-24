@@ -256,7 +256,7 @@
    "type": "signature_block",
    "rows": [
     [
-     "For {{company.legal_name}} (Per)",
+     "For and on behalf of {{company.legal_name}}",
      "{{employer.signatory_name}}",
      "{{employer.signatory_title}}",
      "{{document.issue_date}}"
