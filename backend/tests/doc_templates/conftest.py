@@ -25,6 +25,12 @@ CANARY_NAME = "Canaryworker"
 
 
 class World:
+    def remove_signature(self, organization_id=1):
+        """Take the tenant's uploaded signatory signature away (the state of a brand-new organisation)."""
+        from types import SimpleNamespace
+        from app.modules.hr import onboarding_package
+        onboarding_package.remove_signature(self.db, SimpleNamespace(organization_id=organization_id))
+
     def __init__(self, db, app):
         self.db, self.app = db, app
         self.client = TestClient(app, raise_server_exceptions=False)
@@ -69,6 +75,21 @@ def _no_rate_limit():
     limiter.enabled = False
     yield
     limiter.enabled = True
+
+
+def _signature_png() -> bytes:
+    import io
+    from PIL import Image, ImageDraw
+    img = Image.new("RGBA", (360, 120), (255, 255, 255, 0))
+    ImageDraw.Draw(img).line([(20, 90), (90, 30), (150, 95), (230, 35), (330, 80)], fill=(20, 30, 90, 255), width=6)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def _store_signature(db, actor):
+    from app.modules.hr import onboarding_package
+    onboarding_package.save_signature(db, actor, _signature_png())
 
 
 @pytest.fixture
@@ -125,6 +146,11 @@ def world(monkeypatch, tmp_path):
         w.u[key].employing_entity_id = 1
     w.u["b_emp"].employing_entity_id = 2
     db.commit()
+    # Each tenant has uploaded its authorised signatory's signature, as a real organisation must before an offer
+    # letter or onboarding document with an employer signature cell is sent. Tests of the "no signature yet" path
+    # call world.remove_signature(org_id) first.
+    for org_id, admin in ((1, "a_admin"), (2, "b_admin")):
+        _store_signature(db, w.u[admin])
 
     def capture(email, template_name, context, db=None, organization_id=None, **_):
         w.mail.append((email, template_name, dict(context)))

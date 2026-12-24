@@ -296,12 +296,20 @@ export default function Candidates() {
       for (const key of ["country", "region", "city"]) {
         if (place[key]) { next[key] = place[key]; filled[key] = true; }
       }
+      // BUG-9: a city is filled only when it is a valid city name; otherwise it stays empty for the person to type
+      if (filled.city && validateCandidateForm({ ...EMPTY_FORM, city: next.city }).city) { next.city = base.city || ""; delete filled.city; }
     }
     if (parsed?.experience != null && String(parsed.experience).trim() !== "") {
       next.experience = String(parsed.experience); filled.experience = true;
     }
     if (parsed?.resume_text && !String(next.notes || "").trim()) next.notes = `Imported from CV: ${fileName}`;
     return { next, filled };
+  };
+
+  // BUG-10: a value read from the CV that breaks a rule (an invalid phone number) is shown in red straight away
+  const cvFillProblems = (next, filled) => {
+    const found = validateCandidateForm(next);
+    return Object.fromEntries(Object.keys(filled).filter((key) => found[key]).map((key) => [key, found[key]]));
   };
 
   const cvFileInputRef = useRef(null);
@@ -328,6 +336,7 @@ export default function Candidates() {
       if (fresh) {
         const { next, filled } = fillFromParsed(EMPTY_FORM, parsed, file.name);
         openPanel(null, next, filled);
+        setErrors(cvFillProblems(next, filled));
       } else {
         const { next, filled } = fillFromParsed(form, parsed, file.name);
         setForm(next);
@@ -335,7 +344,7 @@ export default function Candidates() {
         setErrors((prev) => {
           const out = { ...prev };
           for (const key of Object.keys(filled)) delete out[key];
-          return out;
+          return { ...out, ...cvFillProblems(next, filled) };
         });
       }
     } catch (err) {

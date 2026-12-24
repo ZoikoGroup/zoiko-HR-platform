@@ -330,7 +330,10 @@ def requisitions(db, org: int, today: date) -> dict:
     return {"kpis": kpis, "status_counts": counts,
             "hiring_managers": [{"id": i, "name": n} for i, n in sorted(managers.items(), key=lambda x: x[1])],
             "departments": _department_choices(db, org, reqs),
-            "locations": sorted({r.location for r in reqs if r.location})}
+            "locations": sorted({r.location for r in reqs if r.location}),
+            # BUG-7: the requisitions behind "Filled This Month", so its card can list them
+            "filled_this_month_ids": sorted({c.requisition_id for c in cands if c.requisition_id and _val(c.status) == "hired"
+                                             and _in(_day(c.hired_at), *month)})}
 
 
 def interviews(db, org: int, today: date) -> dict:

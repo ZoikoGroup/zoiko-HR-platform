@@ -51,7 +51,7 @@ test("the stepper resumes on the saved step, saves each move, and step 3 cannot 
       sources: [{ file_id: 1, filename: "contract.pdf", page: 1, quote: "30 days' written notice" }], conflict_group: "company_profile:employee_notice",
       decision: "pending" }], unresolved_conflicts: ["company_profile:employee_notice"] }),
     decideDocsSetupProposal: async () => ({}), bulkDocsSetupProposals: async () => ({}), openDocsSetupSource: async () => {},
-    analyseDocsSetup: async () => session, getDocsSetupSession: async () => session, uploadDocsSetupFile: async () => session,
+    analyseDocsSetup: async () => session, stopDocsSetupAnalysis: async () => session, getDocsSetupSession: async () => session, uploadDocsSetupFile: async () => session,
     deleteDocsSetupFile: async () => session, setDocsSetupFileLabel: async () => session, getDocsSetupMapping: async () => ({}), setDocsSetupMapping: async () => ({}),
     getDocsSetupMappingOptions: async () => ({}),
     getDocsSetupPreviewPdf: async () => new Blob(), getPackageDocuments: async () => ({ documents: [] }), addDocsSetupChange: async () => ({}),

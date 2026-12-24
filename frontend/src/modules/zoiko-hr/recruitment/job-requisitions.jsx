@@ -2,13 +2,14 @@ import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } fr
 import { fetchAllPages } from "../../../service/fetchAllPages";
 import { createPortal } from "react-dom";
 import { placeMenu } from "../../../utils/menuPlacement";
-import { NavLink, useSearchParams } from "react-router-dom";
+import { NavLink, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Plus, Briefcase, FileClock, Users, UserCheck, PauseCircle, MoreHorizontal, Eye, Edit2, Send, XCircle, Trash2, ShieldCheck,
   AlertCircle, CheckCircle2, X, Loader2, Building2, MapPin, UserRound, Flag, CalendarDays, Wallet, Download, Pause, Play, ThumbsDown,
-  Search, FileText, Globe,
+  Search, FileText, Globe, CheckSquare,
 } from "lucide-react";
 import CareersPostingDialog from "./CareersPostingDialog";
+import SuggestInput from "../../../components/SuggestInput";
 import {
   getRequisitions, createRequisition, updateRequisition, deleteRequisition, approveRequisition, rejectRequisition, submitRequisition,
   holdRequisition, resumeRequisition, closeRequisition, getCandidates,
@@ -25,7 +26,7 @@ import {
   WHOLE_AMOUNT_MESSAGE, ruleProblem, localToday,
 } from "./recruitmentRules";
 import {
-  RecruitmentLayout, PrimaryButton, SecondaryButton, QuickAction, KpiCard, KpiGrid, Card, StatusPill, Avatar, SearchInput, FilterSelect,
+  RecruitmentLayout, PrimaryButton, SecondaryButton, QuickAction, NextStepNotice, KpiCard, KpiGrid, Card, StatusPill, Avatar, SearchInput, FilterSelect,
   UnderlineTabs, ChipTabs, Table, td, EmptyState, Pagination, DetailPanel, WithDetail, DetailSection, relativeTime, shortDate, money, useInsights,
 } from "./ui";
 
@@ -34,6 +35,8 @@ function formatDate(dateStr) {
   try { return formatDateUtil(dateStr); }
   catch { return dateStr; }
 }
+
+export const ACTION_ERROR_MS = 8000;
 
 const STATUS = {
   draft: { label: "Draft", tone: "gray" },
@@ -142,9 +145,16 @@ function RowMenu({ requisition, busy, onView, items, spotlight }) {
             <Eye className="h-4 w-4 text-gray-400" /> View details
           </button>
           {items.map((it) => (
-            <button key={it.label} type="button" role="menuitem" title={it.title} disabled={busy} onClick={run(it.onClick)}
-              className={`flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-gray-50 disabled:opacity-40 ${it.danger ? "text-rose-600" : "text-gray-700"}`}>
-              <it.icon className={`h-4 w-4 ${it.danger ? "text-rose-500" : "text-gray-400"}`} /> {it.label}
+            <button key={it.label} type="button" role="menuitem" title={it.blocked || it.title} disabled={busy || Boolean(it.blocked)}
+              aria-disabled={it.blocked ? true : undefined} onClick={run(it.onClick)}
+              className={`flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-gray-50 disabled:cursor-not-allowed disabled:hover:bg-transparent ${
+                it.blocked ? "text-gray-400" : busy ? "opacity-40" : ""} ${!it.blocked && it.danger ? "text-rose-600" : !it.blocked ? "text-gray-700" : ""}`}>
+              <it.icon className={`mt-0.5 h-4 w-4 shrink-0 ${it.blocked ? "text-gray-300" : it.danger ? "text-rose-500" : "text-gray-400"}`} />
+              <span className="min-w-0">
+                {it.label}
+                {/* BUG-5: why it cannot be used, said before anyone clicks */}
+                {it.blocked && <span className="mt-0.5 block text-[11px] leading-snug text-gray-500">{it.blockedShort || it.blocked}</span>}
+              </span>
             </button>
           ))}
         </div>,
@@ -322,10 +332,13 @@ function RequisitionDetail({ r, managerName, onClose, items = [] }) {
       <DetailSection title="Quick Actions">
         <div className="flex flex-wrap gap-2">
           {items.map((it) => (
-            <QuickAction key={it.label} icon={it.icon} label={it.label} title={it.title} disabled={it.busy} aria-busy={it.busy || undefined}
-              tone={it.danger ? "danger" : it.primary ? "primary" : "default"} onClick={it.onClick} />
+            <QuickAction key={it.label} icon={it.icon} label={it.label} title={it.blocked || it.title} disabled={it.busy || Boolean(it.blocked)}
+              aria-busy={it.busy || undefined} tone={it.danger ? "danger" : it.primary ? "primary" : "default"} onClick={it.onClick} />
           ))}
         </div>
+        {items.filter((it) => it.blocked).map((it) => (
+          <p key={`why-${it.label}`} className="mt-2 text-xs text-gray-500">{it.label}: {it.blocked}</p>
+        ))}
       </DetailSection>
     </DetailPanel>
   );
@@ -732,9 +745,9 @@ function RequisitionFormPanel({ editItem, people, peopleLoading, departments, lo
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field id="req-location" label="Location" error={errors.location}
                   hint={locations.length ? "Pick a location already in use or type a new one." : undefined}>
-                  <input id="req-location" list="req-location-options" value={form.location} onChange={set("location")} onBlur={checkOnBlur("location")}
-                    autoComplete="off" placeholder="e.g. Bengaluru, India" {...aria("location", locations.length)} className={inputCls(errors.location)} />
-                  <datalist id="req-location-options">{locations.map((l) => <option key={l} value={l} />)}</datalist>
+                  <SuggestInput id="req-location" value={form.location} onChange={set("location")} onBlur={checkOnBlur("location")}
+                    suggestions={locations} placeholder="e.g. Bengaluru, India" {...aria("location", locations.length)}
+                    className={inputCls(errors.location)} />
                 </Field>
                 <Field id="req-start" label="Target start date" error={errors.target_start_date}>
                   <input id="req-start" type="date" value={form.target_start_date} onChange={set("target_start_date")}
@@ -862,6 +875,7 @@ export default function JobRequisitions() {
   const [search, setSearch] = useState("");
   // BUG-61: the dashboard's "Open Requisitions" card opens this page with ?status=open
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const [statusFilter, setStatusFilter] = useState(() => {
     const wanted = searchParams.get("status") || "";
     return STATUS_TABS.some((t) => t.value === wanted) ? wanted : "";
@@ -870,10 +884,16 @@ export default function JobRequisitions() {
   const [locFilter, setLocFilter] = useState("");
   const [managerFilter, setManagerFilter] = useState("");
   const [priorityFilter, setPriorityFilter] = useState("");
+  // BUG-7: a summary card that is not a plain status ("Positions to Fill", "Filled This Month") narrows the list this way
+  const [cardFilter, setCardFilter] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [selected, setSelected] = useState(() => new Set());
-  const [detailId, setDetailId] = useState(null);
+  // Selection mode: checkboxes stay hidden until "Select" is pressed; Cancel clears the selection and hides them again
+  const [selectMode, setSelectMode] = useState(false);
+  const cancelSelect = () => { setSelected(new Set()); setSelectMode(false); };
+  // ?open=<id> (a notification's link, BUG-6) opens that requisition's details
+  const [detailId, setDetailId] = useState(() => (Number(searchParams.get("open")) || null));
   // HR Admin BUG-11: Add Candidate's "Go to approve" opens this page with ?approve=<id>: that requisition is brought into
   // view and highlighted, and its ⋯ menu (where Approve is) pulses for a few seconds.
   const [spotlightId, setSpotlightId] = useState(() => searchParams.get("approve") || null);
@@ -918,15 +938,25 @@ export default function JobRequisitions() {
   // the Department filter lists every department from the start (BUG-7), not only once the form has been opened
   useEffect(() => { loadDepartments(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [actionError, setActionError] = useState(null);
+  // BUG-5: an action's error closes itself after a while (× closes it at once); a new error restarts the timer
+  useEffect(() => {
+    if (!actionError) return undefined;
+    const t = setTimeout(() => setActionError(null), ACTION_ERROR_MS);
+    return () => clearTimeout(t);
+  }, [actionError]);
   // BUG-4: a success message closes itself after 5 s (the × still closes it at once); a new message restarts the timer
   const [flash, setFlash] = useState(null);                            // { text, id }
   const notice = flash?.text || null;
-  const setNotice = useCallback((text) => setFlash(text ? { text, id: Date.now() + Math.random() } : null), []);
+  // next: { label, onClick }: the step that usually follows, offered as a button (Enhancement: highlight the next step)
+  const setNotice = useCallback((text, next = null) => setFlash(text ? { text, next, id: Date.now() + Math.random() } : null), []);
+  // Every message closes itself after NOTICE_MS (BUG-4); the timer waits while the pointer or focus is on it,
+  // so a "Next:" button can always be reached.
+  const [noticeHeld, setNoticeHeld] = useState(false);
   useEffect(() => {
-    if (!flash) return undefined;
+    if (!flash || noticeHeld) return undefined;
     const t = setTimeout(() => setFlash((f) => (f && f.id === flash.id ? null : f)), NOTICE_MS);
     return () => clearTimeout(t);
-  }, [flash]);
+  }, [flash, noticeHeld]);
   const [busyId, setBusyId] = useState(null);
   const [busyAction, setBusyAction] = useState(null);
   const [authorizationFor, setAuthorizationFor] = useState(null);
@@ -973,19 +1003,22 @@ export default function JobRequisitions() {
     .map((v) => ({ value: v, label: PRIORITY[v]?.label || humanize(v) }));
 
   // memoised: the list is filtered once per change, and the spotlight effect below no longer restarts on every render
+  const filledThisMonth = useMemo(() => new Set(ins?.filled_this_month_ids || []), [ins]);
   const filteredReqs = useMemo(() => {
     const q = search.trim().toLowerCase();
     const dept = deptFilter.trim().toLowerCase();
     return requisitions.filter((r) => {
       if (q && !r.title?.toLowerCase().includes(q) && !r.department?.toLowerCase().includes(q) && !reqCode(r).toLowerCase().includes(q)) return false;
       if (statusFilter && r.status !== statusFilter) return false;
+      if (cardFilter === "to_fill" && !(r.status === "open" && (r.openings || 0) > (r.filled || 0))) return false;
+      if (cardFilter === "filled_month" && !filledThisMonth.has(r.id)) return false;
       if (dept && String(r.department || "").trim().toLowerCase() !== dept) return false;
       if (locFilter && r.location !== locFilter) return false;
       if (managerFilter && String(r.hiring_manager_id ?? "") !== managerFilter) return false;
       if (priorityFilter && (r.priority || "medium") !== priorityFilter) return false;
       return true;
     });
-  }, [requisitions, search, statusFilter, deptFilter, locFilter, managerFilter, priorityFilter]);
+  }, [requisitions, search, statusFilter, deptFilter, locFilter, managerFilter, priorityFilter, cardFilter, filledThisMonth]);
 
   const totalPages = Math.max(1, Math.ceil(filteredReqs.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -1001,7 +1034,23 @@ export default function JobRequisitions() {
     return () => { clearTimeout(show); clearTimeout(done); };
   }, [spotlightId, filteredReqs, pageSize, safePage]);
   const detail = requisitions.find((r) => r.id === detailId) || null;
-  const f = (setter) => (v) => { setter(v); setPage(1); };
+  const f = (setter) => (v) => { setter(v); setCardFilter(""); setPage(1); };
+  // BUG-7: each summary card opens its records; clicking the active card again shows everything
+  const SUMMARY_CARDS = [
+    { key: "open", label: "Open Requisitions", icon: Briefcase, tone: "blue", status: "open", card: "" },
+    { key: "pending_approval", label: "Pending Approval", icon: FileClock, tone: "amber", status: "pending", card: "" },
+    { key: "positions_to_fill", label: "Positions to Fill", icon: Users, tone: "violet", status: "open", card: "to_fill" },
+    { key: "filled_this_month", label: "Filled This Month", icon: UserCheck, tone: "green", status: "", card: "filled_month" },
+    { key: "on_hold", label: "On Hold", icon: PauseCircle, tone: "pink", status: "on_hold", card: "" },
+  ];
+  const cardActive = (c) => statusFilter === c.status && cardFilter === c.card;
+  const openCard = (c) => {
+    const off = cardActive(c);
+    setStatusFilter(off ? "" : c.status);
+    setCardFilter(off ? "" : c.card);
+    setPage(1);
+    if (!off) requestAnimationFrame(() => document.getElementById("requisition-list")?.scrollIntoView?.({ behavior: "smooth", block: "start" }));
+  };
 
   const openCreate = () => { setEditItem(null); loadPeople(); loadDepartments(); setShowModal(true); };
   const openEdit = (r) => { setEditItem(r); loadPeople(); loadDepartments(); setShowModal(true); };
@@ -1028,21 +1077,23 @@ export default function JobRequisitions() {
       await updateRequisition(editItem.id, payload);
       setNotice("Requisition updated.");
     } else {
-      await createRequisition({ ...payload, status: submitForApproval ? "pending" : "draft" });
-      setNotice(submitForApproval ? "Requisition submitted. Organization admins were emailed for approval." : "Requisition saved as a draft.");
+      const created = await createRequisition({ ...payload, status: submitForApproval ? "pending" : "draft" });
+      const createdId = created?.id ?? created?.data?.id;
+      setNotice(submitForApproval ? "Requisition submitted. Organization admins were emailed for approval." : "Requisition saved as a draft.",
+        createdId ? { label: submitForApproval ? "View approval status" : "Review and submit", onClick: () => setDetailId(createdId) } : null);
     }
     setShowModal(false);
     refresh();
   };
 
-  const act = async (r, fn, ok, confirmText, label) => {
+  const act = async (r, fn, ok, confirmText, label, next = null) => {
     if (confirmText && !window.confirm(confirmText)) return;
     setBusyId(r.id);
     setBusyAction(label || null);
     setActionError(null);
     try {
       await fn(r.id);
-      setNotice(ok);
+      setNotice(ok, next);
       if (fn === deleteRequisition && detailId === r.id) setDetailId(null);
       refresh();
     } catch (err) {
@@ -1054,8 +1105,10 @@ export default function JobRequisitions() {
   };
 
   const actionsFor = (r) => ({
-    submit: (label) => act(r, submitRequisition, "Submitted for approval. Admins were emailed.", undefined, label),
-    approve: (label) => act(r, approveRequisition, "Requisition approved and open for candidates.", undefined, label),
+    submit: (label) => act(r, submitRequisition, "Submitted for approval. Admins were emailed.", undefined, label,
+      { label: "View approval status", onClick: () => setDetailId(r.id) }),
+    approve: (label) => act(r, approveRequisition, "Requisition approved and open for candidates.", undefined, label,
+      { label: "View on Careers Page", onClick: () => setCareersFor({ ...r, status: "open" }) }),
     reject: (label) => {
       const reason = typeof window !== "undefined" ? window.prompt(`Why is "${r.title}" not approved? The reason is sent to the person who raised it.`) : null;
       if (reason === null) return;
@@ -1078,7 +1131,11 @@ export default function JobRequisitions() {
       can.edit && { label: "Edit", title: "Edit this requisition", icon: Edit2, onClick: () => openEdit(r) },
       can.careers && { label: "Careers page", title: "Publish this job on your careers page, or share it on LinkedIn", icon: Globe, onClick: () => setCareersFor(r) },
       can.submit && { label: "Submit", title: "Submit for approval", icon: Send, onClick: () => a.submit("Submit"), busy: busyAction === "Submit" },
-      can.approve && { label: "Approve", title: "Approve and open for candidates", icon: CheckCircle2, onClick: () => a.approve("Approve"), primary: true, busy: busyAction === "Approve" },
+      can.approve && { label: "Approve", title: "Approve and open for candidates", icon: CheckCircle2, onClick: () => a.approve("Approve"), primary: r.can_approve !== false,
+        busy: busyAction === "Approve",
+        // BUG-5: the server says who may approve (not the person who raised it, while someone else can): disabled with the reason
+        blocked: r.can_approve === false ? (r.approve_blocked_reason || "You cannot approve this requisition.") : null,
+        blockedShort: r.can_approve === false && r.approve_blocked_reason?.startsWith("You raised") ? "You raised it: another admin approves" : null },
       can.reject && { label: "Reject", title: "Reject this requisition", icon: ThumbsDown, onClick: () => a.reject("Reject"), danger: true, busy: busyAction === "Reject" },
       can.hold && { label: "Hold", title: "Put this requisition on hold", icon: Pause, onClick: () => a.hold("Hold"), busy: busyAction === "Hold" },
       can.resume && { label: "Resume", title: "Reopen this requisition", icon: Play, onClick: () => a.resume("Resume"), busy: busyAction === "Resume" },
@@ -1144,14 +1201,14 @@ export default function JobRequisitions() {
   // title cell.
   const compact = Boolean(detail);
   const columns = [
-    { label: <input type="checkbox" aria-label="Select all requisitions on this page" checked={allOnPage} onChange={togglePage} className="h-4 w-4 rounded border-gray-300" />, className: "hidden w-10 sm:table-cell" },
+    selectMode && { label: <input type="checkbox" aria-label="Select all requisitions on this page" checked={allOnPage} onChange={togglePage} className="h-4 w-4 rounded border-gray-300" />, className: "w-10" },
     { label: "Requisition" },
     { label: "Department", className: "hidden md:table-cell" },
     { label: "Hiring Manager", className: compact ? "hidden" : "hidden xl:table-cell" },
     { label: "Pipeline", className: "hidden sm:table-cell" },
     { label: "Status" },
     { label: <span className="sr-only">Actions</span>, className: "w-12 text-right" },
-  ];
+  ].filter(Boolean);
 
   return (
     <RecruitmentLayout {...layoutProps}
@@ -1166,20 +1223,25 @@ export default function JobRequisitions() {
             <button onClick={() => setActionError(null)} aria-label="Dismiss error" className="ml-auto shrink-0 -m-1 p-1.5"><X className="h-4 w-4" /></button>
           </div>
         )}
-        {notice && (
-          <div role="status" className="flex items-center gap-2 break-words rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
-            <CheckCircle2 className="h-4 w-4 shrink-0" /> {notice}
-            <button onClick={() => setNotice(null)} aria-label="Dismiss message" className="ml-auto shrink-0 -m-1 p-1.5"><X className="h-4 w-4" /></button>
-          </div>
-        )}
+        {notice && <NextStepNotice key={flash.id} text={notice} next={flash.next} onHold={setNoticeHeld}
+          onDismiss={() => { setNoticeHeld(false); setNotice(null); }} />}
 
         <KpiGrid cols={5}>
-          <KpiCard label="Open Requisitions" icon={Briefcase} tone="blue" kpi={kpis.open} loading={insights.loading} />
-          <KpiCard label="Pending Approval" icon={FileClock} tone="amber" kpi={kpis.pending_approval} loading={insights.loading} />
-          <KpiCard label="Positions to Fill" icon={Users} tone="violet" kpi={kpis.positions_to_fill} loading={insights.loading} />
-          <KpiCard label="Filled This Month" icon={UserCheck} tone="green" kpi={kpis.filled_this_month} loading={insights.loading} />
-          <KpiCard label="On Hold" icon={PauseCircle} tone="pink" kpi={kpis.on_hold} loading={insights.loading} />
+          {SUMMARY_CARDS.map((c) => (
+            <button key={c.key} type="button" aria-pressed={cardActive(c)} onClick={() => openCard(c)}
+              title={cardActive(c) ? "Show all requisitions" : `Show ${c.label.toLowerCase()}`}
+              className={`cursor-pointer rounded-2xl text-left transition hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                cardActive(c) ? "ring-2 ring-blue-400" : ""}`}>
+              <KpiCard label={c.label} icon={c.icon} tone={c.tone} kpi={kpis[c.key]} loading={insights.loading} />
+            </button>
+          ))}
         </KpiGrid>
+        {cardFilter && (
+          <p className="text-xs text-gray-500">
+            Showing {cardFilter === "to_fill" ? "open requisitions with positions still to fill" : "requisitions with a hire this month"}.{" "}
+            <button type="button" onClick={() => { setCardFilter(""); setStatusFilter(""); setPage(1); }} className="font-semibold text-blue-700 hover:underline">Show all</button>
+          </p>
+        )}
         {insights.error && <p className="text-xs text-gray-400">Summary figures are unavailable right now: {insights.error}</p>}
 
         <WithDetail detail={detail && (
@@ -1187,9 +1249,17 @@ export default function JobRequisitions() {
             onClose={() => setDetailId(null)} items={menuItems(detail)} />
         )}>
           <Card bodyClass="p-0">
-            <div className="space-y-4 p-4 sm:p-5">
-              <ChipTabs label="Requisition status" value={statusFilter} onChange={f(setStatusFilter)}
-                tabs={STATUS_TABS.map((t) => ({ value: t.value, label: t.label, count: counts ? counts[t.key] ?? 0 : undefined }))} />
+            <div id="requisition-list" className="scroll-mt-24 space-y-4 p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <ChipTabs label="Requisition status" value={statusFilter} onChange={f(setStatusFilter)}
+                  tabs={STATUS_TABS.map((t) => ({ value: t.value, label: t.label, count: counts ? counts[t.key] ?? 0 : undefined }))} />
+                {!selectMode && paged.length > 0 && (
+                  <button type="button" onClick={() => setSelectMode(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+                    <CheckSquare className="h-4 w-4" aria-hidden="true" />Select
+                  </button>
+                )}
+              </div>
               <div className="flex flex-wrap items-end gap-3">
                 <SearchInput value={search} onChange={f(setSearch)} placeholder="Search requisitions by title, ID, or department…" label="Search requisitions" />
                 <FilterSelect label="Department" allLabel="All Departments" value={deptFilter} onChange={f(setDeptFilter)} options={depts} />
@@ -1198,11 +1268,14 @@ export default function JobRequisitions() {
                 <FilterSelect label="Status" allLabel="All Statuses" value={statusFilter} onChange={f(setStatusFilter)} options={statusOptions} />
                 <FilterSelect label="Priority" allLabel="All Priorities" value={priorityFilter} onChange={f(setPriorityFilter)} options={priorityOptions} />
               </div>
-              {selected.size > 0 && (
-                <div className="flex flex-wrap items-center gap-3 rounded-xl bg-blue-50 px-3 py-2 text-sm text-blue-800">
-                  {selected.size} selected
-                  <button type="button" onClick={exportCsv} className="font-medium hover:underline">Export selected</button>
-                  <button type="button" onClick={() => setSelected(new Set())} className="font-medium hover:underline">Clear selection</button>
+              {selectMode && (
+                <div role="toolbar" aria-label="Selected requisitions" className="flex flex-wrap items-center gap-3 rounded-xl bg-blue-50 px-3 py-2 text-sm text-blue-800">
+                  <span className="font-semibold">{selected.size} selected</span>
+                  <button type="button" onClick={togglePage} className="font-medium hover:underline">{allOnPage ? "Unselect this page" : "Select all on this page"}</button>
+                  <button type="button" onClick={exportCsv} disabled={!selected.size} className="font-medium hover:underline disabled:cursor-not-allowed disabled:opacity-50">Export selected</button>
+                  {/* the selection only exports: approve, reject, delete … are per requisition, in its ⋯ menu */}
+                  <span className="text-xs text-blue-700/80">Bulk selection is for export only. Use ⋯ on a row for other actions.</span>
+                  <button type="button" onClick={cancelSelect} className="ml-auto rounded-lg border border-blue-200 bg-white px-2.5 py-1 font-semibold text-blue-800 hover:bg-blue-100">Cancel</button>
                 </div>
               )}
             </div>
@@ -1217,9 +1290,11 @@ export default function JobRequisitions() {
                   <tr key={r.id} data-req-row={r.id} onClick={() => setDetailId(r.id)} tabIndex={0} aria-selected={active}
                     onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) setDetailId(r.id); }}
                     className={`cursor-pointer focus:outline-none focus-visible:bg-blue-50/60 ${String(spotlightId) === String(r.id) ? "bg-amber-50 outline outline-2 outline-amber-300" : active ? "bg-blue-50/60" : "hover:bg-gray-50"}`}>
-                    <td className={`${td} hidden sm:table-cell`} onClick={(e) => e.stopPropagation()}>
-                      <input type="checkbox" aria-label={`Select ${r.title}`} checked={selected.has(r.id)} onChange={() => toggleOne(r.id)} className="h-4 w-4 rounded border-gray-300" />
-                    </td>
+                    {selectMode && (
+                      <td className={td} onClick={(e) => e.stopPropagation()}>
+                        <input type="checkbox" aria-label={`Select ${r.title}`} checked={selected.has(r.id)} onChange={() => toggleOne(r.id)} className="h-4 w-4 rounded border-gray-300" />
+                      </td>
+                    )}
                     <td className={td}>
                       <p className="break-words font-medium text-blue-700">{r.title}</p>
                       <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-gray-500">
@@ -1282,13 +1357,15 @@ export default function JobRequisitions() {
                 <h2 id="authorization-title" className="flex items-center gap-2 text-lg font-semibold text-gray-900"><ShieldCheck className="h-5 w-5 text-blue-600" /> Hiring authorization</h2>
                 <p className="mt-1 text-sm text-gray-500">{authorizationFor.title} · {authorizationFor.department}</p>
               </div>
-              <button type="button" onClick={() => setAuthorizationFor(null)} aria-label="Close authorization record" className="-m-1.5 p-1.5"><X className="h-5 w-5 text-gray-400" /></button>
+              {/* focus moves into the dialog when it opens, so the Quick Actions tile behind it keeps no focus outline */}
+              <button type="button" autoFocus onClick={() => setAuthorizationFor(null)} aria-label="Close authorization record"
+                className="-m-1.5 rounded-lg p-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"><X className="h-5 w-5 text-gray-400" /></button>
             </div>
             {authorizationBusy && <p role="status" className="py-8 text-center text-sm text-gray-500">Loading authorization record…</p>}
             {authorizationError && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{authorizationError}</p>}
             {authorizationData && (
               <>
-                <p className="mt-4 text-sm text-gray-600">Requisition status: <strong className="capitalize text-gray-900">{authorizationFor.status?.replace(/_/g, " ")}</strong></p>
+                <p className="mt-4 flex flex-wrap items-center gap-2 text-sm text-gray-600">Requisition status: <RequisitionStatus status={authorizationFor.status} /></p>
                 <h3 className="mt-4 text-sm font-semibold text-gray-900">Authorization documents</h3>
                 {authorizationData.documents?.length ? (
                   <ul className="mt-2 space-y-2">
@@ -1303,12 +1380,26 @@ export default function JobRequisitions() {
                     ))}
                   </ul>
                 ) : <p className="mt-2 rounded-lg bg-gray-50 p-3 text-sm text-gray-500">No authorization record has been issued for this requisition yet.</p>}
+                {authorizationData.decision && (
+                  <p className="mt-3 rounded-lg bg-green-50 p-3 text-sm text-green-800">
+                    Decision recorded{authorizationData.decision.decided_by_name ? ` by ${authorizationData.decision.decided_by_name}` : ""}
+                    {authorizationData.decision.decided_at ? ` on ${formatDate(authorizationData.decision.decided_at)}` : ""}.
+                    {authorizationData.decision.comment ? <span className="block text-xs text-green-700">Comment: {authorizationData.decision.comment}</span> : null}
+                  </p>
+                )}
                 {authorizationData.blocked?.length > 0 && (
-                  <div className="mt-4">
-                    <h3 className="text-sm font-semibold text-amber-800">Record generation blocked</h3>
-                    <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-amber-800">
-                      {authorizationData.blocked.map((item, index) => <li key={`${item.canonical_id}-${index}`}>{item.canonical_id}: {(item.reasons || []).join(", ") || item.outcome}</li>)}
-                    </ul>
+                  <div className="mt-3 space-y-2" data-testid="authorization-blocked">
+                    {authorizationData.blocked.map((item, index) => (
+                      <div key={`${item.canonical_id}-${index}`} className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                        <p>{item.message || "The hiring authorization record could not be made yet. The approval itself is recorded on the requisition."}</p>
+                        {item.fix?.href && (
+                          <button type="button" onClick={() => { setAuthorizationFor(null); navigate(item.fix.href); }}
+                            className="mt-1 text-sm font-medium text-amber-900 underline underline-offset-2 hover:text-amber-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+                            {item.fix.label}
+                          </button>
+                        )}
+                      </div>
+                    ))}
                   </div>
                 )}
               </>

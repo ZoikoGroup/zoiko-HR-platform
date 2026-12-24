@@ -692,7 +692,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Your offer letter, candidate privacy, data retention and how offer letters are approved. · Your offer letter · Offer letter setup · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Candidate privacy and retention controls · Recruitment privacy settings · Manage candidate privacy contacts, retention, and recruitment data practices. · Only your organization admin can change these settings. Ask them if something here needs updating. · Privacy contact email · Candidate data retention (months) · Talent pool opt-in URL · CV parsing is used to extract candidate details"
+   "about": "Your offer letter, candidate privacy, data retention and how offer letters are approved. · Your offer letter · Offer letter setup · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Done, and here is what comes next · View on Careers Page · Candidate privacy and retention controls · Recruitment privacy settings · Manage candidate privacy contacts, retention, and recruitment data practices. · Only your organization admin can change these settings. Ask them if something here needs updating. · Privacy contact email · Candidate data retention (months) · Talent pool opt-in URL"
   },
   {
    "section": "PRODUCTS",
@@ -790,7 +790,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Everyone who is leaving, and what is left to do. · Upcoming last working days · Open exits by type · Approved exits appear here until their last day. · Start an exit · Resignations, decisions and clearance updates appear here. · Leaving this month · Overdue clearance tasks · Assets not returned · Attrition (last 12 months) · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Updated at 14:32 · Notice ends on · End of contract · Death in service · Pay in lieu of notice · Manager or team · Health or personal reasons · Restructuring / redundancy · Choose the last working day.",
+   "about": "Everyone who is leaving, and what is left to do. · Upcoming last working days · Open exits by type · Approved exits appear here until their last day. · Start an exit · Resignations, decisions and clearance updates appear here. · Leaving this month · Overdue clearance tasks · Assets not returned · Attrition (last 12 months) · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Done, and here is what comes next · View on Careers Page · Updated at 14:32 · Notice ends on · End of contract · Death in service · Pay in lieu of notice · Manager or team · Health or personal reasons · Restructuring / redundancy",
    "plan_feature": "hr.lifecycle.offboarding"
   },
   {
@@ -805,7 +805,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Every resignation and exit, from the request to closure. · Last day from · Open (all in progress) · Last working day · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Notice ends on · End of contract · Death in service · Pay in lieu of notice · Manager or team · Health or personal reasons · Restructuring / redundancy · Choose the last working day. · The last working day cannot be before the notice date. · Direct reports move to · Leave empty to move them to the leaver's own manager. · Note to the employee (optional)",
+   "about": "Every resignation and exit, from the request to closure. · Last day from · Open (all in progress) · Last working day · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Done, and here is what comes next · View on Careers Page · Notice ends on · End of contract · Death in service · Pay in lieu of notice · Manager or team · Health or personal reasons · Restructuring / redundancy · Choose the last working day. · The last working day cannot be before the notice date. · Direct reports move to · Leave empty to move them to the leaver's own manager. · Note to the employee (optional)",
    "plan_feature": "hr.lifecycle.offboarding"
   },
   {
@@ -835,7 +835,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Resignations and exits waiting for a decision, and requests to withdraw. · Nothing to decide · Asked for last day · Proposed last day · New resignations appear here. · Another approver must decide this one. · When someone asks to take back an accepted resignation, it appears here. · Accept the withdrawal · Decline the withdrawal · The exit stops: open tasks are cancelled and the employee stays. · The exit continues as planned. · The employee sees this. · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Notice ends on · End of contract · Death in service · Pay in lieu of notice · Manager or team",
+   "about": "Resignations and exits waiting for a decision, and requests to withdraw. · Nothing to decide · Asked for last day · Proposed last day · New resignations appear here. · Another approver must decide this one. · When someone asks to take back an accepted resignation, it appears here. · Accept the withdrawal · Decline the withdrawal · The exit stops: open tasks are cancelled and the employee stays. · The exit continues as planned. · The employee sees this. · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Done, and here is what comes next · View on Careers Page · Notice ends on · End of contract",
    "plan_feature": "hr.lifecycle.offboarding"
   },
   {
@@ -850,7 +850,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Open clearance tasks across every exit, by owner. · Tasks appear here once an exit is approved. · Mark not needed · Why is it not needed? · Task marked not needed. · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Updated at 14:32",
+   "about": "Open clearance tasks across every exit, by owner. · Tasks appear here once an exit is approved. · Mark not needed · Why is it not needed? · Task marked not needed. · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Done, and here is what comes next · View on Careers Page · Updated at 14:32",
    "plan_feature": "hr.lifecycle.offboarding"
   },
   {
@@ -865,7 +865,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Company property held by people who are leaving. · Nothing matches this filter. · Amount to recover (optional) · Added to the final settlement as a deduction. · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Updated at 14:32",
+   "about": "Company property held by people who are leaving. · Nothing matches this filter. · Amount to recover (optional) · Added to the final settlement as a deduction. · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Done, and here is what comes next · View on Careers Page · Updated at 14:32",
    "plan_feature": "hr.lifecycle.offboarding"
   },
   {
@@ -880,7 +880,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Final settlements: leave pay-out, notice, deductions and payment. · Nothing matches this filter. · Payment reference (optional) · Pending (draft or approved) · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Updated at 14:32",
+   "about": "Final settlements: leave pay-out, notice, deductions and payment. · Nothing matches this filter. · Payment reference (optional) · Pending (draft or approved) · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Done, and here is what comes next · View on Careers Page · Updated at 14:32",
    "plan_feature": "hr.lifecycle.offboarding"
   },
   {
@@ -895,7 +895,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Why people leave, from their own answers. · Why people leave · Answers are visible to HR only. Managers never see them. · Sent from / Sent to · “Sent from” cannot be after today. · “Sent to” cannot be after today. · “Sent to” must be on or after “Sent from”. · Reasons for leaving · Answers by department · Answers by month · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Updated at 14:32",
+   "about": "Why people leave, from their own answers. · Why people leave · Answers are visible to HR only. Managers never see them. · Sent from / Sent to · “Sent from” cannot be after today. · “Sent to” cannot be after today. · “Sent to” must be on or after “Sent from”. · Reasons for leaving · Answers by department · Answers by month · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded. · Done, and here is what comes next · View on Careers Page · Updated at 14:32",
    "plan_feature": "hr.lifecycle.offboarding"
   },
   {

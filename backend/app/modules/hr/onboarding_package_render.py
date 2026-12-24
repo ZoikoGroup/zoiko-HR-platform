@@ -320,10 +320,28 @@ def content_for(category: str, ctx: "RenderContext") -> list:
     """The document's content: what the context carries (the organisation's released version, or the version a document was
     issued under), else the platform default."""
     if ctx.content is not None:
-        return ctx.content
+        return _sentence_safe(ctx.content)
     if category in C.DOCS:
         return C.blocks_for(category)
     return []
+
+
+# wording released before a value had a sentence form: the sentence form is used inside sentences (a released version keeps
+# its text; only the token changes, so "reporting to To be confirmed before the start date." is never printed)
+_SENTENCE_FORMS = (("reporting to {{employment.reports_to}}", "reporting to {{employment.reports_to_sentence}}"),)
+
+
+def _sentence_safe(content):
+    if isinstance(content, str):
+        for old, new in _SENTENCE_FORMS:
+            if old in content:
+                content = content.replace(old, new)
+        return content
+    if isinstance(content, list):
+        return [_sentence_safe(v) for v in content]
+    if isinstance(content, dict):
+        return {k: _sentence_safe(v) for k, v in content.items()}
+    return content
 
 
 def blocks(category: str, ctx: "RenderContext") -> list:
@@ -406,9 +424,11 @@ def _canvas_class(ctx_for: dict):
             super().__init__(*a, **k)
             self._pages = []
             self._zdoc = None
+            self._zanchors = []                 # signing marks on the current page: (name, x, y, free height)
 
         def showPage(self):
             self._pages.append((dict(self.__dict__), self._zdoc))
+            self._zanchors = []
             self._startPage()
 
         def save(self):
@@ -417,12 +437,19 @@ def _canvas_class(ctx_for: dict):
                 key = (info or {}).get("key")
                 counts[key] = counts.get(key, 0) + 1
             seen: dict = {}
+            named: dict = {}
             for state, info in self._pages:
                 self.__dict__.update(state)
                 key = (info or {}).get("key")
                 seen[key] = seen.get(key, 0) + 1
                 _decorate(self, info or {}, seen[key], counts[key], ctx_for)
+                for name, x, y, free in state.get("_zanchors") or []:
+                    if name not in named:            # the first mark of a party is where it signs
+                        named[name] = self.bookmarkPage(name, fit="XYZ", left=round(x, 2), top=round(y, 2), zoom=round(free, 2))
                 super().showPage()
+            if named:                                # ReportLab only writes destinations something refers to
+                from reportlab.pdfbase.pdfdoc import PDFDictionary
+                self._doc.Catalog.Dests = PDFDictionary({n: named[n] for n in sorted(named)})
             super().save()
     return _Canvas
 
@@ -460,14 +487,26 @@ def _decorate(c, info: dict, page: int, total: int, ctx_for: dict) -> None:
     c.setFillColor(primary)
     c.setFont(FONT_B(), 9.5)
     c.drawString(MARGIN, top, ctx.header_text)
-    c.setFillColor(colors.HexColor("#1F2933"))
-    c.setFont(FONT_R(), 9)
-    c.drawRightString(w - MARGIN, top, info.get("title", ""))
     box_w, box_h = 168, 15
     bx = MARGIN + c.stringWidth(ctx.header_text, FONT_B(), 9.5) + 14
     logo = _logo_reader(ctx)
+    # E2E: the title is right-aligned in the room the company name and the logo leave (a long title such as
+    # "Affidavit of Employment Exclusivity – Schedule A" was drawn underneath the logo)
+    logo_min = 60 if logo is not None else (box_w if ctx.show_placeholders else 0)
+    title, size = info.get("title", ""), 9.0
+    room = (w - MARGIN) - (bx + logo_min + (10 if logo_min else 0))
+    while size > 7.5 and c.stringWidth(title, FONT_R(), size) > room:
+        size -= 0.5
+    if c.stringWidth(title, FONT_R(), size) > room:
+        while title and c.stringWidth(title + "…", FONT_R(), size) > room:
+            title = title[:-1]
+        title = title.rstrip(" –-") + "…"
+    c.setFillColor(colors.HexColor("#1F2933"))
+    c.setFont(FONT_R(), size)
+    c.drawRightString(w - MARGIN, top, title)
+    title_x = (w - MARGIN) - c.stringWidth(title, FONT_R(), size)
     if logo is not None:
-        lw, lh = _fit(logo, 120, 20)
+        lw, lh = _fit(logo, max(logo_min, min(120, title_x - 10 - bx)), 20)
         c.drawImage(logo, bx, top - 6, width=lw, height=lh, mask="auto")
     elif ctx.show_placeholders:
         c.setStrokeColor(colors.HexColor("#9AA5B1"))
@@ -516,6 +555,36 @@ def is_signature_line(text) -> bool:
 
 def is_employer_party(party) -> bool:
     return str(party or "").strip().lower().startswith("for ")
+
+
+def party_label(party) -> str:
+    """A signature row's party as printed: "(Per)" left by older starter templates is dropped."""
+    return re.sub(r"\s*\(Per\)\s*$", "", str(party or ""))
+
+
+def is_signer_row(name) -> bool:
+    """The new hire's own row of a signature table (the one they sign electronically)."""
+    return "worker.full_name" in str(name or "")
+
+
+class SignMark(Flowable):
+    """Blank room in a signature table cell, marked so the signature (or the signing date) is stamped exactly there once the
+    party signs (renderer.stamp_signatures finds the named destination; its zoom carries the free height)."""
+
+    def __init__(self, width: float, height: float, anchor: str):
+        super().__init__()
+        self.w, self.h, self.anchor = width, height, anchor
+
+    def wrap(self, *_):
+        return self.w, self.h
+
+    def draw(self):
+        c = self.canv
+        ax, ay = c.absolutePosition(0, 0)
+        if hasattr(c, "_zanchors"):
+            c._zanchors.append((self.anchor, ax, ay, self.h))
+            rx, ry = c.absolutePosition(self.w, 0)         # the cell's right edge (stamp_signatures keeps inside it)
+            c._zanchors.append((self.anchor + "-r", rx, ry, self.h))
 
 
 def _signature_data_uri(ctx: "RenderContext") -> Optional[str]:
@@ -907,17 +976,32 @@ class PdfBuilder:
         out = []
         if b.get("statement"):
             out += self._para(b["statement"])
+        from app.modules.doc_templates.renderer import DATE_ANCHOR, SIGNATURE_ANCHOR
         data = [[Paragraph(h, s["th"]) for h in ("Party", "Name", "Title", "Signature", "Date")]]
+        sig_w, date_w = self.width * 0.2 - 12, self.width * 0.18 - 12
+        marked = False
         for party, name, title, dt in b["rows"]:
             employer = is_employer_party(party)
-            sig_note = ""
-            if ctx.esign and ctx.mode == "issue":
-                sig_note = "Issued electronically by the employer" if employer else "Electronic signature – see execution certificate"
-            sig_cell = Paragraph(escape(sig_note), s["ex"])
-            img = self._signature_image(self.width * 0.2 - 12, 34) if employer and ctx.mode == "issue" else None
-            if img is not None:                  # the authorised signatory's signature from the Company Profile
-                sig_cell = [img] + ([Paragraph(escape(sig_note), s["ex"])] if sig_note else [])
-            data.append([self._cell(party), self._cell(name), self._cell(title), sig_cell, self._cell(dt)])
+            esign = ctx.esign and ctx.mode == "issue"
+            img = self._signature_image(sig_w, 34) if employer and ctx.mode == "issue" else None
+            date_cell = self._cell(dt)
+            if employer:
+                sig_note = "Issued electronically by the employer" if esign else ""
+                if img is not None:              # the authorised signatory's signature from the Company Profile
+                    sig_cell = [img] + ([Paragraph(escape(sig_note), s["ex"])] if sig_note else [])
+                elif esign:                      # countersigned later: the signature is stamped in this cell
+                    sig_cell = [SignMark(sig_w, 30, SIGNATURE_ANCHOR.format(party="employer"))]
+                else:
+                    sig_cell = Paragraph("", s["ex"])
+            elif esign and is_signer_row(name) and not marked:
+                # E2E: the new hire's signature and date are stamped in their own cells, never on a separate page
+                marked = True
+                sig_cell = [SignMark(sig_w, 30, SIGNATURE_ANCHOR.format(party="candidate"))]
+                if not str(dt or "").strip():
+                    date_cell = [SignMark(date_w, 24, DATE_ANCHOR.format(party="candidate"))]
+            else:                                # a witness or a manager signs by hand: their cell is left blank
+                sig_cell = Paragraph("", s["ex"])
+            data.append([self._cell(party_label(party)), self._cell(name), self._cell(title), sig_cell, date_cell])
         # rows grow with their content (a long company name or date never spills out of its cell); the bottom padding
         # leaves room to sign by hand
         tb = Table(data, colWidths=[self.width * f for f in (0.22, 0.21, 0.19, 0.2, 0.18)], repeatRows=1)
@@ -1230,13 +1314,18 @@ class _Html:
         if t == "signature":
             st = f"<p>{self.il(b['statement'])}</p>" if b.get("statement") else ""
             rows = []
+            marked = False
             for party, name, title, dt in b["rows"]:
                 note = ""
                 employer = is_employer_party(party)
                 if ctx.esign and ctx.mode == "issue":
-                    note = "Issued electronically by the employer" if employer else "Electronic signature – see execution certificate"
+                    if employer:
+                        note = "Issued electronically by the employer"
+                    elif is_signer_row(name) and not marked:     # the same cell the signature is stamped in on the PDF
+                        marked = True
+                        note = "Your signature is placed here when you sign"
                 uri = _signature_data_uri(ctx) if employer and ctx.mode == "issue" else None
-                rows.append([party, name, title, {"sig": uri, "ex": note} if uri else {"ex": note}, dt])
+                rows.append([party_label(party), name, title, {"sig": uri, "ex": note} if uri else {"ex": note}, dt])
             return st + self.table(["Party", "Name", "Title", "Signature", "Date"], rows)
         if t == "clause":
             num = b["num"]

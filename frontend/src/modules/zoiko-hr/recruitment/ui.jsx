@@ -145,8 +145,11 @@ export function QuickAction({ icon: Icon, label, tone = "default", ...props }) {
     : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50";
   return (
     <button type="button" {...props}
-      className={`flex min-w-[64px] flex-1 flex-col items-center gap-1 rounded-xl border px-2 py-2 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40 ${look}`}>
-      {Icon && <Icon className="h-4 w-4" />}{label}
+      className={`flex min-w-[92px] basis-[92px] flex-1 flex-col items-center justify-center gap-1 overflow-hidden rounded-xl border px-2.5 py-2 text-xs font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-40 ${look}`}>
+      {Icon && <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />}
+      {/* the label always stays inside the tile: tiles are wide enough for the longest one ("Authorization") and wrap
+          to the next row evenly; a longer label wraps inside the tile instead of spilling past its border */}
+      <span className="block max-w-full text-center leading-tight [overflow-wrap:anywhere]">{label}</span>
     </button>
   );
 }
@@ -516,4 +519,44 @@ export function useInsights(section) {
     import("../../../service/hrService")
       .then((m) => (typeof m.getRecruitmentInsights === "function" ? m.getRecruitmentInsights(section) : null))
       .catch((e) => { throw new Error(e?.message || "Insights could not be loaded."); }));
+}
+
+// ── "Done, and here is what comes next" ──────────────────────────────────────────────────────────────────────────────
+export const NEXT_STEP_PULSE_MS = 6000;
+
+/** A success message with the next step as a button (e.g. "Requisition approved" → "View on Careers Page"). The button
+ *  pulses gently for a few seconds, and stops at once when clicked. `next`: { label, onClick } or null. */
+export function NextStepNotice({ text, next, onDismiss, onHold }) {
+  const [pulse, setPulse] = useState(Boolean(next));
+  useEffect(() => {
+    setPulse(Boolean(next));
+    if (!next) return undefined;
+    const t = setTimeout(() => setPulse(false), NEXT_STEP_PULSE_MS);
+    return () => clearTimeout(t);
+  }, [next, text]);
+  useEffect(() => () => onHold?.(false), [onHold]);    // never leave the page's timer paused after this goes
+  const hold = (on) => onHold?.(on);
+  return (
+    <div role="status" onMouseEnter={() => hold(true)} onMouseLeave={() => hold(false)}
+      onFocus={() => hold(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) hold(false); }}
+      className="flex flex-wrap items-center gap-2 break-words rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
+      <span className="inline-flex min-w-0 flex-1 items-center gap-2">
+        <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+        {text}
+      </span>
+      {next && (
+        <button type="button" data-next-step onClick={() => { setPulse(false); next.onClick(); }}
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-green-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-500 focus-visible:ring-offset-1 ${
+            pulse ? "animate-pulse ring-2 ring-green-300" : ""}`}>
+          Next: {next.label}
+          <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7" /></svg>
+        </button>
+      )}
+      {onDismiss && (
+        <button type="button" onClick={onDismiss} aria-label="Dismiss message" className="shrink-0 -m-1 p-1.5">
+          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+        </button>
+      )}
+    </div>
+  );
 }

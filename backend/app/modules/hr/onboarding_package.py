@@ -714,6 +714,8 @@ def build_values(db, hire: OnboardingNewHire, cfg: dict, *, secure_link: Optiona
         "employment.position_title": hire.position or (offer.position if offer else None),
         "employment.department": hire.department_name or (req.department if req else None),
         "employment.reports_to": hire.manager_name,
+        # in a sentence ("…, reporting to X."): the manager, or wording that reads as a sentence when none is chosen yet
+        "employment.reports_to_sentence": hire.manager_name or "a line manager who will be confirmed before the start date",
         "employment.employment_type": _pretty(hire.employment_type or (offer.employment_type if offer else None)),
         "employment.start_date": _fmt_date(start, cfg),
         "employment.continuous_service_date": _fmt_date(start, cfg),
@@ -758,6 +760,17 @@ def build_values(db, hire: OnboardingNewHire, cfg: dict, *, secure_link: Optiona
     months = str(values["employment.probation_months"] or "").strip()
     values["employment.probation_period"] = (f"{months} month{'' if months == '1' else 's'}" if months.isdigit() and int(months)
                                              else None)
+    # E2E (new org): an engagement profile without a probation length printed "The first months are the Probation". The
+    # hire's own probation (offer or HR's entry) fills it; with neither, readiness asks HR for "Probation (months)".
+    if values.get("engagement.assessment_months") in (None, "") and months.isdigit():
+        from app.modules.hr import doc_formatting as F
+        values["engagement.assessment_months"] = int(months)
+        if not values.get("employment.assessment_end_date"):
+            start = F.to_date(hire.joining_date or (offer.joining_date if offer else None)
+                              or hire_inputs(hire).get("employment.start_date"))
+            if start is not None and int(months):
+                values["employment.assessment_end_date"] = F.format_date_long(
+                    _add_months(start, int(months)) - timedelta(days=1), cfg.get("date_format") or "DMY") or None
     typed_base = values.pop("_typed_base_pay", None)
     if typed_base:                                                # HR typed a bare amount: print it formatted everywhere
         values["employment.base_pay"] = typed_base
@@ -1517,6 +1530,7 @@ def render_context(db, hire, category: str, *, cfg: Optional[dict] = None, final
 
 # values built from other fields: when missing, the field they come from is what HR is asked for
 DERIVED_FROM = {"employment.work_pattern": ("employment.working_hours",),
+                "engagement.assessment_months": ("employment.probation_months",),   # HR types the hire's probation
                 "employment.continuous_service_date": ("employment.start_date",),
                 "employment.pay_terms": ("employment.base_pay", "employment.pay_frequency")}
 
@@ -1537,7 +1551,29 @@ def readiness(ctx: R.RenderContext, category: str) -> dict:
             for src in DERIVED_FROM.get(tok, (tok,)):
                 if ctx.field_value(src) is None and src not in fields:
                     fields.append(src)
+    # E2E: a document the company signs on its own page is sent with the authorised signatory's signature already in the
+    # company's cell, so it waits until that signature is uploaded (Onboarding Settings › Offer package). A document the
+    # employer countersigns electronically later is exempt (with_countersign_gap drops this gap).
+    if ctx.mode == "issue" and not ctx.signature_png and SIGNATURE_KEY not in fields \
+            and employer_signs_on_page(R.content_for(category, ctx)):
+        fields.append(SIGNATURE_KEY)
     return {"ready": not fields and not clauses, "missing_fields": fields, "missing_clauses": clauses}
+
+
+SIGNATURE_KEY = "employer.signature"
+
+
+def employer_signs_on_page(content) -> bool:
+    """True when the document has a signing row for the company ("For … Limited") or the signatory's signature line."""
+    if isinstance(content, dict):
+        if content.get("t") == "signature" and any(R.is_employer_party(row[0]) for row in content.get("rows") or [] if row):
+            return True
+        if content.get("t") == "p" and R.is_signature_line(content.get("text")):
+            return True
+        return any(employer_signs_on_page(v) for v in content.values() if isinstance(v, (dict, list)))
+    if isinstance(content, list):
+        return any(employer_signs_on_page(v) for v in content)
+    return False
 
 
 def letterhead_brand(db, organization_id: int, cfg: Optional[dict] = None):
@@ -1704,6 +1740,8 @@ def _settings_path(key: str) -> Optional[str]:
     base = "/zoiko-hr/onboarding/settings#"
     if key in HIRE_INPUT_FIELDS or key == ADDRESS_INPUT:
         return None
+    if key == SIGNATURE_KEY:                       # uploaded with the logo, in the Offer package card
+        return base + "offer-package"
     if key.startswith("clause."):
         return base + "company-profile-clauses"
     if key in ("employment.notice_text", "employment.employer_notice_text"):
@@ -1732,6 +1770,10 @@ def _automation_view(db, hire, docs: list) -> dict:
 def with_countersign_gap(db, hire, d: dict, gaps: dict) -> dict:
     """A document the employer must countersign is held while nobody can sign it for the employer."""
     CS = _countersign()
+    if CS.needs_employer(d) and SIGNATURE_KEY in (gaps.get("missing_fields") or []):
+        # the employer signs this one electronically after the new hire: no uploaded signature is needed for it
+        rest = [k for k in gaps["missing_fields"] if k != SIGNATURE_KEY]
+        gaps = {**gaps, "missing_fields": rest, "ready": not rest and not gaps.get("missing_clauses")}
     if not CS.needs_employer(d) or CS.can_countersign(db, hire.organization_id, d):
         return gaps
     fields = list(gaps.get("missing_fields") or [])

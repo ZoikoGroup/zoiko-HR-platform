@@ -138,7 +138,8 @@ SETTINGS = {"legal_name": "Tenant A Ltd", "registered_address": "1 Sample Street
             "leave_entitlement": "25 days plus public holidays", "post_employment_period": "two years", "pay_frequency": "monthly"}
 INPUTS = {"employment.work_location": "Leeds office", "employment.working_hours": "37.5 hours per week",
           "employment.base_pay": "GBP 42,000 per year", "job.role_purpose": "The Analyst turns data into decisions for the team.",
-          "employment.employment_type": "Full-time", "employment.reports_to": "Morgan Manager"}
+          "employment.employment_type": "Full-time", "employment.reports_to": "Morgan Manager",
+          "employment.probation_months": "6"}
 
 
 # v2: the terms the rebuilt documents print beyond the v1 settings, and the test hires' role (tenant A only — tenant B stays
@@ -599,18 +600,22 @@ def test_admins_see_every_signed_document_with_the_signature_itself(world):
     only = world.get("a_admin", f"/hr/onboarding/signed-documents?new_hire_id={h.id}").json()["items"]
     assert [g["new_hire_id"] for g in only] == [h.id]
 
-    # the executed PDF: original pages, then the signatures page, then the evidence certificate
+    # the executed PDF: the original pages with the drawn signature stamped in the hire's own signature box (no separate
+    # signatures page), then the evidence certificate
     from pypdf import PdfReader
     gen = world.db.get(GeneratedDocument, nda["id"])
     executed = storage.get_store().get(gen.executed_pdf_path)
-    pages = [" ".join((pg.extract_text() or "").split()) for pg in PdfReader(io.BytesIO(executed)).pages]
-    sig_page = next(i for i, t in enumerate(pages) if t.startswith("Signatures"))
-    cert_page = next(i for i, t in enumerate(pages) if "Electronic Signature Evidence Certificate" in t and not t.startswith("Signatures"))
-    assert sig_page < cert_page and sig_page == _pages(storage.get_store().get(gen.pdf_path))
-    assert "Nora Newstarter" in pages[sig_page] and "EMPLOYEE" in pages[sig_page] and "Drawn signature" in pages[sig_page]
-    assert PdfReader(io.BytesIO(executed)).pages[sig_page].images, "the drawn signature image is on the page"
+    original_pages = _pages(storage.get_store().get(gen.pdf_path))
+    reader = PdfReader(io.BytesIO(executed))
+    pages = [" ".join((pg.extract_text() or "").split()) for pg in reader.pages]
+    assert not any(t.startswith("Signatures") for t in pages), "the signature goes in its box, not on an added page"
+    cert_page = next(i for i, t in enumerate(pages) if "Electronic Signature Evidence Certificate" in t)
+    assert cert_page == original_pages == len(pages) - 1
+    assert any(reader.pages[i].images for i in range(original_pages)), "the drawn signature image is inside the document"
+    assert "Nora Newstarter" in pages[cert_page]
     typed_pdf = storage.get_store().get(world.db.get(GeneratedDocument, contract["id"]).executed_pdf_path)
-    assert "Typed signature" in _text(typed_pdf)
+    typed_text = " ".join(" ".join((pg.extract_text() or "").split()) for pg in PdfReader(io.BytesIO(typed_pdf)).pages)
+    assert "TYPED" in typed_text and "Nora Newstarter" in typed_text, "the certificate records the typed signature"
 
 
 def test_previews_show_the_document_as_sent_and_the_signed_copy_once_signed(world):

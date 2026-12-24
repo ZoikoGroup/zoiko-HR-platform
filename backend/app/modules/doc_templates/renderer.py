@@ -134,7 +134,8 @@ def layout(inp: RenderInput) -> list[El]:
                                               "issued_on": _safe_value(inp, "document.date"),
                                               "employer_name": (inp.letterhead or {}).get("legal_name") or "",
                                               "employer_signatory": (inp.letterhead or {}).get("signatory_name") or "",
-                                              "employer_signatory_title": (inp.letterhead or {}).get("signatory_title") or ""}))
+                                              "employer_signatory_title": (inp.letterhead or {}).get("signatory_title") or "",
+                                              "employer_signature": (inp.letterhead or {}).get("signature_bytes")}))
         elif t == "page_break":
             out.append(El("page_break"))
     # an acceptance statement belongs above the lines it is signed on, not under them
@@ -244,8 +245,10 @@ def _signature_parts(data: dict, party: str, presigned: str) -> dict:
     names = data.get("names") or {}
     if presigned:
         name, role = split_presigned(presigned)
+        # the authorised signatory's uploaded signature, above the line of a document the employer issues already signed
+        image = data.get("employer_signature") if party == "employer" else None
         return {"label": party_label(party, data.get("employer_name", "")), "mark": "Issued electronically",
-                "name": name, "role": role, "date": data.get("issued_on") or ""}
+                "name": name, "role": role, "date": data.get("issued_on") or "", "image": image}
     if party == "employer":
         # QA bug 17: the employer's side names the authorised signatory (Company Profile) and is dated the day the letter
         # is issued; it was a blank "Name:" and a blank date
@@ -257,6 +260,25 @@ def _signature_parts(data: dict, party: str, presigned: str) -> dict:
             "role": "", "date": ""}
 
 
+def _b64(data: bytes) -> str:
+    import base64
+    return base64.b64encode(data).decode("ascii")
+
+
+def _signature_flowable(data: Optional[bytes], max_w: float, max_h: float):
+    """The uploaded signature image scaled into (max_w, max_h); None when it cannot be read."""
+    from reportlab.lib.utils import ImageReader
+    from reportlab.platypus import Image as RLImage
+    try:
+        iw, ih = ImageReader(io.BytesIO(data)).getSize()
+        scale = min(max_w / max(iw, 1), max_h / max(ih, 1))
+        img = RLImage(io.BytesIO(data), width=iw * scale, height=ih * scale)
+        img.hAlign = "LEFT"
+        return img
+    except Exception:
+        return None
+
+
 def _html_signatures(data: dict) -> str:
     cols = []
     for p, presigned in data["parties"]:
@@ -265,7 +287,10 @@ def _html_signatures(data: dict) -> str:
         cols.append(
             '<div style="display:inline-block;width:46%;margin:0 3% 0 0;vertical-align:top;">'
             f'<div style="font-size:11px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:#52677a;">{_E(s["label"])}</div>'
-            f'<div style="height:56px;display:flex;align-items:flex-end;font-style:italic;font-size:12px;color:#64748b;">{_E(s["mark"])}</div>'
+            f'<div style="height:56px;display:flex;flex-direction:column;justify-content:flex-end;font-style:italic;font-size:12px;color:#64748b;">'
+            + (f'<img alt="Signature" src="data:image/png;base64,{_b64(s["image"])}" style="max-height:38px;max-width:180px;object-fit:contain;align-self:flex-start;">'
+               if s.get("image") else "")
+            + f'{_E(s["mark"])}</div>'
             '<div style="border-top:1px solid #334155;margin:4px 0 6px;"></div>'
             + (f'<div style="font-size:12px;">Name: <span style="font-weight:700;color:#102a43;font-size:13px;">{_E(s["name"])}</span></div>'
                if s["name"] else f'<div style="font-size:12px;">Name: {blank}</div>')
@@ -826,7 +851,11 @@ def _pdf_signatures(data: dict, width: float, st: dict, f: dict):
     for p, presigned in data["parties"]:
         s = _signature_parts(data, p, presigned)
         cell = [Paragraph(_xml(s["label"].upper()), label)]
-        if s["mark"]:
+        img = _signature_flowable(s.get("image"), col * 0.6, SIGN_SPACE - 15) if s.get("image") else None
+        if img is not None:                 # the employer's uploaded signature, above its line
+            cell += [Spacer(1, max(2.0, SIGN_SPACE - 15 - img.drawHeight)), img,
+                     Paragraph("<i>" + _xml(s["mark"]) + "</i>", mark), Spacer(1, 2)]
+        elif s["mark"]:
             cell += [Spacer(1, SIGN_SPACE - 13), Paragraph("<i>" + _xml(s["mark"]) + "</i>", mark), Spacer(1, 2)]
         else:
             cell.append(Spacer(1, SIGN_SPACE))
@@ -884,10 +913,15 @@ def stamp_signatures(pdf: bytes, marks: list[dict]) -> bytes:
     for m in marks:
         line = where(SIGNATURE_ANCHOR.format(party=m["party"]))
         if line:
-            overlays.setdefault(line[0], []).append(("sig", line[1], line[2], dict(m, _free=line[3])))
+            # a mark inside a table cell also records the cell's right edge, so the signature never spills out of it
+            edge = where(SIGNATURE_ANCHOR.format(party=m["party"]) + "-r")
+            room = (edge[1] - line[1] - 4) if edge and edge[0] == line[0] and edge[1] > line[1] else None
+            overlays.setdefault(line[0], []).append(("sig", line[1], line[2], dict(m, _free=line[3], _room=room)))
         date_line = where(DATE_ANCHOR.format(party=m["party"]))
         if date_line and m.get("date"):
-            overlays.setdefault(date_line[0], []).append(("date", date_line[1], date_line[2], m))
+            edge = where(DATE_ANCHOR.format(party=m["party"]) + "-r")
+            room = (edge[1] - date_line[1] - 2) if edge and edge[0] == date_line[0] and edge[1] > date_line[1] else None
+            overlays.setdefault(date_line[0], []).append(("date", date_line[1], date_line[2], dict(m, _room=room, _free=date_line[3])))
     if not overlays:
         return pdf
     writer = PdfWriter(clone_from=reader)
@@ -901,9 +935,20 @@ def stamp_signatures(pdf: bytes, marks: list[dict]) -> bytes:
             if kind == "date":
                 c.setFont(fonts["regular"], 9)
                 c.setFillColor(colors.HexColor("#102a43"))
-                c.drawString(x + 2, y + 2.5, m["date"])
+                room = m.get("_room")
+                text = m["date"]
+                if room and c.stringWidth(text, fonts["regular"], 9) > room and " " in text:
+                    # a narrow table cell: "24 December" / "2026", top down inside the cell, like the cell's own text
+                    first, last = text.rsplit(" ", 1)
+                    top = y + max(float(m.get("_free") or 0), 22.0) - 9
+                    c.drawString(x + 2, top, first)
+                    c.drawString(x + 2, top - 11, last)
+                else:
+                    c.drawString(x + 2, y + 2.5, text)
                 continue
             box_w, box_h = 62 * 2.834645669, SIGN_SPACE - 6
+            if m.get("_room"):
+                box_w = max(20.0, min(box_w, m["_room"]))
             if m.get("_free"):                           # an organisation's design: only the space free above the line
                 box_h = max(10.0, min(box_h, m["_free"] - 2))
             drawn = False

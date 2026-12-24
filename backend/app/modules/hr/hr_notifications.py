@@ -82,6 +82,8 @@ EVENTS = {
     "performance.goal_added": ("performance", "Goal added by your report", "{title}"),
     "performance.pip_comment": ("performance", "Comment on an improvement plan", "{title} commented on their improvement plan."),
     # recruitment: the interview schedule (QA bug 13: admins were never told); {title} = "<type> with <candidate> for <role>"
+    "requisition.approved": ("recruitment", "Requisition approved", "{title} was approved and is open for candidates."),
+    "requisition.rejected": ("recruitment", "Requisition rejected", "{title} was rejected."),
     "interview.scheduled": ("recruitment", "Interview scheduled", "{title} on {date}."),
     "interview.rescheduled": ("recruitment", "Interview rescheduled", "{title} moved to {date}."),
     "interview.cancelled": ("recruitment", "Interview cancelled", "{title} on {date} was cancelled."),

@@ -55,7 +55,7 @@ FIELD_INPUTS: dict[str, list[tuple[str, str]]] = {
     "company.confidentiality_duration": [("profile", "nda_confidentiality_duration")],
     "company.non_solicit_months": [("profile", "non_solicit_post_termination_months")],
     "company.nda_non_compete_months": [("profile", "nda_non_compete_months")],
-    "company.nda_non_solicit_months": [("profile", "nda_non_solicit_months")],
+    "company.nda_non_solicit_months": [("profile", "non_solicit_post_termination_months")],
     "company.task_system": [("profile", "task_system_name")],
     "company.time_tracking_tool": [("profile", "time_tracking_tool_name")],
     "company.copyright_line": [("profile", "copyright_holder")],
@@ -67,6 +67,8 @@ FIELD_INPUTS: dict[str, list[tuple[str, str]]] = {
     "company.affidavit_stamp_note": [("profile", "affidavit_stamp_paper_note")],
     "offer.compliance_documents": [("profile", "compliance_documents")],
 }
+# gaps filled by the same setting as another gap: shown once, under the other key
+SAME_VALUE = {"company.nda_non_solicit_months": "company.non_solicit_months"}
 # values each hire provides that Settings can give a default for (offered, never required here)
 HIRE_DEFAULTS: dict[str, list[tuple[str, str]]] = {
     "employment.work_location": [("profile", "default_work_location")],
@@ -126,6 +128,8 @@ def gaps(db, organization_id: int) -> dict:
             if not d["ready"]:
                 docs_blocked.add(d["category"])
             for g in d["settings_gaps"]:
+                # one value fills both (the NDA prints the post-termination non-solicitation period): one row, one input
+                g = {**g, "key": SAME_VALUE.get(g["key"], g["key"])} if g["key"] in SAME_VALUE else g
                 it = items.setdefault(g["key"], {"key": g["key"], "meaning": g["meaning"], "source": g.get("source"),
                                                  "settings_path": g.get("settings_path"), "documents": [], "inputs": []})
                 if d["title"] not in it["documents"]:

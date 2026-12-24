@@ -89,7 +89,7 @@ test("a mistake on another tab takes the person to that tab", async (t) => {
   fireEvent.click(screen.getByRole("button", { name: "Personal Details" }));
   fireEvent.click(screen.getByRole("button", { name: /Save Changes/ }));
   await settle();
-  assert.match(document.body.textContent, /Enter a valid phone number for/);   // B8: checked for the country
+  assert.match(document.body.textContent, /Enter a valid (phone number for|10-digit mobile number)/);   // B8: checked for the country
 });
 
 test("PAN and IFSC are shown in capitals as they are typed", async (t) => {

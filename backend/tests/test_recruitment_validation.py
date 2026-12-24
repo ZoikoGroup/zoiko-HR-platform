@@ -138,7 +138,7 @@ def test_real_names_in_any_script_are_accepted(env, name):
 
 
 def test_candidate_phone_is_checked_for_its_country_and_stored_in_e164(env):
-    assert "valid phone number" in _msg(env.post("/hr/recruitment/candidates", json={**CAND, "phone": "(*&^$%^&^%%^"}), "phone")
+    assert "valid 10-digit mobile number" in _msg(env.post("/hr/recruitment/candidates", json={**CAND, "phone": "(*&^$%^&^%%^"}), "phone")
     assert _ok(env.post("/hr/recruitment/candidates", json={**CAND, "phone": "+91 98765 43210"}))["phone"] == "+919876543210"
 
 
@@ -193,7 +193,7 @@ def test_offer_good_values_and_a_salary_above_zero(env):
 # ── new hires: BUG-24 … BUG-27 ───────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("field,value,message", [
     ("candidate_name", "U^%$#$%^&*876", PERSON),              # BUG-24
-    ("phone", "(*&^$%^&^%%^", "Enter a valid phone number for India."),   # BUG-26
+    ("phone", "(*&^$%^&^%%^", "Enter a valid 10-digit mobile number."),   # BUG-26
     ("position", "*&^%^&*876", JOB_TITLE),                    # BUG-27
 ])
 def test_new_hire_junk_is_refused_on_add_and_edit(env, field, value, message):

@@ -41,7 +41,7 @@ async function openAddUser(t) {
 
 const phone = () => document.getElementById("add-user-phone");
 const typePhone = (value) => fireEvent.change(phone(), { target: { value } });
-const INDIA = "Enter a valid phone number for India.";
+const INDIA = "Enter a valid 10-digit mobile number.";
 const fillRequired = () => {
   type(/^First name/, "Rahul"); type(/^Last name/, "Mehta"); type(/^Email/, "rahul@gmail.com"); type(/^Job title/, "Engineer");
   fireEvent.change(screen.getByLabelText(/^Date of joining/), { target: { value: `${new Date().getFullYear() + 1}-01-15` } });   // a new user joins today or later (BUG-81)

@@ -109,10 +109,16 @@ def _profile_signatory(organization) -> dict:
     try:
         from app.modules.hr import company_profile
         p = company_profile.get_profile(db, organization.id)
-        return {"signatory_name": (p.get("signatory_name") or "").strip(), "signatory_title": (p.get("signatory_title") or "").strip()}
+        out = {"signatory_name": (p.get("signatory_name") or "").strip(), "signatory_title": (p.get("signatory_title") or "").strip()}
     except Exception:
         logger.warning("company profile signatory could not be read for org %s", getattr(organization, "id", None))
         return {}
+    try:                     # E2E: the signature uploaded in Onboarding Settings, printed where the employer has already signed
+        from app.modules.hr import onboarding_package
+        out["signature_bytes"] = onboarding_package.signature_bytes(db, organization.id)
+    except Exception:
+        out["signature_bytes"] = None
+    return out
 
 
 def letterhead(entity, organization) -> dict:

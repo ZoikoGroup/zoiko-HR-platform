@@ -25,3 +25,8 @@
 @source "./navigation";
 @source "./landing";
 @source "./modules/zoiko-hr/onboarding/PortalStructuredForms.jsx";
+
+/* A text box with a suggestion list (<input list> + <datalist>) is a plain text box: no dropdown arrow inside it. The
+   suggestions still show while typing. */
+input[list]::-webkit-calendar-picker-indicator { display: none !important; opacity: 0; }
+input[list]::-webkit-list-button { display: none !important; }

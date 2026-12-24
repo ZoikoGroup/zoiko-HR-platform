@@ -56,7 +56,7 @@ test("B7–B12 the QA inputs are refused, each under its own field, the first ba
   set("reg-city", "Mumbai12");                // B12
   await next();
   assert.match(errorOf("reg-orgName"), /Include at least one letter/);
-  assert.equal(errorOf("reg-phone"), "Enter a valid phone number for India.");
+  assert.equal(errorOf("reg-phone"), "Enter a valid 10-digit mobile number.");
   assert.match(errorOf("reg-taxNumber"), /valid GSTIN/);
   assert.match(errorOf("reg-address"), /Enter a full address/);
   assert.match(errorOf("reg-city"), /Use letters only/);

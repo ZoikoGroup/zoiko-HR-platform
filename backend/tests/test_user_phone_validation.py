@@ -73,7 +73,7 @@ def _new(**over):
 def test_add_user_rejects_an_11_digit_phone(client):
     r = client.post("/hr/admin/users", json=_new(phone="98765432101"))
     assert r.status_code == 422, r.text
-    assert "Enter a valid phone number for India." in r.text           # B8 / field_rules: validated per country
+    assert "Enter a valid 10-digit mobile number." in r.text           # B8 / field_rules: validated per country
     assert client.db.query(Employee).filter(Employee.email == "rahul@example.com").count() == 0
 
 

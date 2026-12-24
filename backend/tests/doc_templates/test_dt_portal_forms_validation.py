@@ -46,7 +46,7 @@ def _errors(r):
     ("HR-ONB-001", "legal_last_name", "234567@#$%$", PERSON),                                    # BUG-2
     ("HR-ONB-001", "preferred_name", "@#$%234554", PERSON),                                      # BUG-3
     ("HR-ONB-001", "personal_email", "yash.pagidipalli95gmail.com", "Enter a valid email address"),   # BUG-4
-    ("HR-ONB-001", "mobile_phone", "ggfghjkh#$%", "Enter a valid phone number for India."),      # BUG-5
+    ("HR-ONB-001", "mobile_phone", "ggfghjkh#$%", "Enter a valid 10-digit mobile number."),      # BUG-5
     ("HR-ONB-001", "city", "345676$%$#", "Use letters only"),                                    # BUG-6
     ("HR-ONB-001", "region", "98765#$%%$", "Select a state/region."),                            # BUG-7
     ("HR-ONB-001", "postal_code", "sfgfgh#$%", "Enter a valid postal code for India"),           # BUG-8

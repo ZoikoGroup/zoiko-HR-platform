@@ -21,6 +21,7 @@ export const getDocsSetupFileLink = (id, fileId, { page, chunk } = {}) =>
   api.get(`${BASE}/sessions/${id}/files/${fileId}/view`, { params: { page, chunk } });
 export const analyseDocsSetup = (id) => api.post(`${BASE}/sessions/${id}/analyse`, undefined, { timeoutMs: 300000 });
 export const cancelDocsSetup = (id) => api.post(`${BASE}/sessions/${id}/cancel`);
+export const stopDocsSetupAnalysis = (id) => api.post(`${BASE}/sessions/${id}/stop-analysis`);
 export const getDocsSetupProposals = (id, target) => api.get(`${BASE}/sessions/${id}/proposals`, { params: { target } });
 export const decideDocsSetupProposal = (id, pid, decision, finalValue) =>
   api.patch(`${BASE}/sessions/${id}/proposals/${pid}`, { decision, final_value: finalValue });

@@ -27,7 +27,7 @@ def test_blank_required_fields_are_named_in_plain_words():
 def test_bad_values_get_specific_messages():
     out = _errors(name="A", email="not-an-email", position="Dev", phone="123", resume_link="cv", experience=99)
     assert "valid email" in out["email"]
-    assert "valid phone number for India" in out["phone"]          # QA #13: the country-aware phone rule
+    assert "valid 10-digit mobile number" in out["phone"]          # QA #13: the country-aware phone rule
     assert "http" in out["resume_link"]
     assert "60" in out["experience"]
 
