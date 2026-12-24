@@ -1,6 +1,6 @@
-// Step 5: the documents new hires are asked to upload (document request categories). Suggestions found in the documents
-// are listed for a decision; the admin can add more. Which package documents are sent follows from the templates mapped in
-// step 4 (and the "send only the documents I uploaded" option in step 6); the core portal questions are always asked.
+// Step 2, Documents to collect: the documents new hires are asked to upload (document request categories). Suggestions found in the documents
+// are listed for a decision; the admin can add more. Which package documents are sent follows from the converted
+// documents (and the "send only the documents I uploaded" option in Release); the core portal questions are always asked.
 import { useEffect, useState } from "react";
 import { Check, Plus, X } from "lucide-react";
 import { addDocsSetupChange, decideDocsSetupProposal, getDocsSetupProposals } from "../../../../service/docsSetupService";

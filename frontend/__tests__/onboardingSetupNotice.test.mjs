@@ -65,12 +65,3 @@ test("a user the setup check refuses sees no notice", async (t) => {
   await settle();
   assert.equal(screen.queryByText(/Set up the onboarding documents/), null);
 });
-
-test("the dashboard card explains the setup and has a button to Onboarding Settings", async (t) => {
-  routerMock(t); serviceMock(t, NOT_READY);
-  const { default: Card } = await import(`../src/modules/zoiko-hr/onboarding/SetupStatusCard.jsx?t=${Math.random()}`);
-  render(React.createElement(Card, { compact: true }));
-  await settle();
-  assert.ok(screen.getByText(/Set up the onboarding documents for your candidates: the documents each new hire receives/));
-  assert.equal(screen.getByRole("link", { name: /Go to Onboarding Settings/ }).getAttribute("href"), "/zoiko-hr/onboarding/settings");
-});

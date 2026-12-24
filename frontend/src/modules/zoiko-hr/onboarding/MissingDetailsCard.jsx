@@ -10,7 +10,10 @@ import { Link } from "react-router-dom";
 import { AlertTriangle, ArrowRight, CheckCircle2, ClipboardList, ExternalLink, Loader2, Save, ScrollText, Sparkles } from "lucide-react";
 import { PrimaryButton } from "../recruitment/ui";
 import { getSettingsGaps, saveSettingsGaps } from "../../../service/onboardingSetupService";
-import { SectionLink } from "./settingsUi";
+import { SectionLink, announceSettingsSaved } from "./settingsUi";
+import { ImageCard } from "./OfferPackageSettings";
+
+const SIGNATURE_KEY = "employer.signature";
 
 const inputCls = "w-full rounded-xl border bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100";
 const keyOf = (i) => `${i.target}:${i.key}`;
@@ -200,6 +203,13 @@ export default function MissingDetailsCard({ onSaved, compact = false, refreshKe
   }
 
   const held = data.documents_total - data.documents_ready;
+  const signatureGap = data.links.find((l) => l.key === SIGNATURE_KEY);
+  const otherLinks = data.links.filter((l) => l.key !== SIGNATURE_KEY);
+  const signatureSaved = () => {
+    announceSettingsSaved();
+    // only the check is refreshed: anything typed in the other fields stays
+    getSettingsGaps().then((r) => { setData(r); onSaved?.(r); }).catch(() => {});
+  };
   if (compact) {
     const linksNeeded = data.links || [];
     // values worked out from other fields (e.g. "registered address on one line"): they clear when those fields are filled, so
@@ -285,7 +295,7 @@ export default function MissingDetailsCard({ onSaved, compact = false, refreshKe
             </div>
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">
-            <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />{required.length + data.clauses.length} to fill
+            <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />{required.length + data.clauses.length + data.links.length} to fill
           </span>
         </div>
 
@@ -351,14 +361,21 @@ export default function MissingDetailsCard({ onSaved, compact = false, refreshKe
           </div>
         )}
 
-        {data.links.length > 0 && (
+        {signatureGap && (
+          <div className="mt-5">
+            <ImageCard kind="signature" hasImage={false} onMessage={setMsg} onChanged={signatureSaved} />
+            <p className="mt-1 text-[11px] text-gray-500">Needed by: {signatureGap.documents.join(", ")}</p>
+          </div>
+        )}
+
+        {otherLinks.length > 0 && (
           <div className="mt-5">
             <h3 className="text-sm font-semibold text-gray-900">Set elsewhere in Settings</h3>
             <ul className="mt-2 space-y-1.5 text-sm">
-              {data.links.map((l) => (
+              {otherLinks.map((l) => (
                 <li key={l.key} className="flex flex-wrap items-center gap-x-2">
                   {l.settings_path
-                    ? <Link to={l.settings_path} className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline">{l.meaning}<ExternalLink className="h-3 w-3" aria-hidden="true" /></Link>
+                    ? <SectionLink as={Link} to={l.settings_path} className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline">{l.meaning}<ExternalLink className="h-3 w-3" aria-hidden="true" /></SectionLink>
                     : <span className="font-medium text-gray-800">{l.meaning}</span>}
                   <span className="text-xs text-gray-500">– {l.source} · needed by {l.documents.join(", ")}</span>
                 </li>
@@ -367,12 +384,12 @@ export default function MissingDetailsCard({ onSaved, compact = false, refreshKe
           </div>
         )}
 
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
+        {(inputs.length > 0 || data.clauses.length > 0) && <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
           <p className="inline-flex items-center gap-1.5 text-xs text-gray-500"><Sparkles className="h-3.5 w-3.5 text-blue-500" aria-hidden="true" />The check runs again after saving.</p>
           <PrimaryButton icon={saving ? Loader2 : Save} onClick={save} disabled={saving || !typed || (wordingTyped && !attest)}>
             {saving ? "Saving…" : "Save missing details"}
           </PrimaryButton>
-        </div>
+        </div>}
       </div>
     </section>
   );

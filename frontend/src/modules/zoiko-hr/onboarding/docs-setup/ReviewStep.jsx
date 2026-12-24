@@ -1,13 +1,17 @@
-// Step 3: every proposed setting next to its current value and the exact text it came from. Suggestions arrive accepted;
+// Step 2, Details found: every proposed setting next to its current value and the exact text it came from. Suggestions arrive accepted;
 // the admin edits or rejects anything wrong. Where documents disagree, the value found most often is chosen and the others
-// are offered as alternatives. A value that breaks its rule waits for an edit. Nothing is saved until Apply.
+// are offered as alternatives. A value that breaks its rule waits for an edit. Nothing is saved until Release.
+// A company detail the documents never state can be added by hand.
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Check, ExternalLink, Loader2, Pencil, X } from "lucide-react";
-import { bulkDocsSetupProposals, decideDocsSetupProposal, getDocsSetupProposals, openDocsSetupSource } from "../../../../service/docsSetupService";
+import { AlertTriangle, Check, ExternalLink, Loader2, Pencil, Plus, X } from "lucide-react";
+import {
+  addDocsSetupChange, bulkDocsSetupProposals, decideDocsSetupProposal, getDocsSetupMappingOptions, getDocsSetupProposals, openDocsSetupSource,
+} from "../../../../service/docsSetupService";
+import ZoikoLoader from "../../../../components/ZoikoLoader";
 import { Banner, UNIT_LABELS, errorText, formatValue, inputCls } from "./shared";
 
 const AREA_ORDER = ["Company details", "Legal & policy defaults", "Engagement profiles", "Role profiles", "Clause wording", "Offer settings"];
-const REVIEW_TARGETS = new Set(["company_profile", "engagement_profile", "role_profile", "clause", "offer_setting"]);
+export const REVIEW_TARGETS = new Set(["company_profile", "engagement_profile", "role_profile", "clause", "offer_setting"]);
 
 function Editor({ p, onSave, onCancel }) {
   const v = p.final_value ?? p.proposed_value;
@@ -44,6 +48,15 @@ function Editor({ p, onSave, onCancel }) {
   );
 }
 
+const COUNTRIES = typeof Intl !== "undefined" && Intl.DisplayNames ? new Intl.DisplayNames(["en"], { type: "region" }) : null;
+/** A country is stored as its code and read as its name. */
+function shown(p, v) {
+  if (/country$/.test(p.target_key || "") && /^[A-Z]{2}$/.test(v || "")) {
+    try { return COUNTRIES?.of(v) || v; } catch { return v; }
+  }
+  return formatValue(v);
+}
+
 function ProposalRow({ p, sessionId, onChanged, onError }) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -71,13 +84,15 @@ function ProposalRow({ p, sessionId, onChanged, onError }) {
         <div className="min-w-0 flex-1 space-y-1">
           <p className="text-sm font-semibold text-gray-900">{p.label}</p>
           <dl className="grid grid-cols-1 gap-x-4 gap-y-0.5 text-sm sm:grid-cols-[8rem_minmax(0,1fr)]">
-            <dt className="text-gray-500">Now</dt><dd className="break-words text-gray-700">{formatValue(p.current_value)}</dd>
-            <dt className="text-gray-500">Proposed</dt><dd className="break-words font-medium text-gray-900 whitespace-pre-line">{formatValue(p.final_value ?? p.proposed_value)}</dd>
+            <dt className="text-gray-500">Now</dt><dd className="break-words text-gray-700">{shown(p, p.current_value)}</dd>
+            <dt className="text-gray-500">Proposed</dt><dd className="break-words font-medium text-gray-900 whitespace-pre-line">{shown(p, p.final_value ?? p.proposed_value)}</dd>
             <dt className="text-gray-500">Confidence</dt><dd className="text-gray-700">{Math.round((p.confidence || 0) * 100)}%{p.origin === "ai" ? " · suggested by AI, checked against the text" : p.origin === "manual" ? " · added by you" : ""}</dd>
           </dl>
           {p.problem && <p className="inline-flex items-start gap-1 text-xs text-rose-700"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />Needs attention: {p.problem}</p>}
           {p.conflict_group && accepted && <p className="text-xs text-amber-800">Your documents disagree on this. We chose the value found most often; the other values are listed below it.</p>}
-          {(p.sources || []).map((src, i) => (
+          {(p.sources || []).map((src, i) => (!src.file_id ? (
+            <p key={`note-${i}`} className="rounded-lg border-l-4 border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">{src.quote}. Please check it.</p>
+          ) : (
             <blockquote key={`${src.file_id}-${i}`} className="rounded-lg border-l-4 border-blue-200 bg-blue-50/40 px-3 py-1.5 text-xs text-gray-700">
               <span className="block">We found this in <em>{src.filename || "your file"}</em>{src.page ? `, page ${src.page}` : ""}{src.paragraph ? `, paragraph ${src.paragraph}` : ""}:</span>
               <span className="block font-medium text-gray-900">“{src.quote}”</span>
@@ -86,7 +101,7 @@ function ProposalRow({ p, sessionId, onChanged, onError }) {
                 <ExternalLink className="h-3 w-3" />Open the file at this place
               </button>
             </blockquote>
-          ))}
+          )))}
           {editing && <Editor p={p} onSave={(v) => decide("edited", v)} onCancel={() => setEditing(false)} />}
         </div>
         <div className="flex shrink-0 flex-col items-stretch gap-1.5 sm:flex-row lg:flex-col">
@@ -116,6 +131,122 @@ function ProposalRow({ p, sessionId, onChanged, onError }) {
   );
 }
 
+/** Every required company detail the documents did not state, each with its own input, saved in one go. */
+function NeededDetails({ sessionId, fields, onAdded }) {
+  const [values, setValues] = useState({});
+  const [units, setUnits] = useState({});
+  const [errors, setErrors] = useState({});
+  const [busy, setBusy] = useState(false);
+  const typed = fields.filter((f) => String(values[f.key] || "").trim());
+  const save = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    const failed = {};
+    for (const f of typed) {
+      const text = String(values[f.key]).trim();
+      try {
+        await addDocsSetupChange(sessionId, { target: "company_profile", target_key: f.key,
+          value: f.kind === "notice" ? { value: Number(text), unit: units[f.key] || "calendar_days" } : text });
+      } catch (err) {
+        failed[f.key] = errorText(err, "This value could not be saved.");
+      }
+    }
+    setErrors(failed);
+    try { await onAdded(); } finally { setBusy(false); }
+  };
+  return (
+    <form onSubmit={save} aria-labelledby="needed-title" className="space-y-4 rounded-2xl border border-amber-300 bg-amber-50/50 p-4 sm:p-5">
+      <div className="flex items-start gap-3">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-700" aria-hidden="true"><AlertTriangle className="h-5 w-5" /></span>
+        <div>
+          <h3 id="needed-title" className="text-sm font-semibold text-gray-900">{fields.length} required {fields.length === 1 ? "detail is" : "details are"} not in your documents</h3>
+          <p className="text-sm text-gray-600">Fill {fields.length === 1 ? "it" : "them"} in once. Your documents print {fields.length === 1 ? "it" : "them"} for every new hire.</p>
+        </div>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {fields.map((f) => (
+          <div key={f.key}>
+            <label htmlFor={`need-${f.key}`} className="mb-1 block text-xs font-semibold text-gray-700">{f.label}</label>
+            <div className="flex gap-2">
+              <input id={`need-${f.key}`} className={inputCls} type={f.kind === "email" ? "email" : f.kind === "notice" ? "number" : "text"}
+                min={f.kind === "notice" ? 0 : undefined} max={f.kind === "notice" ? 365 : undefined} aria-invalid={!!errors[f.key]}
+                placeholder={f.kind === "country" ? "For example: India" : ""} value={values[f.key] || ""}
+                onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))} />
+              {f.kind === "notice" && (
+                <select aria-label={`${f.label}: unit`} className={`${inputCls} w-40 shrink-0`} value={units[f.key] || "calendar_days"}
+                  onChange={(e) => setUnits((u) => ({ ...u, [f.key]: e.target.value }))}>
+                  {Object.entries(UNIT_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                </select>
+              )}
+            </div>
+            {errors[f.key] && <p role="alert" className="mt-1 text-xs text-rose-700">{errors[f.key]}</p>}
+          </div>
+        ))}
+      </div>
+      <button type="submit" disabled={busy || !typed.length}
+        className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}Save details
+      </button>
+    </form>
+  );
+}
+
+/** A company detail that no document states, typed by the admin. */
+function AddDetail({ sessionId, taken, onAdded }) {
+  const [fields, setFields] = useState([]);
+  const [key, setKey] = useState("");
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  useEffect(() => { getDocsSetupMappingOptions(sessionId).then((o) => setFields(o?.company_fields || [])).catch(() => {}); }, [sessionId]);
+  const free = fields.filter((f) => !taken.includes(f.key));
+  if (!free.length) return null;
+  const kind = free.find((f) => f.key === key)?.kind;
+  const notice = kind === "notice";
+  const add = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setMsg(null);
+    try {
+      await addDocsSetupChange(sessionId, { target: "company_profile", target_key: key, value: notice ? { value: Number(value), unit: "calendar_days" } : value.trim() });
+      await onAdded();
+      setMsg({ tone: "ok", text: `${free.find((f) => f.key === key)?.label} added.` });
+      setKey("");
+      setValue("");
+    } catch (err) {
+      setMsg({ tone: "error", text: errorText(err, "The detail could not be added.") });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form onSubmit={add} aria-labelledby="add-detail-title" className="space-y-3 rounded-2xl border border-dashed border-gray-300 bg-gray-50/60 p-4">
+      <div>
+        <h3 id="add-detail-title" className="text-sm font-semibold text-gray-900">Add a missing detail</h3>
+        <p className="text-xs text-gray-600">A company detail your documents do not state. It is printed wherever a document needs it.</p>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto] sm:items-end">
+        <div>
+          <label htmlFor="add-detail-key" className="mb-1 block text-xs font-semibold text-gray-600">Detail</label>
+          <select id="add-detail-key" className={inputCls} value={key} onChange={(e) => setKey(e.target.value)}>
+            <option value="">Choose…</option>
+            {free.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="add-detail-value" className="mb-1 block text-xs font-semibold text-gray-600">Value{notice ? " (days)" : ""}</label>
+          <input id="add-detail-value" className={inputCls} type={kind === "email" ? "email" : notice ? "number" : "text"} value={value} onChange={(e) => setValue(e.target.value)} />
+        </div>
+        <button type="submit" disabled={busy || !key || !value.trim()}
+          className="inline-flex items-center justify-center gap-1 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}Add
+        </button>
+      </div>
+      {msg && <Banner tone={msg.tone}>{msg.text}</Banner>}
+    </form>
+  );
+}
+
 export default function ReviewStep({ session, onSession }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -124,7 +255,7 @@ export default function ReviewStep({ session, onSession }) {
   const load = async () => {
     const res = await getDocsSetupProposals(session.id);
     setData(res);
-    onSession({ ...session, unresolved_conflicts: res.unresolved_conflicts });
+    onSession({ unresolved_conflicts: res.unresolved_conflicts });
   };
   useEffect(() => { load().catch((e) => setError(errorText(e, "The proposals could not be loaded."))); }, [session.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -148,7 +279,7 @@ export default function ReviewStep({ session, onSession }) {
     }
   };
 
-  if (!data) return <p className="inline-flex items-center gap-2 text-sm text-gray-500"><Loader2 className="h-4 w-4 animate-spin" />Loading proposals…</p>;
+  if (!data) return error ? <Banner tone="error">{error}</Banner> : <ZoikoLoader label="Loading the details found…" className="py-10" />;
   const conflicts = data.unresolved_conflicts || [];
   const reviewItems = (data.items || []).filter((p) => REVIEW_TARGETS.has(p.target));
   const disagreements = new Set(reviewItems.filter((p) => p.conflict_group).map((p) => p.conflict_group)).size;
@@ -157,9 +288,12 @@ export default function ReviewStep({ session, onSession }) {
     <div className="space-y-5">
       <p className="text-sm text-gray-600">
         Every suggestion is accepted for you. Use <strong>Edit</strong> to change a value or <strong>Reject</strong> to leave a setting as it is.
-        Nothing is saved until you apply in the last step.
+        Nothing is saved until you release in the last step.
       </p>
       {error && <Banner tone="error">{error}</Banner>}
+      {(data.needed || []).length > 0
+        ? <NeededDetails sessionId={session.id} fields={data.needed} onAdded={load} />
+        : data.needed && needsEdit === 0 && <Banner tone="ok">Every required company detail is filled in.</Banner>}
       {disagreements > 0 && (
         <Banner tone="info">{disagreements} setting{disagreements === 1 ? " has" : "s have"} different values in different documents (highlighted). We chose the value found most often; check them and use another value if needed.</Banner>
       )}
@@ -167,7 +301,7 @@ export default function ReviewStep({ session, onSession }) {
       {conflicts.length > 0 && (
         <Banner tone="warn">Choose one value for each highlighted setting before you continue.</Banner>
       )}
-      {areas.length === 0 && <Banner tone="info">No settings were found in your documents. You can still map them to templates in the next step.</Banner>}
+      {areas.length === 0 && <Banner tone="info">Nothing new was found: the details in your documents are already in your settings. You can add more below.</Banner>}
       {areas.map(({ area, items }) => (
         <section key={area} aria-labelledby={`area-${area}`} className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -184,6 +318,7 @@ export default function ReviewStep({ session, onSession }) {
           </ul>
         </section>
       ))}
+      <AddDetail sessionId={session.id} taken={reviewItems.filter((p) => p.target === "company_profile" && p.decision !== "rejected").map((p) => p.target_key).concat((data.needed || []).map((f) => f.key))} onAdded={load} />
     </div>
   );
 }

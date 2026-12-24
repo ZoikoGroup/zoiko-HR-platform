@@ -4,7 +4,7 @@ import { Briefcase, ExternalLink, Eye, Globe, ImageIcon, Inbox, Loader2, Pencil,
 import { apiAsset, getCareersOverview, linkedinShareUrl, saveCareersSite } from "../../../service/careersService";
 import { deleteOfferPackageLogo, uploadOfferPackageLogo } from "../../../service/hrService";
 import { Card, EmptyState, KpiCard, KpiGrid, RecruitmentLayout, StatusPill, Table, td } from "./ui";
-import ApplicationFormEditor from "./ApplicationFormEditor";
+import ApplicationFormEditor, { SAVED_NOTICE_MS } from "./ApplicationFormEditor";
 import CareersPostingDialog from "./CareersPostingDialog";
 import ShareJobLinks, { CopyButton, LinkedinMark } from "./ShareJobLinks";
 
@@ -25,6 +25,11 @@ const LOGO_MAX_BYTES = 2 * 1024 * 1024;
 function CareersLogo({ logoPath, companyName, onChanged }) {
   const fileRef = useRef(null);
   const [state, setState] = useState({ busy: "", error: "", done: "" });
+  useEffect(() => {                                       // HR Admin BUG-22: success messages close themselves
+    if (!state.done) return undefined;
+    const t = setTimeout(() => setState((st) => (st.done ? { ...st, done: "" } : st)), SAVED_NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [state.done]);
   const src = apiAsset(logoPath);
 
   const pick = async (e) => {
@@ -96,14 +101,39 @@ function CareersLogo({ logoPath, companyName, onChanged }) {
 }
 
 /** Recruitment › Careers Page: the public careers page's settings, the jobs on it and how they're doing, and sharing. */
+/** HR Admin BUG-19: "About the company" grows with its text (from 6 lines up to about 24), so it can be read and edited. */
+export function AutoGrowTextarea({ value, minRows = 6, maxPx = 520, ...props }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const h = Math.min(el.scrollHeight, maxPx);
+    if (h > 0) el.style.height = `${h}px`;
+    el.style.overflowY = el.scrollHeight > maxPx ? "auto" : "hidden";
+  }, [value, maxPx]);
+  return <textarea ref={ref} rows={minRows} value={value} {...props} style={{ resize: "vertical", ...(props.style || {}) }} />;
+}
+
 export default function CareersPageSettings() {
   const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [form, setForm] = useState(null);
   const [save, setSave] = useState({ busy: false, error: "", field: null, done: "" });
+  useEffect(() => {                                       // HR Admin BUG-22: success messages close themselves
+    if (!save.done) return undefined;
+    const t = setTimeout(() => setSave((st) => (st.done ? { ...st, done: "" } : st)), SAVED_NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [save.done]);
   const [editing, setEditing] = useState(null);
   const [sharing, setSharing] = useState(null);
+  const jobsRef = useRef(null);
+  const showJobs = () => {
+    const el = jobsRef.current;
+    el?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    el?.focus?.({ preventScroll: true });
+  };
 
   const load = useCallback(async () => {
     try {
@@ -190,14 +220,18 @@ export default function CareersPageSettings() {
               </div>
             </section>
 
-            <KpiGrid cols={4}>
-              <KpiCard label="Jobs live" icon={Globe} tone="green" kpi={{ value: live.length }} />
-              <KpiCard label="Job page views" icon={Eye} tone="violet" kpi={{ value: totalViews }} />
+            <KpiGrid cols={2}>
+              <KpiCard label="Jobs live" icon={Globe} tone="green" kpi={{ value: live.length }}
+                onClick={() => showJobs()} title="Show the jobs on the careers page" />
+              <KpiCard label="Job page views" icon={Eye} tone="violet" kpi={{ value: totalViews }}
+                onClick={() => showJobs()} title="Show views for each job" />
               <KpiCard label="Applications" icon={Inbox} tone="blue" kpi={{ value: data.applications_total }}
                 onClick={() => navigate("/zoiko-hr/recruitment/candidates?source=careers")} title="Review applications from the careers page" />
-              <KpiCard label="Last 7 days" icon={Sparkles} tone="amber" kpi={{ value: data.applications_recent }} />
+              <KpiCard label="Applications in the last 7 days" icon={Sparkles} tone="amber" kpi={{ value: data.applications_recent }}
+                onClick={() => navigate("/zoiko-hr/recruitment/candidates?source=careers&since=7")} title="Review applications from the last 7 days" />
             </KpiGrid>
 
+            <div ref={jobsRef} tabIndex={-1} className="scroll-mt-4 rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300">
             <Card title="Jobs on the careers page" bodyClass="p-0"
               action={data.applications_total > 0 && (
                 <Link to="/zoiko-hr/recruitment/candidates?source=careers" className="text-sm font-semibold text-blue-700 hover:underline">
@@ -246,6 +280,8 @@ export default function CareersPageSettings() {
                 </Table>
               )}
             </Card>
+
+            </div>
 
             <Card title="Open jobs not on the careers page">
               {data.open_unpublished.length === 0 ? (
@@ -297,7 +333,7 @@ export default function CareersPageSettings() {
                 </div>
                 <div>
                   <label className={label} htmlFor="cs-intro">About the company</label>
-                  <textarea id="cs-intro" rows={5} value={form.intro} onChange={set("intro")} className={input} aria-invalid={save.field === "intro"}
+                  <AutoGrowTextarea id="cs-intro" value={form.intro} onChange={set("intro")} className={input} aria-invalid={save.field === "intro"}
                     placeholder="A few lines about who you are and what it's like to work with you." />
                   {fieldErr("intro")}
                 </div>

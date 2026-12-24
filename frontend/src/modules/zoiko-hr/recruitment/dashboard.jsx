@@ -28,7 +28,10 @@ const ACTIVITY_LOOK = {
 
 const SOURCE_TONES = ["bg-blue-500", "bg-indigo-500", "bg-emerald-500", "bg-sky-500", "bg-violet-500", "bg-slate-500"];
 
-function Pipeline({ stages }) {
+/** HR Admin BUG-17: each stage opens the Candidates list at that stage (Sourced = everyone). */
+export const stageLink = (key) => (key === "sourced" ? "/zoiko-hr/recruitment/candidates" : `/zoiko-hr/recruitment/candidates?status=${key}`);
+
+function Pipeline({ stages, onOpen }) {
   const total = stages[0]?.count || 0;
   if (!total) return <EmptyState icon={Users} title="No candidates yet">Candidates you add or who apply appear here by stage.</EmptyState>;
   return (
@@ -39,7 +42,9 @@ function Pipeline({ stages }) {
         const stepNum = String(i + 1).padStart(2, "0");
         return (
           <div key={s.key} className="relative flex min-w-0 items-center gap-1.5">
-            <div className="group relative flex-1 overflow-hidden rounded-2xl bg-slate-50/80 border border-slate-100 p-3.5 hover:bg-slate-50 hover:border-slate-200 transition-all duration-200">
+            <button type="button" onClick={() => onOpen(s.key)} title={`Show ${s.key === "sourced" ? "all candidates" : `candidates at ${s.label}`}`}
+              aria-label={`${s.label}: ${s.count} candidate${s.count === 1 ? "" : "s"}. Show them`}
+              className="group relative flex-1 cursor-pointer overflow-hidden rounded-2xl border border-slate-100 bg-slate-50/80 p-3.5 text-left transition-all duration-200 hover:border-blue-200 hover:bg-white hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
               <div className="absolute inset-x-0 top-0 h-1 rounded-t-2xl transition-all group-hover:h-1.5" style={{ background: look.accent }} />
               <div className="flex items-center justify-between mb-2 mt-0.5">
                 <span className={`grid h-8 w-8 place-items-center rounded-xl font-bold text-xs ${look.tile}`}>
@@ -59,7 +64,7 @@ function Pipeline({ stages }) {
               <div className="mt-3 h-1.5 w-full rounded-full bg-white overflow-hidden border border-slate-100">
                 <div className={`h-full rounded-full ${look.bar} transition-all duration-500`} style={{ width: `${Math.max(s.pct, 3)}%` }} />
               </div>
-            </div>
+            </button>
             {i < stages.length - 1 && (
               <ChevronRight className="hidden h-4 w-4 shrink-0 text-slate-300 2xl:block" aria-hidden="true" />
             )}
@@ -317,8 +322,9 @@ export default function RecruitmentDashboard() {
       </>}
     >
       {result && (
+        // HR Admin BUG-16: shown in the page above the cards (never over the header), and it closes itself
         <div role={result.ok ? "status" : "alert"} data-testid="dashboard-refresh-result"
-          className={`fixed right-4 top-20 z-[120] flex max-w-sm items-start gap-2 rounded-xl border px-4 py-3 text-sm shadow-lg ${result.ok
+          className={`mb-4 flex items-start gap-2 rounded-xl border px-4 py-3 text-sm ${result.ok
             ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-rose-200 bg-rose-50 text-rose-700"}`}>
           {result.ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> : <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />}
           <span className="flex-1">{result.text}</span>
@@ -350,9 +356,9 @@ export default function RecruitmentDashboard() {
 
           <Card
             title="Hiring Pipeline"
-            action={<span className="text-xs font-medium text-slate-500">Live candidate stages</span>}
+            action={<span className="text-xs font-medium text-slate-500">Live candidate stages · click a stage to see its candidates</span>}
           >
-            {loading ? <div className="h-40 animate-pulse rounded-xl bg-slate-100" /> : <Pipeline stages={data?.pipeline || []} />}
+            {loading ? <div className="h-40 animate-pulse rounded-xl bg-slate-100" /> : <Pipeline stages={data?.pipeline || []} onOpen={(key) => navigate(stageLink(key))} />}
           </Card>
 
           <Card

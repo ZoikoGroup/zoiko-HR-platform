@@ -15,6 +15,8 @@
     PUT    /hr/onboarding/docs-setup/sessions/{id}/mapping/{file_id}       {action, canonical_id?, mode?, signers?, ...}
     GET    /hr/onboarding/docs-setup/sessions/{id}/mapping/{file_id}       the mapping preview (diff, warnings, samples)
     GET    /hr/onboarding/docs-setup/sessions/{id}/mapping/{file_id}/preview.pdf
+    GET    /hr/onboarding/docs-setup/sessions/{id}/mapping/{file_id}/document.docx   the document as Word, edits in it
+    POST   /hr/onboarding/docs-setup/sessions/{id}/mapping/{file_id}/document        the document edited in Word, uploaded again
     GET    /hr/onboarding/docs-setup/sessions/{id}/summary                 everything Apply will change
     POST   /hr/onboarding/docs-setup/sessions/{id}/apply                   Idempotency-Key header required
     POST   /hr/onboarding/docs-setup/sessions/{id}/undo
@@ -188,6 +190,22 @@ def mapping_pdf(session_id: int, file_id: int, db: Session = Depends(get_db), us
     pdf = DS.preview_pdf(db, user, _s(db, user, session_id), file_id)
     return Response(content=pdf, media_type="application/pdf",
                     headers={"Content-Disposition": 'inline; filename="draft-preview.pdf"', "Cache-Control": "no-store"})
+
+
+@router.get("/sessions/{session_id}/mapping/{file_id}/document.docx", summary="The document as a Word file, with every edit in it")
+def mapping_docx(session_id: int, file_id: int, db: Session = Depends(get_db), user=Depends(get_current_admin)):
+    from urllib.parse import quote
+    data, name = DS.word_document(db, user, _s(db, user, session_id), file_id)
+    return Response(content=data, media_type=DS.WORD_TYPE,
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}", "Cache-Control": "no-store"})
+
+
+@router.post("/sessions/{session_id}/mapping/{file_id}/document", summary="Upload the document again after editing it in Word")
+@limiter.limit("30/minute")
+def replace_mapping_docx(request: Request, session_id: int, file_id: int, file: UploadFile = File(...),
+                         db: Session = Depends(get_db), user=Depends(get_current_admin)):
+    s = _s(db, user, session_id)
+    return DS.replace_word_document(db, user, s, file_id, file.file.read(DS.MAX_FILE_BYTES + 1), file.filename or "document.docx")
 
 
 @router.put("/sessions/{session_id}/options", summary="Apply options: send only the documents uploaded as templates")

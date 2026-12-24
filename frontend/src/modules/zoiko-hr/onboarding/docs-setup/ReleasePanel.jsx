@@ -1,4 +1,5 @@
-// After Apply: an organisation admin approves and releases the templates this setup created, in one click. The approval is
+// The templates of a setup whose settings are saved: their state, and Approve and release for the ones not live yet (when
+// the one-click Release could not finish, or an HR admin saved the setup and an organisation admin has to approve). The approval is
 // signed with the admin's profile name and the attestation is recorded on each approval record (for contracts and NDAs the
 // admin's attestation is the review, recorded as such).
 import { useState } from "react";
@@ -11,13 +12,13 @@ const input = "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:
 const COUNSEL = [["counsel_name", "Counsel name"], ["counsel_firm", "Counsel firm"],
   ["counsel_qualification", "Counsel qualification"], ["review_date", "Review date", "date"]];
 
-export default function ReleasePanel({ sessionId, variantIds, onReleased }) {
+export default function ReleasePanel({ sessionId, variantIds, onReleased, initialResult = null, initialError = "", canRelease = true }) {
   const [agree, setAgree] = useState(false);
   const [counsel, setCounsel] = useState({});
-  const [needCounsel, setNeedCounsel] = useState(false);
+  const [needCounsel, setNeedCounsel] = useState((initialResult?.results || []).some((r) => r.code === "COUNSEL_DETAILS_REQUIRED"));
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [result, setResult] = useState(null);
+  const [error, setError] = useState(initialError);
+  const [result, setResult] = useState(initialResult);
   if (!variantIds?.length) return null;
   const allLive = result && result.total > 0 && result.released === result.total;
 
@@ -42,11 +43,13 @@ export default function ReleasePanel({ sessionId, variantIds, onReleased }) {
   return (
     <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4 space-y-3">
       <div>
-        <h3 className="text-sm font-semibold text-gray-900">Approve and release your templates</h3>
-        <p className="mt-1 text-sm text-gray-600">
-          New hires get documents made from your templates once they are released. As the organisation admin you can approve
-          and release them yourself in one click; your name and the attestation are kept on each approval record.
-        </p>
+        <h3 className="text-sm font-semibold text-gray-900">{allLive ? "Your documents" : "Approve and release your templates"}</h3>
+        {!allLive && (
+          <p className="mt-1 text-sm text-gray-600">
+            {canRelease ? "New hires get documents made from your templates once they are released. Your name and the attestation are kept on each approval record."
+              : "The templates are saved as drafts. An organisation admin has to approve and release them: send them the links below."}
+          </p>
+        )}
       </div>
       <ul className="space-y-1 text-sm">
         {variantIds.map((id) => {
@@ -62,7 +65,7 @@ export default function ReleasePanel({ sessionId, variantIds, onReleased }) {
           );
         })}
       </ul>
-      {!allLive && (
+      {!allLive && canRelease && (
         <>
           {needCounsel && (
             <div className="grid gap-2 rounded-lg border border-amber-200 bg-amber-50/50 p-3 sm:grid-cols-2">
@@ -91,7 +94,7 @@ export default function ReleasePanel({ sessionId, variantIds, onReleased }) {
       )}
       {result && (
         <Banner tone={allLive ? "ok" : "warn"}>
-          {allLive ? `All templates are live${(result.clauses_approved || []).length ? ` and ${result.clauses_approved.length} clause wordings are approved` : ""}. New hires now get documents generated from them automatically${result.held_documents_sent ? `; held documents were sent to ${result.held_documents_sent} new hire(s)` : ""}.`
+          {allLive ? `All templates are live${(result.clauses_approved || []).length ? ` and ${result.clauses_approved.length} clause wording${result.clauses_approved.length === 1 ? " is" : "s are"} approved` : ""}. New hires now get documents generated from them automatically${result.held_documents_sent ? `; held documents were sent to ${result.held_documents_sent} new hire(s)` : ""}.`
             : `${result.released} of ${result.total} released. Fix what is listed above and try again.`}
         </Banner>
       )}

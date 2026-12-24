@@ -1,6 +1,6 @@
 /*
  * "Onboarding documents setup": how ready the organisation is to generate its onboarding documents, step by step, each
- * step linking to where it is fixed. Shown at the top of Onboarding Settings and (compact) on the Onboarding dashboard.
+ * step linking to where it is fixed. Shown in Onboarding Settings (Setup ready).
  * A progress ring shows the required steps done; each step is a tile with its state.
  */
 import { useCallback, useEffect, useState } from "react";
@@ -8,7 +8,6 @@ import { ArrowRight, CheckCircle2, Circle, CircleAlert, RefreshCw, Rocket } from
 import { Link } from "react-router-dom";
 import { getSetupStatus } from "../../../service/onboardingSetupService";
 import { SectionLink } from "./settingsUi";
-import { ONBOARDING_SETTINGS_PATH } from "./OnboardingSetupNotice";
 
 /** A circular progress indicator (percent 0–100). */
 export function ProgressRing({ percent, size = 64, stroke = 7, done = false }) {
@@ -46,7 +45,7 @@ function Skeleton() {
   );
 }
 
-export default function SetupStatusCard({ compact = false, refreshKey = 0 }) {
+export default function SetupStatusCard({ refreshKey = 0 }) {
   const [status, setStatus] = useState(null);
   const [error, setError] = useState("");
 
@@ -72,7 +71,6 @@ export default function SetupStatusCard({ compact = false, refreshKey = 0 }) {
   }, [refreshKey]);
 
   if (error) {
-    if (compact) return null;            // the dashboard simply leaves the card out
     return (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200/80 bg-white px-4 py-3 text-sm text-gray-600 shadow-sm">
         <span>The setup check could not run just now: {error}</span>
@@ -85,7 +83,7 @@ export default function SetupStatusCard({ compact = false, refreshKey = 0 }) {
   }
   if (!status) return <Skeleton />;
 
-  const steps = compact ? status.steps.filter((s) => s.required || !s.done) : status.steps;
+  const steps = status.steps;
   return (
     <section aria-labelledby="setup-status-title"
       className={`relative overflow-hidden rounded-2xl border p-4 shadow-sm sm:p-5 ${status.ready ? "border-emerald-200 bg-gradient-to-br from-emerald-50/70 to-white" : "border-blue-100 bg-gradient-to-br from-blue-50/60 via-white to-white"}`}>
@@ -107,12 +105,10 @@ export default function SetupStatusCard({ compact = false, refreshKey = 0 }) {
             aria-valuemin={0} aria-valuemax={100} aria-label="Setup progress">
             <div className={`h-full rounded-full ${status.ready ? "bg-emerald-500" : "bg-gradient-to-r from-blue-500 to-blue-700"}`} style={{ width: `${status.percent}%` }} />
           </div>
-          {!compact && (
-            <button type="button" onClick={() => load(true)} aria-label="Check the setup again"
-              className="rounded-lg p-1.5 text-gray-400 hover:bg-white hover:text-blue-700">
-              <RefreshCw className="h-4 w-4" />
-            </button>
-          )}
+          <button type="button" onClick={() => load(true)} aria-label="Check the setup again"
+            className="rounded-lg p-1.5 text-gray-400 hover:bg-white hover:text-blue-700">
+            <RefreshCw className="h-4 w-4" />
+          </button>
         </div>
       </div>
       <ol className="relative mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -136,22 +132,6 @@ export default function SetupStatusCard({ compact = false, refreshKey = 0 }) {
           </li>
         ))}
       </ol>
-      {compact && (
-        <div className={`relative mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 ${
-          status.ready ? "border-emerald-100 bg-white/80" : "border-blue-100 bg-white/80"}`}>
-          <p className="min-w-0 flex-1 text-sm leading-6 text-gray-700">
-            {status.ready
-              ? "Your candidates receive their onboarding documents automatically. You can change the documents, wording and rules in Onboarding Settings."
-              : "Set up the onboarding documents for your candidates: the documents each new hire receives, your company details and the clause wording. Until the steps above are done, new hires may not get every document."}
-          </p>
-          <Link to={ONBOARDING_SETTINGS_PATH}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold shadow-sm ${
-              status.ready ? "border border-gray-200 bg-white text-gray-800 hover:bg-gray-50" : "bg-blue-600 text-white hover:bg-blue-700"}`}>
-            {status.ready ? "Open Onboarding Settings" : "Go to Onboarding Settings"}
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </Link>
-        </div>
-      )}
     </section>
   );
 }

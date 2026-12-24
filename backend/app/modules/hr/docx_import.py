@@ -156,7 +156,9 @@ def _clean_markup(text: str) -> str:
 def _paragraph_text(p, warn) -> tuple[str, bool]:
     """(text with **bold**, page break after)."""
     out, bold_open, page_break = [], False, False
-    for run in p.runs:
+    from docx.text.run import Run
+    from app.modules.hr.docx_edit import text_runs
+    for run in (Run(r, p) for r in text_runs(p._p)):                   # with the text of links and content controls
         if any(br.get(f"{W}type") == "page" for br in run._r.iter(f"{W}br")):
             page_break = True
         txt = _run_text(run)
@@ -196,8 +198,18 @@ def _heading_level(p) -> Optional[int]:
     return None
 
 
+def _align_of(p) -> Optional[str]:
+    """"center" / "right" when the paragraph (or its style) is aligned that way."""
+    try:
+        a = p.alignment if p.alignment is not None else (p.style.paragraph_format.alignment if p.style is not None else None)
+    except Exception:
+        return None
+    return {1: "center", 2: "right"}.get(int(a)) if a is not None else None
+
+
 def convert(data: bytes) -> dict:
-    """{blocks, warnings, placeholders} for a .docx (already through docs_intake checks)."""
+    """{blocks, warnings, placeholders, sources} for a .docx (already through docs_intake checks). `sources` says where each
+    block is in the file: {block id: [index in body_items, …]} (one per item for a list)."""
     from docx import Document
     doc = Document(io.BytesIO(data))
     warnings: list[str] = []
@@ -230,15 +242,23 @@ def convert(data: bytes) -> dict:
     from docx.table import Table as DocxTable
     from docx.text.paragraph import Paragraph as DocxParagraph
     blocks: list = []
+    where: list = []                                                   # parallel to blocks
     pending_list: Optional[dict] = None
+    pending_at: list = []
 
     def flush_list():
         nonlocal pending_list
         if pending_list and pending_list["items"]:
             blocks.append(pending_list)
+            where.append(list(pending_at))
         pending_list = None
+        pending_at.clear()
 
-    for child in body_items(body):
+    def add(block: dict, at: int):
+        blocks.append(block)
+        where.append([at])
+
+    for at, child in enumerate(body_items(body)):
         if child.tag == f"{W}p":
             p = DocxParagraph(child, doc)
             text, page_break = _paragraph_text(p, warn)
@@ -250,19 +270,22 @@ def convert(data: bytes) -> dict:
                     flush_list()
                     pending_list = {"type": "list", "style": kind, "items": []}
                 pending_list["items"].append(item)
+                pending_at.append(at)
             else:
                 flush_list()
+                side = _align_of(p) if text else None
+                aligned = {"style": side} if side else {}
                 if level and text:
-                    blocks.append({"type": "heading", "text": text.replace("**", ""), "level": level})
+                    add({"type": "heading", "text": text.replace("**", ""), "level": level, **aligned}, at)
                 elif text:
                     centred = p.alignment is not None and int(p.alignment) == 1 and text.startswith("**") and text.endswith("**")
                     if centred and len(text) < 120:
-                        blocks.append({"type": "heading", "text": text.strip("*"), "level": 1, "style": "center"})
+                        add({"type": "heading", "text": text.strip("*"), "level": 1, "style": "center"}, at)
                     else:
-                        blocks.append({"type": "paragraph", "text": text})
+                        add({"type": "paragraph", "text": text, **aligned}, at)
             if page_break:
                 flush_list()
-                blocks.append({"type": "page_break"})
+                add({"type": "page_break"}, at)
         elif child.tag == f"{W}tbl":
             flush_list()
             t = DocxTable(child, doc)
@@ -270,13 +293,13 @@ def convert(data: bytes) -> dict:
             for r in t.rows:
                 cells = []
                 for c in r.cells:
-                    cells.append(" ".join(_paragraph_text(pp, warn)[0] for pp in c.paragraphs if pp.text.strip()).replace("**", ""))
+                    cells.append("<br/>".join(t for t in (_paragraph_text(pp, warn)[0] for pp in c.paragraphs) if t).replace("**", ""))
                 rows.append(cells)
             width = max((len(r) for r in rows), default=0)
             rows = [r + [""] * (width - len(r)) for r in rows]
             if rows and width:
                 head = rows[0] if any(rows[0]) else [f"Column {i + 1}" for i in range(width)]
-                blocks.append({"type": "table", "columns": head, "rows": rows[1:] or [[""] * width]})
+                add({"type": "table", "columns": head, "rows": rows[1:] or [[""] * width]}, at)
     flush_list()
     while blocks and blocks[-1]["type"] == "page_break":
         blocks.pop()
@@ -288,7 +311,8 @@ def convert(data: bytes) -> dict:
         warn("No text was found in the document.")
     for i, b in enumerate(blocks, 1):
         b["id"] = f"u{i}"
-    return {"blocks": blocks, "warnings": warnings, "placeholders": check_placeholders(blocks)}
+    return {"blocks": blocks, "warnings": warnings, "placeholders": check_placeholders(blocks),
+            "sources": {b["id"]: where[i] for i, b in enumerate(blocks) if i < len(where)}}
 
 
 def title_from(blocks: list, filename: str) -> str:

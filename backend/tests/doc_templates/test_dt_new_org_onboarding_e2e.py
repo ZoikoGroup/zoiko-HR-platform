@@ -82,7 +82,7 @@ def org(world):
     # the NDA's period is the same setting as the contract's; the company's signature is uploaded in Offer package
     assert keys == {"company.reports_email", "company.non_solicit_months", "employer.signature"}, keys
     sig = next(g for g in gaps["links"] if g["key"] == "employer.signature")
-    assert sig["settings_path"].endswith("#offer-package") and set(sig["documents"]) >= {"Non-Disclosure Agreement", "Employment Contract"}
+    assert sig["settings_path"].endswith("#signatory-signature") and set(sig["documents"]) >= {"Non-Disclosure Agreement", "Employment Contract"}
     from app.modules.hr import onboarding_package_content as C
     _ok(api.put("/hr/onboarding/settings-gaps", json={
         "profile": {"reports_email": "reports@blueheron.example.com", "non_solicit_post_termination_months": 12},
@@ -185,4 +185,4 @@ def test_without_the_company_signature_nothing_it_signs_is_sent(world, org):
             and any(f["key"] == "employer.signature" for f in d["missing_fields"])}
     assert held == {"nda", "employment_contract"}, held
     gap = next(f for d in pkg["documents"] if d["category"] == "nda" for f in d["missing_fields"] if f["key"] == "employer.signature")
-    assert gap.get("settings_path", "").endswith("#offer-package")
+    assert gap.get("settings_path", "").endswith("#signatory-signature")

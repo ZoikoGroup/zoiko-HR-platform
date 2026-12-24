@@ -8,14 +8,15 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle, ArrowRight, Building2, CheckCircle2, Eye, FileSignature, FileUp, Loader2, Pencil, Plus, RotateCcw, Sparkles, Trash2, Upload, X,
+  AlertTriangle, ArrowRight, Building2, CheckCircle2, Download, Eye, FileSignature, FileType2, FileUp, Loader2, Pencil, Plus, RotateCcw, Save, Sparkles, Trash2, Upload, X,
 } from "lucide-react";
 import SandboxedHtmlPreview from "../../../components/documents/SandboxedHtmlPreview";
 import useFlash from "../../../hooks/useFlash";
 import OnboardingSetupNotice from "../onboarding/OnboardingSetupNotice";
+import WordEditor from "../onboarding/docs-setup/WordEditor";
 import {
-  activateOfferLetterTemplate, discardOfferLetterDraft, editOfferLetterTemplate, getOfferLetterTemplate, previewOfferLetterTemplate,
-  saveOfferLetterMappings, saveOfferLetterSpots, stopOfferLetterTemplate, uploadOfferLetterSample,
+  activateOfferLetterTemplate, discardOfferLetterDraft, downloadOfferLetterWord, editOfferLetterTemplate, getOfferLetterDocument,
+  getOfferLetterTemplate, previewOfferLetterTemplate, replaceOfferLetterWord, restoreOfferLetterUpload, saveOfferLetterDocument, saveOfferLetterMappings, saveOfferLetterSpots, stopOfferLetterTemplate, uploadOfferLetterSample,
 } from "../../../service/offerLetterTemplateService";
 
 const REMOVE = "__remove__";
@@ -194,6 +195,92 @@ export function LetterSpots({ spots, canEdit, busy, onSave }) {
   );
 }
 
+const WORD_STATE = {
+  uploaded: ["Word document", "Edit the wording here, or in Word on your computer."],
+  pdf: ["PDF", "Your PDF is used as it is. Edit it and it becomes a Word document."],
+  converted: ["Converted to Word", "Your PDF is now a Word document you can edit."],
+  edited: ["Edited", "Your edits are in the letter. The rest of its design is unchanged."],
+  replaced: ["Edited in Word", "The Word file you uploaded is used."],
+};
+const outline = "inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50";
+
+/** The draft letter as a Word document: edited on the page, or downloaded, edited in Word and uploaded again. */
+function LetterDocument({ draft, options, busy, run, beforeChange, onChanged, onEditing }) {
+  const [doc, setDoc] = useState(null);                  // { blocks, version } while editing
+  const [typed, setTyped] = useState(false);
+  const editor = useRef(null);
+  const picker = useRef(null);
+  const state = WORD_STATE[draft.word];
+  const fields = useMemo(() => options.filter((o) => !o.key.startsWith("__")), [options]);
+  useEffect(() => {
+    if (!typed) return undefined;
+    const warn = (e) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [typed]);
+  if (!state) return <p className="rounded-xl bg-gray-50 px-4 py-2.5 text-xs text-gray-600">A picture cannot be edited as a Word document. To change its wording, upload the letter as a PDF or Word file.</p>;
+
+  const close = () => { setDoc(null); setTyped(false); onEditing(false); };
+  const open = async () => {
+    if (!(await beforeChange())) return;
+    const res = await run("document", getOfferLetterDocument);
+    if (res) { setDoc(res); onEditing(true); }
+  };
+  const save = async () => {
+    const res = await run("document-save", () => saveOfferLetterDocument(editor.current?.blocks() || [], doc.version), "Saved. Preview your letter to check it.");
+    if (res) { close(); onChanged(); }
+  };
+  const replace = async (file) => {
+    if (!file || !(await beforeChange())) return;
+    if (await run("document-replace", () => replaceOfferLetterWord(file), "Your edited Word file is used now. Preview your letter to check it.")) onChanged();
+  };
+  const restore = async () => {
+    if (!window.confirm("Go back to the letter you first uploaded? Your edits and the details you chose are dropped.")) return;
+    if (await run("document-restore", restoreOfferLetterUpload, "Your uploaded letter is back.")) onChanged();
+  };
+  const spin = (key, Icon) => (busy === key ? <Loader2 className="h-4 w-4 animate-spin" /> : <Icon className="h-4 w-4" />);
+  return (
+    <div className="space-y-3 rounded-2xl border border-gray-200 p-4" data-testid="offer-letter-document">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="flex flex-wrap items-center gap-2 text-sm font-bold text-gray-900">Edit your letter
+            <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-800"><FileType2 className="h-3.5 w-3.5" aria-hidden="true" />{state[0]}</span>
+          </h3>
+          <p className="text-xs text-gray-500">{state[1]}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {doc ? (
+            <>
+              <button type="button" disabled={Boolean(busy)} className={outline}
+                onClick={() => { if (!typed || window.confirm("Leave without saving your edits?")) close(); }}><X className="h-4 w-4" />Cancel</button>
+              <button type="button" onClick={save} disabled={Boolean(busy) || !typed}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">{spin("document-save", Save)}Save letter</button>
+            </>
+          ) : (
+            <>
+              <button type="button" onClick={open} disabled={Boolean(busy)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">{spin("document", Pencil)}Edit letter</button>
+              <button type="button" onClick={() => run("document-download", () => downloadOfferLetterWord(draft.filename))} disabled={Boolean(busy)} className={outline}>{spin("document-download", Download)}Download Word</button>
+              <button type="button" onClick={() => picker.current?.click()} disabled={Boolean(busy)} className={outline}>{spin("document-replace", Upload)}Upload edited Word file</button>
+              <input ref={picker} type="file" accept=".docx" className="hidden" aria-label="Edited Word file"
+                onChange={(e) => { const chosen = e.target.files?.[0]; e.target.value = ""; replace(chosen); }} />
+              {["edited", "replaced"].includes(draft.word) && (
+                <button type="button" onClick={restore} disabled={Boolean(busy)} className={outline}>{spin("document-restore", RotateCcw)}Use the uploaded letter again</button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+      {doc && (
+        <>
+          <p className="text-xs text-gray-600">Click anywhere on the page and type. Words in [square brackets] and blue labels are filled in for each offer. Your fonts and letterhead show in the preview after you save.</p>
+          <WordEditor ref={editor} blocks={doc.blocks} fields={fields} disabled={Boolean(busy)} onDirty={setTyped} onSave={() => typed && save()} />
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function OfferLetterTemplateSettings() {
   const [state, setState] = useState({ loading: true, data: null, error: "" });
   const [mappings, setMappings] = useState([]);
@@ -203,6 +290,7 @@ export default function OfferLetterTemplateSettings() {
   const [notice, setNotice, clearNotice] = useFlash(5000);   // BUG-14: closes itself after 5 s, or with ×
   const [preview, setPreview] = useState(null);           // { which, html }
   const [extra, setExtra] = useState({ text: "", field: "" });
+  const [editing, setEditing] = useState(false);          // the letter itself is open in the page editor
   const fileRef = useRef(null);
 
   const apply = (data) => {
@@ -318,7 +406,7 @@ export default function OfferLetterTemplateSettings() {
               </button>
               {canEdit && !draft && (
                 <button type="button" onClick={() => run("edit", editOfferLetterTemplate)} disabled={Boolean(busy)} className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50">
-                  <Pencil className="h-4 w-4" />Change details
+                  <Pencil className="h-4 w-4" />Edit letter
                 </button>
               )}
               {canEdit && (
@@ -355,7 +443,7 @@ export default function OfferLetterTemplateSettings() {
                 <p className="text-xs text-gray-500">{draft.filename} · uploaded {fmt(draft.uploaded_at)}{draft.uploaded_by_name ? ` by ${draft.uploaded_by_name}` : ""}</p>
               </div>
               {canEdit && (
-                <button type="button" onClick={() => run("discard", discardOfferLetterDraft)} disabled={Boolean(busy)} className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-gray-500 hover:bg-gray-100 hover:text-red-600 disabled:opacity-50">
+                <button type="button" onClick={() => run("discard", discardOfferLetterDraft)} disabled={Boolean(busy) || editing} className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-gray-500 hover:bg-gray-100 hover:text-red-600 disabled:opacity-50">
                   <X className="h-3.5 w-3.5" />Discard
                 </button>
               )}
@@ -364,6 +452,11 @@ export default function OfferLetterTemplateSettings() {
               <ul className="space-y-1 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
                 {draft.warnings.map((w) => <li key={w} className="flex gap-2"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{w}</li>)}
               </ul>
+            )}
+
+            {canEdit && (
+              <LetterDocument draft={draft} options={options} busy={busy} run={run} onEditing={setEditing}
+                beforeChange={async () => !dirty || Boolean(await saveMappings())} onChanged={() => setPreview(null)} />
             )}
 
             <CompanySwap company={draft.company} />
@@ -409,11 +502,12 @@ export default function OfferLetterTemplateSettings() {
             {canEdit && (
               <div className="flex flex-wrap items-center justify-end gap-2">
                 {dirty && <span className="mr-auto text-xs text-amber-700">Changes not saved yet</span>}
-                <button type="button" onClick={() => showPreview("draft")} disabled={Boolean(busy)}
+                {editing && <span className="mr-auto text-xs text-amber-700">Save or cancel your edits of the letter first.</span>}
+                <button type="button" onClick={() => showPreview("draft")} disabled={Boolean(busy) || editing}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50">
                   {busy === "preview-draft" || busy === "save" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />}Preview
                 </button>
-                <button type="button" onClick={useLetter} disabled={Boolean(busy)}
+                <button type="button" onClick={useLetter} disabled={Boolean(busy) || editing}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:from-blue-700 hover:to-indigo-700 disabled:opacity-50">
                   {busy === "activate" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}Use this letter
                 </button>

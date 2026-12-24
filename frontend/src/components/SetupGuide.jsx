@@ -16,14 +16,14 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { NavLink } from "react-router-dom";
-import { Building2, CheckCircle2, ChevronDown, ChevronUp, ClipboardList, FileSignature, FileStack, Info, ArrowRight } from "lucide-react";
+import { Building2, CheckCircle2, ChevronDown, ChevronUp, FileSignature, FileStack, Info, ArrowRight } from "lucide-react";
 
 const STEPS = [
   {
     key: "profile", icon: Building2, title: "Complete your company profile",
-    where: "Zoiko HR › Onboarding › Settings › Onboarding documents › Company profile",
+    where: "Zoiko HR › Onboarding › Settings › Company profile",
     what: "Add your legal name, registered address, logo, HR contact and the person who signs letters. Every offer letter and onboarding document takes these details from here.",
-    href: "/zoiko-hr/onboarding/settings#documents", cta: "Open company profile",
+    href: "/zoiko-hr/onboarding/settings#company-profile", cta: "Open company profile",
   },
   {
     key: "offer", icon: FileSignature, title: "Set up your own offer letter",
@@ -33,15 +33,9 @@ const STEPS = [
   },
   {
     key: "docs", icon: FileStack, title: "Set up your onboarding documents",
-    where: "Zoiko HR › Onboarding › Settings › Documents setup",
+    where: "Zoiko HR › Onboarding › Settings › Set up with AI",
     what: "Choose the documents new hires receive (contract, NDA, policies …), add your own wording and clauses, then apply the setup. Until then the standard Zoiko HR documents are used.",
     href: "/zoiko-hr/onboarding/settings/docs-setup", cta: "Start documents setup",
-  },
-  {
-    key: "preonboarding", icon: ClipboardList, title: "Review pre-onboarding settings",
-    where: "Zoiko HR › Onboarding › Settings › New-hire automation",
-    what: "Pick the checklists every new hire gets, the documents they must upload and the reminders they receive.",
-    href: "/zoiko-hr/onboarding/settings#automation", cta: "Review settings", optional: true,
   },
 ];
 

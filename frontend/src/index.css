@@ -30,3 +30,8 @@
    suggestions still show while typing. */
 input[list]::-webkit-calendar-picker-indicator { display: none !important; opacity: 0; }
 input[list]::-webkit-list-button { display: none !important; }
+
+/* HR Admin BUG-15: module tabs stay in one row; on a narrow window they scroll sideways with a thin bar */
+.zhr-tabs-scroll { scrollbar-width: thin; scrollbar-color: rgba(148, 163, 184, 0.5) transparent; }
+.zhr-tabs-scroll::-webkit-scrollbar { height: 4px; }
+.zhr-tabs-scroll::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.5); border-radius: 9999px; }

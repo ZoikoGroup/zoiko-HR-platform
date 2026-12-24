@@ -4,13 +4,35 @@ import { AlertCircle, CheckCircle2, Info } from "lucide-react";
 export const inputCls = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100";
 
 export const STEPS = [
-  { n: 1, title: "Upload", help: "Add your documents" },
-  { n: 2, title: "Analyse", help: "We read them" },
-  { n: 3, title: "Review settings", help: "Accept, edit or reject" },
-  { n: 4, title: "Map documents", help: "Your versions and new documents" },
-  { n: 5, title: "Documents to collect", help: "What new hires upload" },
-  { n: 6, title: "Apply", help: "Confirm the changes" },
+  { n: 1, title: "Upload documents", help: "Add your templates and policies" },
+  { n: 2, title: "Preview & edit", help: "Check, convert, edit or add" },
+  { n: 3, title: "Release", help: "Approve and go live" },
 ];
+
+// The server remembers a step from 1 to 6 (the earlier, longer wizard). The three steps are saved as 1, 3 and 6, so a
+// setup that was already open resumes in the right place.
+const SERVER_STEP = { 1: 1, 2: 3, 3: 6 };
+export const toServerStep = (n) => SERVER_STEP[n] || 1;
+export const fromServerStep = (n) => (n >= 6 ? 3 : n >= 2 ? 2 : 1);
+
+/** Uploaded files the analysis has not read yet (all of them before the first run; later, only the ones added since). */
+export function unreadFiles(session) {
+  const files = session?.files || [];
+  if (session?.status !== "review") return files;
+  const read = session.progress?.files;
+  return read ? files.filter((f) => !(String(f.id) in read)) : [];
+}
+
+/** The first and last step open to the admin now. */
+export function stepRange(session) {
+  switch (session?.status) {
+    case "analysing": case "failed": return [1, 2];
+    case "review": return [1, unreadFiles(session).length || !(session.files || []).length ? 1 : 3];
+    case "applying": case "applied": return [3, 3];
+    case "cancelled": return session.undone_at ? [3, 3] : [1, 1];
+    default: return [1, 1];
+  }
+}
 
 export const FILE_LABELS = [
   { value: "", label: "Let us work it out" },

@@ -141,9 +141,59 @@ def find_spots(pdf: bytes, signer_name: str = "") -> dict:
                         spots["employer"] = (page_no, fitz.Rect(right, max(closing[0].y0, bottom - SIGN_BOX_H),
                                                                 right + max(width, 60), bottom))
                     break
+            if spots["employer"] is None or spots["candidate"] is None:
+                _under_headings(page, page_no, spots)
     finally:
         doc.close()
     return spots
+
+
+_FOR = re.compile(r"^\s*for\s+(?:and on behalf of\s+)?\S.{1,90}?:?\s*$", re.I)
+_ACCEPTANCE = re.compile(r"^\s*(?:(?:candidate|employee)(?:['’]s)?\s+)?(?:acceptance|accepted(?:\s+(?:by|and agreed))?)\s*:?\s*$", re.I)
+
+
+def _heads(text: str) -> Optional[str]:
+    """Whose signing block a short line starts: "For Kestrel Cloud Systems Pvt. Ltd.:" or "Candidate Acceptance:"."""
+    t = " ".join(str(text or "").split())
+    if _ACCEPTANCE.match(t):
+        return "candidate"
+    return "employer" if t.endswith(":") and _FOR.match(t) and len(t.split()) <= 12 else None
+
+
+def _under_headings(page, page_no: int, spots: dict) -> None:
+    """Signing blocks no word calls a signature, often side by side: a heading, a line (or room) to sign, the name below."""
+    import fitz
+    lines = [(fitz.Rect(ln["bbox"]), "".join(s["text"] for s in ln["spans"])) for b in page.get_text("dict")["blocks"] for ln in b.get("lines", [])]
+    lines = [(r, t) for r, t in lines if t.strip()]
+    rules = []
+    for d in page.get_drawings():
+        for it in d["items"]:
+            r = it[1] if it[0] == "re" else fitz.Rect(it[1], it[2]).normalize() if it[0] == "l" else None
+            if r is not None and r.y1 - r.y0 <= 2 and 60 <= r.x1 - r.x0 <= page.rect.width * 0.55:
+                rules.append(r)
+    for head, text in sorted(lines, key=lambda t: (t[0].y0, t[0].x0)):
+        party = _heads(text)
+        if party is None or spots[party] is not None:
+            continue
+        below = [(r, t) for r, t in lines if r.y0 >= head.y1 - 1 and r.x0 < head.x0 + SIGN_BOX_W and r.x1 > head.x0 - 4]
+        name = min(below, key=lambda x: x[0].y0, default=None)
+        rule = min((r for r in rules if 8 <= r.y0 - head.y1 < 80 and abs(r.x0 - head.x0) < 40), key=lambda r: r.y0, default=None)
+        bottom = rule.y0 if rule is not None else name[0].y0 if name is not None and MIN_GAP <= name[0].y0 - head.y1 < 90 else None
+        if bottom is None:
+            continue
+        free = bottom - head.y1
+        if party == "employer":
+            spots[party] = (page_no, fitz.Rect(head.x0, max(head.y1 + 1, bottom - SIGN_BOX_H), head.x0 + SIGN_BOX_W, bottom - 1))
+            continue
+        day = None
+        for r, t in below:
+            if r.y0 - bottom < 60 and _DATE.search(t):
+                blanks = [b.x0 for b in page.search_for("___", clip=fitz.Rect(r.x0, r.y0 - 1, page.rect.x1, r.y1 + 1))]
+                label = page.search_for("Date", clip=fitz.Rect(r.x0, r.y0 - 1, r.x1, r.y1 + 1))
+                if label and not re.search(r"\d", t):
+                    day = (page_no, min(blanks) if blanks else label[0].x1 + 6, r.y1)
+                break
+        spots[party] = (page_no, head.x0 + 2, bottom, max(free, 12.0), day)
 
 
 def has_employer_spot(lines: list[str], mappings: list[dict]) -> bool:
@@ -154,6 +204,8 @@ def has_employer_spot(lines: list[str], mappings: list[dict]) -> bool:
         if is_signing_line(t) and _EMPLOYER.search(" ".join(clean[max(0, i - 3): i + 1])) \
                 and not _PERSON.search(" ".join(clean[max(0, i - 1): i + 1])):
             return True
+    if any(_heads(t) == "employer" for t in clean):
+        return True
     signer = {(m.get("text") or "").strip().casefold() for m in mappings or [] if m.get("field") == "employer.signatory_name"}
     for i, t in enumerate(clean):
         if t.casefold() in signer and any(_CLOSING.match(x) for x in clean[max(0, i - 3): i]):

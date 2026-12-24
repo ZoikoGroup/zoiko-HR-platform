@@ -1,13 +1,10 @@
-/*
- * Presentational pieces of the Onboarding Settings page: the "Set up docs for your organisation" hero, numbered section
- * headers, the quick-jump chips (small screens) and the scroll-spy that highlights the section in view.
- */
-import { useEffect, useState } from "react";
+/* The "Set up docs for your organisation" banner at the top of the Onboarding Settings page. */
 import { Link } from "react-router-dom";
-import { CheckCircle2, ShieldCheck, Sparkles, UploadCloud } from "lucide-react";
+import { CheckCircle2, Sparkles, UploadCloud } from "lucide-react";
+import { STEPS, fromServerStep } from "./docs-setup/shared";
 
 /** The most visible entry point: upload the organisation's own documents and let the setup (AI-assisted) propose the rest.
- * A lean one-row banner: icon, title, one line of text, a short reassurance and the "Set up with AI" button. */
+ * A lean one-row banner: icon, title, one line of text, the last setup and the "Set up with AI" button. */
 export function DocsSetupHero({ setupStatus, profileComplete, path }) {
   const last = setupStatus?.last_session;
   const inProgress = last && ["uploading", "analysing", "review"].includes(last.status);
@@ -27,15 +24,12 @@ export function DocsSetupHero({ setupStatus, profileComplete, path }) {
                 ? "Upload your offer letter, contract, NDA and forms – we draft your templates and settings from them."
                 : "Your Company Profile is incomplete – upload your documents and we suggest the missing details."}
             </p>
-            <p className="mt-0.5 inline-flex flex-wrap items-center gap-x-1.5 text-xs text-blue-100">
-              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />You approve every suggestion; nothing is sent to new hires.
-              {last && last.status !== "cancelled" && (
-                <span className="inline-flex items-center gap-1">
-                  · <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  Last setup: {last.status === "applied" ? "applied" : `in progress (step ${last.step} of 6)`}
-                </span>
-              )}
-            </p>
+            {last && last.status !== "cancelled" && (
+              <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-blue-100">
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Last setup: {last.status === "applied" ? "applied" : `in progress (step ${fromServerStep(last.step)} of ${STEPS.length})`}
+              </p>
+            )}
           </div>
         </div>
         {setupStatus?.enabled !== false && (
@@ -48,67 +42,4 @@ export function DocsSetupHero({ setupStatus, profileComplete, path }) {
       </div>
     </section>
   );
-}
-
-/** A numbered part of the page: badge, icon, title, help and a fading rule. */
-export function SectionHeader({ id, step, icon: Icon, title, help }) {
-  return (
-    <div id={id} className="scroll-mt-24 pt-3">
-      <div className="flex items-start gap-3">
-        <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-blue-600 to-sky-500 text-white shadow-sm shadow-blue-900/10" aria-hidden="true">
-          {Icon ? <Icon className="h-5 w-5" /> : null}
-          <span className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full bg-white text-[10px] font-bold text-blue-700 ring-1 ring-blue-100">{step}</span>
-        </span>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
-          <p className="mt-0.5 text-sm text-gray-500">{help}</p>
-        </div>
-      </div>
-      <div aria-hidden="true" className="mt-3 h-px bg-gradient-to-r from-blue-200 via-gray-200 to-transparent" />
-    </div>
-  );
-}
-
-/** Horizontal chips that jump to a section (the sidebar's "On this page" is only shown on wide screens). */
-export function QuickJump({ items, active }) {
-  return (
-    <nav aria-label="Jump to a section" className="-mx-1 overflow-x-auto pb-1 xl:hidden">
-      <ul className="flex w-max gap-2 px-1">
-        {items.map((it) => (
-          <li key={it.href}>
-            <a href={it.href}
-              className={`inline-flex items-center whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition ${
-                active === it.href.slice(1) ? "border-blue-300 bg-blue-600 text-white shadow-sm" : "border-gray-200 bg-white text-gray-700 hover:border-blue-200 hover:text-blue-700"}`}>
-              {it.label}
-            </a>
-          </li>
-        ))}
-      </ul>
-    </nav>
-  );
-}
-
-/** The id of the section nearest the top of the screen (IntersectionObserver; nothing in environments without it). */
-export function useScrollSpy(ids) {
-  const [active, setActive] = useState("");
-  const key = ids.join("|");
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.IntersectionObserver === "undefined") return undefined;
-    const seen = new Map();
-    const observer = new window.IntersectionObserver((entries) => {
-      entries.forEach((e) => seen.set(e.target.id, e.isIntersecting ? e.boundingClientRect.top : null));
-      const visible = [...seen.entries()].filter(([, top]) => top !== null).sort((a, b) => a[1] - b[1]);
-      if (visible.length) setActive(visible[0][0]);
-    }, { rootMargin: "-80px 0px -55% 0px" });
-    let tries = 0;
-    const attach = () => {                      // the section components render their ids after loading their data
-      ids.forEach((id) => { const el = document.getElementById(id); if (el && !seen.has(id)) { seen.set(id, null); observer.observe(el); } });
-      tries += 1;
-      if (seen.size < ids.length && tries < 20) timer = setTimeout(attach, 400);
-    };
-    let timer = setTimeout(attach, 0);
-    return () => { clearTimeout(timer); observer.disconnect(); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-  return active;
 }

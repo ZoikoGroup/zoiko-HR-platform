@@ -21,7 +21,7 @@ from typing import Optional
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_LEFT
+from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4, LETTER, landscape, portrait
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import cm
@@ -358,6 +358,8 @@ def _styles(ctx: RenderContext) -> dict:
     body = ParagraphStyle("b", fontName=FONT_R(), bulletFontName=FONT_R(), fontSize=11, leading=12.65, spaceAfter=6, textColor=colors.HexColor("#1F2933"))
     return {
         "body": body,
+        "p_center": ParagraphStyle("pc", parent=body, alignment=TA_CENTER),
+        "p_right": ParagraphStyle("pr", parent=body, alignment=TA_RIGHT),
         "small": ParagraphStyle("s", parent=body, fontSize=9, leading=10.6, spaceAfter=3),
         "h1": ParagraphStyle("h1", parent=body, fontName=FONT_B(), fontSize=18, leading=22, textColor=primary,
                              spaceBefore=4, spaceAfter=8),
@@ -1266,7 +1268,8 @@ class _Html:
                 uri = _signature_data_uri(ctx)
                 return (f'<p><img src="{uri}" alt="Signature" style="max-height:48px;max-width:180px"></p>' if uri
                         else f"<p>{SIGN_LINE}</p>")
-            return f"<p>{self.il(b['text'])}</p>"
+            side = {"p_center": "center", "p_right": "right"}.get(b.get("style"))
+            return f'<p style="text-align:{side}">{self.il(b["text"])}</p>' if side else f"<p>{self.il(b['text'])}</p>"
         if t == "center":
             return f'<p class="center">{self.il(b["text"])}</p>'
         if t == "note":

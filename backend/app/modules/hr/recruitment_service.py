@@ -556,6 +556,35 @@ def create_candidate(db: Session, data: CandidateCreate, organization_id: Option
     return candidate
 
 
+# HR Admin BUG-13: a candidate with an offer being prepared, approved or negotiated is at the Offer stage. The documents
+# flow never moved them there (only the retired e-mail send did), so the dashboard said "1 offer in progress" while the
+# pipeline's Offer stage said 0.
+OFFER_IN_PROGRESS = (OfferStatus.DRAFT, OfferStatus.PENDING, OfferStatus.APPROVED, OfferStatus.COUNTERED)
+_BEFORE_OFFER = (RecruitmentCandidateStatus.APPLIED, RecruitmentCandidateStatus.SCREENING, RecruitmentCandidateStatus.INTERVIEW)
+
+
+def promote_offer_candidates(db: Session, organization_id: Optional[int], candidate_id: Optional[int] = None) -> int:
+    """Move every candidate still before the Offer stage who has an offer in progress to Offer. Idempotent; returns how
+    many moved (and commits only when something did)."""
+    offered = db.query(RecruitmentOffer.candidate_id).filter(RecruitmentOffer.candidate_id.isnot(None),
+                                                            RecruitmentOffer.status.in_(OFFER_IN_PROGRESS))
+    if organization_id:
+        offered = offered.filter(RecruitmentOffer.organization_id == organization_id)
+    if candidate_id:
+        offered = offered.filter(RecruitmentOffer.candidate_id == candidate_id)
+    q = db.query(RecruitmentCandidate).filter(RecruitmentCandidate.id.in_(offered.subquery().select()),
+                                              RecruitmentCandidate.status.in_(_BEFORE_OFFER))
+    if organization_id:
+        q = q.filter(RecruitmentCandidate.organization_id == organization_id)
+    moved = 0
+    for cand in q.all():
+        cand.status = RecruitmentCandidateStatus.OFFER
+        moved += 1
+    if moved:
+        db.commit()
+    return moved
+
+
 def get_candidates(
     db: Session,
     organization_id: Optional[int] = None,
@@ -568,6 +597,7 @@ def get_candidates(
     source: Optional[str] = None,
 ) -> dict:
     per_page = min(per_page, 100)
+    promote_offer_candidates(db, organization_id)
     query = db.query(RecruitmentCandidate)
     if source:                                          # "careers" = applied from the careers page
         query = query.filter(func.lower(RecruitmentCandidate.source) == ("careers page" if source == "careers" else source.lower()))
@@ -1335,6 +1365,9 @@ def create_offer(db: Session, data: OfferCreate, organization_id: Optional[int] 
     db.add(offer)
     db.commit()
     db.refresh(offer)
+    if offer.candidate_id:
+        promote_offer_candidates(db, offer.organization_id, offer.candidate_id)
+        db.refresh(offer)
     return offer
 
 
@@ -1433,8 +1466,28 @@ def update_offer(db: Session, offer_id: int, data: OfferUpdate, organization_id:
     return offer
 
 
+def _cancel_unsent_letter(db: Session, offer: RecruitmentOffer, reason: str, trigger: str) -> None:
+    """An offer that ends before it was sent takes its prepared letter with it (it could still be issued otherwise)."""
+    if not offer.document_id:
+        return
+    from app.modules.doc_templates import service as doc_service
+    from app.modules.doc_templates.models import GeneratedDocument
+    letter = db.get(GeneratedDocument, offer.document_id)
+    if letter is None:
+        return
+    if letter.status in ("ISSUED", "ACKNOWLEDGED", "EXECUTED"):
+        raise BadRequestException("This offer's letter was already sent. Withdraw the offer with a withdrawal notice.")
+    if letter.status in ("RENDERED_DRAFT", "PENDING_APPROVAL", "HUMAN_APPROVED"):
+        doc_service.cancel(db, letter, None, reason, system_trigger=trigger)
+
+
 def delete_offer(db: Session, offer_id: int, organization_id: Optional[int] = None) -> None:
     offer = get_offer_by_id(db, offer_id, organization_id)
+    if offer.issued_at is not None or offer.status == OfferStatus.ACCEPTED:
+        raise BadRequestException("This offer was sent to the candidate, so it is kept as a record. Withdraw it instead.")
+    _cancel_unsent_letter(db, offer, "The offer was deleted before it was sent.", "recruitment_offer.deleted")
+    offer.status = OfferStatus.WITHDRAWN                # no longer live: its candidate goes back to Interview
+    release_candidate_after_offer(db, offer)
 
     # Offer approvals are a direct child of the offer. Deleting the parent without removing them violates the FK
     # constraint, and the relationship cascade keeps this safe for future deletes as well.
@@ -1483,6 +1536,8 @@ def accept_offer(db: Session, offer_id: int, organization_id: Optional[int] = No
         raise BadRequestException("The candidate accepts this offer by signing the letter through their secure link.")
     if offer.status not in (OfferStatus.PENDING, OfferStatus.APPROVED, OfferStatus.COUNTERED):
         raise BadRequestException("Send the offer before recording the candidate's answer.")
+    if not _from_engine and offer.issued_at is None and not offer.approved_by:
+        raise BadRequestException("Approve and send the offer before recording the candidate's answer.")
     offer.status = OfferStatus.ACCEPTED
     db.commit()
     db.refresh(offer)
@@ -1553,6 +1608,7 @@ def withdraw_offer(db: Session, offer_id: int, organization_id: Optional[int] = 
         raise BadRequestException("This offer's letter was issued. Withdraw it with a withdrawal notice (reason and approval required).")
     if offer.status not in (OfferStatus.DRAFT, OfferStatus.PENDING, OfferStatus.APPROVED, OfferStatus.COUNTERED):
         raise BadRequestException("Offer cannot be withdrawn in its current status")
+    _cancel_unsent_letter(db, offer, "The offer was withdrawn before it was sent.", "recruitment_offer.withdrawn")
     offer.status = OfferStatus.WITHDRAWN
     release_candidate_after_offer(db, offer)
     db.commit()

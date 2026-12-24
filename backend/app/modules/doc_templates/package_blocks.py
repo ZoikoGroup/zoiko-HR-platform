@@ -63,7 +63,7 @@ def _to_template_one(b: dict) -> list:
     if t == "p":
         out = {"type": "paragraph", "text": b["text"]}
         if b.get("style") not in (None, "body"):
-            out["style"] = b["style"]
+            out["style"] = {"p_center": "center", "p_right": "right"}.get(b["style"], b["style"])
         return [out]
     if t == "note":
         return [{"type": "paragraph", "text": b["text"], "style": "note"}]
@@ -177,7 +177,7 @@ def _to_package_one(b: dict) -> dict:
             return {"t": "note", "text": body["text"]}
         # "normal" is the editors' name for the renderer's "body" style (a new paragraph block starts as "normal")
         style = body.get("style")
-        return {"t": "p", "text": body["text"], "style": "body" if style in (None, "", "normal") else style}
+        return {"t": "p", "text": body["text"], "style": {None: "body", "": "body", "normal": "body", "center": "p_center", "right": "p_right"}.get(style, style)}
     if t == "list":
         if body.get("items_from"):
             return {"t": "list", "src": "{{%s}}" % body["items_from"], "numbered": body.get("style") == "number"}

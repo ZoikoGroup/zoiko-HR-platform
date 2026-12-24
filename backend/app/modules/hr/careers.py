@@ -522,6 +522,12 @@ def public_apply(request: Request, slug: str, job_slug: str,
     errors = {}
     if len(name) < 2:
         errors["name"] = "Enter your full name."
+    else:
+        # HR Admin BUG-21: "29 Yaswanth" was accepted; a name follows the same rule as HR's own candidate form
+        from app.core import field_rules
+        bad = field_rules.problem("person_full_name", name, None, "Full name")
+        if bad:
+            errors["name"] = bad
     if not _EMAIL_RE.match(email):
         errors["email"] = "Enter a valid email address, like name@example.com."
     if not phone and std["phone"] == "required":

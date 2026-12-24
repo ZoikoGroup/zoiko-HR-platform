@@ -28,7 +28,7 @@ def test_a_refused_profile_is_named_with_where_to_fix_it():
     with pytest.raises(HTTPException) as err:
         _save_profile(refuse, None, None, "ui-developer", {"title": "UI Developer"}, "Role profile")
     msg = err.value.detail["message"]
-    assert "Role profile “UI Developer” could not be saved: Bad probation." in msg and "Review settings" in msg
+    assert "Role profile “UI Developer” could not be saved: Bad probation." in msg and "Preview & edit" in msg
     # BUG-18: no field codes, no "step 3"
     assert "probation_months:" not in msg and "step 3" not in msg
 

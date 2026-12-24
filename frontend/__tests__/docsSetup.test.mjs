@@ -35,10 +35,10 @@ const layoutMock = (t) => t.mock.module("../src/modules/zoiko-hr/onboarding/Onbo
   default: ({ children, actions }) => React.createElement("div", null, actions, children),
 } });
 
-test("the stepper resumes on the saved step, saves each move, and step 3 cannot finish with a conflict", async (t) => {
+test("an open setup resumes on Preview & edit, saves each move, and cannot continue with a conflict", async (t) => {
   const steps = [];
-  const session = { id: 7, status: "review", step: 3, files: [{ id: 1, filename: "contract.pdf", warnings: [] }], unresolved_conflicts: [],
-    ai: { on: false }, progress: {}, limits: { files: 20, file_mb: 20, total_mb: 100 } };
+  const session = { id: 7, status: "review", step: 3, files: [{ id: 1, filename: "contract.pdf", warnings: [] }], unresolved_conflicts: ["company_profile:employee_notice"],
+    ai: { on: false }, progress: { files: { 1: 100 } }, limits: { files: 20, file_mb: 20, total_mb: 100 } };
   routerMock(t);
   layoutMock(t);
   t.mock.module("../src/service/docsSetupService.js", { exports: {
@@ -54,6 +54,7 @@ test("the stepper resumes on the saved step, saves each move, and step 3 cannot 
     analyseDocsSetup: async () => session, stopDocsSetupAnalysis: async () => session, getDocsSetupSession: async () => session, uploadDocsSetupFile: async () => session,
     deleteDocsSetupFile: async () => session, setDocsSetupFileLabel: async () => session, getDocsSetupMapping: async () => ({}), setDocsSetupMapping: async () => ({}),
     getDocsSetupMappingOptions: async () => ({}),
+    downloadDocsSetupWord: async () => {}, replaceDocsSetupWord: async () => ({}), decidePendingClause: async () => ({}),
     getDocsSetupPreviewPdf: async () => new Blob(), getPackageDocuments: async () => ({ documents: [] }), addDocsSetupChange: async () => ({}),
     getDocsSetupSummary: async () => ({}), applyDocsSetup: async () => session, undoDocsSetup: async () => ({}),
     approveReleaseDocsSetup: async () => ({}), setDocsSetupOptions: async () => ({}),
@@ -61,14 +62,14 @@ test("the stepper resumes on the saved step, saves each move, and step 3 cannot 
   const { default: Wizard } = await import(`../src/modules/zoiko-hr/onboarding/docs-setup/DocsSetupWizard.jsx?t=${Math.random()}`);
   render(React.createElement(Wizard));
   await settle();
-  assert.ok(screen.getByText("Step 3 of 6: Review settings"), "resumed on the saved step");
+  assert.ok(screen.getByText("Step 2 of 3: Preview & edit"), "resumed on the saved step");
   await settle();
   assert.ok(screen.getByText(/Choose a value for every conflict first/), "the blocker is said in words");
-  assert.equal(screen.getByRole("button", { name: /^Next/ }).disabled, true, "a conflict blocks step 3");
+  assert.equal(screen.getByRole("button", { name: /Continue to release/ }).disabled, true, "a conflict blocks the release");
   fireEvent.click(screen.getByRole("button", { name: /Back/ }));
   await settle();
-  assert.deepEqual(steps, [2], "moving saves the step on the server");
-  assert.ok(screen.getByText("Step 2 of 6: Analyse"));
+  assert.deepEqual(steps, [1], "moving saves the step on the server");
+  assert.ok(screen.getByText("Step 1 of 3: Upload documents"));
 });
 
 test("the package card never lets mandatory documents be switched off", async (t) => {

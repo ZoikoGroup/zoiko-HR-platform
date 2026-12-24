@@ -305,7 +305,7 @@ _PACKAGE_ALLOWED_KEYS = {
     "fields": {"rows", "cols"},
     "section": {"num", "title", "items", "anchor"},
 }
-PACKAGE_PARAGRAPH_STYLES = (None, "normal", "body", "small", "note")
+PACKAGE_PARAGRAPH_STYLES = (None, "normal", "body", "small", "note", "center", "right")
 PACKAGE_LIST_SOURCES = ("role.offer_responsibilities", "role.about", "role.required_skills", "role.work_setup",
                         "role.performance_structure", "role.responsibility_groups", "kpi.areas", "offer.compliance_documents",
                         "engagement.workspace_requirements", "company.brands")
@@ -391,7 +391,7 @@ def validate_package_content(content) -> list[str]:
         if t == "heading" and (block.get("level", 1) not in (1, 2, 3) or not str(block.get("text") or "").strip()):
             problems.append(f"{where} (heading): needs text and a level of 1, 2 or 3")
         if t == "paragraph" and (not isinstance(block.get("text"), str) or block.get("style") not in PACKAGE_PARAGRAPH_STYLES):
-            problems.append(f"{where} (paragraph): needs text; style must be normal, small or note")
+            problems.append(f"{where} (paragraph): needs text; style must be normal, small, note, center or right")
         if t == "list":
             if block.get("style", "bullet") not in ("bullet", "number"):
                 problems.append(f"{where} (list): style must be bullet or number")

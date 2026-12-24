@@ -217,6 +217,11 @@ def test_legacy_offers_are_answered_by_hand_and_new_ones_go_through_documents(en
     retired = env.c.put(f"/hr/recruitment/offers/{o['id']}/send")
     assert retired.status_code == 410 and not any(m["template"] == "offer_letter.html" for m in env.sent)
     _ok(env.c.put(f"/hr/recruitment/offers/{o['id']}", json={"status": "pending"}))         # sent before the engine existed
+    r = env.c.put(f"/hr/recruitment/offers/{o['id']}/accept")
+    assert r.status_code == 400 and "Approve" in r.json()["message"], "nobody is hired on an offer no one approved"
+    from app.modules.hr.models import RecruitmentOffer
+    env.db.get(RecruitmentOffer, o["id"]).approved_by = 1
+    env.db.commit()
 
     assert _ok(env.c.put(f"/hr/recruitment/offers/{o['id']}/accept"))["status"] == "accepted"
     c = _ok(env.c.get(f"/hr/recruitment/candidates/{cand['id']}"))

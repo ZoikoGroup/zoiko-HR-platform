@@ -6,7 +6,7 @@ Test package
     gaps are split into
       * fix in Settings – organisation-wide values, clause wording, profiles, a countersigner (these block every hire);
       * typed per hire  – values HR or the new hire provides for each person (expected to be empty for a sample).
-    A watermarked preview of each document is rendered with the per-hire values filled with "[sample]" text.
+    A watermarked preview of each document is rendered with the per-hire values filled with sample text ("\u2039Base pay\u203a").
 
 Setup score
     Company Profile → employment types & roles → documents → wording & values → countersignature → automation, each with
@@ -15,6 +15,7 @@ Setup score
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date, timedelta
 from typing import Optional
 
@@ -27,7 +28,7 @@ logger = logging.getLogger("zoiko.onboarding.setup_check")
 SAMPLE_NAME = "Sample New Hire"
 SAMPLE_EMAIL = "sample.new.hire@example.invalid"
 SAMPLE_ID = 0                     # never a real row: every per-hire lookup by id finds nothing
-SAMPLE_ADDRESS = "[sample] 1 Sample Street, Sample City"
+SAMPLE_ADDRESS = "1 Sample Street, Sample City"
 
 
 def _per_hire_key(db, organization_id: int, key: str) -> bool:
@@ -63,13 +64,18 @@ def _sample_hire(db, organization_id: int, engagement: Optional[str], role: Opti
     return hire
 
 
+def _named(meaning: str) -> str:
+    """A detail each new hire brings, shown by its name. Not in square brackets: those are blanks, and a blank is never printed."""
+    return f"\u2039{re.split(r'[,(]', meaning)[0].strip()}\u203a"
+
+
 def _sample_value(db, organization_id: int, key: str, meaning: str):
     from app.modules.hr import onboarding_custom_fields as CF
     if CF.is_custom_token(key):
         f = CF.field(db, organization_id, key) or {}
         t = f.get("type")
         v = {"date": (date.today() + timedelta(days=14)).isoformat(), "number": "1", "money": "1000",
-             "yes_no": "yes"}.get(t) or ((f.get("options") or [None])[0] if t == "choice" else f"[sample {meaning.lower()}]")
+             "yes_no": "yes"}.get(t) or ((f.get("options") or [None])[0] if t == "choice" else _named(meaning))
         if f.get("source") == "candidate":
             return "_portal:" + (f.get("portal_field") or f"custom_{f['key']}"), v
         return key, v
@@ -80,8 +86,8 @@ def _sample_value(db, organization_id: int, key: str, meaning: str):
     if key == "employment.start_date":
         return key, (date.today() + timedelta(days=14)).isoformat()
     if key == "employment.base_pay":
-        return key, "[sample pay]"
-    return key, (SAMPLE_ADDRESS if key == "worker.postal_address" else f"[sample {meaning.lower()}]")
+        return key, _named("Base pay")
+    return key, (SAMPLE_ADDRESS if key == "worker.postal_address" else _named(meaning))
 
 
 def _check(db, organization_id: int, engagement: Optional[str], role: Optional[str], fills: dict) -> tuple:

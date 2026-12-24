@@ -12,6 +12,7 @@ import { ArrowLeft, ArrowLeftRight, ArrowRight, Briefcase, Building2, CalendarDa
   UploadCloud, Users, Wallet } from "lucide-react";
 import { applyForJob, apiAsset, arrivalSource, getPublicCareers, getPublicJob, linkedinShareUrl } from "../../service/careersService";
 import { LinkedinMark } from "../../modules/zoiko-hr/recruitment/ShareJobLinks";
+import { fieldProblem } from "../../utils/fieldRules";
 
 const field = "mt-1.5 w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 shadow-sm placeholder:text-gray-400 focus:border-[var(--brand)] focus:outline-none focus:ring-4 aria-[invalid=true]:border-red-400";
 const ACCEPT = ".pdf,.doc,.docx,.rtf,.odt,.txt";
@@ -406,6 +407,11 @@ function ApplyForm({ site, job, captchaKey, source }) {
     e.preventDefault();
     const errors = {};
     if (values.name.trim().length < 2) errors.name = "Enter your full name.";
+    else {
+      // HR Admin BUG-21: no digits or symbols in a name ("29 Yaswanth"); the same rule the server applies
+      const bad = fieldProblem("person_full_name", values.name, { label: "Full name" });
+      if (bad) errors.name = bad;
+    }
     if (!/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(values.email.trim())) errors.email = "Enter a valid email address, like name@example.com.";
     if (std.phone === "required" && !values.phone.trim()) errors.phone = "Enter your phone number.";
     if (!file && std.resume === "required") errors.resume = "Attach your CV (PDF or Word).";

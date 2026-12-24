@@ -94,12 +94,12 @@ export function ModuleLayout({ module, items = [], pageOfTitle = {}, title, brea
             </div>
             {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
           </div>
-          {sectionItems.length > 0 && <nav aria-label={`${module} sections`} className={`mt-6 flex flex-wrap gap-1 ${plain ? "border-b border-slate-200" : ""}`}>
+          {sectionItems.length > 0 && <nav aria-label={`${module} sections`} className={`zhr-tabs-scroll mt-6 flex flex-nowrap gap-0.5 overflow-x-auto ${plain ? "border-b border-slate-200" : ""}`}>
             {sectionItems.map((item) => {
               const Icon = item.icon;
               return (
                 <NavLink key={item.href} to={item.href} end={item.href === home}
-                  className={({ isActive }) => `inline-flex items-center gap-2 whitespace-nowrap rounded-t-xl px-4 py-2.5 text-sm font-medium transition-colors ${
+                  className={({ isActive }) => `inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-t-xl px-3 py-2.5 text-sm font-medium transition-colors ${
                     isActive
                       ? plain ? "bg-blue-50 text-blue-800 ring-1 ring-inset ring-blue-100" : "bg-slate-50 text-[var(--zhr-ink)] shadow-[0_-2px_8px_rgba(0,0,0,0.08)]"
                       : plain ? "text-slate-600 hover:bg-slate-100 hover:text-slate-900" : "text-slate-300 hover:bg-white/10 hover:text-white"}`}>
@@ -222,7 +222,8 @@ export function KpiCard({ label, icon: Icon, tone = "blue", kpi, format = (v) =>
       <span aria-hidden="true" className={KPI_GLOW} />
       <div className="relative flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className={`${KPI_LABEL} ${t.label}`} title={label}>{label}</p>
+          {/* HR Admin BUG-14/18: the whole title shows; it wraps onto a second line instead of being cut */}
+          <p className={`${KPI_LABEL} line-clamp-none break-words ${t.label}`} title={label}>{label}</p>
           <p className={`mt-1.5 ${KPI_VALUE}`}>
             {loading ? <span className="inline-block h-6 w-12 animate-pulse rounded bg-white/70" /> : value == null ? "–" : format(value)}
           </p>
@@ -240,7 +241,8 @@ export function KpiCard({ label, icon: Icon, tone = "blue", kpi, format = (v) =>
 }
 
 export function KpiGrid({ children, cols = 6 }) {
-  const grid = { 4: "lg:grid-cols-4", 5: "lg:grid-cols-5", 6: "lg:grid-cols-3 2xl:grid-cols-6" }[cols] || "lg:grid-cols-6";
+  // Cards only go side by side when each is wide enough for its title next to its icon (HR Admin BUG-14)
+  const grid = { 2: "", 4: "xl:grid-cols-4", 5: "lg:grid-cols-3 min-[1500px]:grid-cols-5", 6: "lg:grid-cols-3 min-[1800px]:grid-cols-6" }[cols] ?? "lg:grid-cols-6";
   return <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${grid}`}>{children}</div>;
 }
 

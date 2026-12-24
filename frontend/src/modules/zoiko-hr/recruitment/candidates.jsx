@@ -146,6 +146,8 @@ export default function Candidates() {
   // BUG-61: the dashboard cards open this list already filtered (?status=active | hired | …)
   const [statusFilter, setStatusFilter] = useState(() => (CANDIDATE_STATUS_FILTERS.includes(searchParams.get("status")) ? searchParams.get("status") : ""));
   // ?source=careers (the careers page and its emails link here): applicants who came from the careers page
+  // HR Admin BUG-18: the careers page's "last 7 days" card opens this list at ?source=careers&since=7
+  const [sinceDays, setSinceDays] = useState(() => { const n = Number(searchParams.get("since")); return n >= 1 && n <= 365 ? Math.floor(n) : 0; });
   const [sourceFilter, setSourceFilter] = useState(() => (searchParams.get("source") === "careers" ? "Careers page" : searchParams.get("source") || ""));
   const [requisitionFilter, setRequisitionFilter] = useState(searchParams.get("requisition_id") || "");
   const [page, setPage] = useState(1);
@@ -221,9 +223,13 @@ export default function Candidates() {
       if (statusFilter === "active" ? ["hired", "rejected"].includes(c.status) : statusFilter && c.status !== statusFilter) return false;
       if (sourceFilter && c.source !== sourceFilter) return false;
       if (requisitionFilter && String(c.requisition_id) !== String(requisitionFilter)) return false;
+      if (sinceDays) {
+        const at = Date.parse(c.applied_at || c.created_at || "");
+        if (!(at >= Date.now() - sinceDays * 86400000)) return false;
+      }
       return true;
     });
-  }, [candidates, search, statusFilter, sourceFilter, requisitionFilter]);
+  }, [candidates, search, statusFilter, sourceFilter, requisitionFilter, sinceDays]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -1061,6 +1067,13 @@ export default function Candidates() {
             <option value="">All Requisitions</option>
             {requisitions.map((r) => <option key={r.id} value={r.id}>{r.title}</option>)}
           </select>
+          {sinceDays > 0 && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-medium text-blue-800">
+              Applied in the last {sinceDays} day{sinceDays === 1 ? "" : "s"}
+              <button type="button" onClick={() => { setSinceDays(0); setPage(1); }} aria-label="Show candidates from any date"
+                className="-mr-1 rounded-full p-0.5 hover:bg-blue-100">×</button>
+            </span>
+          )}
         </div>
 
         <div className="overflow-x-auto border-t border-gray-100">
