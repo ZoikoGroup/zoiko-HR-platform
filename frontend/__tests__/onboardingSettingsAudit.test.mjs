@@ -8,15 +8,10 @@ afterEach(() => cleanup());
 
 test("the terms card sends only what changed, so wording saved elsewhere since is never overwritten (H3)", async () => {
   const { changedOfferPackageValues } = await import("../src/modules/zoiko-hr/onboarding/OfferPackageSettings.jsx");
-  const loaded = { form: { response_days: 7, leave_entitlement: "", legal_name: "Acme" },
-    clauses: { nda: { text: "", not_applicable: false, counsel_reference: "" }, ipr: { text: "Old", not_applicable: false, counsel_reference: "" } } };
-  // nothing touched: nothing sent (an empty clause sent back would delete one filled in Missing details)
-  assert.deepEqual(changedOfferPackageValues(loaded.form, loaded.clauses, loaded, ["legal_name"]), {});
-  const form = { ...loaded.form, response_days: 10, legal_name: "Changed" };
-  const clauses = { ...loaded.clauses, ipr: { text: "", not_applicable: false, counsel_reference: "" } };
-  assert.deepEqual(changedOfferPackageValues(form, clauses, loaded, ["legal_name"]),
-    { response_days: 10, clauses: { ipr: { text: "", not_applicable: false, counsel_reference: "" } } },
-    "a changed term and a clause cleared on purpose are sent; company-profile keys never are");
+  const loaded = { response_days: 7, leave_entitlement: "", legal_name: "Acme" };
+  assert.deepEqual(changedOfferPackageValues(loaded, loaded, ["legal_name"]), {}, "nothing touched: nothing sent");
+  assert.deepEqual(changedOfferPackageValues({ ...loaded, response_days: 10, legal_name: "Changed" }, loaded, ["legal_name"]),
+    { response_days: 10 }, "a changed term is sent; company-profile keys never are");
 });
 
 test("Missing details puts a failed save's error under the input it names (L4)", async () => {

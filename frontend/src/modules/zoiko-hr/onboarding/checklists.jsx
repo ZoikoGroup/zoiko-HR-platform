@@ -46,7 +46,10 @@ const STAGE_LABEL = { offer_sent: "Offer sent", offer_accepted: "Offer accepted"
 const stateOf = (s) => STATES[s] || STATES.not_sent;
 const sum = (counts, keys) => keys.reduce((n, k) => n + (counts?.[k] || 0), 0);
 const hireLink = (id) => `/zoiko-hr/onboarding/new-hires?open=${id}`;
-const subOf = (h) => [h.position, h.joining_date ? `Joins ${formatDate(h.joining_date)}` : null].filter(Boolean).join(" · ");
+const linesOf = (h) => [h.position, h.joining_date ? `Joins ${formatDate(h.joining_date)}` : null].filter(Boolean);
+/** Files waiting for HR's review, uploads included – the number the Documents page shows (HR Admin BUG-29). */
+const toReview = (x, counts) => Math.max(x?.to_review || 0, counts?.needs_review || 0);
+const returned = (counts) => sum(counts, ["declined", "rejected"]);
 
 /** The documents this hire actually gets (documents outside their package don't count). */
 const totalOf = (h, documents) => {
@@ -54,7 +57,7 @@ const totalOf = (h, documents) => {
   const own = Object.values(h.documents || {}).filter((d) => d?.state !== "not_included").length;
   return own || documents.length;
 };
-const groupsOf = (h) => ({ attention: sum(h.counts, ATTENTION), waiting: sum(h.counts, WAITING), notSent: h.counts?.not_sent || 0 });
+const groupsOf = (h) => ({ attention: toReview(h, h.counts) + returned(h.counts), waiting: sum(h.counts, WAITING), notSent: h.counts?.not_sent || 0 });
 
 /** The one line that says what happens next for a hire. */
 function nextStep(h, total) {
@@ -150,8 +153,8 @@ export default function OnboardingChecklists() {
             value={`${all ? Math.round((doneAll / all) * 100) : 0}%`} hint={`${doneAll} of ${all} documents · ${hireWord}`} />
           <KpiBox label="Waiting on new hires" icon={Send} tone="amber" loading={kpiLoading} value={sum(totals, WAITING)}
             hint="Sent to sign, acknowledge or fill in" />
-          <KpiBox label="Needs your attention" icon={AlertCircle} tone="red" loading={kpiLoading} value={sum(totals, ATTENTION)}
-            hint="To review, declined or returned" />
+          <KpiBox label="Needs your attention" icon={AlertCircle} tone="red" loading={kpiLoading} value={toReview(totals, totals) + returned(totals)}
+            hint={`${toReview(totals, totals)} to review, ${returned(totals)} declined or returned`} />
           <KpiBox label="Not sent yet" icon={Circle} tone="slate" loading={kpiLoading} value={totals.not_sent || 0}
             hint="Send them from the hire's panel" />
         </div>
@@ -162,7 +165,7 @@ export default function OnboardingChecklists() {
               <SearchInput value={search} onChange={setSearch} placeholder="Search by name or position…" label="Search new hires" />
             </div>
             <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 sm:flex">
-              <FilterSelect label="Documents" value={stateFilter} onChange={setStateFilter} allLabel={`All new hires (${allHires.length})`} options={[
+              <FilterSelect label="Document status" value={stateFilter} onChange={setStateFilter} allLabel={`Any status (${allHires.length})`} options={[
                 { value: "attention", label: `Needs your attention (${filterCount("attention")})` },
                 { value: "waiting", label: `Waiting on the new hire (${filterCount("waiting")})` },
                 { value: "not_sent", label: `Some not sent (${filterCount("not_sent")})` },
@@ -192,7 +195,7 @@ export default function OnboardingChecklists() {
               <div className="hidden overflow-x-auto @[980px]:block">
                 <table className="w-full table-fixed text-sm">
                   <colgroup>
-                    <col className="w-[250px]" />
+                    <col className="w-[270px]" />
                     {documents.map((d) => <col key={d.category} />)}
                     <col className="w-[104px]" />
                     <col className="w-[88px]" />
@@ -218,7 +221,7 @@ export default function OnboardingChecklists() {
                         <tr key={h.new_hire_id} className="group border-b border-gray-100 last:border-0 hover:bg-blue-50/40 dark:border-slate-700 dark:hover:bg-slate-800/50">
                           <th scope="row" className="sticky left-0 z-10 bg-white px-4 py-3 text-left font-normal group-hover:bg-blue-50 dark:bg-[#1e293b] dark:group-hover:bg-slate-800">
                             <NavLink to={hireLink(h.new_hire_id)} className="block rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300">
-                              <PersonCell name={h.candidate_name} sub={subOf(h)} />
+                              <PersonCell name={h.candidate_name} lines={linesOf(h)} />
                             </NavLink>
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-11">
                               {STAGE_LABEL[h.status] && (
@@ -253,7 +256,7 @@ export default function OnboardingChecklists() {
                   return (
                     <li key={h.new_hire_id} className="space-y-3 p-4">
                       <NavLink to={hireLink(h.new_hire_id)} className="block rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300">
-                        <PersonCell name={h.candidate_name} sub={subOf(h)} />
+                        <PersonCell name={h.candidate_name} lines={linesOf(h)} />
                       </NavLink>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">

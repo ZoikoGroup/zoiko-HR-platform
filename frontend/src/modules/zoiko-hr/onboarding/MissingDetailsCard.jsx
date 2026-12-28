@@ -1,13 +1,13 @@
 /*
  * Onboarding › Settings › "Missing details": every value the organisation's onboarding documents still need, asked for in
  * one place (after "Set up with AI", or at any time). The package is checked for every engagement profile as a real send
- * would; each gap shows the documents it holds and an input. Clause wording can be typed here too. Values each new hire
+ * would; each gap shows the documents it holds and an input. Values each new hire
  * provides are not asked – except the default work location, offered as optional. Saving uses the same validation as each
  * Settings card, then the page reloads its cards so they show the new values.
  */
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowRight, CheckCircle2, ClipboardList, ExternalLink, Loader2, Save, ScrollText, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, ClipboardList, ExternalLink, Loader2, Save, Sparkles } from "lucide-react";
 import { PrimaryButton } from "../recruitment/ui";
 import { getSettingsGaps, saveSettingsGaps } from "../../../service/onboardingSetupService";
 import { SectionLink, announceSettingsSaved } from "./settingsUi";
@@ -96,8 +96,6 @@ function GapRow({ label, documents, to, optional }) {
 export default function MissingDetailsCard({ onSaved, compact = false, refreshKey = 0 }) {
   const [data, setData] = useState(null);
   const [values, setValues] = useState({});
-  const [wording, setWording] = useState({});
-  const [attest, setAttest] = useState(false);
   const [errors, setErrors] = useState({});
   const [msg, setMsg] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -105,7 +103,6 @@ export default function MissingDetailsCard({ onSaved, compact = false, refreshKe
   const hydrate = (res) => {
     setData(res);
     setValues({});
-    setWording({});
     setErrors({});
   };
   const [loadKey, setLoadKey] = useState(0);
@@ -144,24 +141,21 @@ export default function MissingDetailsCard({ onSaved, compact = false, refreshKe
   }, [data]);
   const required = inputs.filter((i) => !i.optional);
   const optional = inputs.filter((i) => i.optional);
-  const typed = Object.keys(values).length + Object.values(wording).filter((v) => v.trim()).length;
-  const wordingTyped = Object.values(wording).some((v) => v.trim());
+  const typed = Object.keys(values).length;
 
   const save = async () => {
     setSaving(true);
     setMsg(null);
     setErrors({});
-    const payload = { profile: {}, package: {}, clause_tokens: {}, clauses: {} };
+    const payload = { profile: {}, package: {}, clause_tokens: {} };
     for (const [k, v] of Object.entries(values)) {
       const [target, key] = k.split(/:(.+)/);
       const clean = Array.isArray(v) ? v.map((x) => x.trim()).filter(Boolean) : v;
       payload[target === "clause_token" ? "clause_tokens" : target][key] = clean;
     }
-    for (const [k, v] of Object.entries(wording)) if (v.trim()) payload.clauses[k] = v;
     try {
       const res = await saveSettingsGaps(payload);
       hydrate(res);
-      setAttest(false);
       setMsg({ tone: "ok", text: res.complete ? "Saved. Every document can now be generated." : "Saved. The list below shows what is still missing." });
       onSaved?.(res);
     } catch (e) {
@@ -216,7 +210,7 @@ export default function MissingDetailsCard({ onSaved, compact = false, refreshKe
     // they are listed apart, folded, instead of repeating the fields above
     const derived = required.length ? linksNeeded : [];
     const direct = required.length ? [] : linksNeeded;
-    const count = required.length + data.clauses.length + direct.length;
+    const count = required.length + direct.length;
     return (
       <section id="missing-details" aria-labelledby="missing-details-title"
         className="relative scroll-mt-24 overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-sm">
@@ -256,14 +250,6 @@ export default function MissingDetailsCard({ onSaved, compact = false, refreshKe
                 )}
               </div>
             )}
-            {data.clauses.length > 0 && (
-              <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">Clause wording</h3>
-                <ul className="divide-y divide-gray-100">
-                  {data.clauses.map((c) => <GapRow key={c.key} label={c.title} documents={c.documents} to={c.field_id || "clause-library"} />)}
-                </ul>
-              </div>
-            )}
           </div>
           {optional.length > 0 && (
             <details className="mt-3 rounded-xl border border-gray-100 bg-gray-50/60 px-3 py-2">
@@ -295,7 +281,7 @@ export default function MissingDetailsCard({ onSaved, compact = false, refreshKe
             </div>
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">
-            <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />{required.length + data.clauses.length + data.links.length} to fill
+            <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />{required.length + data.links.length} to fill
           </span>
         </div>
 
@@ -318,30 +304,6 @@ export default function MissingDetailsCard({ onSaved, compact = false, refreshKe
                 </div>
               ))}
             </div>
-          </div>
-        )}
-
-        {data.clauses.length > 0 && (
-          <div className="mt-5">
-            <h3 className="inline-flex items-center gap-1.5 text-sm font-semibold text-gray-900"><ScrollText className="h-4 w-4 text-blue-600" aria-hidden="true" />Clause wording</h3>
-            <p className="text-xs text-gray-500">Legal wording your documents print. Use your counsel's text; it is printed exactly as entered.</p>
-            <div className="mt-2 space-y-3">
-              {data.clauses.map((c) => (
-                <div key={c.key} className="rounded-xl border border-gray-100 bg-gray-50/60 p-3">
-                  <label htmlFor={`gap-clause-${c.key}`} className="mb-1 block text-xs font-semibold text-gray-700">{c.title}</label>
-                  {c.drafting_note && <p className="mb-1 text-[11px] text-gray-500">{c.drafting_note}</p>}
-                  <textarea id={`gap-clause-${c.key}`} rows={3} className={`${inputCls} border-gray-200`} value={wording[c.key] || ""}
-                    onChange={(e) => setWording((p) => ({ ...p, [c.key]: e.target.value }))} />
-                  <p className="mt-1 text-[11px] text-gray-500">Needed by: {c.documents.join(", ")}</p>
-                </div>
-              ))}
-            </div>
-            {wordingTyped && (
-              <label className="mt-2 flex items-start gap-2 text-xs text-gray-700">
-                <input type="checkbox" className="mt-0.5 h-4 w-4 accent-blue-600" checked={attest} onChange={(e) => setAttest(e.target.checked)} />
-                I confirm this wording is approved for use in our employment documents.
-              </label>
-            )}
           </div>
         )}
 
@@ -384,9 +346,9 @@ export default function MissingDetailsCard({ onSaved, compact = false, refreshKe
           </div>
         )}
 
-        {(inputs.length > 0 || data.clauses.length > 0) && <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
+        {inputs.length > 0 && <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
           <p className="inline-flex items-center gap-1.5 text-xs text-gray-500"><Sparkles className="h-3.5 w-3.5 text-blue-500" aria-hidden="true" />The check runs again after saving.</p>
-          <PrimaryButton icon={saving ? Loader2 : Save} onClick={save} disabled={saving || !typed || (wordingTyped && !attest)}>
+          <PrimaryButton icon={saving ? Loader2 : Save} onClick={save} disabled={saving || !typed}>
             {saving ? "Saving…" : "Save missing details"}
           </PrimaryButton>
         </div>}

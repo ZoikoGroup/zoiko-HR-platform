@@ -340,9 +340,9 @@ def test_the_test_package_checks_every_document_without_saving_or_sending_anythi
     r = world.get("a_admin", "/hr/onboarding/package/test")
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["total"] == 10 and body["ready"] < 10, "no clause wording yet"
+    assert body["total"] == 10 and body["ready"] < 10, "company details are missing"
     nda = {d["category"]: d for d in body["documents"]}["nda"]
-    assert nda["missing_clauses"] and not nda["ready"]
+    assert nda["settings_gaps"] and not nda["ready"] and "Remedies" in nda["left_out"]
     _ready(world)
     body = world.get("a_admin", "/hr/onboarding/package/test?engagement=standard-employee&role=analyst").json()
     by = {d["category"]: d for d in body["documents"]}

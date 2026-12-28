@@ -53,12 +53,25 @@ test("every new hire's 10 documents are listed with their state, and nothing abo
 
 test("filters narrow the list and the completed hires are one choice away", async (t) => {
   const calls = await load(t);
-  fireEvent.change(screen.getByLabelText("Documents"), { target: { value: "attention" } });
+  assert.equal(screen.getByLabelText("Document status").options[0].textContent, "Any status (2)", "the label matches its options (BUG-30)");
+  fireEvent.change(screen.getByLabelText("Document status"), { target: { value: "attention" } });
   assert.equal(screen.queryAllByText("Asha Rao").length, 0);
   assert.ok(screen.getAllByText("Ravi Iyer").length >= 1);
   fireEvent.change(screen.getByLabelText("New hires"), { target: { value: "all" } });
   await settle();
   assert.deepEqual(calls, [false, true]);
+});
+
+test("every upload waiting for review needs attention, and position and joining date have their own lines (BUG-29, BUG-31)", async (t) => {
+  await load(t, { ...BOARD, totals: { ...BOARD.totals, needs_review: 0, declined: 1, to_review: 6 },
+    hires: [{ ...BOARD.hires[0], to_review: 6, position: "Senior Product Designer for Payments" }] });
+  const card = screen.getByText("Needs your attention", { selector: "p, h3, span, div" }).closest("div.rounded-2xl") || document.body;
+  assert.match(card.textContent, /7/);
+  assert.ok(screen.getByText("6 to review, 1 declined or returned"));
+  assert.ok(screen.getAllByText("6 need your attention").length >= 1);
+  for (const text of ["Senior Product Designer for Payments", /^Joins /]) {
+    for (const el of screen.getAllByText(text)) assert.ok(!/truncate/.test(el.className), "shown in full");
+  }
 });
 
 test("an empty organisation says so", async (t) => {

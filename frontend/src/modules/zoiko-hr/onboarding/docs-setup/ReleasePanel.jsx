@@ -94,7 +94,7 @@ export default function ReleasePanel({ sessionId, variantIds, onReleased, initia
       )}
       {result && (
         <Banner tone={allLive ? "ok" : "warn"}>
-          {allLive ? `All templates are live${(result.clauses_approved || []).length ? ` and ${result.clauses_approved.length} clause wording${result.clauses_approved.length === 1 ? " is" : "s are"} approved` : ""}. New hires now get documents generated from them automatically${result.held_documents_sent ? `; held documents were sent to ${result.held_documents_sent} new hire(s)` : ""}.`
+          {allLive ? `All templates are live${(result.clauses_approved || []).length ? ` and the wording from your documents is approved` : ""}. New hires now get documents generated from them automatically${result.held_documents_sent ? `; held documents were sent to ${result.held_documents_sent} new hire(s)` : ""}.`
             : `${result.released} of ${result.total} released. Fix what is listed above and try again.`}
         </Banner>
       )}

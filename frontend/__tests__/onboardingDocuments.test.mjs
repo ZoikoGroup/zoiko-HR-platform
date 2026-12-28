@@ -54,7 +54,7 @@ const PKG_DOC = (category, title, mode, extra = {}) => ({ category, title, mode,
   missing_clauses: [], ...extra });
 const PACKAGE = (id) => ({
   new_hire_id: id, candidate_name: "Ann Lee", documents: [
-    PKG_DOC("offer_letter", "Offer Letter", "SIGN", { missing_clauses: [{ key: "probation", title: "Probation" }],
+    PKG_DOC("offer_letter", "Offer Letter", "SIGN", {
       missing_fields: [{ key: "employment.base_pay", meaning: "Base pay amount and currency", source: "Payroll", editable: true }] }),
     PKG_DOC("nda", "Non-Disclosure Agreement", "SIGN", { missing_fields: [{ key: "worker.postal_address", meaning: "Postal address",
       source: "Zoiko HR", editable: true, candidate_provides: true, hr_may_enter: true }] }),
@@ -299,8 +299,7 @@ test("the offer package panel shows readiness, takes missing data, and sends onl
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   await settle();
   const panel = document.querySelector(".fixed").textContent;
-  assert.match(panel, /Counsel wording needed/);
-  assert.match(panel, /Counsel wording: Probation/);
+  assert.doesNotMatch(panel, /Counsel wording/, "no document waits for clause wording (BUG-28)");
   assert.match(panel, /sent automatically once the new hire enters it in their portal/);
   assert.match(panel, /Ready to send/);
   assert.ok(document.getElementById("pkg-in-worker.postal_address"), "HR may type the address when they have it");

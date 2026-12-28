@@ -97,11 +97,11 @@ export default function TestPackageCard() {
                     </button>
                   </div>
                 </div>
-                {(d.settings_gaps.length > 0 || d.missing_clauses.length > 0) && (
+                {d.settings_gaps.length > 0 && (
                   // folded: the same items are listed once, with a link to each field, in Missing details above
                   <details className="mt-2 text-xs text-amber-900">
                   <summary className="cursor-pointer font-medium text-amber-800">
-                    {d.settings_gaps.length + d.missing_clauses.length} missing {d.settings_gaps.length + d.missing_clauses.length === 1 ? "item" : "items"} – show
+                    {d.settings_gaps.length} missing {d.settings_gaps.length === 1 ? "item" : "items"} – show
                   </summary>
                   <ul className="mt-1 space-y-1">
                     {d.settings_gaps.map((g) => (
@@ -109,9 +109,6 @@ export default function TestPackageCard() {
                         {g.settings_path ? <SectionLink as={Link} to={g.settings_path} className="font-semibold underline">{g.meaning}</SectionLink> : <span className="font-semibold">{g.meaning}</span>}
                         <span className="text-amber-800"> – {g.source}</span>
                       </li>
-                    ))}
-                    {d.missing_clauses.map((c) => (
-                      <li key={c.key}><SectionLink as={Link} to={`/zoiko-hr/onboarding/settings#clause-${c.key}`} className="font-semibold underline">Clause wording: {c.title}</SectionLink></li>
                     ))}
                   </ul>
                   </details>

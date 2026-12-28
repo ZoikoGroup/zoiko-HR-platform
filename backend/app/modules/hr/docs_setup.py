@@ -1188,7 +1188,7 @@ def validate_value(db, organization_id: int, target: str, key: str, value):
             if key not in C.CLAUSES:
                 return value, "Unknown clause."
             if not text or len(text) > 20000:
-                return value, "Clause wording must be 1–20,000 characters."
+                return value, "The wording must be 1–20,000 characters."
             return text, None
         if target == "offer_setting":
             if key == "response_days":

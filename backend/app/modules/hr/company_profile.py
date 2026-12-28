@@ -567,7 +567,7 @@ def _hint(key: str) -> Optional[str]:
         return f"Blank prints: {standard}"
     if derive is not None:
         return "Blank uses the new hire's records or the HR contact"
-    return "Needed when your clause wording uses {{" + token + "}}"
+    return "Needed when your documents use {{" + token + "}}"
 
 
 def fields_spec() -> list[dict]:

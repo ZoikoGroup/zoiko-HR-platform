@@ -91,8 +91,21 @@ def _sample_value(db, organization_id: int, key: str, meaning: str):
     return key, (SAMPLE_ADDRESS if key == "worker.postal_address" else _named(meaning))
 
 
-def _check(db, organization_id: int, engagement: Optional[str], role: Optional[str], fills: dict) -> tuple:
+def _with_fill_path(gap: dict) -> dict:
+    """The gap with the address of the exact field that fills it (HR Admin BUG-34: "Fill in" next to the warning)."""
+    from app.modules.hr import onboarding_settings_gaps as G
+    target, key = (G.FIELD_INPUTS.get(gap["key"]) or [(None, None)])[0]
+    anchor = {"profile": f"cp-{key}", "package": f"op-{key}"}.get(target)
+    if gap["key"].startswith("clause."):
+        anchor = "cp-clause_" + gap["key"].split(".", 1)[1]
+    path = f"/zoiko-hr/onboarding/settings#{anchor}" if anchor else gap.get("settings_path")
+    return {**gap, "fill_path": path or "/zoiko-hr/onboarding/settings#missing-details"}
+
+
+def _check(db, organization_id: int, engagement: Optional[str], role: Optional[str], fills: dict,
+           left_out: Optional[dict] = None) -> tuple:
     from app.modules.hr import onboarding_package as P
+    from app.modules.hr import onboarding_package_content as C
     from app.modules.hr import onboarding_package_org as ORG
     hire = _sample_hire(db, organization_id, engagement, role, fills)
     with P.values_cache(db):
@@ -102,6 +115,8 @@ def _check(db, organization_id: int, engagement: Optional[str], role: Optional[s
             cat = d["category"]
             ctx = P.render_context(db, hire, cat, cfg=cfg, final=True, fresh=True)
             gaps = P.with_countersign_gap(db, hire, d, P.readiness(ctx, cat))
+            if left_out is not None:               # sections with no wording, not printed (never a reason to hold a document)
+                left_out[cat] = [C.CLAUSES[k][0] for k in ctx.left_out if k in C.CLAUSES and C.CLAUSES[k][2]]
             out.append((d, gaps))
     return hire, out
 
@@ -130,16 +145,17 @@ def test_package(db, organization_id: int, engagement: Optional[str] = None, rol
             if _per_hire_key(db, organization_id, k):
                 key, v = _sample_value(db, organization_id, k, P._missing_field(db, organization_id, k)["meaning"])
                 fills[key] = v
-    _hire, second = _check(db, organization_id, engagement, role, fills)
+    left_out: dict = {}
+    _hire, second = _check(db, organization_id, engagement, role, fills, left_out)
     per_hire = {d["category"]: [k for k in P._reported_missing(g["missing_fields"]) if _per_hire_key(db, organization_id, k)]
                 for d, g in first}
     docs = []
     for d, gaps in second:
-        settings_gaps = [P._missing_field(db, organization_id, k) for k in P._reported_missing(gaps["missing_fields"])
+        settings_gaps = [_with_fill_path(P._missing_field(db, organization_id, k)) for k in P._reported_missing(gaps["missing_fields"])
                          if not _per_hire_key(db, organization_id, k)]
         docs.append({"category": d["category"], "title": d["title"], "mode": d["mode"],
                      "mode_label": C.MODE_LABELS.get(d["mode"], d["mode"]), "source": d.get("source", "platform"),
-                     "ready": not settings_gaps and not gaps["missing_clauses"],
+                     "ready": not settings_gaps, "left_out": left_out.get(d["category"], []),
                      "settings_gaps": settings_gaps,
                      "missing_clauses": [{"key": k, "title": C.CLAUSES[k][0]} for k in gaps["missing_clauses"]],
                      "per_hire": [P._missing_field(db, organization_id, k) for k in per_hire.get(d["category"], [])]})
@@ -151,13 +167,20 @@ def test_package(db, organization_id: int, engagement: Optional[str] = None, rol
 
 
 def test_preview_pdf(db, organization_id: int, category: str, engagement: Optional[str] = None,
-                     role: Optional[str] = None) -> bytes:
-    """A watermarked preview of one document for the sample hire (per-hire values filled with sample text)."""
+                     role: Optional[str] = None, *, content: Optional[list] = None, draw=None, any_profile: bool = False) -> bytes:
+    """A watermarked preview of one document for the sample hire (per-hire values filled with sample text). `content`: wording
+    being edited (template blocks) to show instead of the saved one; `draw(ctx)` may draw it on the organisation's design."""
     from app.modules.hr import onboarding_package as P
     from app.modules.hr import onboarding_package_org as ORG
     from app.modules.hr import onboarding_package_render as R
     engagement, role, _e, _r = _resolve_profiles(db, organization_id, engagement, role)
     _hire, first = _check(db, organization_id, engagement, role, {})
+    if any_profile and not any(d["category"] == category for d, _g in first):    # sent to another employment type only
+        for other in _e:
+            _hire, found = _check(db, organization_id, other["slug"], role, {})
+            if any(d["category"] == category for d, _g in found):
+                engagement, first = other["slug"], found
+                break
     if not any(d["category"] == category for d, _g in first):
         raise HTTPException(404, "This document is not in the package for the chosen profiles.")
     fills: dict = {}
@@ -170,8 +193,11 @@ def test_preview_pdf(db, organization_id: int, category: str, engagement: Option
     with P.values_cache(db):
         if not any(d["category"] == category for d in ORG.documents_for_hire(db, hire)):
             raise HTTPException(404, "This document is not in the package for the chosen profiles.")
-        ctx = P.render_context(db, hire, category, final=False, fresh=True)
+        ctx = P.render_context(db, hire, category, final=False, fresh=True, edit_content=content)
         ctx.draft = True                                   # always watermarked: a sample, never a real document
+        drawn = draw(ctx) if draw is not None else None
+        if drawn:
+            return P._draft_mark(drawn)
         return P.document_pdf(db, category, ctx)
 
 
@@ -245,13 +271,13 @@ def _setup_status(db, organization_id: int) -> dict:
         tp = test_package(db, organization_id)
         blocking = [x for x in tp["documents"] if not x["ready"]]
         detail = ("Every document can be generated" if not blocking else
-                  f"{len(blocking)} of {tp['total']} document(s) need settings or clause wording: "
+                  f"{len(blocking)} of {tp['total']} document(s) need details: "
                   + ", ".join(x["title"] for x in blocking[:3]) + ("…" if len(blocking) > 3 else ""))
-        steps.append({"key": "wording", "title": "Values & clause wording", "done": not blocking, "required": True,
+        steps.append({"key": "wording", "title": "Details the documents print", "done": not blocking, "required": True,
                       "detail": detail, "path": base + ("test-package" if not blocking else "missing-details")})
     except Exception:
         logger.exception("test package failed for organisation %s", organization_id)
-        steps.append({"key": "wording", "title": "Values & clause wording", "done": False, "required": True,
+        steps.append({"key": "wording", "title": "Details the documents print", "done": False, "required": True,
                       "detail": "The package could not be checked. Open Test package to see why.", "path": base + "test-package"})
 
     needs = [r for r in on if r.mode == "SIGN" and "employer" in (r.signers or [])]

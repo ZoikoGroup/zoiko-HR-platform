@@ -309,13 +309,17 @@ PACKAGE_PARAGRAPH_STYLES = (None, "normal", "body", "small", "note", "center", "
 PACKAGE_LIST_SOURCES = ("role.offer_responsibilities", "role.about", "role.required_skills", "role.work_setup",
                         "role.performance_structure", "role.responsibility_groups", "kpi.areas", "offer.compliance_documents",
                         "engagement.workspace_requirements", "company.brands")
-PACKAGE_COMPUTED_ONLY = {"company.affidavit_notary", "employment.country_is_in"}   # set by the system, used only in conditions
+# set by the system: used only in conditions, or (the non-compete months) in text shown only when it is set
+PACKAGE_COMPUTED_ONLY = {"company.affidavit_notary", "employment.country_is_in", "company.nda_non_compete_months"}
 
 
 def _package_known_field(key: str) -> bool:
     from app.modules.hr import onboarding_package_content as C
     if key in C.FIELDS or key in PACKAGE_COMPUTED_ONLY:
         return True
+    from app.modules.hr import onboarding_clause_tokens as T
+    if key.startswith(T.VALUE_PREFIX) and key[len(T.VALUE_PREFIX):] in T.CATALOG:
+        return True                        # a detail used in clause wording ({{clause.speak_up_channel}}), now document text
     # an organisation's own field ({{custom.<key>}}): whether this organisation defines it is checked when a document is
     # prepared for a hire (an undefined one holds the document), so any well-formed key is accepted in a template
     from app.modules.hr import onboarding_custom_fields as CF

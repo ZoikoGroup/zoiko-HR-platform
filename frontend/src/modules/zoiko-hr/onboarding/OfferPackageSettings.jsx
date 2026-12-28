@@ -1,19 +1,14 @@
 /*
- * Onboarding › Settings › Offer package: what the 10 package documents print.
- * - Employer particulars, signatory and HR contact; branding, paper size, spelling and date format. These settings are the ONLY
- *   source of company information in the documents: nothing is taken from the organisation profile, so a document waits
- *   (not ready) until the particulars it prints are filled in here.
- * - The counsel clause library: one entry per {{clause:…}} hook. Paste the wording your employment counsel approved for your
- *   jurisdiction, or mark an optional clause "not used". Until a required clause has wording, every document that uses it stays
- *   a watermarked draft and is never sent to a new hire. Zoiko HR does not write legal clauses for you.
+ * Onboarding › Settings › Document terms: the short terms the package documents print, and the logo / signature upload card.
+ * The wording itself is edited in the document (Onboarding Settings › Preview documents › Edit); the clause list that used to be
+ * here is gone (HR Admin BUG-28). Company details, branding and formatting are in the Company profile.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useSectionHash, useSettingsSection, announceSettingsSaved } from "./settingsUi";
-import { CheckCircle2, ChevronDown, Download, FileText, ImagePlus, Loader2, Save, Scale, ShieldAlert, Trash2 } from "lucide-react";
-import { PrimaryButton, SecondaryButton, StatusPill } from "../recruitment/ui";
+import { useEffect, useRef, useState } from "react";
+import { useSettingsSection, announceSettingsSaved } from "./settingsUi";
+import { Download, FileText, ImagePlus, Loader2, Save, Trash2 } from "lucide-react";
+import { PrimaryButton, SecondaryButton } from "../recruitment/ui";
 import { deleteOfferPackageLogo, deleteOfferPackageSignature, getOfferPackageLogo, getOfferPackageSettings, getOfferPackageSignature,
   getOfferPackageTemplateSet, saveOfferPackageSettings, uploadOfferPackageLogo, uploadOfferPackageSignature } from "../../../service/hrService";
-import { decidePendingClause } from "../../../service/docsSetupService";
 
 const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
 const LOGO_MAX_MB = 2;
@@ -117,40 +112,6 @@ export function ImageCard({ kind, hasImage, onChanged, onMessage }) {
   );
 }
 
-/** Wording proposed by "Set up docs for your organisation": never printed until counsel approves it here. */
-function PendingClause({ clause, onDone, onMessage, canDecide = true }) {
-  const [ref, setRef] = useState("");
-  const [busy, setBusy] = useState(false);
-  const decide = async (approve) => {
-    if (approve && !ref.trim()) { onMessage({ tone: "error", text: "Give counsel's reference before approving the wording." }); return; }
-    setBusy(true);
-    try {
-      onDone(await decidePendingClause(clause.key, approve, ref.trim()));
-      onMessage({ tone: "ok", text: approve ? `${clause.title}: the proposed wording is now used.` : `${clause.title}: the proposed wording was discarded.` });
-    } catch (e) {
-      onMessage({ tone: "error", text: e?.message || "The decision could not be saved." });
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/60 p-3">
-      <p className="text-xs font-semibold text-amber-900">Proposed wording from your own documents – needs counsel sign-off. It is not printed until it is approved.</p>
-      <p className="whitespace-pre-line text-sm text-gray-800">{clause.pending.text}</p>
-      {!canDecide ? (
-        <p className="text-xs text-amber-900">An organisation admin approves or discards proposed wording.</p>
-      ) : (
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <input aria-label="Counsel reference for the proposed wording" className={`${inputCls} sm:max-w-xs`} value={ref}
-          placeholder="Counsel reference (required to approve)" onChange={(e) => setRef(e.target.value)} />
-        <PrimaryButton onClick={() => decide(true)} disabled={busy}>Approve wording</PrimaryButton>
-        <SecondaryButton onClick={() => decide(false)} disabled={busy}>Discard</SecondaryButton>
-      </div>
-      )}
-    </div>
-  );
-}
-
 const inputCls = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100";
 const labelCls = "mb-1 block text-sm font-medium text-gray-700";
 
@@ -169,47 +130,27 @@ const TEXT_FIELDS = [
 
 const sameValue = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-/** The settings and clauses that differ from what was loaded (clauses sent whole, so a cleared one still clears). */
-export function changedOfferPackageValues(form, clauses, loaded, skipKeys = []) {
+/** The settings that differ from what was loaded. */
+export function changedOfferPackageValues(form, loaded, skipKeys = []) {
   const payload = {};
   for (const [k, v] of Object.entries(form || {})) {
-    if (!skipKeys.includes(k) && !sameValue(v, loaded?.form?.[k])) payload[k] = v;
+    if (!skipKeys.includes(k) && !sameValue(v, loaded?.[k])) payload[k] = v;
   }
-  const changedClauses = {};
-  for (const [k, v] of Object.entries(clauses || {})) {
-    if (!sameValue(v, loaded?.clauses?.[k])) changedClauses[k] = v;
-  }
-  if (Object.keys(changedClauses).length) payload.clauses = changedClauses;
   return payload;
 }
 
 export default function OfferPackageSettings() {
   const [data, setData] = useState(null);
   const [form, setForm] = useState({});
-  const [clauses, setClauses] = useState({});
-  const loaded = useRef({ form: {}, clauses: {} });   // what the server last returned: Save sends only what changed since
-  const [open, setOpen] = useState("");
+  const loaded = useRef({});                          // what the server last returned: Save sends only what changed since
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [msg, setMsg] = useState(null);
-  // a link to "#clause-<key>" (from Missing details or Test your package) opens that clause; the page scrolls to it
-  const { hash } = useSectionHash();
-  useEffect(() => {
-    const m = /^#clause-(.+)$/.exec(decodeURIComponent(hash || ""));
-    if (!m) return undefined;
-    setOpen(m[1]);
-    const t = setTimeout(() => document.getElementById(`cl-${m[1]}`)?.focus({ preventScroll: true }), 700);
-    return () => clearTimeout(t);
-  }, [hash]);
-
   const hydrate = (res) => {
-    const nextClauses = Object.fromEntries(res.clauses.map((c) => [c.key, {
-      text: c.text || "", not_applicable: !!c.not_applicable, counsel_reference: c.counsel_reference || "" }]));
-    loaded.current = { form: { ...res.settings }, clauses: nextClauses };
+    loaded.current = { ...res.settings };
     setData(res);
     setForm({ ...res.settings });
-    setClauses(nextClauses);
   };
 
   useEffect(() => {
@@ -221,18 +162,13 @@ export default function OfferPackageSettings() {
     return () => { live = false; };
   }, []);
 
-  const missingRequired = useMemo(() => (data?.clauses || []).filter((c) => c.required
-    && !(clauses[c.key]?.text || "").trim() && !clauses[c.key]?.not_applicable), [data, clauses]);
-
   const save = async () => {
     setSaving(true);
     setMsg(null);
     try {
-      // Only what was changed here is sent. Sending every value as loaded wiped wording and terms saved elsewhere on this page
-      // since (Missing details): an empty clause is how the server is told to remove one.
-      const payload = changedOfferPackageValues(form, clauses, loaded.current, COMPANY_PROFILE_KEYS);
-      hydrate(await saveOfferPackageSettings(payload));
-      setMsg({ tone: "ok", text: "Offer package settings saved. Documents generated from now on use them; documents already sent are not changed." });
+      // only what was changed here is sent: a value saved elsewhere since is never overwritten
+      hydrate(await saveOfferPackageSettings(changedOfferPackageValues(form, loaded.current, COMPANY_PROFILE_KEYS)));
+      setMsg({ tone: "ok", text: "Document terms saved. Documents generated from now on use them; documents already sent are not changed." });
       announceSettingsSaved();
       return true;
     } catch (e) {
@@ -260,22 +196,8 @@ export default function OfferPackageSettings() {
     }
   };
 
-  const dirty = !loading && Object.keys(changedOfferPackageValues(form, clauses, loaded.current, COMPANY_PROFILE_KEYS)).length > 0;
-  useSettingsSection("offer-package", { dirty, label: "Document terms & clause wording", save,
-    discard: () => { setForm({ ...loaded.current.form }); setClauses(loaded.current.clauses); } });
-
-  const canDecideClauses = data?.can_decide_clauses !== false;   // approving proposed wording is an organisation admin's
-  // counsel's decision on one proposed clause reloads the card; edits not yet saved elsewhere in it are kept
-  const afterDecision = (key) => (res) => {
-    const edits = changedOfferPackageValues(form, clauses, loaded.current, []);
-    hydrate(res);
-    const { clauses: clauseEdits = {}, ...formEdits } = edits;
-    delete clauseEdits[key];
-    if (Object.keys(formEdits).length) setForm((f) => ({ ...f, ...formEdits }));
-    if (Object.keys(clauseEdits).length) setClauses((c) => ({ ...c, ...clauseEdits }));
-  };
-
-  const setClause = (key, patch) => setClauses((p) => ({ ...p, [key]: { ...p[key], ...patch } }));
+  const dirty = !loading && Object.keys(changedOfferPackageValues(form, loaded.current, COMPANY_PROFILE_KEYS)).length > 0;
+  useSettingsSection("offer-package", { dirty, label: "Document terms", save, discard: () => setForm({ ...loaded.current }) });
 
   return (
     <section id="offer-package" aria-labelledby="offer-package-title" className="scroll-mt-24 rounded-2xl border border-gray-200/80 bg-white shadow-sm">
@@ -283,11 +205,11 @@ export default function OfferPackageSettings() {
         <div className="flex min-w-0 items-start gap-3">
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-600" aria-hidden="true"><FileText className="h-5 w-5" /></span>
           <div className="min-w-0">
-            <h2 id="offer-package-title" className="text-base font-semibold text-gray-900">Document terms & clause wording</h2>
-            <p className="text-sm text-gray-500">The terms and the counsel-approved clause wording your onboarding documents print.</p>
+            <h2 id="offer-package-title" className="text-base font-semibold text-gray-900">Document terms</h2>
+            <p className="text-sm text-gray-500">Short terms your onboarding documents print.</p>
             <p className="mt-1 text-xs text-gray-500">
               Changes apply to documents generated from now on; documents already sent are never changed. Company details, logo,
-              signature and formatting are in the Company profile.
+              signature and formatting are in the Company profile. To change a document's wording, open Preview documents and choose Edit.
             </p>
           </div>
         </div>
@@ -308,7 +230,6 @@ export default function OfferPackageSettings() {
           )}
 
           <div>
-          <h3 className="mb-2 text-sm font-semibold text-gray-900">Document terms</h3>
           <div className="grid gap-4 sm:grid-cols-2">
             {TEXT_FIELDS.map(([key, label, hint]) => (
               <div key={key}>
@@ -325,75 +246,8 @@ export default function OfferPackageSettings() {
           </div>
           </div>
 
-          <div>
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h3 id="clause-library" className="flex scroll-mt-24 items-center gap-2 text-sm font-semibold text-gray-900"><Scale className="h-4 w-4 text-gray-500" />Clause wording</h3>
-              {missingRequired.length
-                ? <StatusPill tone="amber" icon={ShieldAlert}>{missingRequired.length} required clause(s) without wording</StatusPill>
-                : <StatusPill tone="green" icon={CheckCircle2}>All required clauses supplied</StatusPill>}
-            </div>
-            <p className="mb-3 text-xs leading-5 text-gray-500">
-              Paste the wording your employment counsel approved for your jurisdiction. Documents that use a clause without wording stay
-              watermarked drafts and are not sent. Zoiko HR never writes these clauses for you.
-            </p>
-            <ul className="divide-y divide-gray-100 rounded-2xl border border-gray-200">
-              {data.clauses.map((c) => {
-                const v = clauses[c.key] || {};
-                const done = (v.text || "").trim() || v.not_applicable;
-                const isOpen = open === c.key;
-                return (
-                  <li key={c.key} id={`clause-${c.key}`} className="scroll-mt-24">
-                    <button type="button" onClick={() => setOpen(isOpen ? "" : c.key)} aria-expanded={isOpen}
-                      className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-gray-50">
-                      <span className="min-w-0">
-                        <span className="block text-sm font-medium text-gray-900">{c.title}</span>
-                        <span className="block truncate text-xs text-gray-500"><code>{c.token}</code> · {c.used_in.join(", ")}</span>
-                      </span>
-                      <span className="flex shrink-0 items-center gap-2">
-                        {c.pending && <StatusPill tone="amber">Proposed wording waiting for counsel</StatusPill>}
-                        {done
-                          ? <StatusPill tone="green">{v.not_applicable ? "Not used" : "Supplied"}</StatusPill>
-                          : c.standard_text ? <StatusPill tone="blue">Standard wording</StatusPill>
-                          : <StatusPill tone={c.required ? "amber" : "gray"}>{c.required ? "Required" : "Optional"}</StatusPill>}
-                        <ChevronDown className={`h-4 w-4 text-gray-400 transition ${isOpen ? "rotate-180" : ""}`} />
-                      </span>
-                    </button>
-                    {isOpen && (
-                      <div className="space-y-2 px-4 pb-4">
-                        <p className="text-xs italic text-gray-500">Drafting note: {c.note}</p>
-                        {c.pending && <PendingClause clause={c} onDone={afterDecision(c.key)} onMessage={setMsg} canDecide={canDecideClauses} />}
-                        {c.standard_text && !(v.text || "").trim() && !v.not_applicable && (
-                          <p className="rounded-xl border border-blue-100 bg-blue-50/60 px-3 py-2 text-xs text-blue-900">
-                            Until you add your own wording, the documents print this standard wording (with your engagement's terms, e.g. "Employee"):
-                            <span className="mt-1 block text-gray-700">{c.standard_text.replace(/\{party\}/g, "Employee").replace(/\{engagement\}/g, "employment")}</span>
-                          </p>
-                        )}
-                        <label htmlFor={`cl-${c.key}`} className="sr-only">Wording for {c.title}</label>
-                        <textarea id={`cl-${c.key}`} rows={6} className={inputCls} value={v.text || ""} disabled={v.not_applicable}
-                          placeholder="Paste the counsel-approved wording. Leave a blank line between paragraphs."
-                          onChange={(e) => setClause(c.key, { text: e.target.value })} />
-                        <div className="flex flex-wrap items-center gap-4">
-                          {!c.required && (
-                            <label className="flex items-center gap-2 text-sm text-gray-700">
-                              <input type="checkbox" checked={!!v.not_applicable} onChange={(e) => setClause(c.key, { not_applicable: e.target.checked })}
-                                className="rounded border-gray-300" />
-                              Not used in our jurisdiction
-                            </label>
-                          )}
-                          <input aria-label="Counsel reference" className={`${inputCls} max-w-xs`} value={v.counsel_reference || ""}
-                            placeholder="Counsel reference (optional)" onChange={(e) => setClause(c.key, { counsel_reference: e.target.value })} />
-                          {c.updated_at && <span className="text-xs text-gray-400">Last changed {new Date(c.updated_at).toLocaleDateString()}</span>}
-                        </div>
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-
           <div className="flex justify-end">
-            <PrimaryButton icon={Save} onClick={save} disabled={saving}>{saving ? "Saving…" : "Save terms & clause wording"}</PrimaryButton>
+            <PrimaryButton icon={Save} onClick={save} disabled={saving}>{saving ? "Saving…" : "Save document terms"}</PrimaryButton>
           </div>
         </div>
       )}

@@ -82,6 +82,8 @@ class RenderContext:
     brand: Optional[object] = None                             # letterhead_design.Brand: the offer letter is printed on the
                                                                # organisation's branded letterhead (LETTERHEAD_CATEGORIES)
 
+    left_out: list = field(default_factory=list)                # clauses with no wording, not printed (onboarding_clause_text)
+
     def letterhead_for(self, category: Optional[str]) -> bool:
         """Is this document printed on the branded letterhead (instead of the running "LABEL | HR" header)?"""
         return self.brand is not None and category in LETTERHEAD_CATEGORIES
@@ -193,7 +195,7 @@ def placeholder_text(token: str, ctx: "RenderContext") -> str:
 
 def inline(text: str, ctx: RenderContext, fmt: str = "pdf") -> tuple[str, list[str]]:
     """Text with tokens -> (markup, drafting notes to print after it)."""
-    out, notes, bold = [], [], False
+    out, notes, bold, stop = [], [], False, False     # stop: a value just printed ends with a full stop ("Acme Pvt. Ltd.")
     esc = escape if fmt == "pdf" else (lambda s: _html.escape(s, quote=False))
 
     def mark(tok: str) -> str:
@@ -204,6 +206,12 @@ def inline(text: str, ctx: RenderContext, fmt: str = "pdf") -> tuple[str, list[s
     for part in _SPLIT.split(text or ""):
         if not part:
             continue
+        if stop and part != "**":
+            if part.startswith(".") and not part.startswith(".."):
+                part = part[1:]                      # one full stop, not "Ltd.."
+            stop = False
+            if not part:
+                continue
         if part == "**":
             out.append("</b>" if bold else "<b>")
             bold = not bold
@@ -224,6 +232,7 @@ def inline(text: str, ctx: RenderContext, fmt: str = "pdf") -> tuple[str, list[s
             else:
                 v = "" if tok == SIGNATURE_TOKEN and ctx.mode != "template" else ctx.field_value(tok)  # drawn as an image
                 out.append(mark(placeholder_text(tok, ctx)) if v is None else "<br/>".join(esc(line) for line in v.split("\n")))
+                stop = bool(v) and v.rstrip().endswith(".")
         else:
             out.append(esc(ctx.spell(part)))
     if bold:
@@ -320,10 +329,14 @@ def content_for(category: str, ctx: "RenderContext") -> list:
     """The document's content: what the context carries (the organisation's released version, or the version a document was
     issued under), else the platform default."""
     if ctx.content is not None:
-        return _sentence_safe(ctx.content)
-    if category in C.DOCS:
-        return C.blocks_for(category)
-    return []
+        content = _sentence_safe(ctx.content)
+    else:
+        content = C.blocks_for(category) if category in C.DOCS else []
+    if ctx.mode == "template":
+        return content
+    from app.modules.hr import onboarding_clause_text as CT     # a clause with no wording is left out (BUG-28)
+    content, ctx.left_out = CT.without_empty(content, lambda key: (ctx.clause_value(key) or (None,))[0])
+    return content
 
 
 # wording released before a value had a sentence form: the sentence form is used inside sentences (a released version keeps
@@ -344,12 +357,14 @@ def _sentence_safe(content):
     return content
 
 
-def blocks(category: str, ctx: "RenderContext") -> list:
+def blocks(category: str, ctx: "RenderContext", keep_positions: bool = False) -> list:
+    """The blocks to draw. `keep_positions` keeps the place of blocks that were left out ("blank"): a form's answers are stored
+    by position."""
     out = expand(content_for(category, ctx), ctx)
     if ctx.answers is not None:                      # a form the new hire filled in online: their answers written in
         from app.modules.hr import onboarding_package_forms as FORMS
         out = FORMS.fill_blocks(out, ctx.answers, ctx.answers_signed_on)
-    return out
+    return out if keep_positions else [b for b in out if b.get("t") != "blank"]
 
 
 # ── PDF ──────────────────────────────────────────────────────────────────────────────────────────────────────────────

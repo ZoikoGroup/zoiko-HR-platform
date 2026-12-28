@@ -48,3 +48,30 @@ def test_the_board_lists_every_active_hire_with_all_ten_documents_in_a_few_queri
 
     with_finished = P.status_board(db, 1, include_finished=True)
     assert [h["candidate_name"] for h in with_finished["hires"]] == ["Hire 0", "Hire 1", "Hire 2"]   # cancelled never shows
+
+
+def test_every_file_waiting_for_review_is_counted_whatever_kind_it_is():
+    """HR Admin BUG-29: the board said 0 while the Documents page had uploads to review."""
+    from app.modules.hr import onboarding_package as P
+    from app.modules.hr.models import OnboardingDocument, OnboardingNewHire, Organization, OrganizationStatus
+
+    db = _db()
+    db.add_all([Organization(id=i, name=f"O{i}", status=OrganizationStatus.ACTIVE) for i in (1, 2)])
+    db.commit()
+    hires = [OnboardingNewHire(organization_id=1, candidate_name=n, email=f"{n}@mail.com", position="Designer", status=s)
+             for n, s in (("active", "in_progress"), ("finished", "completed"), ("quiet", "completed"))]
+    db.add_all(hires)
+    db.commit()
+
+    def doc(hire, org=1, **kw):
+        db.add(OnboardingDocument(onboarding_new_hire_id=hire.id, organization_id=org, title="x", file_path="x",
+                                  **{"category": "id_proof", "status": "pending", **kw}))
+    doc(hires[0])
+    doc(hires[0], category="bank_details")
+    doc(hires[0], category="other", status="approved")
+    doc(hires[1])
+    doc(hires[0], org=2)
+    db.commit()
+    board = P.status_board(db, 1)
+    assert {h["candidate_name"]: h["to_review"] for h in board["hires"]} == {"active": 2, "finished": 1}
+    assert board["totals"]["to_review"] == 3

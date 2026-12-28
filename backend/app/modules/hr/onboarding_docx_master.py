@@ -270,9 +270,7 @@ def _value_of(ctx) -> Callable[[str], Optional[str]]:
     def value_of(tok: str) -> Optional[str]:
         if tok.startswith("clause:"):
             v = ctx.clause_value(tok.split(":", 1)[1])
-            if v is None:
-                return None
-            return v[1] or ""
+            return (v[1] if v else None) or ""        # no wording: left out, never a reason to drop the design
         return ctx.field_value(tok)
     return value_of
 

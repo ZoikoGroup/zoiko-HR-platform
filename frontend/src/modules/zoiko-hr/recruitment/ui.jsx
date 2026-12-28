@@ -300,13 +300,15 @@ export function AvatarStack({ names = [], max = 3 }) {
   );
 }
 
-export function PersonCell({ name, sub }) {
+/** `sub` is one line, cut short when there is no room; `lines` are shown in full, each on its own line. */
+export function PersonCell({ name, sub, lines }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
       <Avatar name={name} />
       <div className="min-w-0">
         <p className="truncate text-sm font-medium text-gray-900">{name || "—"}</p>
         {sub && <p className="truncate text-xs text-gray-500">{sub}</p>}
+        {(lines || []).map((l) => <p key={l} className="break-words text-xs text-gray-500">{l}</p>)}
       </div>
     </div>
   );

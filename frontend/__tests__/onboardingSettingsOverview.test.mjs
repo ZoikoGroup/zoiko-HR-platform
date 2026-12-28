@@ -14,6 +14,11 @@ const SETTINGS = {
   welcome_signature: "Your People & Culture Team",
 };
 
+const sentDoc = (id, hire, board_state, status = "requested") => ({ id, onboarding_new_hire_id: hire, kind: "package", category: "nda", board_state, status });
+const DOCUMENTS = [sentDoc(1, 7, "awaiting_signature"), sentDoc(2, 7, "awaiting_signature"), sentDoc(3, 7, "awaiting_acknowledgement"),
+  sentDoc(4, 7, "completed", "approved"), sentDoc(5, 8, "completed", "approved"), sentDoc(6, 8, "needs_review", "pending"), sentDoc(7, 8, "not_sent"),
+  { id: 8, onboarding_new_hire_id: 8, kind: "upload", category: "id_proof", status: "pending" }];
+
 function mockShell(t) {
   t.mock.module("react-router-dom", { exports: { NavLink: ({ children }) => React.createElement("a", null, typeof children === "function" ? children({ isActive: false }) : children),
     Link: ({ children }) => React.createElement("a", null, children), useNavigate: () => () => {} } });
@@ -60,8 +65,8 @@ async function loadSettings(t, over = {}) {
     getOfferPackageSignature: async () => ({ blob: new Blob(["png"], { type: "image/png" }), filename: "signature.png" }),
     uploadOfferPackageSignature: async () => ({ settings: { has_signature: true }, clauses: [], documents: [], mode_labels: {} }),
     deleteOfferPackageSignature: async () => ({ settings: { has_signature: false }, clauses: [], documents: [], mode_labels: {} }),
-    getPackageStatusBoard: async () => ({ totals: { not_sent: 4, awaiting_signature: 2, awaiting_acknowledgement: 1, needs_review: 1, completed: 2 },
-      hires: [{ documents: { nda: { state: "completed" } } }, { documents: { nda: { state: "not_sent" } } }] }),
+    getPackageStatusBoard: async () => ({ totals: { not_sent: 4 }, hires: [] }),
+    getOnboardingDocuments: async () => DOCUMENTS,
     getCompanyProfile: async () => ({ profile: { legal_name: "" }, completeness: { percent: 0, missing: [], complete: false }, fields: [] }),
     saveCompanyProfile: async (p) => ({ profile: p, completeness: { percent: 100, missing: [], complete: true }, fields: [] }),
     prefillCompanyProfile: async () => ({ proposal: {}, saved: false }),
@@ -91,9 +96,9 @@ test("the page is Set up with AI and four cards, with none of the old settings",
   const card = (n) => document.querySelector(`[data-kpi="${n}"]`).textContent;
   assert.deepEqual([...document.querySelectorAll("[data-kpi]")].map((e) => e.dataset.kpi), ["Ready to send", "Sent to new hires", "Waiting for new hires", "Completed"]);
   assert.match(card("Ready to send"), /Fill in.*3 of 5Missing: Legal name/);
-  assert.match(card("Sent to new hires"), /6To 1 new hire/);
-  assert.match(card("Waiting for new hires"), /32 to sign, 1 to read/);
-  assert.match(card("Completed"), /21 for you to review/);
+  assert.match(card("Sent to new hires"), /6 of 10 documentsTo 2 new hires/);
+  assert.match(card("Waiting for new hires"), /3 of 6 sent2 to sign, 1 to read/);
+  assert.match(card("Completed"), /2 of 6 sent2 for you to review/);
   const page = screen.getByTestId("settings-overview");
   assert.deepEqual([...page.querySelectorAll("input, select, textarea")].map((e) => e.getAttribute("aria-label")), ["Signatory's signature file"], "only the signature is set on the page itself");
   await act(async () => { fireEvent.change(screen.getByLabelText("Signatory's signature file"), { target: { files: [new File(["x"], "s.png", { type: "image/png" })] } }); });

@@ -152,3 +152,36 @@ def remove_countersigner(signatory_id: int, db: Session = Depends(get_db), user=
 def word_layout(db: Session = Depends(get_db), user=Depends(get_current_admin)):
     from app.modules.hr import onboarding_docx_master as DM
     return DM.status(db, user.organization_id)
+
+
+# ── editing a document for the whole organisation (HR Admin BUG-28) ─────────────────────────────────────────────────
+def _version(data: dict) -> Optional[int]:
+    v = (data or {}).get("version")
+    return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+
+@router.get("/package/documents/{category}/content", summary="A document's wording, for the organisation's admin to edit")
+def document_content(category: str, db: Session = Depends(get_db), user=Depends(get_current_admin)):
+    from app.modules.hr import onboarding_document_edit as DE
+    return DE.view(db, user, category)
+
+
+@router.put("/package/documents/{category}/content", summary="Save a document's wording; new documents use it at once")
+def save_document_content(category: str, data: dict = Body(...), db: Session = Depends(get_db), user=Depends(get_current_admin)):
+    from app.modules.hr import onboarding_document_edit as DE
+    return DE.save(db, user, category, (data or {}).get("content"), _version(data))
+
+
+@router.delete("/package/documents/{category}/content", summary="Use the standard document again")
+def reset_document_content(category: str, version: Optional[int] = Query(None), db: Session = Depends(get_db),
+                           user=Depends(get_current_admin)):
+    from app.modules.hr import onboarding_document_edit as DE
+    return DE.reset(db, user, category, version)
+
+
+@router.post("/package/documents/{category}/content/preview.pdf", summary="Preview unsaved wording for a sample new hire")
+def preview_document_content(category: str, data: dict = Body(...), db: Session = Depends(get_db), user=Depends(get_current_admin)):
+    from app.modules.hr import onboarding_document_edit as DE
+    pdf = DE.preview(db, user, category, (data or {}).get("content"))
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": 'inline; filename="edited-document.pdf"', "Cache-Control": "no-store"})
