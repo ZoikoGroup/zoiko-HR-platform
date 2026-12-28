@@ -217,7 +217,10 @@ def slots(layout: dict, mappings: list[dict], *, line_size: str = "max", spot_fi
             prefix = _edges(words[run[0]]["t"], needle_words[0], False)
             before_ids = [i for i in by_line[lines[0]["key"]] if i < run[0]]
             before = " ".join([words[i]["t"] for i in before_ids] + ([prefix] if prefix else []))
-            field, own = _spot_field(m, before, bool(trailing.strip() or rest))
+            top = words[run[0]]["y0"]
+            above = [" ".join(words[i]["t"] for i in ids) for ids in sorted(by_line.values(), key=lambda ids: words[ids[0]]["y0"])
+                     if words[ids[0]]["y0"] < top - 1 and by_line[words[run[0]]["line"]] is not ids]
+            field, own = _spot_field(m, before, bool(trailing.strip() or rest), above)
             spot = {}
             if own is not None:
                 after_text = (trailing + " " + rest).strip()
@@ -225,7 +228,7 @@ def slots(layout: dict, mappings: list[dict], *, line_size: str = "max", spot_fi
                 field = (spot_fields or {}).get(key) or field
                 if not field:
                     field = S.ASK + key                  # nothing in the letter says which detail: HR types it on the offer
-                spot = {"key": key, "snippet": S.snippet(own, before, after_text)}
+                spot = {"key": key, "snippet": S.snippet(own, before, after_text), "line": (before, f"[{own}]", after_text)}
             widest = max(ln["end"] - ln["x0"] for ln in lines)
             others = [words[i] for i in by_line[lines[0]["key"]] if i not in run and len(_norm(words[i]["t"])) >= 3]
             ln0 = lines[0]
@@ -279,7 +282,7 @@ def chain_text(slot: dict, value_of_slot: Callable[[dict], str]) -> tuple[str, b
     return " ".join(p for p in parts if p), changed
 
 
-def _spot_field(m: dict, before: str, more_follows: bool) -> tuple[str, Optional[str]]:
+def _spot_field(m: dict, before: str, more_follows: bool, above=()) -> tuple[str, Optional[str]]:
     """(the detail of this occurrence, the words inside its brackets or None when it is sample text). The same "[Date]" can
     be the letter's date in one place and the start date in another: the label before it on its line decides."""
     from app.modules.hr.offer_letter_template import PLACEHOLDER
@@ -294,7 +297,7 @@ def _spot_field(m: dict, before: str, more_follows: bool) -> tuple[str, Optional
         return "", own                                    # "[BASIC_SALARY]": typed on each offer
     if not (mapped and S.is_component(own)) and (S.is_component(own) or (label and S.is_component(label))):
         return S.NOT_OFFERED, own
-    return S.resolve(own, before, label, mapped), own          # "" = nothing in the letter says which detail it is
+    return S.resolve(own, before, label, mapped, above), own          # "" = nothing in the letter says which detail it is
 
 
 def _slot_value(slot: dict, value_of: Callable[[str], str]) -> str:
@@ -303,6 +306,9 @@ def _slot_value(slot: dict, value_of: Callable[[str], str]) -> str:
                              can_eat=bool(slot.get("prefix")))
     if eaten:
         slot["prefix"] = ""
+    if "\n" in value and slot["field"] == "offer.benefits_summary":
+        # a page whose lines have fixed places has no room for a line per item: they run on in the paragraph
+        value = "; ".join(i.rstrip(".;,") for i in S.list_items(value))
     return value
 
 
@@ -399,8 +405,10 @@ def _cased(value: str, sample: str, field: str) -> str:
 
 
 def render_image(data: bytes, layout: dict, mappings: list[dict], value_of: Callable[[str], str],
-                 logo: Optional[bytes] = None, org_name: str = "", spot_fields: Optional[dict] = None) -> list:
-    """The picture with every detail replaced and the sample's logo replaced by the organisation's: a list of one image."""
+                 logo: Optional[bytes] = None, org_name: str = "", spot_fields: Optional[dict] = None,
+                 marks: Optional[list] = None) -> list:
+    """The picture with every detail replaced and the sample's logo replaced by the organisation's: a list of one image.
+    `marks` (filled in by value_of): the "[…]" texts of what is still missing, highlighted where they are drawn."""
     from PIL import Image, ImageDraw, ImageFont, ImageStat
     img = Image.open(io.BytesIO(data))
     img.load()
@@ -473,6 +481,12 @@ def render_image(data: bytes, layout: dict, mappings: list[dict], value_of: Call
         value = value_of_slot(slot)
         if not value.strip() and str(slot["field"]).startswith(S.ASK) and not slot.get("next"):
             continue                                              # still to be typed on the offer: shown as it is
+        if value.strip() == str(slot["sample"]).strip() and not slot.get("next") and value.strip() in (marks or []):
+            for ln in slot["lines"]:                              # the page already shows the spot: only highlighted
+                run = [w for w in slot.get("run") or [] if w["line"] == ln["key"]]
+                if run:
+                    _tint(img, (min(w["x0"] for w in run) - 2, ln["y0"] - 2, max(w["x1"] for w in run) + 2, ln["y1"] + 2))
+            continue
         whole, changed = chain_text(slot, value_of_slot) if slot.get("next") else (None, not _same(value, slot["sample"]))
         if not changed:
             continue                                              # the same words: leave the page untouched
@@ -516,8 +530,85 @@ def render_image(data: bytes, layout: dict, mappings: list[dict], value_of: Call
         base0 = median(w["y1"] for w in others) if others else slot["lines"][0]["y1"] - size * 0.2
         for i, line in enumerate(lines):
             y = base0 + (_line_y(slot, i, step, "y1") - slot["lines"][0]["y1"]) if i else base0
-            draw.text((_start_x(slot, i, draw.textlength(line, font=f)), y), line, font=f, fill=ink, anchor="ls")
+            x = _start_x(slot, i, draw.textlength(line, font=f))
+            draw.text((x, y), line, font=f, fill=ink, anchor="ls")
+            for a, b in _marked_parts(lines, i, marks):
+                _tint(img, (x + draw.textlength(line[:a], font=f) - 1, y - size, x + draw.textlength(line[:b], font=f) + 1, y + size * 0.3))
     return [img]
+
+
+HIGHLIGHT = (255, 224, 102)              # what is still missing on a letter that cannot be sent yet
+MARKED = "zoiko-hr:details-missing"      # in the PDF's keywords while it shows any (never issued: see has_missing_marks)
+
+
+def _tint(img, box) -> None:
+    """Highlight a part of the picture like a marker pen: the paper turns yellow, the words stay as they are."""
+    from PIL import Image, ImageChops
+    x0, y0 = max(0, int(box[0])), max(0, int(box[1]))
+    x1, y1 = min(img.width, int(box[2]) + 1), min(img.height, int(box[3]) + 1)
+    if x1 > x0 and y1 > y0:
+        part = img.crop((x0, y0, x1, y1))
+        img.paste(ImageChops.multiply(part, Image.new("RGB", part.size, HIGHLIGHT)), (x0, y0))
+
+
+def _marked_parts(lines: list[str], i: int, marks: Optional[list]) -> list[tuple[int, int]]:
+    """The parts (from, to) of line `i` that belong to one of `marks`; a mark may run over a line end."""
+    if not marks:
+        return []
+    whole, start = " ".join(lines), sum(len(ln) + 1 for ln in lines[:i])
+    out = []
+    for mark in set(marks):
+        at = whole.find(mark)
+        while at >= 0:
+            a, b = max(at - start, 0), min(at + len(mark) - start, len(lines[i]))
+            if b > a:
+                out.append((a, b))
+            at = whole.find(mark, at + 1)
+    return out
+
+
+def _near(page, mark: str) -> list:
+    """Where `mark` is on the page when its exact letters are not found: some fonts store "fi" or "ti" as one odd letter."""
+    import fitz
+    from difflib import SequenceMatcher
+    words, wanted, out = page.get_text("words"), mark.split(), []
+    for i in range(len(words) - len(wanted) + 1):
+        run = words[i: i + len(wanted)]
+        first = run[0][4][max(run[0][4].find("["), 0):]
+        text = " ".join([first] + [w[4] for w in run[1:]])
+        if first.startswith("[") and "]" in run[-1][4] and SequenceMatcher(None, text, mark).ratio() > 0.8:
+            out += [fitz.Rect(w[:4]) for w in run]
+    return out
+
+
+def highlight_missing(pdf: bytes, marks: Optional[list]) -> bytes:
+    """The letter with every "[…]" of `marks` highlighted, and noted in the file as not complete. Unchanged without marks."""
+    if not marks:
+        return pdf
+    import fitz
+    doc = fitz.open(stream=pdf, filetype="pdf")
+    colour = tuple(c / 255 for c in HIGHLIGHT)
+    for page in doc:
+        for mark in set(marks):
+            for rect in page.search_for(mark) or _near(page, mark):
+                page.draw_rect(rect, color=None, fill=colour, fill_opacity=0.45, overlay=True)
+    doc.set_metadata({**(doc.metadata or {}), "keywords": MARKED})
+    out = doc.tobytes(garbage=3, deflate=True)
+    doc.close()
+    return out
+
+
+def has_missing_marks(pdf: bytes) -> bool:
+    """Does this offer letter still show a highlighted detail that is missing? Such a letter is never sent."""
+    import fitz
+    try:
+        doc = fitz.open(stream=pdf, filetype="pdf")
+        found = MARKED in ((doc.metadata or {}).get("keywords") or "")
+        doc.close()
+        return found
+    except Exception:
+        logger.warning("offer letter: the stored PDF could not be read", exc_info=True)
+        return False
 
 
 def render_pdf_template(data: bytes, layout: dict, mappings: list[dict], value_of: Callable[[str], str],
@@ -748,7 +839,8 @@ def _reflow_page(page, page_layout: dict, items: list, value_of: Callable[[str],
     gone: set = set()                                # words that are replaced or removed
     for slot in items:
         value = _cased(_slot_value(slot, value_of), slot["sample"], slot["field"])
-        if _same(value, slot["sample"]) or (not value.strip() and str(slot["field"]).startswith(S.ASK)):
+        if _same(value, slot["sample"]) or value.strip() == str(slot["sample"]).strip() \
+                or (not value.strip() and str(slot["field"]).startswith(S.ASK)):
             continue                                 # unchanged, or still to be typed on the offer: its spot stays as it is
         run = [words.index(w) for w in slot.get("run") or [] if w in words]
         if not run:
@@ -1033,12 +1125,13 @@ def html_of(images: list, title: str) -> str:
 
 def render(kind: str, data: bytes, layout: dict, mappings: list[dict], value_of: Callable[[str], str],
            title: str = "Offer letter", logo: Optional[bytes] = None, org_name: str = "",
-           spot_fields: Optional[dict] = None) -> tuple[bytes, str]:
-    """(PDF, HTML) of the template with every confirmed detail replaced by `value_of(field)` and its logo by `logo`."""
+           spot_fields: Optional[dict] = None, marks: Optional[list] = None) -> tuple[bytes, str]:
+    """(PDF, HTML) of the template with every confirmed detail replaced by `value_of(field)` and its logo by `logo`.
+    `marks`: the list value_of notes what is still missing in; those are highlighted."""
     if kind == "image":
-        images = render_image(data, layout, mappings, value_of, logo, org_name, spot_fields)
-        return _images_to_pdf(images, title), html_of(images, title)
-    pdf = render_pdf_template(data, layout, mappings, value_of, logo, org_name, spot_fields)
+        images = render_image(data, layout, mappings, value_of, logo, org_name, spot_fields, marks)
+        return highlight_missing(_images_to_pdf(images, title), marks), html_of(images, title)
+    pdf = highlight_missing(render_pdf_template(data, layout, mappings, value_of, logo, org_name, spot_fields), marks)
     return pdf, html_of(_pdf_page_images(pdf), title)
 
 
@@ -1194,6 +1287,8 @@ def fill_spots(doc, mappings: list[dict], value_of: Callable[[str], str], found:
                     if s["needle"] and not s["component"]:
                         s["key"] = S.spot_key(s["own"], label, "")
                         s["snippet"] = f"{label}: [{s['own']}]"
+                        at = (cell.text or "").find(s["needle"])
+                        s["line"] = (f"{label}: {cell.text[:at]}", s["needle"], cell.text[at + len(s["needle"]):])
                         s["field"] = (spot_fields or {}).get(s["key"]) or s["field"] or S.ASK + s["key"]
                 if found is not None:
                     found.extend({"label": label, **s} for s in spots)
@@ -1214,24 +1309,50 @@ def fill_spots(doc, mappings: list[dict], value_of: Callable[[str], str], found:
         if found is None and len(rows) > 1 and len(table.rows) == 1:
             table._tbl.getparent().remove(table._tbl)    # every row was left out: no heading over nothing
 
-    for p in M._paragraphs(doc):
-        text = "".join(r.text for r in p.runs) if p.runs else (p.text or "")
+    everything = list(M._paragraphs(doc))
+    texts = ["".join(r.text for r in p.runs) if p.runs else (p.text or "") for p in everything]     # as the template has them
+    for n, p in enumerate(everything):
+        text = texts[n]
         emptied = False
         for m in list(PLACEHOLDER.finditer(text)):
             own, before = next(g for g in m.groups() if g), text[: m.start()]
-            field = S.resolve(own, before, "", mapped.get(m.group(0).lower(), ""))
+            field = S.resolve(own, before, "", mapped.get(m.group(0).lower(), ""), texts[max(0, n - 8): n])
             key = S.spot_key(own, before, text[m.end():])
             field = (spot_fields or {}).get(key) or field or S.ASK + key
             if found is not None:
                 if not any(p._p is x for x in listed):
                     found.append({"key": key, "snippet": S.snippet(own, before, text[m.end():]),
+                                  "line": (before, m.group(0), text[m.end():]),
                                   "label": S.context_label(before) or own, "needle": m.group(0), "own": own, "field": field,
                                   "component": False, "dropped": bool(_BARE_LABEL.match(text.replace(m.group(0), "")))})
                 continue
             emptied = emptied or not (field and value_of(field))
+            if field == "offer.benefits_summary" and text.strip() == m.group(0) and _is_bullet(p):
+                _bullet_each(p, S.list_items(value_of(field)))        # "• [Benefits]": one of the letter's own bullets each
+                break
             _replace_in_paragraph(p, m.group(0), writer(field))
         if found is None:
             _drop_if_bare_label(p, emptied)
+
+
+def _is_bullet(p) -> bool:
+    ppr = p._p.pPr
+    return bool((ppr is not None and ppr.numPr is not None) or str(getattr(p.style, "name", "") or "").lower().startswith("list"))
+
+
+def _bullet_each(p, items: list[str]) -> None:
+    """The bullet `p` written once per item, each in its formatting."""
+    from copy import deepcopy
+
+    from docx.text.paragraph import Paragraph
+    from app.modules.hr import onboarding_docx_master as M
+    last = p
+    for item in items[1:]:
+        el = deepcopy(p._p)
+        last._p.addnext(el)
+        last = Paragraph(el, p._parent)
+        M._set_text(last, item)
+    M._set_text(p, items[0] if items else "")
 
 
 def docx_spots(data: bytes, mappings: list[dict], spot_fields: Optional[dict] = None) -> list[dict]:
@@ -1308,9 +1429,16 @@ def render_docx(data: bytes, mappings: list[dict], value_of: Callable[[str], str
         for key in [k for k in marks if k in text]:
             _replace_in_paragraph(p, key, marks[key])
     _complete_leftovers(doc, value_of)
+    for p in list(M._paragraphs(doc)):                   # what is still missing gets its brackets back
+        for r in p.runs:
+            if _OPEN in r.text or _CLOSE in r.text:
+                r.text = r.text.replace(_OPEN, "[").replace(_CLOSE, "]")
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()
+
+
+_OPEN, _CLOSE = "\ue002", "\ue003"        # the brackets of a missing detail while the letter's other spots are filled
 
 
 def _complete_leftovers(doc, value_of: Callable[[str], str], token_value: Optional[Callable[[str], Optional[str]]] = None) -> None:
@@ -1368,9 +1496,18 @@ def _drop_if_bare_label(p, emptied: bool) -> None:
 
 
 def render_word(data: bytes, mappings: list[dict], value_of: Callable[[str], str], title: str = "Offer letter",
-                logo: Optional[bytes] = None, org_name: str = "", spot_fields: Optional[dict] = None) -> Optional[tuple]:
-    """(PDF, HTML) of a Word template filled with the details, or None when no converter is available."""
-    pdf = docx_to_pdf(render_docx(data, mappings, value_of, logo, org_name, spot_fields=spot_fields))
+                logo: Optional[bytes] = None, org_name: str = "", spot_fields: Optional[dict] = None,
+                marks: Optional[list] = None) -> Optional[tuple]:
+    """(PDF, HTML) of a Word template filled with the details, or None when no converter is available. `marks`: the list
+    value_of notes what is still missing in ("[Working Days and Timings]"); those are kept and highlighted."""
+    def guarded(key):                                    # its brackets are set aside: the leftovers check removes any "[…]"
+        value = value_of(key)
+        for mark in set(marks or []):
+            if value and value.endswith(mark):
+                return value[: -len(mark)] + _OPEN + mark[1:-1] + _CLOSE
+        return value
+    pdf = docx_to_pdf(render_docx(data, mappings, guarded if marks is not None else value_of, logo, org_name, spot_fields=spot_fields))
     if not pdf:
         return None
+    pdf = highlight_missing(pdf, marks)
     return pdf, html_of(_pdf_page_images(pdf), title)

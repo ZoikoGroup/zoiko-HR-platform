@@ -75,9 +75,65 @@ def for_period(field: str, text: str) -> str:
     return "offer.pay_annual" if _ANNUAL.search(text or "") else field
 
 
-def resolve(own: str, before: str = "", row_label: str = "", mapped: str = "") -> str:
+_TITLE_WORD = re.compile(r"\b(title|designation|position|role)\b", re.I)
+_MANAGER = re.compile(r"\b(manager|supervisor|reporting|reports? to)\b", re.I)
+_SIGNATORY = re.compile(r"\b(signatory|signer|signed by|authori[sz]ed)\b", re.I)
+_BOTH = re.compile(r"\bname\b|\b(?:manager|supervisor|signatory|signer|to)\s*(?:&|/|,|\(|and\b)", re.I)
+_CLOSING = re.compile(r"^\W*(?:sincerely|yours (?:sincerely|faithfully|truly)|(?:best |kind |warm |with )*regards|for and on behalf|"
+                      r"for,? .{2,60}(?:ltd|limited|llp|inc)\b|authori[sz]ed signatory)", re.I)
+_CANDIDATES = re.compile(r"\b(accept|acceptance|accepted|candidate|employee|applicant|dear|job|offered|appointee)\b", re.I)
+
+
+def person_field(label: str) -> str:
+    """The manager's or the signatory's name or job title, when a spot's label asks for it: "[Signatory Designation]" and
+    "[Reporting Manager Designation]" are never the job being offered. "" for any other label."""
+    text = str(label or "").replace("_", " ")
+    if not _TITLE_WORD.search(text) or _CANDIDATES.search(re.sub(r"\bjob (?=title|role|position)", "", text, flags=re.I)):
+        return ""
+    who = "signatory" if _SIGNATORY.search(text) else "manager" if _MANAGER.search(text) else ""
+    if not who:
+        return ""
+    name = bool(_BOTH.search(text))                  # "[Reporting Manager Name / Designation]": the person's name
+    return {"signatory": ("employer.signatory_title", "employer.signatory_name"),
+            "manager": ("employment.manager_title", "employment.manager_name")}[who][name]
+
+
+def _whose(own: str, own_field: str, before: str, label: str, above) -> str:
+    """Whose name or job title a bare "[Designation]" / "[Name]" is, from its place: after the manager's name, on a
+    "Reporting to:" line, or in the block where the company signs. "" when nothing says it is another person's."""
+    from app.modules.hr.offer_letter_template import PLACEHOLDER, field_for_label
+    title = own_field == "employment.position_title"
+    if not (title or (own_field == "candidate.full_name" and is_generic(own))) or _CANDIDATES.search(own):
+        return ""
+    closing = False
+    for line in [x for x in (" ".join(str(t or "").split()) for t in reversed(list(above or []))) if x][:6]:
+        if _CLOSING.search(line):
+            closing = True
+            break
+        if _CANDIDATES.search(line) or len(line.split()) > 12:
+            break
+    last = None
+    for last in PLACEHOLDER.finditer(before or ""):
+        pass
+    if title and last is not None and len(before) - last.end() <= 4:          # "[Manager Name], [Designation]"
+        person = field_for_label(next(g for g in last.groups() if g), before[: last.start()])
+        if person == "employment.manager_name":
+            return "employment.manager_title"
+        if person == "employer.signatory_name" or (closing and person == "candidate.full_name"):
+            return "employer.signatory_title"
+        return ""
+    if title and _MANAGER.search(label or ""):
+        return "employment.manager_title" if _TITLE_WORD.search(label) else "employment.manager_name"
+    if _SIGNATORY.search(label or ""):
+        return "employer.signatory_title" if title else "employer.signatory_name"
+    if closing and (not (before or "").strip() or label):
+        return "employer.signatory_title" if title else "employer.signatory_name"
+    return ""
+
+
+def resolve(own: str, before: str = "", row_label: str = "", mapped: str = "", above=()) -> str:
     """The detail a spot stands for, or "" when nothing in the letter says. `own`: the words inside its brackets ("" for an
-    empty cell); `mapped`: the detail a person confirmed for it in Recruitment Settings."""
+    empty cell); `mapped`: the detail a person confirmed for it in Recruitment Settings; `above`: the lines before it."""
     from app.modules.hr.offer_letter_template import field_for_label
     context = row_label or context_label(before)
     if not mapped and is_component(own, 1 if is_code(own) else 0):
@@ -86,6 +142,10 @@ def resolve(own: str, before: str = "", row_label: str = "", mapped: str = "") -
     context_field = field_for_label(context) if context and not is_component(context) else ""
     field = mapped or own_field
     deliberate = bool(mapped) and mapped != own_field          # someone chose another detail than the suggested one
+    if own and not deliberate:
+        whose = _whose(own, own_field, before, context, above)
+        if whose:
+            return whose
     if deliberate and mapped in _DATES and is_generic(own):
         # one "[Date]" is chosen for the whole letter, yet it stands for another date in each place that says which
         if context_field in _DATES or own_field == "offer.response_deadline":
@@ -140,11 +200,79 @@ def snippet(own: str, before: str = "", after: str = "") -> str:
     return f"{'…' if b else ''}{b} [{own}]{a and (' ' if a[:1].isalnum() else '') + a}{'…' if a else ''}".strip()
 
 
+# an example value starts with its number ("4 years", "INR 50,000") or counts something ("up to 10%")
+_EXAMPLE = re.compile(r"^(?:₹|[$£€]|Rs\.?|INR|USD|GBP|EUR|AUD|CAD|AED|SGD)?\s*\d|"
+                      r"\d[\d,.]*[\s-]*(?:%|(?:years?|yrs?|months?|weeks?|days?|hours?|hrs?|minutes?)\b)", re.I)
+
+
 def example_choice(own: str) -> list[str]:
-    """A spot written as an example value ("[4 years]", "[1-year]"): it may simply be kept."""
-    text = " ".join(str(own or "").split())
-    m = re.match(r"^(?:e\.g\.,?\s*)?(.*\d.*)$", text, re.I)
-    return [m.group(1).strip()] if m and len(text) <= 30 else []
+    """A spot written as an example value ("[4 years]", "[1-year]"): it may simply be kept. A numbered label
+    ("[Responsibility 1]", "[Address Line 2]") is not a value, so it is never offered as one."""
+    text = re.sub(r"^e\.g\.,?\s*", "", " ".join(str(own or "").split()), flags=re.I)
+    return [text] if len(text) <= 30 and _EXAMPLE.search(text) else []
+
+
+_TIMINGS = re.compile(r"\b(timings?|shift|working days|work days|days of work|work schedule|working schedule|office hours)\b", re.I)
+# what to type in a spot, by its words (the first that matches)
+_EXAMPLES = [
+    (_TIMINGS, "Monday to Friday, 9 AM to 6 PM"),
+    (re.compile(r"\bpercent(age)?\b|%", re.I), "10"),
+    (re.compile(r"\b(amount|budget|stipend|bonus|allowance|value)\b", re.I), "INR 50,000"),
+    (re.compile(r"\b(vesting|duration|tenure|term|period)\b", re.I), "12 months"),
+    (re.compile(r"\btime\b", re.I), "9 AM"),
+    (re.compile(r"\bdate\b", re.I), "15 January 2027"),
+    (re.compile(r"\b(number|count|how many)\b", re.I), "24"),
+]
+
+
+def example_for(own: str) -> str:
+    """An example of what goes in a spot ("[Working Days and Timings]" -> "Monday to Friday, 9 AM to 6 PM"), or ""."""
+    text = str(own or "").replace("_", " ")
+    if is_duty(text):
+        return "Prepare weekly status reports for the team"
+    return next((example for pattern, example in _EXAMPLES if pattern.search(text)), "")
+
+
+def wrong_value(key: str, value: str) -> str:
+    """Why `value` cannot go in the spot with this key ("" when it can): a bare "40" is not the working days and timings,
+    the letter would read "40 hours, 40"."""
+    words = str(key or "").split("|")[0].replace("-", " ")
+    if str(value or "").strip() and _TIMINGS.search(words) and not re.search(r"[^\W\d_]", re.sub(r"\b(hours?|hrs?)\b", "", str(value), flags=re.I)) \
+            and ":" not in str(value):
+        return "Type the working days and timings here, for example: Monday to Friday, 9 AM to 6 PM. The hours per week are already in the letter."
+    return ""
+
+
+_DUTY = re.compile(r"^(?:(?:key|main|core|primary|job|role)\s+)*(?:responsibilit(?:y|ies)|dut(?:y|ies)|tasks?)[\s#:.()\d]*$", re.I)
+
+
+def is_duty(own: str) -> bool:
+    """Does this spot stand for one of the role's responsibilities ("[Responsibility 1]", "[Key Duty]")?"""
+    return bool(_DUTY.match(" ".join(str(own or "").replace("_", " ").split())))
+
+
+def filled_snippet(spot: dict, spots: list[dict], value_of: Callable[[str], str]) -> str:
+    """A spot's sentence as this offer's letter prints it: the other spots on its line show their values, the ones still to
+    be filled in stay as written ("Working hours: 40 hours, [Working Days and Timings]"). `spots`: every spot of the letter."""
+    from app.modules.hr.offer_letter_template import PLACEHOLDER
+    before, needle, after = spot["line"]
+    whole = before + needle + after
+    by_place = {(s["own"], " ".join(s["line"][0].split())): s["field"] for s in spots if s.get("line")}
+
+    def fill(text: str, start: int) -> str:
+        out, at = "", 0
+        for m in PLACEHOLDER.finditer(text):
+            own = next(g for g in m.groups() if g)
+            field = by_place.get((own, " ".join(whole[: start + m.start()].split())))
+            out += text[at: m.start()]
+            at = m.end()
+            value, eaten = written(field, out, text[m.end():], value_of) if field and field != NOT_OFFERED else ("", 0)
+            if value.strip():
+                out = (out[:-eaten] if eaten else out) + value
+            else:
+                out += m.group(0)
+        return out + text[at:]
+    return snippet(spot["own"], fill(before, 0), fill(after, len(before) + len(needle)))
 
 
 # ── writing a value beside the letter's own words ────────────────────────────────────────────────────────────────────
@@ -165,6 +293,22 @@ def _currency_of(token: str) -> set:
     if t == "$":
         return _DOLLARS
     return {_SYMBOLS.get(t, t)}
+
+
+def list_items(value: str) -> list[str]:
+    """The items of a detail typed as a list, one per line, without the marks typed in front of them."""
+    return [t for t in (re.sub(r"^\s*(?:[-*•▪◦–—·]|\d{1,2}[.)])\s*", "", line).strip() for line in str(value or "").splitlines()) if t]
+
+
+def listed(value: str, before: str = "") -> str:
+    """A list as the letter prints it: after a label ("Benefits:") it starts on a new line, every item with the same bullet;
+    inside a sentence it runs on, separated by semicolons."""
+    items = list_items(value)
+    if len(items) < 2:
+        return items[0] if items else ""
+    if (before or "").strip() and not re.search(r"[:\-–—]\s*$", before):
+        return "; ".join(i.rstrip(".;,") for i in items)
+    return ("\n" if (before or "").strip() else "") + "\n".join(f"• {i}" for i in items)
 
 
 def written(key: str, before: str, after: str, value_of: Callable[[str], str], *, can_eat: bool = True) -> tuple[str, int]:
@@ -188,6 +332,8 @@ def written(key: str, before: str, after: str, value_of: Callable[[str], str], *
         if float(value) == 0:
             return NOT_APPLICABLE, 0
         return f"{value} {UNITS[field]}{'' if float(value) == 1 else 's'}", 0
+    if field == "offer.benefits_summary":
+        return listed(value_of(field) or "", before), 0
     if field not in PAY:
         return value_of(field) or "", 0
 

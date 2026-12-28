@@ -344,6 +344,9 @@ def field_for_label(label: str, before: str = "") -> str:
     low = " ".join(str(label or "").lower().replace("_", " ").split())
     if "date" in low and re.search(r"\b(by|before|until)\s*$", (before or "").lower()):
         return "offer.response_deadline"            # "… return it by [Date]"
+    person = S.person_field(low)
+    if person:
+        return person                               # "[Signatory Designation]", "[Reporting Manager Name / Designation]"
     options = choices_in(label)
     if options:
         if all(_EMPLOYMENT_TYPES.match(o) for o in options):
@@ -768,7 +771,7 @@ def printed_fields(db, organization_id: Optional[int], canonical_id: Optional[st
 
 
 # bumped when the way spots are filled changes: a letter that was made before and not sent yet is made again
-RENDER_VERSION = 4
+RENDER_VERSION = 5
 _SPOTS: dict = {}                        # (original file, its details) -> its spots; the file never changes under its key
 
 
@@ -795,7 +798,7 @@ def letter_spots(t: Optional[dict]) -> list[dict]:
             lines = [b["text"] for b in _visual_lines(t["layout"])]
             for slot in O.slots(t["layout"], completed_mappings(mappings, lines), spot_fields=spot_fields):
                 if slot.get("own") is not None:
-                    out.append({"key": slot.get("key"), "snippet": slot.get("snippet"),
+                    out.append({"key": slot.get("key"), "snippet": slot.get("snippet"), "line": slot.get("line"),
                                 "label": S.context_label(slot.get("before") or "") or slot["own"], "own": slot["own"],
                                 "field": slot["field"], "component": slot["field"] == S.NOT_OFFERED})
         seen: set = set()
@@ -815,19 +818,58 @@ def letter_spots(t: Optional[dict]) -> list[dict]:
 
 def offer_values(offer) -> dict:
     """What HR typed on this offer for its letter's spots ({spot key: text})."""
-    values = getattr(offer, "letter_values", None) if offer is not None else None
-    return {str(k): str(v) for k, v in values.items() if str(v or "").strip()} if isinstance(values, dict) else {}
+    return usable_values(getattr(offer, "letter_values", None) if offer is not None else None)
 
 
-def open_spots(db, organization_id: Optional[int], canonical_id: Optional[str], offer=None) -> list[dict]:
+def usable_values(values) -> dict:
+    """Typed spots without the ones that cannot be right (a bare "40" as the working days and timings, saved before that was
+    checked): those are asked for again."""
+    from app.modules.hr import offer_letter_spots as S
+    if not isinstance(values, dict):
+        return {}
+    return {str(k): str(v) for k, v in values.items() if str(v or "").strip() and not S.wrong_value(k, v)}
+
+
+def open_spots(db, organization_id: Optional[int], canonical_id: Optional[str], offer=None, value_of=None) -> list[dict]:
     """The spots of the letter in use that nothing fills for this offer, one per place: each is typed on the offer (or
-    given fixed words for every letter) before the letter can be sent. [{key, label, own, snippet, choices}]"""
+    given fixed words for every letter) before the letter can be sent. [{key, label, own, snippet, choices}].
+    With `value_of` (the offer's details) each snippet reads as the letter does, its filled-in spots showing their values."""
     if canonical_id not in LETTER_IDS:
         return []
     from app.modules.hr import offer_letter_spots as S
-    have = offer_values(offer)
+    spots = letter_spots(active_template(db, organization_id))
+    out = open_in(spots, offer_values(offer))
+    duties = _duties(db, offer) if any(S.is_duty(s["own"]) for s in out) else []
+    fill = _filler(value_of, offer_values(offer)) if value_of is not None else None
+    by_key = {s.get("key"): s for s in reversed(spots)}
+    for s in out:
+        s["example"] = S.example_for(s["own"])
+        if S.is_duty(s["own"]):
+            s["choices"] = duties                        # the role's real responsibilities, never the placeholder's words
+        source = by_key.get(s["key"])
+        if fill is not None and source and source.get("line"):
+            try:
+                s["snippet"] = S.filled_snippet(source, spots, fill)
+            except Exception:
+                logger.warning("offer letter: a spot's sentence could not be filled in", exc_info=True)
+    return out
+
+
+def _duties(db, offer) -> list[str]:
+    """The role's responsibilities from the offer's job description or requisition, each short enough for a spot."""
+    from app.modules.hr import onboarding_package
+    try:
+        return [d for d in onboarding_package.offer_duties(db, offer) if len(d) <= MAX_SPOT_TEXT]
+    except Exception:
+        logger.warning("offer letter: the role's responsibilities could not be read", exc_info=True)
+        return []
+
+
+def open_in(spots: list[dict], have: dict) -> list[dict]:
+    """Which of a letter's spots nothing fills, given what was typed on the offer ({spot key: text})."""
+    from app.modules.hr import offer_letter_spots as S
     out, seen = [], set()
-    for s in letter_spots(active_template(db, organization_id)):
+    for s in spots:
         field = s["field"] or ""
         if s["component"] or s.get("dropped") or S.EXEMPT.search(f"{s['own']} {s['label']}"):
             continue
@@ -881,12 +923,68 @@ def needs_employer_signature(t: Optional[dict]) -> bool:
     return S.has_employer_spot(lines, t.get("mappings") or [])
 
 
+def _filler(value_of, typed: dict):
+    """What a detail's key is filled with: the offer's value, the words typed on it, or the words fixed in Settings."""
+    from app.modules.hr import offer_letter_spots as S
+
+    def fill(key):
+        if key == BLANK:
+            return ""
+        if key.startswith(S.TEXT):
+            return key[len(S.TEXT):]                  # the same words in every letter (Recruitment Settings)
+        if key.startswith(S.ASK):
+            return str(typed.get(key[len(S.ASK):]) or "").strip()      # typed on this offer
+        label, field = keep_field(key)
+        value = value_of(field) or ""
+        return f"{label} {value}".strip() if label else value
+    return fill
+
+
+def _must_fill(db, organization_id: Optional[int], canonical_id: Optional[str]) -> set:
+    """The details the letter prints that it is never sent without (recruitment_documents.offer_letter_missing_details)."""
+    from app.modules.doc_templates import fields
+    from app.modules.hr.recruitment_documents import OFFER_COMPANY_OPTIONAL, OFFER_SYSTEM_FIELDS
+    return {k for k in printed_fields(db, organization_id, canonical_id) or []
+            if k in fields.REGISTRY and fields.REGISTRY[k].type not in ("signature", "image")
+            and k not in OFFER_SYSTEM_FIELDS and k not in OFFER_COMPANY_OPTIONAL}
+
+
+def _marking(fill, value_of, typed: dict, spots: list[dict], must_fill: set, marks: list):
+    """`fill`, but what is still missing is shown as "[Working Days and Timings]" instead of a blank, and noted in `marks`
+    so it is highlighted on the page. Only what sending waits for is shown: a letter that goes out never has one."""
+    from app.modules.doc_templates import fields
+    from app.modules.hr import offer_letter_spots as S
+    waiting = {s["key"]: s["own"] for s in open_in(spots, typed)}
+
+    def marked(key):
+        value = fill(key)
+        if str(value or "").strip() and not keep_field(key)[0]:
+            return value
+        words = ""
+        if key.startswith(S.ASK):
+            words = waiting.get(key[len(S.ASK):], "")
+        elif key != BLANK and not key.startswith(S.TEXT):
+            label, field = keep_field(key)
+            base = S.BASE_FIELD.get(field, field)
+            if base in must_fill and not value_of(field) and not value_of(base):
+                words = fields.REGISTRY[base].label
+                if label:
+                    marks.append(f"[{words}]")
+                    return f"{label} [{words}]"
+        if not words:
+            return value
+        marks.append(f"[{words}]")
+        return f"[{words}]"
+    return marked
+
+
 def _render_kept(t: dict, value_of, title: str, logo: Optional[bytes] = None,
-                 employer_signature: Optional[bytes] = None) -> Optional[tuple]:
+                 employer_signature: Optional[bytes] = None, must_fill: Optional[set] = None) -> Optional[tuple]:
     """(PDF, HTML) of the uploaded letter on its own design with its details filled by value_of, the sample's logo
     replaced by `logo` (the organisation's; its name instead when it has none) and its signing spots prepared
-    (offer_letter_signing: the company's signature on its block, the candidate's line marked), or None (not drawable)."""
-    made = _render_kept_design(t, value_of, title, logo)
+    (offer_letter_signing: the company's signature on its block, the candidate's line marked), or None (not drawable).
+    With `must_fill` (an offer's letter) what is still missing is highlighted on the page instead of left blank."""
+    made = _render_kept_design(t, value_of, title, logo, must_fill)
     if made is None:
         return None
     from app.modules.hr import offer_letter_overlay as O
@@ -900,7 +998,8 @@ def _render_kept(t: dict, value_of, title: str, logo: Optional[bytes] = None,
     return pdf, O.html_of(O._pdf_page_images(pdf), title)
 
 
-def _render_kept_design(t: dict, value_of, title: str, logo: Optional[bytes] = None) -> Optional[tuple]:
+def _render_kept_design(t: dict, value_of, title: str, logo: Optional[bytes] = None,
+                        must_fill: Optional[set] = None) -> Optional[tuple]:
     if not keeps_design(t):
         return None
     data = _original(t)
@@ -910,40 +1009,34 @@ def _render_kept_design(t: dict, value_of, title: str, logo: Optional[bytes] = N
     texts = list(_texts(t.get("blocks") or [])) + ([b["text"] for b in _visual_lines(t["layout"])] if t.get("layout") else [])
     mappings = completed_mappings(t.get("mappings") or [], texts)
     spot_fields = t.get("spot_fields") or {}
-    from app.modules.hr import offer_letter_spots as S
     try:
         typed = json.loads(value_of("offer.letter_values") or "{}")
     except (TypeError, ValueError):
         typed = {}
-    typed = typed if isinstance(typed, dict) else {}
-
-    def fill(key):
-        if key == BLANK:
-            return ""
-        if key.startswith(S.TEXT):
-            return key[len(S.TEXT):]                  # the same words in every letter (Recruitment Settings)
-        if key.startswith(S.ASK):
-            return str(typed.get(key[len(S.ASK):]) or "").strip()      # typed on this offer
-        label, field = keep_field(key)
-        value = value_of(field) or ""
-        return f"{label} {value}".strip() if label else value
+    typed = usable_values(typed)
+    fill = _filler(value_of, typed)
+    marks: Optional[list] = None
+    if must_fill is not None:
+        marks = []
+        fill = _marking(fill, value_of, typed, letter_spots(t), must_fill, marks)
     name = value_of("employer.trading_name") or value_of("employer.legal_name") or ""
     if t.get("kind") == "docx":
         made = None
         try:                                          # the Word file itself, filled and converted (best fidelity)
-            made = O.render_word(data, mappings, fill, title=title, logo=logo, org_name=name, spot_fields=spot_fields)
+            made = O.render_word(data, mappings, fill, title=title, logo=logo, org_name=name, spot_fields=spot_fields, marks=marks)
         except Exception:
             logger.warning("offer letter template: the Word file could not be filled and converted", exc_info=True)
         if made is None and t.get("pdf_layout"):      # no converter here (or it failed): its PDF copy made at upload
             pdf = _original(t, "pdf_key")
             if pdf is not None:
                 made = O.render("pdf", pdf, t["pdf_layout"], mappings, fill, title=title, logo=logo, org_name=name,
-                                spot_fields=spot_fields)
+                                spot_fields=spot_fields, marks=marks)
         return made
     layout = t.get("layout") or (_layout_of(t.get("kind"), data) if t.get("kind") in KEEP_DESIGN_KINDS else None)
     if not layout:
         return None
-    return O.render(t.get("kind"), data, layout, mappings, fill, title=title, logo=logo, org_name=name, spot_fields=spot_fields)
+    return O.render(t.get("kind"), data, layout, mappings, fill, title=title, logo=logo, org_name=name, spot_fields=spot_fields,
+                    marks=marks)
 
 
 def render_active(db, organization_id: Optional[int], canonical_id: Optional[str], value_of, title: str = "Offer letter"):
@@ -960,7 +1053,8 @@ def render_active(db, organization_id: Optional[int], canonical_id: Optional[str
         signature = onboarding_package.signature_bytes(db, organization_id)
     except Exception:
         signature = None
-    return _render_kept(active, value_of, title, logo=C.org_logo(db, organization_id), employer_signature=signature)
+    return _render_kept(active, value_of, title, logo=C.org_logo(db, organization_id), employer_signature=signature,
+                        must_fill=_must_fill(db, organization_id, canonical_id))
 
 
 # ── the screens ──────────────────────────────────────────────────────────────────────────────────────────────────────

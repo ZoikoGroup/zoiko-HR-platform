@@ -1016,6 +1016,35 @@ def _job_description_for(db, hire, req, title: str):
     return next((j for j in rows if j.status == "APPROVED"), rows[0] if rows else None)
 
 
+_DUTY_HEADING = re.compile(r"\b(responsibilit\w+|duties|what you(?:'|’)?(?:ll| will) (?:do|be doing))\b", re.I)
+
+
+def offer_duties(db, offer) -> list[str]:
+    """The responsibilities of an offer's role, from its approved job description, else from its requisition's own text."""
+    cand = db.get(RecruitmentCandidate, offer.candidate_id) if offer is not None and offer.candidate_id else None
+    req = None
+    if cand is not None and getattr(cand, "requisition_id", None):
+        from app.modules.hr.models import RecruitmentRequisition
+        req = db.get(RecruitmentRequisition, cand.requisition_id)
+        if req is not None and req.organization_id != offer.organization_id:
+            req = None
+    title = " ".join(str(offer.position or (req.title if req else "") or "").split()) if offer is not None else ""
+    jd = _job_description_for(db, offer, req, title) if title else None
+    duties = _text_items(jd.key_responsibilities) if jd is not None else []
+    if not duties and req is not None:
+        lines = _text_items(req.description)
+        heading = next((i for i, t in enumerate(lines) if len(t.split()) <= 6 and _DUTY_HEADING.search(t)), None)
+        if heading is not None:                          # "Key responsibilities:" and the lines up to the next heading
+            for t in lines[heading + 1:]:
+                if t.endswith(":"):
+                    break
+                duties.append(t)
+        else:                                            # a list of duties; an introduction or a short note is not one
+            lines = [t for t in lines if len(t.split()) >= 3 and not t.endswith(":")]
+            duties = lines[1:] if len(lines) > 2 and len(lines[0].split()) >= 8 else lines if len(lines) > 1 else []
+    return list(dict.fromkeys(duties))[:12]
+
+
 def _lower_first(t: str) -> str:
     return t[:1].lower() + t[1:] if t[:2] != t[:2].upper() else t
 

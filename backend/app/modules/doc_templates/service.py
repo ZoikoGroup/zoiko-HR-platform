@@ -467,6 +467,12 @@ def issue(db, doc: GeneratedDocument, actor, *, system_trigger: Optional[str] = 
     if doc.release_mode == "STARTER_PREVIEW":
         raise HTTPException(409, {"code": "STARTER_PREVIEW_NOT_ISSUABLE",
                                  "message": "This is an unreviewed starter draft. Release a jurisdiction-specific template before issuing it."})
+    if doc.canonical_id in renderer.OFFER_LETTER_IDS and doc.pdf_path:
+        from app.modules.hr import offer_letter_overlay
+        if offer_letter_overlay.has_missing_marks(file_bytes(doc, "original")):
+            raise HTTPException(409, {"code": "OFFER_INFORMATION_MISSING",
+                                      "message": "This offer letter still has highlighted details that are not filled in. "
+                                                 "Fill them in on the offer (Offer documents), then send it."})
     offer_starter = doc.release_mode == "OFFER_STARTER"
     if offer_starter and (doc.subject_type != "candidate" or doc.audience != "CANDIDATE"
                           or doc.execution_mode != "SIGN_CANDIDATE"
