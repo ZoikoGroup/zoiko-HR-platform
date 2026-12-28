@@ -9,7 +9,7 @@ import { closeFileViewer, downloadBlob, getOpenFile, registerFileViewerHost, sub
 const extOf = (name = "") => (/\.([a-z0-9]+)$/i.exec(name)?.[1] || "").toLowerCase();
 export const viewerKind = (name, type = "") => {
   const ext = extOf(name);
-  if (type === "application/pdf" || ext === "pdf") return "pdf";
+  if (type.startsWith("application/pdf") || ext === "pdf") return "pdf";
   if (type.startsWith("image/") || ["png", "jpg", "jpeg", "gif", "webp"].includes(ext)) return "image";
   return "other";
 };
@@ -19,6 +19,17 @@ const ctrl = "grid h-8 w-8 place-items-center rounded-lg text-slate-600 hover:bg
 export default function FileViewerModal({ file, onClose }) {
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(100);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  useEffect(() => { setSaveError(""); }, [file?.url]);
+  const save = async () => {
+    if (!file.download) { downloadBlob(file.blob, file.name); return; }
+    setSaving(true);
+    setSaveError("");
+    try { downloadBlob(await file.download(), file.name); }
+    catch { setSaveError("The file could not be downloaded. Please try again."); }
+    finally { setSaving(false); }
+  };
   useEffect(() => { setPage(file?.page || 1); setZoom(100); }, [file?.url, file?.page]);
   useEffect(() => {
     if (!file) return undefined;
@@ -60,12 +71,13 @@ export default function FileViewerModal({ file, onClose }) {
               </button>
             </div>
           )}
-          <button type="button" onClick={() => downloadBlob(file.blob, file.name)}
+          <button type="button" onClick={save} disabled={saving}
             className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-blue-600 hover:bg-blue-50">
             <Download className="h-3.5 w-3.5" />Download
           </button>
           <button type="button" onClick={onClose} aria-label="Close preview" className={ctrl}><X className="h-4 w-4" /></button>
         </header>
+        {saveError && <p role="alert" className="border-b border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-700">{saveError}</p>}
         <div className="min-h-0 flex-1 overflow-auto bg-slate-100">
           {kind === "pdf" && (
             <iframe key={pdfSrc} src={pdfSrc} title={`Preview of ${file.name}`} className="h-full w-full border-0 bg-white" />
@@ -79,7 +91,7 @@ export default function FileViewerModal({ file, onClose }) {
             <div className="grid h-full place-items-center p-6 text-center text-sm text-slate-600">
               <div>
                 <p>No preview for this file type.</p>
-                <button type="button" onClick={() => downloadBlob(file.blob, file.name)}
+                <button type="button" onClick={save} disabled={saving}
                   className="mt-3 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
                   <Download className="h-4 w-4" />Download {file.name}
                 </button>

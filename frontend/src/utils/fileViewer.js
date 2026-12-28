@@ -77,14 +77,15 @@ function ensureHost() {
 /**
  * Show (mode "preview") or save (mode "download") a fetched file.
  * Accepts a Blob, or the { blob, filename } the service helpers return. `page` opens a PDF at that page.
+ * `download`: async () => Blob, the file Download saves when it is not the one shown (a Word file previewed as PDF).
  */
-export function openFile(blobOrResult, name, mode = "preview", { page } = {}) {
+export function openFile(blobOrResult, name, mode = "preview", { page, download } = {}) {
   const blob = blobOrResult instanceof Blob || !blobOrResult?.blob ? blobOrResult : blobOrResult.blob;
   const fileName = name || blobOrResult?.filename || "document";
   if (!blob) return null;
   if (mode === "download") return downloadBlob(blob, fileName);
   if (current) revoke(current.url);
-  current = { blob, name: fileName, url: makeUrl(blob), type: blob.type || "", page: Number(page) > 0 ? Number(page) : 1 };
+  current = { blob, name: fileName, url: makeUrl(blob), type: blob.type || "", page: Number(page) > 0 ? Number(page) : 1, download };
   ensureHost();
   emit();
   return current.url;

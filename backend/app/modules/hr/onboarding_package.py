@@ -86,7 +86,7 @@ def is_blocking(doc: OnboardingDocument) -> bool:
 CONFIG_KEY = "onboarding_package.config"
 HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 TEXT_SETTINGS = {"legal_name": 200, "registered_address": 500, "header_label": 60, "jurisdiction": 120, "signatory_name": 200,
-                 "signatory_title": 200, "hr_contact_name": 200, "hr_contact_email": 255, "leave_entitlement": 300,
+                 "signatory_title": 200, "hr_contact_name": 200, "hr_contact_email": 255, "leave_entitlement": 1000,
                  "post_employment_period": 200, "pay_frequency": 60, "kpi_review_cycle": 120, "benefits_reference": 300,
                  "effective_date": 40}
 
@@ -117,7 +117,7 @@ def _defaults(org) -> dict:
         "jurisdiction": "",
         "signatory_name": "", "signatory_title": "", "hr_contact_name": "",
         "hr_contact_email": "",
-        "response_days": 7, "leave_entitlement": "", "post_employment_period": "", "pay_frequency": "",
+        "response_days": 7, "leave_entitlement": "", "leave_types": [], "post_employment_period": "", "pay_frequency": "",
         "kpi_review_cycle": "", "benefits_reference": "", "effective_date": "", "clauses": {}, "logo_key": "",
         "signature_key": "",
         # clause wording proposed by "Set up docs for your organisation": never printed until counsel approves it
@@ -145,6 +145,9 @@ def get_config(db, organization_id: int) -> dict:
                 cfg.update({k: v for k, v in stored.items() if k in cfg and v not in (None,)})
         except json.JSONDecodeError:
             logger.warning("offer package settings for org %s are not valid JSON", organization_id)
+    if not cfg["leave_types"] and cfg["leave_entitlement"]:       # saved as one line before each type had its own entry
+        from app.modules.hr import docs_terms
+        cfg["leave_types"] = [{k: t[k] for k in ("key", "label", "value")} for t in docs_terms.leave_types(cfg["leave_entitlement"])]
     # the employer particulars come from the organisation's Company Profile (Settings), the single source for documents
     from app.modules.hr import company_profile as CP
     profile = CP.get_profile(db, organization_id)
@@ -160,6 +163,17 @@ def save_config(db, actor, data: dict) -> dict:
     for key, limit in TEXT_SETTINGS.items():
         if key in data:
             cfg[key] = str(data[key] or "").strip()[:limit]
+    if "leave_types" in data or "leave_entitlement" in data:
+        # leave types and the line the documents print always say the same: a general statement first, then every type
+        from app.modules.hr import docs_terms
+        if "leave_types" in data:
+            cfg["leave_types"] = [{"key": str(t["key"])[:40], "label": str(t["label"])[:80], "value": str(t["value"])[:80]}
+                                  for t in data["leave_types"] or []][:30]
+            line = cfg["leave_entitlement"] if data.get("leave_entitlement") else ""
+            general = [] if docs_terms.leave_types(line) else [line]      # a line that lists the types is not printed twice
+            cfg["leave_entitlement"] = "; ".join(x for x in general + [docs_terms.leave_text(cfg["leave_types"])] if x)[:1000]
+        else:
+            cfg["leave_types"] = [{k: t[k] for k in ("key", "label", "value")} for t in docs_terms.leave_types(cfg["leave_entitlement"])]
     for key in ("brand_primary", "brand_accent"):
         if key in data:
             v = str(data[key] or "").strip()

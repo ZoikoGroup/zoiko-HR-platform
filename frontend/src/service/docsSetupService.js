@@ -76,15 +76,35 @@ export const replaceDocsSetupWord = (id, fileId, file) => {
   return api.post(`${BASE}/sessions/${id}/mapping/${fileId}/document`, fd, { timeoutMs: 180000 });
 };
 
-/** An uploaded file, fetched through its short-lived link and shown in the in-app viewer at the cited page. */
-export async function openDocsSetupSource(id, fileId, { page, chunk, filename } = {}) {
-  const link = await getDocsSetupFileLink(id, fileId, { page, chunk });
-  const url = (link?.url?.startsWith("http") ? link.url : `${API_BASE_URL}${link?.url || ""}`).split("#")[0];
+/** The API address of a fresh short-lived link to an uploaded file. */
+async function sourceUrl(id, fileId, where) {
+  const link = await getDocsSetupFileLink(id, fileId, where);
+  return { link, url: (link?.url?.startsWith("http") ? link.url : `${API_BASE_URL}${link?.url || ""}`).split(/[?#]/)[0] };
+}
+
+/** The uploaded file itself, byte for byte (BUG-31). */
+async function originalFile(id, fileId, where) {
+  const { url } = await sourceUrl(id, fileId, where);           // links live for minutes: a new one for every download
   const res = await fetch(url);
   if (!res.ok) throw new Error("The source file could not be opened.");
-  const blob = await res.blob();
-  const match = /filename="?([^";]+)"?/i.exec(res.headers.get("content-disposition") || "");
-  openFile(blob, filename || match?.[1] || link?.filename || "Source document", "preview", { page });
+  return res.blob();
+}
+
+/**
+ * An uploaded file in the in-app viewer, at the cited paragraph, which is highlighted (BUG-30). A Word file is shown as a
+ * PDF made for viewing; Download always saves the file as it was uploaded.
+ */
+export async function openDocsSetupSource(id, fileId, { page, chunk, filename } = {}) {
+  const where = { page, chunk };
+  const { link, url } = await sourceUrl(id, fileId, where);
+  const name = filename || link?.filename || "Source document";
+  const download = () => originalFile(id, fileId, where);
+  const res = await fetch(`${url}/preview${chunk ? `?chunk=${encodeURIComponent(chunk)}` : ""}`).catch(() => null);
+  if (res?.ok) {
+    openFile(await res.blob(), name, "preview", { page: Number(res.headers.get("X-Preview-Page")) || page, download });
+    return;
+  }
+  openFile(await download(), name, "preview", { page, download });
 }
 
 // ── Word template import ────────────────────────────────────────────────────────────────────────────────────────────

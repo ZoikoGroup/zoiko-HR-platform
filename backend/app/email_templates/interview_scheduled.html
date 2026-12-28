@@ -7,7 +7,7 @@
 {% set footer_reason %}You are receiving this because an interview with {{ organization_name }} was scheduled on Zoiko HR.{% endset %}
 {% block content %}
 {% if is_candidate %}
-<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your interview is confirmed</h1>
+<h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your interview is scheduled</h1>
 {{ ui.greeting(recipient_name) }}
 <p class="t-body dm-text-body" style="{{ S.p }}">Thank you for your interest in the <strong class="dm-text-strong" style="{{ S.strong }}">{{ position }}</strong> role at {{ organization_name }}. We're looking forward to speaking with you{% if interviewer_name %} — you'll be meeting {{ interviewer_name }}{% endif %}. Here are the details; a calendar invitation is attached.</p>
 {% else %}
@@ -20,6 +20,7 @@
 {{ ui.detail_row("Format", interview_type_label) }}
 {% if location %}{{ ui.detail_row("Where", location) }}{% endif %}
 {% endcall %}
+{% if is_candidate and response_url %}{{ ui.interview_answers(response_url) }}{% endif %}
 {% if meeting_link %}{{ ui.button(meeting_link, "Join the meeting") }}{% endif %}
 {% if is_candidate %}
 <p class="t-body dm-text-body" style="{{ S.p }}">{% if meeting_link %}Please join a couple of minutes early to check your audio and video.{% elif location %}Please plan to arrive about ten minutes early and bring a photo ID.{% else %}We'll share any remaining details before the interview.{% endif %} If the time doesn't work for you, just reply to this email and we'll find another slot.</p>

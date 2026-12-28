@@ -353,7 +353,7 @@ export default function OfferLetterTemplateSettings() {
 
   return (
     <>
-    <OnboardingSetupNotice context="offer-letter" className="mb-4" />
+    <OnboardingSetupNotice className="mb-4" />
     <section aria-labelledby="own-offer-letter" className="overflow-hidden rounded-2xl border border-gray-200/80 bg-white shadow-[0_2px_12px_rgba(10,17,40,0.04)]">
       <div className="relative overflow-hidden bg-gradient-to-r from-[var(--zhr-band-from)] via-[var(--zhr-band-via)] to-[var(--zhr-band-to)] px-5 py-5 text-white">
         <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-16 h-44 w-44 rounded-full bg-blue-500/20 blur-2xl" />

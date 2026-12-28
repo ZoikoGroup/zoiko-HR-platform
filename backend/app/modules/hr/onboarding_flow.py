@@ -96,6 +96,24 @@ def _first_name(hire: OnboardingNewHire) -> str:
     return (hire.candidate_name or "").strip().split(" ")[0] or "there"
 
 
+def _upcoming_start_display(hire) -> Optional[str]:
+    """The start date for an e-mail that says "before your start date"; None once that date has passed (BUG-27)."""
+    from app.modules.hr import welcome_message as WM
+    return None if WM.start_passed(hire) else _date_display(hire.joining_date)
+
+
+def check_start_not_passed(hire) -> None:
+    """HR Admin BUG-27: HR is asked before a pre-onboarding link goes to someone whose start date is over: the date is
+    usually out of date. 409; the caller may send it anyway (a late joiner who still has paperwork to finish)."""
+    from fastapi import HTTPException
+    from app.modules.hr import welcome_message as WM
+    if WM.start_passed(hire):
+        d = hire.joining_date
+        raise HTTPException(409, {"code": "start_date_passed", "message":
+                                  f"{hire.candidate_name}'s start date ({d.day} {d:%B %Y}) has passed. Update the start date "
+                                  "before you send the pre-onboarding link."})
+
+
 def _date_display(d) -> Optional[str]:
     return d.strftime("%a, %b %d, %Y") if d else None
 
@@ -285,7 +303,8 @@ def welcome_context(db: Session, hire: OnboardingNewHire, settings: Optional[Onb
     return {
         "company_name": company,
         "first_name": _first_name(hire),
-        "start_date_display": WM.long_date(hire.joining_date),
+        "start_date_display": None if WM.start_passed(hire) else WM.long_date(hire.joining_date),
+        "start_passed": WM.start_passed(hire),
         "welcome_blocks": rendered["blocks"],
         "welcome_text": rendered["text"],
         "welcome_signature": rendered["signature"],
@@ -392,7 +411,7 @@ def _send_offer_accepted_welcome(db: Session, offer, hire: OnboardingNewHire, de
     documents = [{"label": item["label"], "url": item["url"]} for item in deferred_mail if item.get("url")]
     ok = bool(send_mail(
         hire.email, ctx["first_name"], ctx["company_name"], offer.position or hire.position,
-        start_date_display=ctx["start_date_display"], manager_name=hire.manager_name,
+        start_date_display=ctx["start_date_display"], start_passed=ctx["start_passed"], manager_name=hire.manager_name,
         accepted_on_display=f"{accepted.day} {accepted:%B %Y}", portal_url=url,
         expires_display=f"{expires.day} {expires:%B %Y}" if (url and expires) else None,
         signed_letter_in_portal=letter_in_portal, welcome_blocks=ctx["welcome_blocks"],
@@ -453,6 +472,7 @@ def issue_portal_link(db: Session, hire: OnboardingNewHire, send: bool = True) -
             sent = bool(send_onboarding_invite(
                 hire.email, _first_name(hire), ctx["company_name"], hire.position, portal_url(token),
                 expires.strftime("%b %d, %Y"), joining_date_display=ctx["start_date_display"],
+                start_passed=ctx["start_passed"],
                 manager_name=hire.manager_name, documents_requested=requested, welcome_blocks=ctx["welcome_blocks"],
                 welcome_signature=ctx["welcome_signature"], next_steps=ctx["next_steps"],
                 hr_contact_name=ctx["hr_contact_name"], hr_contact_email=ctx["hr_contact_email"],
@@ -871,7 +891,7 @@ def notify_document_request(db: Session, hire: OnboardingNewHire, documents: lis
             return False                              # revoked: the new hire is not sent a link again
         return bool(send_onboarding_document_request(
             hire.email, _first_name(hire), _org_name(db, hire.organization_id), documents, url,
-            joining_date_display=_date_display(hire.joining_date), is_reminder=is_reminder, db=db,
+            joining_date_display=_upcoming_start_display(hire), is_reminder=is_reminder, db=db,
             organization_id=hire.organization_id))
     except Exception:
         logger.exception("document request email failed")
@@ -920,7 +940,7 @@ def notify_task_assignees(db: Session, hire: OnboardingNewHire, items: list[Onbo
             n += bool(send_onboarding_task_assigned(
                 emp.email, emp.first_name or "there", hire.candidate_name, hire.position, org,
                 [{"title": i.title, "due": i.due_date.strftime("%b %d, %Y") if i.due_date else None} for i in its],
-                f"{app_base()}{task_link_for(emp)}", _date_display(hire.joining_date), db=db,
+                f"{app_base()}{task_link_for(emp)}", _upcoming_start_display(hire), db=db,
                 organization_id=hire.organization_id))
         return n
     except Exception:

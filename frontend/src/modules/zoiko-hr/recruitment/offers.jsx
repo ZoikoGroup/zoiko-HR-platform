@@ -1,3 +1,4 @@
+import { experienceText } from "../../../utils/candidateDisplay";
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { fetchAllPages } from "../../../service/fetchAllPages";
 import OnboardingSetupNotice from "../onboarding/OnboardingSetupNotice";
@@ -1990,7 +1991,7 @@ function OfferDetail({ offer: o, detail, tab, onTab, onClose, info, departmentNa
           {(cand?.experience != null || cand?.location || cand?.resume_link || o.academic_institution || (o.learning_objectives || []).length) ? (
             <dl className="space-y-3">
               {o.academic_institution && <div><dt className="text-xs text-gray-500">Academic institution</dt><dd className="font-medium text-gray-900">{o.academic_institution}</dd></div>}
-              {cand?.experience != null && <div><dt className="text-xs text-gray-500">Experience</dt><dd className="font-medium text-gray-900">{cand.experience} year{cand.experience === 1 ? "" : "s"}</dd></div>}
+              {cand?.experience != null && <div><dt className="text-xs text-gray-500">Experience</dt><dd className="font-medium text-gray-900">{experienceText(cand.experience, "-", cand.experience_months)}</dd></div>}
               {cand?.location && <div><dt className="text-xs text-gray-500">Location</dt><dd className="font-medium text-gray-900">{cand.location}</dd></div>}
               {cand?.resume_link && <div><dt className="text-xs text-gray-500">Resume</dt><dd><a href={cand.resume_link} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline">Open resume <ExternalLink className="h-3.5 w-3.5" /></a></dd></div>}
               {(o.learning_objectives || []).length > 0 && (

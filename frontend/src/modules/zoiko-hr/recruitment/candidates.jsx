@@ -74,7 +74,7 @@ function CandidateBadge({ candidate }) {
 }
 
 // ── Add / Edit candidate form ───────────────────────────────────────────────────────────────────────────────────────
-const EMPTY_FORM = { name: "", email: "", phone: "", position: "", status: "applied", source: "referral", location: "", country: "", region: "", city: "", experience: "", resume_link: "", notes: "", requisition_id: "" };
+const EMPTY_FORM = { name: "", email: "", phone: "", position: "", status: "applied", source: "referral", location: "", country: "", region: "", city: "", experience: "", experience_months: "", resume_link: "", notes: "", requisition_id: "" };
 // the order fields appear in the panel: the first one with a problem gets the focus
 const FIELD_ORDER = ["name", "email", "phone", "requisition_id", "position", "status", "source", "location", "country", "region", "city", "experience", "resume_link", "notes"];
 const FIELD_IDS = { name: "cand-name", email: "cand-email", phone: "cand-phone", requisition_id: "cand-req", position: "cand-position", status: "cand-status", source: "cand-source", location: "cand-location", country: "cand-country", region: "cand-region", city: "cand-city", experience: "cand-exp", resume_link: "cand-resume", notes: "cand-notes" };
@@ -271,7 +271,7 @@ export default function Candidates() {
     setCvError(""); setCvFileName(""); setCvFile(null);
     // an older candidate saved with a free-text location is split into city / state / country for the form
     const place = c.country || c.region || c.city ? { country: c.country || "", region: c.region || "", city: c.city || "" } : splitPlace(c.location);
-    openPanel(c, { name: c.name || "", email: c.email || "", phone: c.phone || "", position: c.position || "", status: c.status || "applied", source: c.source || "referral", location: c.location || "", ...place, experience: c.experience ?? "", resume_link: c.resume_link || "", notes: c.notes || "", requisition_id: c.requisition_id ? String(c.requisition_id) : "" });
+    openPanel(c, { name: c.name || "", email: c.email || "", phone: c.phone || "", position: c.position || "", status: c.status || "applied", source: c.source || "referral", location: c.location || "", ...place, experience: c.experience ?? "", experience_months: c.experience_months ?? "", resume_link: c.resume_link || "", notes: c.notes || "", requisition_id: c.requisition_id ? String(c.requisition_id) : "" });
   };
 
   const closePanel = () => {
@@ -307,6 +307,7 @@ export default function Candidates() {
     }
     if (parsed?.experience != null && String(parsed.experience).trim() !== "") {
       next.experience = String(parsed.experience); filled.experience = true;
+      next.experience_months = parsed.experience_months ? String(parsed.experience_months) : "";
     }
     if (parsed?.resume_text && !String(next.notes || "").trim()) next.notes = `Imported from CV: ${fileName}`;
     return { next, filled };
@@ -608,8 +609,8 @@ export default function Candidates() {
   };
 
   const exportCsv = () => {
-    const headers = ["Name", "Email", "Phone", "Position", "Requisition", "Status", "Source", "Applied", "Location", "Experience"];
-    const rows = filtered.map((c) => [c.name, c.email, c.phone, c.position, c.requisition_title || "", c.status, sourceLabel(c.source, ""), formatDate(c.applied_at || c.created_at), c.location, c.experience]);
+    const headers = ["Name", "Email", "Phone", "Position", "Requisition", "Status", "Source", "Applied", "Location", "Experience (years)", "Experience (months)"];
+    const rows = filtered.map((c) => [c.name, c.email, c.phone, c.position, c.requisition_title || "", c.status, sourceLabel(c.source, ""), formatDate(c.applied_at || c.created_at), c.location, c.experience, c.experience_months]);
     const csv = candidateCsv(headers, rows);
     const blob = new Blob([csv], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
@@ -801,12 +802,17 @@ export default function Candidates() {
                       aria-invalid={!!errors.city} aria-describedby={errors.city ? "cand-city-error" : undefined}
                       onChange={(e) => setField("city", e.target.value)} onBlur={checkField("city")} className={inputCls(errors.city)} />
                   </Field>
-                  <Field id="cand-exp" label="Experience" error={errors.experience} badge={fromCv("experience")} hint="Whole years, 0–60.">
-                    <div className="relative">
-                      <input id="cand-exp" type="number" inputMode="numeric" min={0} max={60} step={1} value={form.experience} aria-invalid={!!errors.experience} aria-describedby={errors.experience ? "cand-exp-error" : "cand-exp-hint"}
+                  <Field id="cand-exp" label="Experience" error={errors.experience} badge={fromCv("experience")} hint="Years and months, for example 1 year 6 months.">
+                    <div className="grid grid-cols-2 gap-2"><div className="relative">
+                      <input id="cand-exp" type="number" aria-label="Experience, years" inputMode="numeric" min={0} max={60} step={1} value={form.experience} aria-invalid={!!errors.experience} aria-describedby={errors.experience ? "cand-exp-error" : "cand-exp-hint"}
                         onChange={(e) => setField("experience", e.target.value)} className={`${inputCls(errors.experience)} pr-14`} />
                       <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-gray-400">years</span>
                     </div>
+                    <div className="relative">
+                      <input id="cand-exp-months" type="number" inputMode="numeric" min={0} max={11} step={1} value={form.experience_months} aria-label="Experience, months" aria-invalid={!!errors.experience}
+                        onChange={(e) => { setField("experience_months", e.target.value); setErrors((p) => ({ ...p, experience: undefined })); }} className={`${inputCls(errors.experience)} pr-16`} />
+                      <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-gray-400">months</span>
+                    </div></div>
                   </Field>
                 </div>
                 <Field id="cand-resume" label="Resume / portfolio link" error={errors.resume_link} hint="A link the team can open, starting with https://">
@@ -909,7 +915,7 @@ export default function Candidates() {
                 ) : "Not provided" },
                 { icon: Phone, label: "Phone", value: shown(candidate.phone, "Not provided") },
                 { icon: MapPin, label: "Location", value: shown(candidate.location, "Not provided") },
-                { icon: Briefcase, label: "Experience", value: experienceText(candidate.experience, "Not provided") },
+                { icon: Briefcase, label: "Experience", value: experienceText(candidate.experience, "Not provided", candidate.experience_months) },
                 { icon: ExternalLink, label: "Source", value: sourceLabel(candidate.source, "Not provided") },
                 { icon: Calendar, label: "Applied", value: formatDate(candidate.applied_at || candidate.created_at) },
                 { icon: ExternalLink, label: "Resume link", value: candidate.resume_link ? <a href={candidate.resume_link} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline break-all">Open link</a> : "Not provided" },
@@ -1113,7 +1119,7 @@ export default function Candidates() {
                   </td>
                   <td className="hidden px-3 py-3 xl:table-cell">
                     <p className="max-w-[9.5rem] truncate text-gray-500" title={shown(c.location)}>{shown(c.location)}</p>
-                    {c.experience != null && c.experience !== "" && <p className="mt-0.5 text-xs text-gray-400">{experienceText(c.experience)} experience</p>}
+                    {c.experience != null && c.experience !== "" && <p className="mt-0.5 text-xs text-gray-400">{experienceText(c.experience, "-", c.experience_months)} experience</p>}
                   </td>
                   <td className="px-2 py-3 sm:px-3">
                     <div className="flex flex-wrap items-center gap-1.5">

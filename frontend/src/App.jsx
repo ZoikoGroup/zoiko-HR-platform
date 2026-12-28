@@ -28,6 +28,7 @@ const RegistrationSuccessPage = lazyRoute(() => import("./pages/auth/Registratio
 const ContactPage = lazyRoute(() => import("./pages/public/ContactPage"));
 const CandidateSignPage = lazyRoute(() => import("./pages/public/CandidateSignPage.jsx"));
 const VerifyDocumentPage = lazyRoute(() => import("./pages/public/VerifyDocumentPage.jsx"));
+const InterviewResponsePage = lazyRoute(() => import("./pages/public/InterviewResponsePage.jsx"));
 const CareersPage = lazyRoute(() => import("./pages/public/CareersPage.jsx"));
 
 const PortalApp = lazyRoute(() => import("./routes/PortalApp"));
@@ -67,6 +68,8 @@ export default function App() {
         <Route path="/sign/:token" element={<CandidateSignPage />} />
         <Route path="/verify/:documentNumber" element={<VerifyDocumentPage />} />
         {/* A company's public careers page, its job pages (with the apply form) and the candidate privacy notice. */}
+        {/* The candidate's answer to an interview invitation (the Yes / Maybe / No buttons of the e-mail). */}
+        <Route path="/interview-response/:token" element={<InterviewResponsePage />} />
         <Route path="/careers/:slug" element={<CareersPage />} />
         <Route path="/careers/:slug/jobs/:jobSlug" element={<CareersPage />} />
         <Route path="/careers/:slug/privacy" element={<CareersPage view="privacy" />} />

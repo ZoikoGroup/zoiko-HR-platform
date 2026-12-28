@@ -2103,9 +2103,11 @@ def send_test_welcome_message(data: OnboardingWelcomePreview, db: Session = Depe
 
 
 @hr_router.post("/onboarding/new-hires/{new_hire_id}/portal-invite", summary="Email the new hire their pre-onboarding link (a new link replaces the old one)")
-def send_portal_invite(new_hire_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
+def send_portal_invite(new_hire_id: int, confirm_past_start: bool = False, db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
     from app.modules.hr import onboarding_flow
     hire = service.get_new_hire_by_id(db, new_hire_id, organization_id=current_user.organization_id)
+    if not confirm_past_start and hire.status in onboarding_flow.ACTIVE_STATUSES:
+        onboarding_flow.check_start_not_passed(hire)
     out = onboarding_flow.issue_portal_link(db, hire, send=True)
     return {"email_sent": out["email_sent"], "expires_at": out["expires_at"], "url": out["url"]}
 

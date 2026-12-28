@@ -237,6 +237,10 @@ def _check_invite(db, actor, hire) -> StepCheck:
     if (hire.email_status or "") == "bounced":
         return StepCheck(True, "Send the pre-onboarding portal invite",
                          unavailable="E-mail to the new hire's address bounced. Correct it in Onboarding → New Hires.")
+    from app.modules.hr import welcome_message
+    if welcome_message.start_passed(hire):
+        return StepCheck(True, "Send the pre-onboarding portal invite",
+                         unavailable="The new hire's start date has passed. Update it in Onboarding → New Hires, then send the link.")
     return StepCheck(True, f"E-mail the pre-onboarding portal link to {hire.candidate_name}")
 
 

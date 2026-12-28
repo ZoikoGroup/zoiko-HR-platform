@@ -4496,7 +4496,8 @@ class CandidateCreate(_CandidateFields):
     country: Optional[str] = None
     region: Optional[str] = None
     city: Optional[str] = None
-    experience: Optional[int] = Field(None, ge=0, le=60)
+    experience: Optional[int] = Field(None, ge=0, le=60)            # whole years
+    experience_months: Optional[int] = Field(None, ge=0, le=11)     # and months
     resume_link: Optional[str] = None
     notes: Optional[str] = Field(None, max_length=5000)
     requisition_id: Optional[int] = None
@@ -4513,7 +4514,8 @@ class CandidateUpdate(_CandidateFields):
     country: Optional[str] = None
     region: Optional[str] = None
     city: Optional[str] = None
-    experience: Optional[int] = Field(None, ge=0, le=60)
+    experience: Optional[int] = Field(None, ge=0, le=60)            # whole years
+    experience_months: Optional[int] = Field(None, ge=0, le=11)     # and months
     resume_link: Optional[str] = None
     notes: Optional[str] = Field(None, max_length=5000)
     requisition_id: Optional[int] = None
@@ -4536,6 +4538,7 @@ class CandidateResponse(BaseModel):
     region: Optional[str] = None
     city: Optional[str] = None
     experience: Optional[int]
+    experience_months: Optional[int] = None
     resume_link: Optional[str]
     resume_file_name: Optional[str] = None        # the stored CV (BUG-12); the file is served by /candidates/{id}/resume
     resume_file_size: Optional[int] = None
@@ -4709,6 +4712,8 @@ class InterviewResponse(BaseModel):
     result_message: Optional[str] = None
     result_at: Optional[datetime] = None
     result_emailed: Optional[bool] = None
+    rsvp_status: Optional[str] = None          # the candidate's answer: accepted | maybe | declined
+    rsvp_at: Optional[datetime] = None
     created_at: Optional[datetime]
     updated_at: Optional[datetime]
 

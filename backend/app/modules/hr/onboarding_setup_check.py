@@ -20,6 +20,7 @@ from datetime import date, timedelta
 from typing import Optional
 
 from fastapi import HTTPException
+from sqlalchemy import func
 
 from app.modules.hr.models import OnboardingNewHire
 
@@ -188,6 +189,25 @@ def setup_status(db, organization_id: int, *, fresh: bool = False) -> dict:
     out = _setup_status(db, organization_id)
     _status_cache[key] = (time.monotonic(), out)
     return out
+
+
+def accepted_offers(db, organization_id: int) -> dict:
+    """Who accepted an offer and is still being onboarded (BUG-35): the Recruitment notice names the latest one, and is not
+    shown while nobody is waiting for documents. {count, latest: {offer_id, name} | None}"""
+    from app.modules.hr.models import OfferStatus, RecruitmentCandidate, RecruitmentOffer
+    rows = (db.query(RecruitmentOffer.id, RecruitmentOffer.candidate_id, RecruitmentOffer.candidate_name, OnboardingNewHire.status,
+                     OnboardingNewHire.is_deleted)
+            .outerjoin(RecruitmentCandidate, RecruitmentCandidate.id == RecruitmentOffer.candidate_id)
+            .outerjoin(OnboardingNewHire, OnboardingNewHire.id == RecruitmentCandidate.onboarding_new_hire_id)
+            .filter(RecruitmentOffer.organization_id == organization_id, RecruitmentOffer.status == OfferStatus.ACCEPTED)
+            .order_by(func.coalesce(RecruitmentOffer.accepted_at, RecruitmentOffer.updated_at, RecruitmentOffer.created_at).desc(),
+                      RecruitmentOffer.id.desc()).all())
+    people: dict = {}
+    for r in rows:
+        if r.status in ("completed", "cancelled") or r.is_deleted:
+            continue
+        people.setdefault(r.candidate_id or f"offer-{r.id}", {"offer_id": r.id, "name": (r.candidate_name or "").strip()})
+    return {"count": len(people), "latest": next(iter(people.values()), None)}
 
 
 def _setup_status(db, organization_id: int) -> dict:

@@ -89,6 +89,7 @@ EVENTS = {
     "interview.scheduled": ("recruitment", "Interview scheduled", "{title} on {date}."),
     "interview.rescheduled": ("recruitment", "Interview rescheduled", "{title} moved to {date}."),
     "interview.cancelled": ("recruitment", "Interview cancelled", "{title} on {date} was cancelled."),
+    "interview.response": ("recruitment", "Interview response", "{title} on {date}."),
     # assets (BUG-51/53): {title} = "<asset name> (<tag>)" for the holder, "<requester>" for admins
     "asset.assigned": ("asset", "New asset assigned", "New asset assigned: {title}. See it in Asset Details."),
     "asset.returned": ("asset", "Asset returned", "{title} has been returned to the organization."),

@@ -14,7 +14,7 @@ so the new hire reads the same words everywhere.
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from html import escape
 from typing import Optional
 
@@ -114,6 +114,18 @@ def long_date(d: Optional[date]) -> Optional[str]:
     return f"{d:%A}, {d.day} {d:%B %Y}" if d else None
 
 
+def start_passed(hire) -> bool:
+    """The hire's start date is over, so nothing may ask them to finish something "before" it (HR Admin BUG-27). One day of
+    slack for time zones, like the offer date rules."""
+    start = getattr(hire, "joining_date", None)
+    return bool(start and start < date.today() - timedelta(days=1))
+
+
+# "before your start date", "before {{start_date}}", "before you start"
+_BEFORE_START = re.compile(r"\b(?:before|by|prior to)\s+(?:(?:your|the)\s+(?:start(?:ing)?|joining)\s+date|your\s+first\s+day|you\s+(?:start|join)\b"
+                           r"|\{\{\s*start_date\s*\}\})", re.IGNORECASE)
+
+
 def values_for_hire(db, hire, company_name: Optional[str] = None) -> dict:
     from app.modules.hr.models import Organization
     if company_name is None:
@@ -123,7 +135,7 @@ def values_for_hire(db, hire, company_name: Optional[str] = None) -> dict:
     return {
         "company_name": company_name,
         "employee_first_name": first,
-        "start_date": long_date(hire.joining_date),
+        "start_date": None if start_passed(hire) else long_date(hire.joining_date),
         "position": hire.position,
         "manager_name": getattr(hire, "manager_name", None),
     }
@@ -201,6 +213,9 @@ def render_for_hire(db, hire, settings=None, company_name: Optional[str] = None)
     if settings is None:
         from app.modules.hr import onboarding_flow
         settings = onboarding_flow.get_settings(db, hire.organization_id)
-    out = render(message_for(settings), values_for_hire(db, hire, company_name))
+    message = message_for(settings)
+    if start_passed(hire):
+        message = _BEFORE_START.sub("as soon as you can", message)
+    out = render(message, values_for_hire(db, hire, company_name))
     out["signature"] = signature_for(settings)
     return out

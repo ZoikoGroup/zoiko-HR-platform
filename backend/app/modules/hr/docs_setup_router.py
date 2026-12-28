@@ -21,6 +21,7 @@
     POST   /hr/onboarding/docs-setup/sessions/{id}/apply                   Idempotency-Key header required
     POST   /hr/onboarding/docs-setup/sessions/{id}/undo
     GET    /hr/onboarding/docs-setup/file/{token}                          the signed file link (no login: the token is it)
+    GET    /hr/onboarding/docs-setup/file/{token}/preview?chunk=…          the same file as a PDF, the paragraph highlighted
     POST   /hr/onboarding/docs-setup/docx-import/check                     analyse a Word template (nothing saved)
     POST   /hr/onboarding/docs-setup/docx-import                           create the draft template from it
 """
@@ -113,6 +114,15 @@ def file_by_token(request: Request, token: str, db: Session = Depends(get_db)):
     return Response(content=data, media_type=media, headers={"Content-Disposition": f'inline; filename="{safe}"',
                                                              "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                                                              "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"})
+
+
+@router.get("/file/{token}/preview", summary="The file as a PDF for reading, with the cited paragraph highlighted")
+@limiter.limit("30/minute")
+def file_preview_by_token(request: Request, token: str, chunk: Optional[str] = None, db: Session = Depends(get_db)):
+    data, page, _name = DS.preview_for_token(db, token, chunk)
+    return Response(content=data, media_type="application/pdf",
+                    headers={"Content-Disposition": "inline", "X-Preview-Page": str(page), "Cache-Control": "no-store",
+                             "X-Content-Type-Options": "nosniff"})
 
 
 @router.post("/sessions/{session_id}/analyse", summary="Start (or retry) the analysis")

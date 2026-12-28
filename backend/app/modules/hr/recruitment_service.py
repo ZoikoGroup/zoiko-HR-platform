@@ -1051,7 +1051,7 @@ def update_interview(db: Session, interview_id: int, data: InterviewUpdate, orga
     _check_interview_links(db, update_data, organization_id)
     before = (interview.interview_date, interview.start_time, interview.end_time, interview.timezone)
     previous_display = _interview_when(interview)
-    previous_status = interview.status
+    previous_status, previous_candidate = interview.status, interview.candidate_id
     for field, value in update_data.items():
         setattr(interview, field, value)
     if interview.start_time and interview.end_time and interview.end_time <= interview.start_time:
@@ -1068,6 +1068,9 @@ def update_interview(db: Session, interview_id: int, data: InterviewUpdate, orga
     if moved or reinstated:
         _check_interview_not_past(db, organization_id or interview.organization_id, interview.interview_date,
                                   interview.start_time, interview.timezone)
+        interview.rsvp_status = interview.rsvp_at = None       # the answer was for the old time
+    if "candidate_id" in update_data and update_data["candidate_id"] != previous_candidate:
+        interview.rsvp_token = interview.rsvp_status = interview.rsvp_at = None
     db.commit()
     db.refresh(interview)
     sent = 0

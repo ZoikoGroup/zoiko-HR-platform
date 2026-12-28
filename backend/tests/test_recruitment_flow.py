@@ -102,7 +102,7 @@ def test_interview_invites_candidate_and_interviewer_with_a_calendar_file_and_tr
     assert iv["candidate_name"] == "Sam Rivera" and iv["interviewer"] == "Lee T" and iv["emails_sent"] == 2
     invites = [m for m in env.sent if m["template"] == "interview_scheduled.html"]
     assert {m["to"] for m in invites} == {"sam@mail.com", "lead@acme.com"}
-    ics = invites[0]["attachments"][0][1]
+    ics = next(m for m in invites if m["to"] == "lead@acme.com")["attachments"][0][1]
     assert "BEGIN:VCALENDAR" in ics
     # 10:00 in India is 04:30 UTC: written in UTC, every calendar shows it in its own zone without a VTIMEZONE block
     assert f"DTSTART:{FUTURE.replace('-', '')}T043000Z" in ics and f"DTEND:{FUTURE.replace('-', '')}T053000Z" in ics
