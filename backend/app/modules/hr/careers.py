@@ -619,6 +619,7 @@ def _record_application(db: Session, site, posting, req, org, *, name, email, ph
             position=req.title, source=SOURCE, status=RecruitmentCandidateStatus.APPLIED, requisition_id=req.id,
             location=(parsed.get("location") or "")[:150] or None,           # where the applicant is, from their CV
             experience=experience if isinstance(experience, int) else None,
+            experience_months=parsed.get("experience_months") if isinstance(experience, int) else None,
             resume_file_path=path, resume_file_name=filename or None, resume_file_size=len(data) if data else None,
             resume_mime_type=media)
         db.add(cand)

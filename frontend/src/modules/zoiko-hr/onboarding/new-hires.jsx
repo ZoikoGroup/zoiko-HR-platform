@@ -12,6 +12,7 @@ import {
   Download, Edit2, Eye, FileClock, FileText, Link2, ListChecks, Loader2, Mail, MoreHorizontal, Phone, Play, Plus, RotateCcw, Send,
   StickyNote, Trash2, UserCheck, UserPlus, UserRound, UserX, X, XCircle,
 } from "lucide-react";
+import { sendPortalInvite } from "../../../utils/portalInvite";
 import OnboardingLayout from "./OnboardingLayout";
 import {
   Avatar, Card, ChipTabs, DetailPanel, DetailSection, EmptyState, FilterSelect, KpiCard, KpiGrid, Pagination, PersonCell, PrimaryButton,
@@ -1195,7 +1196,8 @@ export default function NewHires() {
   const handleSendLink = async (record) => {
     setBusyId(record.id);
     try {
-      const res = await sendOnboardingPortalInvite(record.id);
+      const res = await sendPortalInvite(sendOnboardingPortalInvite, record.id);
+      if (!res) return;                                   // the start date has passed: HR corrects it first
       setLinks((prev) => ({ ...prev, [record.id]: res }));
       if (res?.email_sent) flash(`Pre-onboarding link emailed to ${record.email}.`);
       else flash("Pre-onboarding link created, but the email could not be sent. Copy the link in the details panel and share it.");

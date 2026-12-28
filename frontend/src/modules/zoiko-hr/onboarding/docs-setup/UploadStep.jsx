@@ -38,6 +38,9 @@ const SOURCE_CHOICES = [
   { value: "other", label: "Other" },
 ];
 
+/** The name a file is stored under is matched without case or spacing differences. */
+const fileKey = (name) => String(name || "").trim().replace(/\s+/g, " ").toLowerCase();
+
 function DropZone({ id, accept, help, onFiles }) {
   const [over, setOver] = useState(false);
   const input = useRef(null);
@@ -103,6 +106,12 @@ function FileRow({ f, locked, onRemove, choices, onRelabel }) {
 function Section({ icon: Icon, title, help, choices, defaultChoice, files, accept, dropHelp, locked, onRemove, onRelabel,
   onUpload, idPrefix }) {
   const [state, setState] = useState({ busy: 0, errors: [] });
+  const count = files.length;
+  const before = useRef(count);
+  useEffect(() => {                              // a file was removed: "you can upload up to 20 files" no longer applies
+    if (count < before.current) setState((s) => ({ ...s, errors: [] }));
+    before.current = count;
+  }, [count]);
   const add = async (list) => {
     const picked = Array.from(list || []);
     if (!picked.length) return;
@@ -137,6 +146,7 @@ function Section({ icon: Icon, title, help, choices, defaultChoice, files, accep
 export default function UploadStep({ session, onSession, onUploading, locked }) {
   const [errors, setErrors] = useState([]);
   const [batches, setBatches] = useState(0);
+  const travelling = useRef(0);                  // new files on their way, so two quick drops cannot pass the limit together
   // the wizard holds "Analyse documents" while files travel: an analysis started early would leave the late ones out
   useEffect(() => { onUploading?.(batches > 0); }, [batches, onUploading]);
   useEffect(() => () => onUploading?.(false), [onUploading]);
@@ -148,10 +158,12 @@ export default function UploadStep({ session, onSession, onUploading, locked }) 
   const allowedExt = kinds.flatMap((k) => (k === "docx" ? ["docx", "dotx"] : [k]));
   const files = session.files || [];
 
+  const full = files.length >= limits.files;
+
   const uploadAll = async (queue) => {
     const problems = [];
     let latest = null;
-    const ready = queue.filter((item) => {
+    const accepted = queue.filter((item) => {
       const ext = (item.file.name.split(".").pop() || "").toLowerCase();
       if (!allowedExt.includes(ext)) {
         problems.push(`${item.file.name}: ${wordOnly ? "upload Word documents (.docx) only. Open it in Word and use Save As › Word Document." : "this file type is not accepted."}`);
@@ -163,6 +175,24 @@ export default function UploadStep({ session, onSession, onUploading, locked }) 
       }
       return true;
     });
+    // BUG-29: files over the limit are named, never dropped in silence; a file with the name of one already here replaces it
+    const have = new Set(files.map((f) => fileKey(f.filename)));
+    let room = limits.files - files.length - travelling.current;
+    let added = 0;
+    const left = [];
+    const ready = accepted.filter((item) => {
+      const key = fileKey(item.file.name);
+      if (have.has(key)) return true;
+      if (room <= 0) { left.push(item.file.name); return false; }
+      room -= 1; added += 1; have.add(key);
+      return true;
+    });
+    if (left.length) {
+      const names = left.length > 5 ? `${left.slice(0, 5).join(", ")} and ${left.length - 5} more` : left.join(", ");
+      problems.push(`You can upload up to ${limits.files} files. Not added: ${names}. Remove a file to add another.`);
+    }
+    if (!ready.length) return problems;
+    travelling.current += added;
     // three uploads at a time: each is checked and read on the server while the next one travels
     let next = 0;
     const worker = async () => {
@@ -178,7 +208,7 @@ export default function UploadStep({ session, onSession, onUploading, locked }) 
     };
     setBatches((n) => n + 1);
     try { await Promise.all(Array.from({ length: Math.min(3, ready.length) }, worker)); }
-    finally { setBatches((n) => n - 1); }
+    finally { travelling.current -= added; setBatches((n) => n - 1); }
     if (latest) onSession(latest);
     return problems;
   };
@@ -209,6 +239,7 @@ export default function UploadStep({ session, onSession, onUploading, locked }) 
         company details and rules. Up to {limits.files} files, {limits.file_mb} MB each. {dropHelp} Uploaded files are deleted 30 days after you finish.
       </p>
       {errors.map((e) => <Banner key={e} tone="error">{e}</Banner>)}
+      {full && !locked && <Banner tone="info">You have uploaded {files.length} of {limits.files} files. Remove a file to add another.</Banner>}
       <div className="grid gap-4 lg:grid-cols-2">
         <Section icon={LayoutTemplate} idPrefix="tpl" title="Your templates"
           help="The documents to use as your own: offer letter, contract, NDA and so on. Say which document each one is, or let us work it out."

@@ -1358,7 +1358,8 @@ class RecruitmentCandidate(Base):
     country        = Column(String(2), nullable=True)            # ISO 3166-1 alpha-2
     region         = Column(String(120), nullable=True)          # state / province / emirate
     city           = Column(String(120), nullable=True)
-    experience     = Column(Integer, nullable=True)
+    experience     = Column(Integer, nullable=True)          # whole years
+    experience_months = Column(Integer, nullable=True)       # and months, 0-11 (HR Admin BUG-25)
     resume_link    = Column(String(500), nullable=True)
     # HR Admin BUG-12: the CV file itself (imported or uploaded), filed under the tenant like other uploads
     resume_file_path = Column(String(500), nullable=True)
@@ -1441,6 +1442,10 @@ class RecruitmentInterview(Base):
     result_at      = Column(DateTime, nullable=True)
     result_by_id   = Column(Integer, ForeignKey("employees.id"), nullable=True)
     result_emailed = Column(Boolean, nullable=True)             # was the candidate e-mailed the result
+    # the candidate's answer to the invitation: accepted | maybe | declined (cleared when the interview moves)
+    rsvp_token     = Column(String(64), nullable=True, unique=True, index=True)
+    rsvp_status    = Column(String(20), nullable=True)
+    rsvp_at        = Column(DateTime, nullable=True)
     created_at     = Column(DateTime, server_default=func.now())
     updated_at     = Column(DateTime, onupdate=func.now())
 

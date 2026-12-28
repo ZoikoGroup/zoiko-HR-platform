@@ -96,7 +96,7 @@ def test_preview(category: str, engagement: Optional[str] = Query(None, max_leng
 @router.get("/setup-status", summary="How ready the organisation is to generate its onboarding documents")
 def setup_status(fresh: bool = Query(False), db: Session = Depends(get_db), user=Depends(get_current_admin)):
     from app.modules.hr import onboarding_setup_check as SC
-    return SC.setup_status(db, user.organization_id, fresh=fresh)
+    return {**SC.setup_status(db, user.organization_id, fresh=fresh), "accepted_offers": SC.accepted_offers(db, user.organization_id)}
 
 
 @router.get("/settings-gaps", summary="Every value the organisation's documents still need, with the inputs that fill it")

@@ -912,7 +912,7 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 ## `recruitment_candidates` (default TENANT_CUSTOMER; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
 - **PERSONAL_BASIC**: `onboarding_new_hire_id`, `requisition_id`
-- **TENANT_CUSTOMER**: `name`, `email`, `phone`, `position`, `source`, `status`, `location`, `country`, `region`, `city`, `experience`, `resume_link`, `resume_file_path`, `resume_file_name`, `resume_file_size`, `resume_mime_type`, `applied_at`, `notes`, `email_status`, `hired_at`, `rejection_note`, `stage_reached`
+- **TENANT_CUSTOMER**: `name`, `email`, `phone`, `position`, `source`, `status`, `location`, `country`, `region`, `city`, `experience`, `experience_months`, `resume_link`, `resume_file_path`, `resume_file_name`, `resume_file_size`, `resume_mime_type`, `applied_at`, `notes`, `email_status`, `hired_at`, `rejection_note`, `stage_reached`
 
 ## `recruitment_documents` (default TENANT_FILE; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `organization_id`
@@ -925,10 +925,11 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 - **TENANT_CUSTOMER**: `rating`, `feedback`, `strengths`, `improvements`, `created_date`, `scores`, `weighted_total`, `questions`, `evidence_notes`, `concerns`, `adjustments_provided`, `recommendation`, `stage`
 - **SPECIAL_CATEGORY**: `recommendation_reason`
 
-## `recruitment_interviews` (default TENANT_CUSTOMER; most sensitive column rank 3)
+## `recruitment_interviews` (default TENANT_CUSTOMER; most sensitive column rank 6)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
 - **PERSONAL_BASIC**: `candidate_id`, `interviewer_id`, `result_by_id`
-- **TENANT_CUSTOMER**: `candidate_name`, `position`, `interview_type`, `interview_date`, `start_time`, `end_time`, `interviewer`, `timezone`, `meeting_link`, `location`, `status`, `feedback`, `rating`, `notes`, `result`, `result_message`, `result_at`, `result_emailed`
+- **TENANT_CUSTOMER**: `candidate_name`, `position`, `interview_type`, `interview_date`, `start_time`, `end_time`, `interviewer`, `timezone`, `meeting_link`, `location`, `status`, `feedback`, `rating`, `notes`, `result`, `result_message`, `result_at`, `result_emailed`, `rsvp_status`, `rsvp_at`
+- **SECRET**: `rsvp_token`
 
 ## `recruitment_offer_approvals` (default TENANT_CUSTOMER; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `organization_id`

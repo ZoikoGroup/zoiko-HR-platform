@@ -648,7 +648,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Nothing scheduled today · Notes for the panel · Not linked to a candidate record: the candidate is not emailed · Coordinate interview schedules, interview panels, and feedback completion. · All feedback is in · Interviews in the last and next 30 days · % of the busiest interviewer · Interview panels appear here once interviews are scheduled. · Boolean(a && b) && ((a.s · Not linked to a candidate record, so no invitation is emailed to them. · Pick a start time to use these. · Reset to default · Add the link so the invitation includes it. · Pick a start time to check for overlaps. · Send calendar invitations · Held interviews with no feedback or scorecard yet"
+   "about": "The candidate's answer to the invitation · Nothing scheduled today · Notes for the panel · Not linked to a candidate record: the candidate is not emailed · Coordinate interview schedules, interview panels, and feedback completion. · All feedback is in · Interviews in the last and next 30 days · % of the busiest interviewer · Interview panels appear here once interviews are scheduled. · Boolean(a && b) && ((a.s · Not linked to a candidate record, so no invitation is emailed to them. · Pick a start time to use these. · Reset to default · Add the link so the invitation includes it. · Pick a start time to check for overlaps. · Send calendar invitations"
   },
   {
    "section": "PRODUCTS",

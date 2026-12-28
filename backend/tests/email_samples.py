@@ -28,7 +28,8 @@ SENDER_SAMPLES = [
         email="sam@acme.test", recipient_name="Sam Rivera", is_candidate=True, candidate_name="Sam Rivera",
         position="Backend Engineer", organization_name="Acme Corp", date_display="Thu, Oct 22, 2026",
         time_display="10:00 – 11:00 (Kolkata time, UTC+05:30)", interview_type_label="Video call", location=None,
-        meeting_link="https://meet.example.com/abc", interviewer_name="Jordan Lee", organization_id=42)),
+        meeting_link="https://meet.example.com/abc", interviewer_name="Jordan Lee", organization_id=42,
+        response_url=f"{APP}/interview-response/sample-token")),
     ("send_interview_rescheduled", dict(
         email="jordan@acme.test", recipient_name="Jordan Lee", is_candidate=False, candidate_name="Sam Rivera",
         position="Backend Engineer", organization_name="Acme Corp", date_display="Fri, Oct 23, 2026",

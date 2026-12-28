@@ -1,3 +1,4 @@
+import { experienceText } from "../../../utils/candidateDisplay";
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { fetchAllPages } from "../../../service/fetchAllPages";
 import OnboardingSetupNotice from "../onboarding/OnboardingSetupNotice";
@@ -27,7 +28,7 @@ import { previewGeneratedDocument, downloadGeneratedDocument } from "../../../se
 import * as docApi from "../../../service/docTemplatesService";
 import SandboxedHtmlPreview from "../../../components/documents/SandboxedHtmlPreview";
 import OfferLetterLoading from "./OfferLetterLoading";
-import { formatDate as formatDateUtil } from "../../../utils/dateTime";
+import { formatDate as formatDateUtil, formatDateTime } from "../../../utils/dateTime";
 import { withEmployerDetails, employerDetailsReport } from "./employerDetails";
 import { validateOfferForm as checkOfferForm, OFFER_TERM_FIELDS, localToday, blockKeys, pasteOnly, PERCENT_BLOCKED, PERCENT_PASTE, serverFieldErrors } from "./recruitmentRules";
 
@@ -1407,17 +1408,7 @@ export default function OfferManagement({ mode = "all" }) {
                   </div>
                 )}
                 {letterState.data?.documents?.length > 0 && (
-                  <section className="rounded-xl border border-gray-200 p-4">
-                    <h3 className="font-semibold text-gray-900">Document history</h3>
-                    <ul className="mt-2 space-y-2 text-sm">
-                      {letterState.data.documents.map((doc) => (
-                        <li key={doc.id} className="flex flex-wrap items-center justify-between gap-2">
-                          <span><FileText className="mr-1 inline h-4 w-4 text-gray-400" />{doc.title || doc.document_number || doc.canonical_id}</span>
-                          <span className="text-xs font-medium text-gray-500">{doc.status?.replace(/_/g, " ")}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
+                  <OfferDocumentHistory documents={letterState.data.documents} />
                 )}
               </div>
               <aside className="space-y-4">
@@ -1491,7 +1482,13 @@ export default function OfferManagement({ mode = "all" }) {
                       && !letterState.data?.issued_at
                       && !["ISSUED", "EXECUTED"].includes(letterState.data?.letter?.status)
                       && !CLOSED.includes(letterState.data?.status || previewOffer.status) && (
-                      <button type="button" onClick={() => manageLetter(() => sendOfferLetter(previewOffer.id), "Offer letter sent. A secure signing link was emailed to the candidate.", { sends: true })} disabled={Boolean(busyId)} className="w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50">Send to candidate</button>
+                      <button type="button" onClick={() => manageLetter(() => sendOfferLetter(previewOffer.id), "Offer letter sent. A secure signing link was emailed to the candidate.", { sends: true })} disabled={Boolean(busyId) || Boolean(missingToSend(letterState.readiness))}
+                        aria-describedby={missingToSend(letterState.readiness) ? "offer-send-blocked" : undefined}
+                        className="w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500">Send to candidate</button>
+                    )}
+                    {missingToSend(letterState.readiness) && !letterState.data?.issued_at && !["ISSUED", "EXECUTED"].includes(letterState.data?.letter?.status)
+                      && !CLOSED.includes(letterState.data?.status || previewOffer.status) && (
+                      <p id="offer-send-blocked" className="text-xs font-medium text-amber-800">{missingToSend(letterState.readiness)}</p>
                     )}
                     {["ISSUED"].includes(letterState.data?.letter?.status)
                       && !CLOSED.includes(letterState.data?.status || previewOffer.status) && (
@@ -1581,6 +1578,59 @@ export function EmployerFillMessage({ result, onClose }) {
   );
 }
 
+/** Why the letter cannot be sent yet ("" when nothing it needs is missing): the details listed under "Required before sending". */
+export function missingToSend(readiness) {
+  const required = (readiness?.missing_details || []).filter((d) => d.level === "required");
+  if (!required.length) return "";
+  return required.length === 1
+    ? `Fill in before sending: ${required[0].label}.`
+    : `Fill in the ${required.length} required details listed above before sending.`;
+}
+
+/** Every letter made for the offer, newest first, told apart by its version, when it was made and its document number. */
+export function OfferDocumentHistory({ documents }) {
+  const versions = {};
+  const rows = [...documents].reverse().map((doc) => {
+    const name = doc.title || doc.canonical_id || "Document";
+    versions[name] = (versions[name] || 0) + 1;
+    return { doc, name, version: versions[name] };
+  }).reverse();
+  const madeAt = (value) => {                       // the server's times are UTC; one without a zone says so here
+    if (!value) return "";
+    const text = String(value);
+    return formatDateTime(/(Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text : `${text}Z`);
+  };
+  return (
+    <section className="rounded-xl border border-gray-200 p-4">
+      <h3 className="font-semibold text-gray-900">Document history</h3>
+      <ul className="mt-2 divide-y divide-gray-100 text-sm">
+        {rows.map(({ doc, name, version }, index) => (
+          <li key={doc.id} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 py-2">
+            <span className="flex min-w-0 items-start gap-1.5">
+              <FileText className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
+              <span className="min-w-0">
+                <span className="block text-gray-900">{name} · <strong className="font-semibold">Version {version}</strong>{index === 0 && rows.length > 1 ? " (latest)" : ""}</span>
+                <span className="block text-xs text-gray-500">{[doc.created_at && `Created ${madeAt(doc.created_at)}`, doc.document_number].filter(Boolean).join(" · ")}</span>
+              </span>
+            </span>
+            <span className="text-xs font-medium text-gray-500">{doc.status?.replace(/_/g, " ")}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** "Working Days and Timings" / "WORKING_DAYS" -> "Working days and timings": the name of the box a spot is typed in. */
+function spotName(own) {
+  const text = String(own || "").replace(/_/g, " ").replace(/\s+/g, " ").trim();
+  return text.split(" ").map((w, i) => {
+    if (i > 0 && /^[A-Z][a-z]+$/.test(w)) return w.toLowerCase();
+    if (/_/.test(own) && /^[A-Z]{4,}$/.test(w)) return i ? w.toLowerCase() : w[0] + w.slice(1).toLowerCase();
+    return i ? w : w.charAt(0).toUpperCase() + w.slice(1);
+  }).join(" ");
+}
+
 /** "…bonus of up to [Percentage]% of your…": the spot's sentence with the spot itself marked. */
 function SpotSnippet({ snippet, own }) {
   const mark = `[${own}]`;
@@ -1634,7 +1684,10 @@ export function LetterSpotFields({ spots, onSave }) {
           const useSelect = choices.length > 0 && !other[sp.key];
           return (
             <li key={sp.key} className="space-y-1.5">
-              <label htmlFor={id} className="block text-xs leading-relaxed text-gray-700"><SpotSnippet snippet={sp.snippet} own={sp.own} /></label>
+              <label htmlFor={id} className="block">
+                <span className="block text-sm font-medium text-gray-900">{spotName(sp.own)}</span>
+                <span className="block text-xs leading-relaxed text-gray-600">In the letter: <SpotSnippet snippet={sp.snippet} own={sp.own} /></span>
+              </label>
               {useSelect ? (
                 <select id={id} value={values[sp.key] || ""} disabled={busy}
                   onChange={(e) => {
@@ -1648,7 +1701,7 @@ export function LetterSpotFields({ spots, onSave }) {
                 </select>
               ) : (
                 <input id={id} type="text" value={values[sp.key] || ""} maxLength={300} disabled={busy}
-                  placeholder={`What goes in place of [${sp.own}]`} autoFocus={Boolean(other[sp.key])}
+                  placeholder={sp.example ? `Example: ${sp.example}` : `Type the ${spotName(sp.own).toLowerCase()}`} autoFocus={Boolean(other[sp.key])}
                   onChange={(e) => setValues((v) => ({ ...v, [sp.key]: e.target.value }))}
                   className="w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100" />
               )}
@@ -1831,7 +1884,8 @@ function OfferDetail({ offer: o, detail, tab, onTab, onClose, info, departmentNa
   const autoApproval = Boolean(detail?.readiness?.steps?.some((step) => step.key === "approval" && step.automatic));
   const sendReason = offerSendReason({ issued, closed, closedLabel: STATUS_LABEL[o.status]?.toLowerCase(),
     letterStatus, waived: waived || autoApproval, letter, offerStatus: o.status,
-    candidateEmail: info.cand ? Boolean(info.cand.email) : undefined });
+    candidateEmail: info.cand ? Boolean(info.cand.email) : undefined })
+    || (missingToSend(detail?.readiness) ? "The offer letter still needs information. Open Preview to fill it in." : "");
 
   const events = [
     o.created_at && { at: o.created_at, label: "Offer created" },
@@ -1990,7 +2044,7 @@ function OfferDetail({ offer: o, detail, tab, onTab, onClose, info, departmentNa
           {(cand?.experience != null || cand?.location || cand?.resume_link || o.academic_institution || (o.learning_objectives || []).length) ? (
             <dl className="space-y-3">
               {o.academic_institution && <div><dt className="text-xs text-gray-500">Academic institution</dt><dd className="font-medium text-gray-900">{o.academic_institution}</dd></div>}
-              {cand?.experience != null && <div><dt className="text-xs text-gray-500">Experience</dt><dd className="font-medium text-gray-900">{cand.experience} year{cand.experience === 1 ? "" : "s"}</dd></div>}
+              {cand?.experience != null && <div><dt className="text-xs text-gray-500">Experience</dt><dd className="font-medium text-gray-900">{experienceText(cand.experience, "-", cand.experience_months)}</dd></div>}
               {cand?.location && <div><dt className="text-xs text-gray-500">Location</dt><dd className="font-medium text-gray-900">{cand.location}</dd></div>}
               {cand?.resume_link && <div><dt className="text-xs text-gray-500">Resume</dt><dd><a href={cand.resume_link} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline">Open resume <ExternalLink className="h-3.5 w-3.5" /></a></dd></div>}
               {(o.learning_objectives || []).length > 0 && (

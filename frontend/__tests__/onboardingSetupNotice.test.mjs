@@ -1,4 +1,4 @@
-/** "Set up the onboarding documents for your candidates": the notice in Recruitment and the dashboard card's button to
+/** "laxman accepted the offer. Set up onboarding documents." (BUG-35): the notice in Recruitment and the dashboard card's button to
  * Onboarding Settings. */
 import "./support/setup-jsdom.mjs";
 import { test, afterEach } from "node:test";
@@ -17,6 +17,7 @@ const routerMock = (t) => t.mock.module("react-router-dom", { exports: {
 } });
 
 const NOT_READY = {
+  accepted_offers: { count: 1, latest: { offer_id: 7, name: "laxman" } },
   enabled: true, ready: false, percent: 33, done: 1, required: 3,
   steps: [
     { key: "profile", title: "Company profile", detail: "13 details missing", required: true, done: false, path: "/zoiko-hr/onboarding/settings#company-profile" },
@@ -38,16 +39,16 @@ test("the missing steps are summed up in a few words", async () => {
   assert.equal(missingSummary(many), "A, B and 2 more");
 });
 
-test("Recruitment tells HR to set up the onboarding documents and links to Onboarding Settings", async (t) => {
+test("once a candidate accepts, Recruitment names them and links to Onboarding Settings", async (t) => {
   routerMock(t); serviceMock(t, NOT_READY);
   const { default: Notice } = await import(`../src/modules/zoiko-hr/onboarding/OnboardingSetupNotice.jsx?t=${Math.random()}`);
   render(React.createElement(Notice));
   await settle();
-  assert.ok(screen.getByText("Set up the onboarding documents for your candidates"));
-  assert.ok(screen.getByText(/33% done: still to do, Company profile and Values & clause wording/));
+  assert.ok(screen.getByText("laxman accepted the offer. Set up onboarding documents."));
+  assert.ok(screen.getByText(/33% done, still to do: Company profile and Values & clause wording/));
   assert.equal(screen.getByRole("link", { name: /Go to Onboarding Settings/ }).getAttribute("href"), "/zoiko-hr/onboarding/settings");
   fireEvent.click(screen.getByRole("button", { name: /Hide this notice/ }));
-  assert.equal(screen.queryByText("Set up the onboarding documents for your candidates"), null, "it can be hidden for the session");
+  assert.equal(screen.queryByText(/accepted the offer/), null, "it can be hidden for the session");
 });
 
 test("the notice stays away when the setup is done or the user cannot open the settings", async (t) => {
@@ -55,7 +56,7 @@ test("the notice stays away when the setup is done or the user cannot open the s
   const { default: Notice } = await import(`../src/modules/zoiko-hr/onboarding/OnboardingSetupNotice.jsx?t=${Math.random()}`);
   render(React.createElement(Notice));
   await settle();
-  assert.equal(screen.queryByText(/Set up the onboarding documents/), null);
+  assert.equal(screen.queryByText(/Set up onboarding documents/), null);
 });
 
 test("a user the setup check refuses sees no notice", async (t) => {
@@ -63,5 +64,22 @@ test("a user the setup check refuses sees no notice", async (t) => {
   const { default: Notice } = await import(`../src/modules/zoiko-hr/onboarding/OnboardingSetupNotice.jsx?t=${Math.random()}`);
   render(React.createElement(Notice));
   await settle();
-  assert.equal(screen.queryByText(/Set up the onboarding documents/), null);
+  assert.equal(screen.queryByText(/Set up onboarding documents/), null);
+});
+
+test("BUG-35: nobody has accepted an offer: no notice; a newer acceptance shows a hidden notice again", async (t) => {
+  const status = { ...NOT_READY, accepted_offers: { count: 0, latest: null } };
+  routerMock(t); serviceMock(t, status);
+  const { default: Notice } = await import(`../src/modules/zoiko-hr/onboarding/OnboardingSetupNotice.jsx?t=${Math.random()}`);
+  render(React.createElement(Notice));
+  await settle();
+  assert.equal(screen.queryByRole("status"), null);
+  cleanup();
+  globalThis.sessionStorage = window.sessionStorage;
+  t.after(() => { delete globalThis.sessionStorage; });
+  sessionStorage.setItem("zhr.onboardingSetupNotice.dismissed", "7");
+  status.accepted_offers = { count: 3, latest: { offer_id: 8, name: "Asha" } };
+  render(React.createElement(Notice));
+  await settle();
+  assert.ok(screen.getByText("Asha and 2 others accepted their offers. Set up onboarding documents."));
 });

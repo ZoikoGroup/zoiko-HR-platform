@@ -168,6 +168,7 @@ _WRITE_INVALIDATION = [
     (r"/public/onboarding", "/hr/onboarding"),
     # an application from the careers page adds a candidate: Recruitment's lists and counts must show it at once
     (r"/public/careers", "/hr/recruitment"),
+    (r"/public/interview-response", "/hr/recruitment"),        # the candidate's answer shows on the interview
     (r"/hr/learning", "/hr/learning"),
     (r"/hr/recruitment", "/hr/recruitment"),
     (r"/hr/workforce", "/hr/workforce"),

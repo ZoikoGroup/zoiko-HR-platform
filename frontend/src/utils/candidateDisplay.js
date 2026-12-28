@@ -7,11 +7,13 @@ export function shown(value, empty = "-") {
   return text === "" ? empty : text;
 }
 
-/** "5 yrs" or "1 yr"; 0 is a real answer and is shown as "0 yrs"; nothing entered shows the placeholder. */
-export function experienceText(value, empty = "-") {
-  if (value == null || value === "") return empty;
+/** "5 yrs", "1 yr 6 mos" or "6 mos"; 0 is a real answer and is shown as "0 yrs"; nothing entered shows the placeholder. */
+export function experienceText(value, empty = "-", months = null) {
+  const m = Number(months) || 0;
+  if ((value == null || value === "") && !m) return empty;
   const n = Number(value);
   if (!Number.isFinite(n)) return empty;
+  if (m) return `${n ? `${n} ${n === 1 ? "yr" : "yrs"} ` : ""}${m} ${m === 1 ? "mo" : "mos"}`;
   return `${n} ${n === 1 ? "yr" : "yrs"}`;
 }
 

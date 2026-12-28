@@ -450,7 +450,7 @@ app.add_middleware(
     # (frontend and backend run on different origins/ports) can never read
     # the real filename off the response — every document view/download
     # silently falls back to a generic "document-{id}" name.
-    expose_headers=["Content-Disposition", "ETag", "X-Query-Count", "X-DB-Time", "X-Pool-Checkouts", "X-Request-ID"],
+    expose_headers=["Content-Disposition", "ETag", "X-Query-Count", "X-DB-Time", "X-Pool-Checkouts", "X-Request-ID", "X-Preview-Page"],
 )
 
 if settings.ENFORCE_ENTITLEMENTS:
@@ -603,6 +603,10 @@ careers_routers = _safe_import(lambda: [
 ], "hr.careers")
 for _r in careers_routers or []:
     app.include_router(_r)
+# The candidate's answer to an interview invitation (/public/interview-response/{token}, no sign-in)
+interview_rsvp_router = _safe_import(lambda: __import__("app.modules.hr.interview_rsvp", fromlist=["x"]).public_router, "hr.interview_rsvp")
+if interview_rsvp_router:
+    app.include_router(interview_rsvp_router)
 # Leave → Leave Policy: upload the leave policy / handbook, AI drafts the set-up, HR reviews and applies (/hr/leaves/policy)
 leave_policy_router = _safe_import(lambda: __import__("app.modules.hr.leave_policy", fromlist=["x"]).router, "hr.leave_policy")
 if leave_policy_router is not None:

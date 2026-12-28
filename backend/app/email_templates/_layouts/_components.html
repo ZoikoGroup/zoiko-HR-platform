@@ -60,3 +60,15 @@ If the button doesn't work, copy and paste this link into your browser:<br>
 {%- endif -%}
 <p class="t-body dm-text-body" style="{{ S.p }}margin:20px 0 0 0;">{{ closing }},<br><strong class="dm-text-strong" style="{{ S.strong }}">{{ name }}</strong>{% if title %}<br><span class="dm-text-muted" style="font-size:14px;line-height:21px;color:#4b5563;">{{ title }}</span>{% endif %}</p>
 {%- endmacro %}
+
+{#- The candidate's answer to an interview invitation: three links to one page, which saves the answer and confirms it. -#}
+{% macro interview_answers(url) -%}
+<p class="t-body dm-text-strong" style="margin:0 0 10px 0;font-family:{{ FONT_STACK }};font-size:16px;line-height:24px;font-weight:700;color:#0f172a;">Can you attend?</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px 0;">
+<tr>
+{% for answer, label in (("accepted", "Yes"), ("maybe", "Maybe"), ("declined", "No")) %}
+<td style="padding:0 8px 0 0;"><a href="{{ url }}?answer={{ answer }}" target="_blank" style="display:inline-block;min-width:56px;padding:10px 18px;border-radius:8px;border:1px solid {{ PALETTE.primary }};background-color:{{ PALETTE.primary if loop.first else "#ffffff" }};color:{{ "#ffffff" if loop.first else PALETTE.primary }};font-family:{{ FONT_STACK }};font-size:15px;line-height:20px;font-weight:700;text-align:center;text-decoration:none;">{{ label }}</a></td>
+{% endfor %}
+</tr>
+</table>
+{%- endmacro %}

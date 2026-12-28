@@ -44,7 +44,7 @@ test("the server's technical 422 text is turned into field messages", () => {
 test("the payload is trimmed and empty optional fields become null", () => {
   assert.deepEqual(candidatePayload({ ...GOOD, name: "  Ann   Lee ", experience: "3", requisition_id: "4", notes: " " }), {
     name: "Ann Lee", email: "ann@x.com", position: "Engineer", phone: null, status: "applied", source: "referral",
-    location: null, experience: 3, resume_link: null, notes: null, requisition_id: 4,
+    location: null, experience: 3, experience_months: null, resume_link: null, notes: null, requisition_id: 4,
   });
 });
 

@@ -24,11 +24,34 @@ RESUME_TEXT_CHARS = 5_000
 # Common regex patterns for extracting candidate info
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 _PHONE_CANDIDATE_RE = re.compile(r"(?<![\d])(\+?\d[\d\s\-().]{6,}\d)(?![\d])")
-_EXPERIENCE_RE = re.compile(r"(\d{1,2})\s*\+?\s*(?:years?|yrs?|yr)\b", re.IGNORECASE)
-_EXPERIENCE_OF_RE = re.compile(
-    r"(\d{1,2})\s*\+?\s*(?:years?|yrs?)\s+(?:of\s+)?(?:professional\s+|relevant\s+|work\s+|total\s+)?experience",
-    re.IGNORECASE,
-)
+_NUMBER_WORDS = {w: n for n, w in enumerate(
+    ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"), 1)}
+_NUM = r"\d{1,2}(?:\.\d{1,2})?|" + "|".join(_NUMBER_WORDS)
+_YEAR_WORD = r"\s*\+?\s*(?:years?|yrs?)\b\.?"
+_MONTH_WORD = r"\s*\+?\s*(?:months?|mos?|mths?)\b\.?"
+# "5+ years", "1.5 yrs", "1 year 6 months", "2 yrs & 3 mos", "6 months", "six months"
+_DURATION = (rf"(?<![\d.])(?:\b(?P<y>{_NUM}){_YEAR_WORD}(?:\s*(?:,|and|&)?\s*(?P<m>{_NUM}){_MONTH_WORD})?"
+             rf"|\b(?P<mo>{_NUM}){_MONTH_WORD})")
+_DURATION_RE = re.compile(_DURATION, re.IGNORECASE)
+# "6 months of hands-on experience" / "Total work experience (in IT): 1 year 6 months"
+_DURATION_THEN_EXPERIENCE = re.compile(_DURATION + r"['’]?\s*(?:of\s+)?(?:[A-Za-z\-/&]+\s+){0,4}?(?:experience|exp)\b", re.IGNORECASE)
+_EXPERIENCE_THEN_DURATION = re.compile(r"\bexperience\b[^.\d]{0,25}?" + _DURATION, re.IGNORECASE)
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_MONTH_NAME = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?"
+               r"|nov(?:ember)?|dec(?:ember)?)")
+_MONTH = rf"{_MONTH_NAME}|0?[1-9]|1[0-2]"
+_DATE_RANGE_RE = re.compile(
+    rf"\b(?P<m1>{_MONTH})[\s.,/'’\-]{{1,3}}(?P<y1>(?:19|20)\d\d)\s*(?:-|–|—|to|till|until)\s*"
+    rf"(?:(?P<m2>{_MONTH})[\s.,/'’\-]{{1,3}}(?P<y2>(?:19|20)\d\d)|present|current|now|today|till\s+date|date|ongoing)\b",
+    re.IGNORECASE)
+_WORK_HEADING = re.compile(
+    r"(?:(?:work|professional|employment|industry|relevant|internship|job)\s+)*(?:experience|history|internships?|employment)"
+    r"(?:\s+(?:details|summary|history))?")
+_WORK_WORDS = re.compile(r"\b(?:experienced?|work(?:ed|ing)?|intern(?:ship)?|trainee|employed|job|developer|engineer|tester|analyst)\b",
+                         re.IGNORECASE)
+# a length on these lines is a course, an age or a contract term, never work experience
+_NOT_WORK = re.compile(r"\b(?:course|diploma|degree|b\.?\s?tech|m\.?\s?tech|b\.?sc|m\.?sc|bachelors?|masters?|mba|certificat\w*|"
+                       r"training|age|aged|old|notice\s+period|validity|warranty|semester)\b", re.IGNORECASE)
 # Job titles contain one of these words. Matched on whole words so "hr" does not
 # match "Christopher" and "qa" does not match "Qatar".
 _TITLE_KEYWORDS = {
@@ -61,6 +84,9 @@ _LOCATION_LABELS = re.compile(
     r"^\s*(?:current\s+)?(?:location|address|city|based\s+in|residence|residing\s+in)\s*[:\-]\s*(.+)$",
     re.IGNORECASE,
 )
+
+# "Country: India" / "State - Telangana": the label in front of a place, wherever the place is written
+_PLACE_LABEL = re.compile(r"(?<![A-Za-z])(?:country|nationality|state|region|city)\s*[:\-–]\s*", re.IGNORECASE)
 
 
 class CVParseError(ValueError):
@@ -414,15 +440,95 @@ def _extract_phone(text: str, country_iso: Optional[str] = None) -> Optional[str
     return None
 
 
-def _extract_experience(text: str) -> Optional[int]:
-    match = _EXPERIENCE_OF_RE.search(text)
-    if not match:
-        matches = list(_EXPERIENCE_RE.finditer(text))
-        match = matches[0] if matches else None
-    if not match:
-        return None
-    years = int(match.group(1))
-    return years if 0 <= years <= 60 else None
+# ── experience (HR Admin BUG-25: years and months) ───────────────────────────────────────────────────────────────────
+def _months_in(match: re.Match) -> int:
+    """The length a duration match states, in months."""
+    def number(text: Optional[str]) -> float:
+        if not text:
+            return 0
+        return _NUMBER_WORDS[text.lower()] if text.lower() in _NUMBER_WORDS else float(text)
+    return round(number(match.group("y")) * 12 + number(match.group("m")) + number(match.group("mo")))
+
+
+def _is_section_heading(line: str) -> Optional[bool]:
+    """True: a heading that opens the work history. False: any other section heading. None: not a heading."""
+    clean = re.sub(r"[^a-z &/]", "", line.lower()).strip()
+    if _WORK_HEADING.fullmatch(clean):
+        return True
+    return False if clean in _SECTION_WORDS else None
+
+
+def _dated_months(lines: list[str]) -> int:
+    """Months covered by "Jan 2024 - Jun 2024" / "03/2023 to Present" date ranges; overlapping jobs count once."""
+    from datetime import date
+    today = date.today()
+    now = today.year * 12 + today.month - 1
+    covered: set[int] = set()
+
+    def index(month: Optional[str], year: Optional[str]) -> int:
+        if not year:                                               # "Present"
+            return now
+        number = int(month) if month.isdigit() else _MONTHS.index(month[:3].lower()) + 1
+        return int(year) * 12 + number - 1
+
+    for line in lines:
+        for m in _DATE_RANGE_RE.finditer(line):
+            start, end = index(m.group("m1"), m.group("y1")), min(index(m.group("m2"), m.group("y2")), now)
+            if 0 <= end - start <= 60 * 12:
+                covered.update(range(start, end + 1))
+    return len(covered)
+
+
+def _extract_experience_months(text: str) -> Optional[int]:
+    """Total work experience in months, or None when the CV does not say.
+
+    In order: experience the CV states ("6 months of experience", "Experience: 1 year 6 months"), the job dates in the
+    work history, the lengths written next to those jobs, then a length on any other line about work."""
+    lines = _lines(text)
+    stated = []
+    for line in lines:
+        for pattern in (_DURATION_THEN_EXPERIENCE, _EXPERIENCE_THEN_DURATION):
+            for m in pattern.finditer(line):
+                stated.append((bool(re.search(r"\b(?:total|overall)\b", line, re.IGNORECASE)), _months_in(m)))
+    if stated:
+        return next((months for total, months in stated if total), stated[0][1])
+
+    history, inside = [], False
+    for line in lines:
+        heading = _is_section_heading(line)
+        if heading is not None:
+            inside = heading
+        elif inside:
+            history.append(line)
+    dated = _dated_months(history)
+    if dated:
+        return dated
+
+    def lengths(rows: list[str], needs_work_word: bool) -> list[int]:
+        out = []
+        for row in rows:
+            if _NOT_WORK.search(row) or (needs_work_word and not _WORK_WORDS.search(row)):
+                continue
+            m = _DURATION_RE.search(row)
+            if m:
+                out.append(_months_in(m))
+        return out
+
+    # beside a job: "QA Intern, Acme (6 months)" or "Duration: 6 months", not a sentence that mentions a period
+    jobs = lengths([row for row in history if len(row) <= 90 and not row.endswith(".")
+                    and not re.match(r"[•▪◦●*]", row)], False)
+    if jobs:
+        return sum(jobs)
+    other = lengths(lines, True)
+    return other[0] if other else None
+
+
+def _extract_experience(text: str) -> tuple[Optional[int], Optional[int]]:
+    """(years, months 0-11), or (None, None) when the CV does not say or the value cannot be right."""
+    total = _extract_experience_months(text)
+    if total is None or not 0 <= total <= 60 * 12:
+        return None, None
+    return total // 12, total % 12
 
 
 def _name_candidate(line: str) -> Optional[str]:
@@ -531,7 +637,8 @@ def _extract_location(text: str, country_iso: Optional[str] = None) -> Optional[
     for line in _lines(text)[:40]:
         match = _LOCATION_LABELS.match(line)
         if match:
-            candidate = _clean_title(match.group(1))
+            # BUG-24: "Location: Country: India" is the place "India"; an inner label is never part of the place
+            candidate = _clean_title(_PLACE_LABEL.sub("", match.group(1)))
             if candidate and not _looks_like_section(candidate):
                 return candidate[:120]
     try:
@@ -547,7 +654,7 @@ def _extract_location(text: str, country_iso: Optional[str] = None) -> Optional[
             code = regions.country_code(line)
             if code and (country_iso is None or code == country_iso):
                 # BUG-9: "Country: India" is the place "India", not a city called "Country: India"
-                line = re.sub(r"^\s*(?:country|nationality|state|region)\s*[:\-–]\s*", "", line, flags=re.IGNORECASE)
+                line = _PLACE_LABEL.sub("", line)
                 return _clean_title(line)[:120]
         # "Bangalore, Karnataka" / "Austin, TX" without a country. HR Admin BUG-20: a skills line such as
         # "MySQL, MongoDB, Basic SQL" has the same shape, so every part must read like a place name.
@@ -591,7 +698,7 @@ def parse_cv(file_bytes: bytes, filename: str = "resume.pdf") -> dict:
         except Exception:
             country_iso = None
     phone = _extract_phone(text, country_iso)
-    experience = _extract_experience(text)
+    experience, experience_months = _extract_experience(text)
     position = _extract_position(text)
 
     return {
@@ -600,6 +707,7 @@ def parse_cv(file_bytes: bytes, filename: str = "resume.pdf") -> dict:
         "phone": phone or "",
         "position": position or "",
         "experience": experience,
+        "experience_months": experience_months,
         "location": location or "",
         "resume_text": text[:RESUME_TEXT_CHARS],
     }

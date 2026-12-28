@@ -119,8 +119,11 @@ def _ics_person(kind: str, email: str, name: str, extra: str = "") -> str:
 
 
 def interview_ics(interview, organization_name: str, cancel: bool = False, attendees: Optional[list] = None,
-                  organizer_email: Optional[str] = None) -> Optional[str]:
+                  organizer_email: Optional[str] = None, for_candidate: bool = False) -> Optional[str]:
     """An iCalendar invitation for the interview (METHOD:CANCEL withdraws it). None without a date.
+
+    The candidate's copy is published rather than requested (BUG-36): it can be added to a calendar, but the mail program
+    shows no Yes / Maybe / No of its own, whose answer would never reach Zoiko HR. The e-mail has its own buttons.
 
     Times are written in UTC (…Z), which every calendar reads the same way, so the slot is right in each attendee's own
     time zone without a VTIMEZONE block; an interview with no known time zone keeps its local (floating) time. The
@@ -131,7 +134,7 @@ def interview_ics(interview, organization_name: str, cancel: bool = False, atten
     d = interview.interview_date
     stamp = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Zoiko HR//Recruitment//EN", "CALSCALE:GREGORIAN",
-             f"METHOD:{'CANCEL' if cancel else 'REQUEST'}", "BEGIN:VEVENT",
+             f"METHOD:{'CANCEL' if cancel else 'PUBLISH' if for_candidate else 'REQUEST'}", "BEGIN:VEVENT",
              f"UID:interview-{interview.id}@zoikohr.com", f"DTSTAMP:{stamp}", f"SEQUENCE:{_ics_sequence()}"]
     if organizer_email is None:
         try:
@@ -141,7 +144,7 @@ def interview_ics(interview, organization_name: str, cancel: bool = False, atten
             organizer_email = None
     if organizer_email:
         lines.append(_ics_person("ORGANIZER", organizer_email, organization_name))
-    for email, name, _is_candidate in attendees or []:
+    for email, name, _is_candidate in ([] if for_candidate and not cancel else attendees or []):
         if email:
             lines.append(_ics_person("ATTENDEE", email, name,
                                      ";CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=FALSE"))
@@ -196,9 +199,9 @@ def interviewer_name(db: Session, interview) -> Optional[str]:
     return interview.interviewer
 
 
-def notify_interview_in_app(db: Session, interview, kind: str) -> int:
+def notify_interview_in_app(db: Session, interview, kind: str, answer: str = "") -> int:
     """The bell: organisation admins, HR admins and the interviewer see the interview scheduled / rescheduled / cancelled
-    (QA bug 13). Independent of the calendar e-mails, which the person scheduling may switch off. Never raises."""
+    (QA bug 13) and the candidate's `answer` to the invitation (BUG-36). Independent of the calendar e-mails, which the person scheduling may switch off. Never raises."""
     try:
         from app.modules.hr.hr_notifications import notify_employee
         ids = {e.id for e in _hr_recipients(db, interview.organization_id)}
@@ -208,6 +211,8 @@ def notify_interview_in_app(db: Session, interview, kind: str) -> int:
             return 0
         label = INTERVIEW_TYPE_LABELS.get(interview.interview_type, interview.interview_type or "Interview")
         title = f"{label} with {interview.candidate_name or 'a candidate'}" + (f" for {interview.position}" if interview.position else "")
+        if answer:
+            title = f"{interview.candidate_name or 'The candidate'} {answer}: {label}" + (f" for {interview.position}" if interview.position else "")
         notify_employee(db, interview.organization_id, sorted(ids), f"interview.{kind}", link="/zoiko-hr/recruitment/interviews",
                         date=interview.interview_date, title=title[:120])
         return len(ids)
@@ -219,6 +224,7 @@ def notify_interview_in_app(db: Session, interview, kind: str) -> int:
 def notify_interview(db: Session, interview, kind: str, previous_display: Optional[str] = None) -> int:
     """kind: scheduled | rescheduled | cancelled. Returns how many emails were queued."""
     try:
+        from app.modules.hr.interview_rsvp import response_url
         from app.services import email_service as es
         org = _org_name(db, interview.organization_id)
         sent = 0
@@ -226,14 +232,15 @@ def notify_interview(db: Session, interview, kind: str, previous_display: Option
                       date_display=_date_display(interview.interview_date), time_display=_time_display(interview),
                       db=db, organization_id=interview.organization_id)
         recipients = _interview_recipients(db, interview)
-        ics = interview_ics(interview, org, cancel=(kind == "cancelled"), attendees=recipients)
         for email, name, is_candidate in recipients:
+            ics = interview_ics(interview, org, cancel=(kind == "cancelled"), attendees=recipients, for_candidate=is_candidate)
             if kind == "cancelled":
                 ok = es.send_interview_cancelled(email, name, is_candidate, ics=ics, **common)
             else:
                 extra = dict(interview_type_label=INTERVIEW_TYPE_LABELS.get(interview.interview_type, interview.interview_type or "Interview"),
                              location=interview.location, meeting_link=interview.meeting_link,
-                             interviewer_name=interviewer_name(db, interview), ics=ics)
+                             interviewer_name=interviewer_name(db, interview), ics=ics,
+                             response_url=response_url(db, interview) if is_candidate else None)
                 if kind == "rescheduled":
                     ok = es.send_interview_rescheduled(email, name, is_candidate, previous_display=previous_display, **extra, **common)
                 else:

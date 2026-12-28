@@ -8,7 +8,7 @@ import { personEmailError } from "./realEmail";
 export const CANDIDATE_LABELS = {
   name: "Name", email: "Email", phone: "Phone", position: "Position", location: "Location", source: "Source",
   country: "Country", region: "State / region", city: "City",
-  experience: "Experience", resume_link: "Resume link", notes: "Notes", requisition_id: "Job requisition", status: "Status",
+  experience: "Experience", experience_months: "Experience months", resume_link: "Resume link", notes: "Notes", requisition_id: "Job requisition", status: "Status",
 };
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/;
@@ -48,6 +48,11 @@ export function validateCandidateForm(f) {
     const n = Number(f.experience);
     if (!Number.isFinite(n) || !Number.isInteger(n)) errors.experience = "Experience must be a whole number of years.";
     else if (n < 0 || n > 60) errors.experience = "Experience must be between 0 and 60 years.";
+  }
+  // BUG-25: "6 months" and "1 year 6 months" are experience too
+  if (!errors.experience && f.experience_months !== "" && f.experience_months != null) {
+    const m = Number(f.experience_months);
+    if (!Number.isInteger(m) || m < 0 || m > 11) errors.experience = "Months must be a whole number from 0 to 11.";
   }
 
   const link = String(f.resume_link ?? "").trim();
@@ -104,6 +109,7 @@ export function placeFromLocation(location, countryOf, regionsOf, isCountryName 
 /** The payload to send: trimmed text, a whole-number experience, empty optional fields left out as null. */
 export function candidatePayload(f) {
   const text = (v) => { const t = String(v ?? "").trim(); return t === "" ? null : t; };
+  const months = text(f.experience_months) == null ? null : Number(f.experience_months);
   return {
     name: String(f.name).trim().replace(/\s+/g, " "),
     email: String(f.email).trim(),
@@ -115,7 +121,8 @@ export function candidatePayload(f) {
     ...(hasPlace(f)
       ? { country: f.country || null, region: text(f.region), city: text(f.city) && text(f.city).replace(/\s+/g, " ") }
       : { location: text(f.location) && text(f.location).replace(/\s+/g, " ") }),
-    experience: f.experience === "" || f.experience == null ? null : Number(f.experience),
+    experience: text(f.experience) == null ? (months == null ? null : 0) : Number(f.experience),
+    experience_months: months,
     resume_link: text(f.resume_link),
     notes: text(f.notes),
     requisition_id: f.requisition_id ? Number(f.requisition_id) : null,

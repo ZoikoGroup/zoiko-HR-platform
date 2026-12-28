@@ -1,5 +1,5 @@
 {
- "head": "g2c4e6a8b0d1",
+ "head": "i4e6a8c0d2f3",
  "schema": {
   "allowances": {
    "allowance_type": "VARCHAR(100) NOT NULL",
@@ -3200,6 +3200,7 @@
    "email": "VARCHAR(255) NOT NULL",
    "email_status": "VARCHAR(20)",
    "experience": "INTEGER",
+   "experience_months": "INTEGER",
    "hired_at": "DATETIME",
    "id": "INTEGER NOT NULL",
    "location": "VARCHAR(150)",
@@ -3275,6 +3276,9 @@
    "result_by_id": "INTEGER",
    "result_emailed": "BOOLEAN",
    "result_message": "TEXT",
+   "rsvp_at": "DATETIME",
+   "rsvp_status": "VARCHAR(20)",
+   "rsvp_token": "VARCHAR(64)",
    "start_time": "VARCHAR(10)",
    "status": "VARCHAR(11) NOT NULL",
    "timezone": "VARCHAR(64)",

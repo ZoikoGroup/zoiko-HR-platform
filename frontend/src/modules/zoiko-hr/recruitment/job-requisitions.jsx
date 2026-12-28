@@ -195,11 +195,23 @@ function Timeline({ steps }) {
   );
 }
 
-function RequisitionDetail({ r, managerName, onClose, items = [] }) {
+function RequisitionDetail({ r, managerName, onClose, items = [], approvalAt = 0 }) {
   const [tab, setTab] = useState("overview");
+  const approvalRef = useRef(null);
   const [fullDesc, setFullDesc] = useState(false);
   const [cands, setCands] = useState({ items: null, loading: false, error: "" });
   useEffect(() => { setTab("overview"); setFullDesc(false); setCands({ items: null, loading: false, error: "" }); }, [r.id]);
+  // BUG-34: "View approval status" opens the approval itself and brings it into view (on wide screens the panel sits beside
+  // the list and could be scrolled away, so the button seemed to do nothing)
+  useEffect(() => {
+    if (!approvalAt) return undefined;
+    setTab("approval");
+    const t = setTimeout(() => {
+      approvalRef.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+      approvalRef.current?.focus?.({ preventScroll: true });
+    }, 60);
+    return () => clearTimeout(t);
+  }, [approvalAt, r.id]);
   useEffect(() => {
     if (tab !== "candidates" || cands.items || cands.loading) return;
     let live = true;
@@ -299,7 +311,12 @@ function RequisitionDetail({ r, managerName, onClose, items = [] }) {
             </DetailSection>
           </>
         )}
-        {tab === "approval" && <Timeline steps={approval} />}
+        {tab === "approval" && (
+          <section ref={approvalRef} tabIndex={-1} aria-label="Approval status" className="scroll-mt-24 rounded-xl focus:outline-none">
+            {r.status === "draft" && <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">No approval exists yet: this requisition is still a draft. Submit it for approval first.</p>}
+            <Timeline steps={approval} />
+          </section>
+        )}
         {tab === "candidates" && (
           <div>
             {cands.loading && <p role="status" className="py-6 text-center text-sm text-gray-500">Loading candidates…</p>}
@@ -1033,7 +1050,28 @@ export default function JobRequisitions() {
     const done = setTimeout(() => setSpotlightId(null), 8000);
     return () => { clearTimeout(show); clearTimeout(done); };
   }, [spotlightId, filteredReqs, pageSize, safePage]);
-  const detail = requisitions.find((r) => r.id === detailId) || null;
+  const [fetched, setFetched] = useState(null);                  // a requisition the loaded list does not have (yet)
+  const [approvalFor, setApprovalFor] = useState(null);          // { id, at }: whose approval to show, and when it was asked
+  const detail = requisitions.find((r) => r.id === detailId) || (fetched?.id === detailId ? fetched : null);
+  // BUG-34: opens the requisition's approval record, or says why it cannot be shown
+  const openApproval = async (id) => {
+    setActionError(null);
+    try {
+      const { getRequisitionById } = await import("../../../service/hrService");
+      const res = await getRequisitionById(id);
+      const r = res?.data?.id ? res.data : res;
+      if (!r?.id) throw Object.assign(new Error("not found"), { status: 404 });
+      setFetched(r);
+      setRequisitions((list) => list.map((x) => (x.id === r.id ? { ...x, ...r } : x)));
+      setApprovalFor({ id: r.id, at: Date.now() });
+      setDetailId(r.id);
+    } catch (err) {
+      setActionError(err?.status === 404 ? "No approval exists for this requisition. It may have been deleted."
+        : err?.status === 403 ? "You don't have access to this requisition's approval. Ask an organization admin."
+        : "The approval status could not be opened. Please try again.");
+      window.scrollTo?.({ top: 0, behavior: "smooth" });
+    }
+  };
   const f = (setter) => (v) => { setter(v); setCardFilter(""); setPage(1); };
   // BUG-7: each summary card opens its records; clicking the active card again shows everything
   const SUMMARY_CARDS = [
@@ -1080,7 +1118,7 @@ export default function JobRequisitions() {
       const created = await createRequisition({ ...payload, status: submitForApproval ? "pending" : "draft" });
       const createdId = created?.id ?? created?.data?.id;
       setNotice(submitForApproval ? "Requisition submitted. Organization admins were emailed for approval." : "Requisition saved as a draft.",
-        createdId ? { label: submitForApproval ? "View approval status" : "Review and submit", onClick: () => setDetailId(createdId) } : null);
+        createdId ? { label: submitForApproval ? "View approval status" : "Review and submit", onClick: () => (submitForApproval ? openApproval(createdId) : setDetailId(createdId)) } : null);
     }
     setShowModal(false);
     refresh();
@@ -1106,7 +1144,7 @@ export default function JobRequisitions() {
 
   const actionsFor = (r) => ({
     submit: (label) => act(r, submitRequisition, "Submitted for approval. Admins were emailed.", undefined, label,
-      { label: "View approval status", onClick: () => setDetailId(r.id) }),
+      { label: "View approval status", onClick: () => openApproval(r.id) }),
     approve: (label) => act(r, approveRequisition, "Requisition approved and open for candidates.", undefined, label,
       { label: "View on Careers Page", onClick: () => setCareersFor({ ...r, status: "open" }) }),
     reject: (label) => {
@@ -1246,7 +1284,8 @@ export default function JobRequisitions() {
 
         <WithDetail detail={detail && (
           <RequisitionDetail r={detail} managerName={managerNames[String(detail.hiring_manager_id)]}
-            onClose={() => setDetailId(null)} items={menuItems(detail)} />
+            onClose={() => { setDetailId(null); setApprovalFor(null); }} items={menuItems(detail)}
+            approvalAt={approvalFor?.id === detail.id ? approvalFor.at : 0} />
         )}>
           <Card bodyClass="p-0">
             <div id="requisition-list" className="scroll-mt-24 space-y-4 p-4 sm:p-5">

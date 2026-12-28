@@ -702,7 +702,7 @@ def _build_message(rendered: RenderedEmail, attachments=None) -> MIMEMultipart:
         if filename.lower().endswith(".ics"):
             # a calendar invitation: mail clients offer "add to calendar" for text/calendar parts
             text = data.decode("utf-8") if isinstance(data, bytes) else data
-            method = "CANCEL" if "METHOD:CANCEL" in text else "REQUEST"
+            method = next((m for m in ("CANCEL", "PUBLISH") if f"METHOD:{m}" in text), "REQUEST")
             part = MIMEText(text, "calendar", "utf-8")
             part.set_param("method", method)
         else:
@@ -1138,35 +1138,37 @@ def send_support_login_requested(
 
 def _send_interview_email(template, subject_prefix, email, recipient_name, is_candidate, candidate_name, position,
                           organization_name, date_display, time_display, interview_type_label, location, meeting_link,
-                          interviewer_name, previous_display=None, ics=None, db=None, organization_id=None):
+                          interviewer_name, previous_display=None, ics=None, db=None, organization_id=None, response_url=None):
     return send_approval_email(email, template, {
         "subject": f"{subject_prefix}: {position} | {organization_name}",
         "recipient_name": recipient_name, "is_candidate": is_candidate, "candidate_name": candidate_name,
         "position": position, "organization_name": organization_name, "date_display": date_display,
         "time_display": time_display, "interview_type_label": interview_type_label, "location": location,
         "meeting_link": _safe_https_url(meeting_link), "interviewer_name": interviewer_name,
-        "previous_display": previous_display,
+        "previous_display": previous_display, "response_url": response_url,
     }, db=db, organization_id=organization_id, attachments=[("interview.ics", ics)] if ics else None)
 
 
 def send_interview_scheduled(email, recipient_name, is_candidate, candidate_name, position, organization_name, date_display,
                              time_display, interview_type_label, location=None, meeting_link=None, interviewer_name=None,
-                             ics=None, db=None, organization_id=None):
-    """Tell the candidate or the interviewer that an interview was booked (with a calendar invitation)."""
+                             ics=None, db=None, organization_id=None, response_url=None):
+    """Tell the candidate or the interviewer that an interview was booked (with a calendar invitation). `response_url`: the
+    candidate's page to say whether they can attend."""
     return _send_interview_email("interview_scheduled.html", "Interview scheduled", email, recipient_name, is_candidate,
                                  candidate_name, position, organization_name, date_display, time_display,
                                  interview_type_label, location, meeting_link, interviewer_name, ics=ics, db=db,
-                                 organization_id=organization_id)
+                                 organization_id=organization_id, response_url=response_url)
 
 
 def send_interview_rescheduled(email, recipient_name, is_candidate, candidate_name, position, organization_name, date_display,
                                time_display, interview_type_label, previous_display=None, location=None, meeting_link=None,
-                               interviewer_name=None, ics=None, db=None, organization_id=None):
+                               interviewer_name=None, ics=None, db=None, organization_id=None, response_url=None):
     """Tell the candidate or the interviewer that an interview moved (with the updated calendar invitation)."""
     return _send_interview_email("interview_rescheduled.html", "Interview rescheduled", email, recipient_name, is_candidate,
                                  candidate_name, position, organization_name, date_display, time_display,
                                  interview_type_label, location, meeting_link, interviewer_name,
-                                 previous_display=previous_display, ics=ics, db=db, organization_id=organization_id)
+                                 previous_display=previous_display, ics=ics, db=db, organization_id=organization_id,
+                                 response_url=response_url)
 
 
 def send_interview_cancelled(email, recipient_name, is_candidate, candidate_name, position, organization_name, date_display,
@@ -1329,7 +1331,7 @@ def _welcome_context(welcome_blocks, welcome_message, welcome_signature, next_st
 def send_onboarding_invite(email, first_name, organization_name, position, portal_url, expires_display,
                            joining_date_display=None, manager_name=None, documents_requested=0, welcome_message=None,
                            welcome_blocks=None, welcome_signature=None, next_steps=None, hr_contact_name=None,
-                           hr_contact_email=None, db=None, organization_id=None):
+                           hr_contact_email=None, start_passed=False, db=None, organization_id=None):
     """Welcome a new hire and send their pre-onboarding link (no account needed). Also used when HR resends the link.
     welcome_blocks: the organization's rendered welcome message (welcome_message.blocks); welcome_message, plain text, is
     rendered here when blocks are not given."""
@@ -1337,7 +1339,7 @@ def send_onboarding_invite(email, first_name, organization_name, position, porta
         "subject": f"Welcome to {_subject_safe(organization_name)}: here's your pre-onboarding link",
         "first_name": first_name, "organization_name": organization_name, "position": position,
         "portal_url": portal_url, "expires_display": expires_display, "joining_date_display": joining_date_display,
-        "manager_name": manager_name, "documents_requested": documents_requested,
+        "start_passed": bool(start_passed), "manager_name": manager_name, "documents_requested": documents_requested,
         **_welcome_context(welcome_blocks, welcome_message, welcome_signature, next_steps, hr_contact_name, hr_contact_email),
     }, db=db, organization_id=organization_id)
 
@@ -1346,7 +1348,7 @@ def send_offer_accepted_welcome(email, first_name, organization_name, position, 
                                 accepted_on_display=None, portal_url=None, expires_display=None, signed_letter_in_portal=False,
                                 welcome_blocks=None, welcome_message=None, welcome_signature=None, next_steps=None,
                                 hr_contact_name=None, hr_contact_email=None, documents=None, attachments=None,
-                                db=None, organization_id=None, wait=False, error_out=None):
+                                start_passed=False, db=None, organization_id=None, wait=False, error_out=None):
     """The one e-mail a candidate gets when their offer is accepted: confirmation, the organization's welcome message,
     next steps and the pre-onboarding link. portal_url None: invites are not automatic, HR sends the link later.
     documents: [{label, url}] other documents of the acceptance (the acceptance confirmation) to link."""
@@ -1355,7 +1357,7 @@ def send_offer_accepted_welcome(email, first_name, organization_name, position, 
     return send_approval_email(email, "offer_accepted_welcome.html", {
         "subject": f"Offer accepted — welcome to {company}, {first}",
         "first_name": first_name or "there", "organization_name": organization_name, "position": position,
-        "start_date_display": start_date_display, "manager_name": manager_name, "accepted_on_display": accepted_on_display,
+        "start_date_display": start_date_display, "start_passed": bool(start_passed), "manager_name": manager_name, "accepted_on_display": accepted_on_display,
         "portal_url": portal_url, "expires_display": expires_display, "signed_letter_in_portal": bool(signed_letter_in_portal),
         "documents": list(documents or []),
         **_welcome_context(welcome_blocks, welcome_message, welcome_signature, next_steps, hr_contact_name, hr_contact_email),

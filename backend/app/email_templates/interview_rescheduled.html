@@ -14,6 +14,7 @@
 {{ ui.detail_row("Format", interview_type_label) }}
 {% if location %}{{ ui.detail_row("Where", location) }}{% endif %}
 {% endcall %}
+{% if is_candidate and response_url %}{{ ui.interview_answers(response_url) }}{% endif %}
 {% if meeting_link %}{{ ui.button(meeting_link, "Join the meeting") }}{% endif %}
 <p class="t-body dm-text-body" style="{{ S.p }}">{% if is_candidate %}Sorry for any inconvenience. If the new time doesn't suit you, just reply to this email and we'll work something out.{% else %}Please update your calendar if it doesn't pick up the change automatically.{% endif %}</p>
 {{ ui.signoff() }}

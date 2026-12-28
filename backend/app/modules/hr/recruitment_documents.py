@@ -514,7 +514,12 @@ def offer_letter_missing_details(db, actor, offer: RecruitmentOffer, canonical_i
             out.append({"key": key, "label": fields.REGISTRY[key].label, "level": level, "where": where,
                         "action": action, "href": href})
     if own_blocks is not None:
-        out += _letter_problems(db, actor, offer, canonical_id, printed)
+        def value_of(key):                              # a detail as the letter prints it
+            try:
+                return ctx.formatted(key) if key in fields.REGISTRY else ""
+            except Exception:
+                return ""
+        out += _letter_problems(db, actor, offer, canonical_id, printed, value_of)
     # E2E: the company's signing block is signed before the letter goes out, on the organisation's own letter and on the
     # platform letter alike (its "For and on behalf of" block prints the uploaded signature)
     out += _employer_signature_gap(db, actor.organization_id, own=own_blocks is not None)
@@ -551,7 +556,7 @@ def _passed_deadline(offer: RecruitmentOffer) -> list:
              "label": "Response deadline (the date on this offer has passed)"}]
 
 
-def _letter_problems(db, actor, offer: RecruitmentOffer, canonical_id: str, printed: set) -> list:
+def _letter_problems(db, actor, offer: RecruitmentOffer, canonical_id: str, printed: set, value_of=None) -> list:
     """What would make the organisation's own letter wrong although every known detail is filled in (HR Admin BUG-2)."""
     from app.modules.hr import offer_letter_spots as spots, offer_letter_template as own_letter
     out = []
@@ -559,12 +564,13 @@ def _letter_problems(db, actor, offer: RecruitmentOffer, canonical_id: str, prin
         out.append({"key": "employment.position_title", "level": "required", "where": "This offer", "action": "edit_offer", "href": None,
                     "label": f"Position title (“{offer.position[:60]}” reads like a sentence: enter the job title only)"})
     out += _passed_deadline(offer)
-    for spot in own_letter.open_spots(db, actor.organization_id, canonical_id, offer):
+    for spot in own_letter.open_spots(db, actor.organization_id, canonical_id, offer, value_of):
         # nothing of the offer fills it ("[Percentage]% of your base salary"): HR types it here, for this offer (or once for
         # every letter), in the place it is shown
         out.append({"key": f"letter:{spot['key']}", "level": "required", "action": "letter_value", "href": None,
                     "label": f"“{spot['label']}” in your offer letter", "where": "Type it in here for this offer",
-                    "spot": {"key": spot["key"], "own": spot["own"], "snippet": spot["snippet"], "choices": spot["choices"]}})
+                    "spot": {"key": spot["key"], "own": spot["own"], "snippet": spot["snippet"], "choices": spot["choices"],
+                             "example": spot.get("example") or ""}})
     return out
 
 
@@ -1060,6 +1066,22 @@ def _on_letterhead(db, doc: GeneratedDocument) -> bool:
         return True
 
 
+def _shows_missing_details(doc: Optional[GeneratedDocument]) -> bool:
+    """Does this letter still show a highlighted "[…]" for a detail that was missing when it was made?"""
+    from app.modules.hr import offer_letter_overlay
+    if doc is None or not doc.pdf_path or doc.canonical_id not in OFFER_LETTERS:
+        return False
+    try:
+        return offer_letter_overlay.has_missing_marks(doc_service.file_bytes(doc, "original"))
+    except HTTPException:
+        return False                                     # the file is missing: reported where it is opened
+
+
+def _completed_since(db, actor, offer: RecruitmentOffer, doc: GeneratedDocument) -> bool:
+    """Was a detail missing when this letter was made, and is everything filled in now (on the candidate, the company …)?"""
+    return _shows_missing_details(doc) and not _own_letter_gaps(db, actor, offer, doc.canonical_id)
+
+
 def _can_remake(db, actor, offer: RecruitmentOffer, doc: GeneratedDocument) -> bool:
     """Would a fresh letter for this offer be made right now? Checked BEFORE the old one is replaced (changes nothing)."""
     from app.modules.doc_templates import starters
@@ -1087,7 +1109,7 @@ def refresh_outdated_letter(db, actor, offer: RecruitmentOffer, force: bool = Fa
     current = _letter(db, offer)
     if (current is None or current.status not in OFFER_IN_PROGRESS or offer.issued_at
             or current.canonical_id not in OFFER_LETTERS
-            or (not force and _is_current_design(db, offer, current))
+            or (not force and _is_current_design(db, offer, current) and not _completed_since(db, actor, offer, current))
             or not _can_remake(db, actor, offer, current)):
         return current
     kind, cid = current.release_mode, current.canonical_id
@@ -1120,6 +1142,9 @@ def save_letter_values(db: Session, actor, offer: RecruitmentOffer, values: dict
         if key not in known:
             raise HTTPException(422, "Your offer letter has changed since this page was opened. Reload it and try again.")
         cleaned[key] = own_letter.clean_spot_text(value)
+        wrong = S.wrong_value(key, cleaned[key])
+        if wrong:
+            raise HTTPException(422, wrong)
     every = [k for k in (every_offer or []) if k in cleaned]
     if every and not own_letter._can_edit(actor):
         raise HTTPException(403, "Only an organization admin or HR admin can set the words used in every offer letter.")

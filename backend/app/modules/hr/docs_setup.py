@@ -185,6 +185,11 @@ def _proposals(db, s, target: Optional[str] = None) -> list[DocsSetupProposal]:
     return q.order_by(DocsSetupProposal.target, DocsSetupProposal.target_key, DocsSetupProposal.id).all()
 
 
+def _name_order(name: str) -> list:
+    """BUG-28: files are listed by name, numbers by value ("2_NDA" before "10_Policy")."""
+    return [(0, int(part), "") if part.isdigit() else (1, 0, part) for part in re.split(r"([0-9]+)", (name or "").casefold()) if part]
+
+
 def ser_file(f: DocsSetupFile) -> dict:
     return {"id": f.id, "filename": f.filename, "label": f.label, "role": role_of(f), "template_for": template_target(f),
             "media_type": f.media_type, "size": f.size,
@@ -216,7 +221,7 @@ def view(db, s: DocsSetupSession) -> dict:
         c["pending" if p.decision == "pending" else "rejected" if p.decision == "rejected" else "accepted"] += 1
     undo_until = (s.applied_at + timedelta(days=UNDO_DAYS)) if s.applied_at else None
     return {"id": s.id, "status": s.status, "step": s.step, "progress": s.progress or {}, "error": s.error,
-            "files": [ser_file(f) for f in _files(db, s)], "counts": counts,
+            "files": [ser_file(f) for f in sorted(_files(db, s), key=lambda f: _name_order(f.filename))], "counts": counts,
             "unresolved_conflicts": unresolved_conflicts(db, s), "ai": ai_status(db, s.organization_id), "ai_used": s.ai_used,
             "applied_at": s.applied_at, "applied_summary": s.applied_summary, "undone_at": s.undone_at,
             "undo_available": bool(s.status == "applied" and not s.undone_at and undo_until and datetime.utcnow() < undo_until),
@@ -280,7 +285,7 @@ def add_file(db, actor, s: DocsSetupSession, data: bytes, filename: str, label: 
             delete_file(db, actor, s, old.id)
     files = _files(db, s)
     if len(files) >= MAX_FILES:
-        raise HTTPException(422, f"Upload at most {MAX_FILES} files.")
+        raise HTTPException(422, f"You can upload up to {MAX_FILES} files. Remove a file to add another.")
     if sum(f.size for f in files) + len(data or b"") > MAX_TOTAL_BYTES:
         raise HTTPException(422, f"All files together can be at most {MAX_TOTAL_BYTES // 2 ** 20} MB.")
     _rate_limit(actor.organization_id)
@@ -809,7 +814,7 @@ def _detect(chunks: list[dict], kind: str, out: _Collector, org_defaults: dict) 
         m = re.search(r"(?i)probation(?:ary)? period (?:of|shall be|will be|is)\s*(\d{1,2}|three|six|twelve) \(?\d*\)?\s*months?", t)
         if m and (_num(m.group(1)) or 0) <= 36:
             out.add("engagement_profile", f"{DEFAULT_ENGAGEMENT}.assessment_months", _num(m.group(1)), ch, m.group(0), 0.75,
-                    "Probation (months)")
+                    "Probation period")
         m = re.search(r"(?i)(\d{1,2})\s*(?:\(\w+\)\s*)?(?:working )?days? (?:of )?(?:paid )?(?:annual|earned|privilege|casual|sick)? ?leave[^.]{0,120}", t)
         if m and re.search(r"(?i)(entitled|eligible|per (calendar )?year|each year|annually|per annum)", m.group(0)):
             sent = _sentence(t, m.start(), m.end())
@@ -1005,6 +1010,10 @@ Rules:
 - Read every row of every table ("Label | [PLACEHOLDER] | Value"), and propose every listed key the document states.
 - Split the company's address: address_line1 is the building and street only; city, state, postal_code and country are separate.
 - From governing law and courts also propose jurisdiction_country (the country of the law) and jurisdiction_city (the courts' city).
+- assessment_months is the probation length as a whole number of months ("6 months" is 6). A heading, a date or a sentence that
+  only mentions probation is not a value. Propose the probation clause only for a contract's own binding paragraph.
+- Leave: one offer_setting proposal per leave type, key "leave_entitlement.<type>" (casual, sick, earned, maternity ...), and
+  the value is its amount only ("12 days per year", "26 weeks"). Use the plain "leave_entitlement" key only when no type is named.
 - website is the company's public website, never a help desk, support portal, careers page or another company's tool.
 - Use only the targets and keys listed below. Return JSON only, in this shape:
 {"kind": "<one of KINDS>", "kind_confidence": 0.0-1.0, "proposals": [{"target": "...", "key": "...", "value": ..., "quote": "...",
@@ -1043,7 +1052,7 @@ def _ai_allowed(target: str, key: str) -> bool:
     if target == "clause":
         return key in C.CLAUSES
     if target == "offer_setting":
-        return key in OFFER_KEYS
+        return key in OFFER_KEYS or re.fullmatch(r"leave_entitlement\.[a-z_]{2,40}", key) is not None
     return False
 
 
@@ -1185,6 +1194,9 @@ def validate_value(db, organization_id: int, target: str, key: str, value):
                 except (TypeError, ValueError):
                     return value, "Response days must be a number."
                 return n, None if 1 <= n <= 60 else "Response days must be between 1 and 60."
+            if key.startswith("leave_entitlement."):
+                from app.modules.hr import docs_terms
+                return docs_terms.clean_leave_amount(value)
             text = " ".join(str(value or "").split())
             limit = {"leave_entitlement": 300, "benefits_reference": 300, "kpi_review_cycle": 120}.get(key, 300)
             return text[:limit], None if text else "Empty value."
@@ -1314,6 +1326,8 @@ def _current_value(db, organization_id: int, target: str, key: str, cache: dict)
     if target == "offer_setting":
         if "cfg" not in cache:
             cache["cfg"] = P.get_config(db, organization_id)
+        if key.startswith("leave_entitlement."):
+            return next((t["value"] for t in cache["cfg"].get("leave_types") or [] if f"leave_entitlement.{t['key']}" == key), None)
         return cache["cfg"].get(key)
     return None
 
@@ -1325,6 +1339,7 @@ def _norm_value(v) -> str:
 def _run_analysis(session_id: int, organization_id: int, bind, outer_db=None) -> None:
     from sqlalchemy.orm import Session
     from app.modules.hr import docs_company_facts as FACTS
+    from app.modules.hr import docs_terms
     db = outer_db or Session(bind=bind)
     try:
         s = db.get(DocsSetupSession, session_id)
@@ -1379,6 +1394,8 @@ def _run_analysis(session_id: int, organization_id: int, bind, outer_db=None) ->
         if not beat("Matching the details found to your settings…"):
             return
         collector.items = FACTS.keep_company_facts(_tidy_company_items(collector.items), file_chunks)
+        collector.items = docs_terms.tidy_terms(collector.items, file_chunks, {f.id: f.detected_kind for f in files}, DEFAULT_ENGAGEMENT)
+        _probation_clause(db, s, collector.items)
         _company_fallbacks(db, s, collector.items)
         _account_fallbacks(db, s, collector.items)
         _store_proposals(db, s, collector.items)
@@ -1643,6 +1660,23 @@ def _fill_template_placeholders(db, s: DocsSetupSession) -> None:
     db.flush()
 
 
+def _probation_clause(db, s: DocsSetupSession, items: list[dict]) -> None:
+    """BUG-32: the documents state a probation length but no contract wording for it. The contract needs a probation clause, so
+    a one-line clause that prints the length is suggested (marked as ours, to be checked), unless the organisation already
+    has real wording. What an earlier setup saved there by mistake ("3 months", "Probation Policy") is replaced."""
+    from app.modules.hr import docs_terms
+    if not any(it["target"] == "engagement_profile" and str(it["target_key"]).endswith(".assessment_months") for it in items) \
+            or any(it["target"] == "clause" and it["target_key"] == "probation" for it in items):
+        return
+    saved = str(_current_value(db, s.organization_id, "clause", "probation", {}) or "").strip()
+    if saved and (len(saved.split()) >= 10 or "{{" in saved):
+        return
+    items.append({"target": "clause", "target_key": "probation", "value": docs_terms.PROBATION_SENTENCE, "label": "Probation clause",
+                  "confidence": 0.6, "origin": "rules", "stated": False,
+                  "source": {"file_id": None, "chunk_id": None, "page": None, "paragraph": None,
+                             "quote": "Suggested because your documents give a probation period but no contract wording for it"}})
+
+
 def _company_fallbacks(db, s: DocsSetupSession, items: list[dict]) -> None:
     """Required company details that follow from others the documents do state: the law's country and the courts' city from the
     governing-law wording, else from the registered address; the HR contact from an HR signatory. Each says where it comes
@@ -1722,7 +1756,7 @@ def readable_label(target: str, key: str, label: Optional[str]) -> str:
         if spec:
             return spec[1]
     if target == "engagement_profile" and (key or "").endswith(".assessment_months"):
-        return "Probation (months)"
+        return "Probation period"
     if target == "engagement_profile" and (key or "").endswith(".work_schedule"):
         return "Working hours"
     words = (key or "").split(".")[-1].replace("_", " ").strip()
@@ -3076,6 +3110,16 @@ def _apply_settings(db, actor, s, created) -> None:
                 data = {**data, "title": derived}
         _save_profile(PR.save_role, db, actor, slug, data, "Role profile")
     offer = {p.target_key: p.final_value for p in decided if p.target == "offer_setting"}
+    leave = {k.split(".", 1)[1]: v for k, v in offer.items() if k.startswith("leave_entitlement.")}
+    if leave:                                             # BUG-33: each leave type is saved with its own amount
+        labels = {p.target_key.split(".", 1)[1]: p.label for p in decided
+                  if p.target == "offer_setting" and p.target_key.startswith("leave_entitlement.")}
+        types = [dict(t) for t in P.get_config(db, s.organization_id).get("leave_types") or []]
+        for t in types:
+            t["value"] = leave.pop(t["key"], t["value"])
+        types += [{"key": k, "label": labels[k], "value": v} for k, v in leave.items()]
+        offer = {k: v for k, v in offer.items() if not k.startswith("leave_entitlement.")}
+        offer["leave_types"] = types
     if offer:
         P.save_config(db, actor, offer)
     # clause wording: kept as pending counsel review; never printed until counsel approves it (Settings › Clause library)
@@ -3538,7 +3582,7 @@ def view_link(db, actor, s: DocsSetupSession, file_id: int, page: Optional[int] 
     return {"url": f"/hr/onboarding/docs-setup/file/{token}{anchor}", "expires_in": 300}
 
 
-def file_for_token(db, token: str) -> tuple[bytes, str, str]:
+def _file_of_token(db, token: str) -> DocsSetupFile:
     try:
         fid, org, exp, sig = token.split(".")
         payload = f"{fid}.{org}.{exp}"
@@ -3549,17 +3593,85 @@ def file_for_token(db, token: str) -> tuple[bytes, str, str]:
     f = db.get(DocsSetupFile, int(fid))
     if f is None or f.organization_id != int(org) or f.deleted_at:
         raise HTTPException(404, "Not Found")
-    if f.media_type == "application/pdf":
-        return storage.get_store().get(f.storage_key), "application/pdf", f.filename
-    # Word and text files: their extracted text, each paragraph with its own anchor for the citation
-    import html
-    body = "".join(f'<p id="{html.escape(c["id"])}"><small style="color:#64748b">¶{c["paragraph"]}</small> '
-                   f'{html.escape(c["text"]).replace(chr(10), "<br>")}</p>' for c in chunks_of(f))
-    page = (f'<!doctype html><html><head><meta charset="utf-8"><title>{html.escape(f.filename)}</title>'
-            '<style>body{font-family:system-ui,sans-serif;max-width:760px;margin:24px auto;padding:0 16px;line-height:1.5}'
-            'p:target{background:#fef9c3}</style></head>'
-            f'<body><h1 style="font-size:18px">{html.escape(f.filename)}</h1>{body}</body></html>')
-    return page.encode("utf-8"), "text/html; charset=utf-8", f.filename
+    return f
+
+
+def file_for_token(db, token: str) -> tuple[bytes, str, str]:
+    """The uploaded file, byte for byte (BUG-31: a Word file used to come back as a page of its extracted text)."""
+    f = _file_of_token(db, token)
+    return storage.get_store().get(f.storage_key), f.media_type or "application/octet-stream", f.filename
+
+
+def preview_for_token(db, token: str, chunk_id: Optional[str] = None) -> tuple[bytes, int, str]:
+    """BUG-30: the uploaded file drawn as a PDF with the cited paragraph highlighted -> (pdf, page of the paragraph, name).
+    For looking at only; the file itself is file_for_token."""
+    f = _file_of_token(db, token)
+    data, chunks = storage.get_store().get(f.storage_key), chunks_of(f)
+    pdf = None
+    try:
+        if f.media_type == "application/pdf":
+            pdf = data
+        elif data[:2] == b"PK":
+            from app.modules.hr import offer_letter_overlay
+            pdf = offer_letter_overlay.docx_to_pdf(data)
+        else:
+            from app.modules.hr import offer_letter_overlay, pdf_to_docx
+            pdf = offer_letter_overlay.docx_to_pdf(pdf_to_docx.from_paragraphs([c["text"] for c in chunks]))
+    except Exception:
+        logger.exception("setup file %s could not be drawn for its preview", f.id)
+    if not pdf:
+        raise HTTPException(422, "This file cannot be previewed. Download it to open it.")
+    chunk = next((c for c in chunks if c["id"] == chunk_id), None) if chunk_id else None
+    if chunk is None:
+        return pdf, 1, f.filename
+    page = int(chunk.get("page") or 1)
+    try:
+        pdf, found = _highlight(pdf, chunk["text"], page if f.media_type == "application/pdf" else None)
+        page = found or page
+    except Exception:                                             # the document is still worth showing
+        logger.warning("the cited paragraph of setup file %s could not be highlighted", f.id, exc_info=True)
+    return pdf, page, f.filename
+
+
+def _highlight(pdf: bytes, text: str, page_hint: Optional[int] = None) -> tuple[bytes, Optional[int]]:
+    """Mark `text` in the PDF -> (pdf, page it starts on, None when it is not found). Compared word by word, so line breaks,
+    punctuation and list numbers do not matter; when only part of it matches, that part is marked."""
+    import fitz
+    wanted = re.findall(r"\w+", text.casefold())
+    if not wanted:
+        return pdf, None
+    doc = fitz.open(stream=pdf, filetype="pdf")
+    try:
+        words = [(token, no, box[:4]) for no, page in enumerate(doc) for box in page.get_text("words")
+                 for token in re.findall(r"\w+", box[4].casefold())]
+        starts: dict = {}
+        for i, (token, _no, _box) in enumerate(words):
+            starts.setdefault(token, []).append(i)
+        best = (0, 0, 0)                                          # words matched, on the hinted page, where
+        for offset in range(min(len(wanted), 12)):                # a first word drawn differently does not lose the rest
+            for i in starts.get(wanted[offset], []):
+                n = 0
+                while offset + n < len(wanted) and i + n < len(words) and words[i + n][0] == wanted[offset + n]:
+                    n += 1
+                best = max(best, (n, int(words[i][1] + 1 == page_hint), -i))
+            if best[0] >= len(wanted) - offset:
+                break
+        length, _hinted, at = best
+        if length < min(3, len(wanted)):
+            return pdf, None
+        found = words[-at:-at + length]
+        for no in sorted({w[1] for w in found}):
+            lines: list = []                                      # one mark per line, not one per word
+            for box in (fitz.Rect(w[2]) for w in found if w[1] == no):
+                if lines and abs(lines[-1].y0 - box.y0) < 3 and box.x0 >= lines[-1].x0:
+                    lines[-1] |= box
+                else:
+                    lines.append(box)
+            page = doc[no]                                        # held: a mark is lost with its page object
+            page.add_highlight_annot([r.quad for r in lines]).update()
+        return doc.tobytes(), found[0][1] + 1
+    finally:
+        doc.close()
 
 
 # ── retention ────────────────────────────────────────────────────────────────────────────────────────────────────────

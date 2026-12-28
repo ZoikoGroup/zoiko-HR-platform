@@ -138,12 +138,20 @@ export function StatusCell({ iv, onRecord, pendingFeedback }) {
   return (
     <div className="flex flex-col items-start gap-1.5">
       <IvStatus status={s} />
+      {s === "scheduled" && RSVP[iv.rsvp_status] ? (
+        <span title="The candidate's answer to the invitation" className={`whitespace-nowrap text-xs font-medium ${{ accepted: "text-emerald-700", maybe: "text-amber-700", declined: "text-red-700" }[iv.rsvp_status]}`}>
+          Candidate: {RSVP[iv.rsvp_status].label}
+        </span>
+      ) : null}
       {resultMissing ? (
         <button type="button" onClick={onRecord} className="whitespace-nowrap text-xs font-semibold text-amber-700 hover:underline">Record result</button>
       ) : pendingFeedback ? <span className="whitespace-nowrap text-xs font-medium text-amber-700">Feedback pending</span> : null}
     </div>
   );
 }
+
+/** BUG-36: the candidate's own answer to the invitation. */
+export const RSVP = { accepted: { label: "Accepted", tone: "green" }, maybe: { label: "Maybe", tone: "amber" }, declined: { label: "Declined", tone: "red" } };
 
 function IvStatus({ status }) {
   const s = status || "scheduled";
@@ -1400,6 +1408,16 @@ export default function Interviews() {
           <div className="flex justify-between gap-3"><dt className="text-gray-500">Location</dt><dd className="flex items-center gap-1 text-right text-gray-900">{selected.location ? <><MapPin className="h-3.5 w-3.5 text-gray-400" />{selected.location}</> : "—"}</dd></div>
         </dl>
       </DetailSection>
+      {selected.candidate_id ? (
+        <DetailSection title="Candidate's response">
+          {RSVP[selected.rsvp_status] ? (
+            <p className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
+              <StatusPill tone={RSVP[selected.rsvp_status].tone}>{RSVP[selected.rsvp_status].label}</StatusPill>
+              {selected.rsvp_at ? `on ${formatDate(selected.rsvp_at)}` : ""}
+            </p>
+          ) : <p className="text-sm text-gray-500">No answer yet.</p>}
+        </DetailSection>
+      ) : null}
       <DetailSection title="Panel">
         {panelOf(selected).length ? (
           <ul className="space-y-2">{panelOf(selected).map((n) => <li key={n}><PersonCell name={n} /></li>)}</ul>

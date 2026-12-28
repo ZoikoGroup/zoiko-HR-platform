@@ -5,6 +5,7 @@
  * Numbers are counted from the loaded tasks and documents; the open-task trend and checklist progress come from the
  * onboarding insights.
  */
+import { sendPortalInvite } from "../../../utils/portalInvite";
 import { useEffect, useMemo, useState } from "react";
 import { NavLink } from "react-router-dom";
 import { AlertCircle, CalendarClock, CalendarPlus, CheckCircle2, ClipboardList, Copy, FileText, Link2, ListChecks, Pencil, Plus,
@@ -288,7 +289,8 @@ export default function PreOnboarding() {
   const handleSendLink = async (record) => {
     setBusyId(record.id);
     try {
-      const res = await sendOnboardingPortalInvite(record.id);
+      const res = await sendPortalInvite(sendOnboardingPortalInvite, record.id);
+      if (!res) return;                                   // the start date has passed: HR corrects it first
       setLinks((prev) => ({ ...prev, [record.id]: res }));
       showAction("success", res?.email_sent
         ? `Pre-onboarding link emailed to ${record.email}.`

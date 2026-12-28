@@ -38,6 +38,7 @@ function Editor({ p, onSave, onCancel }) {
           <textarea id={`ed-${p.id}`} rows={p.target === "clause" ? 8 : 3} className={inputCls} value={text} onChange={(e) => setText(e.target.value)} /></>
       ) : (
         <><label htmlFor={`ed-${p.id}`} className="sr-only">New value</label>
+          {/\.assessment_months$/.test(p.target_key || "") && <span className="block text-xs text-gray-600">Number of months</span>}
           <input id={`ed-${p.id}`} className={inputCls} value={text} onChange={(e) => setText(e.target.value)} /></>
       )}
       <div className="flex gap-2">
@@ -49,11 +50,12 @@ function Editor({ p, onSave, onCancel }) {
 }
 
 const COUNTRIES = typeof Intl !== "undefined" && Intl.DisplayNames ? new Intl.DisplayNames(["en"], { type: "region" }) : null;
-/** A country is stored as its code and read as its name. */
+/** A country is stored as its code and read as its name; a probation length as a number of months. */
 function shown(p, v) {
   if (/country$/.test(p.target_key || "") && /^[A-Z]{2}$/.test(v || "")) {
     try { return COUNTRIES?.of(v) || v; } catch { return v; }
   }
+  if (/\.assessment_months$/.test(p.target_key || "") && Number(v) > 0) return `${v} month${Number(v) === 1 ? "" : "s"}`;
   return formatValue(v);
 }
 

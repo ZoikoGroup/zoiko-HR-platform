@@ -2,18 +2,20 @@
 {% import "_layouts/_components.html" as ui with context %}
 {% import "_partials/_welcome.html" as welcome with context %}
 {% set title = "Your pre-onboarding link for " ~ organization_name %}
-{% set preheader = "Your next steps before " ~ (joining_date_display or "your start date") ~ "." %}
+{% set preheader = "Your next steps to finish your onboarding." if (start_passed|default(false)) else "Your next steps before " ~ (joining_date_display or "your start date") ~ "." %}
 {% set badge = "Welcome" %}
 {% set badge_tone = "success" %}
 {% set footer_reason %}You are receiving this because you accepted an offer from {{ organization_name }}.{% endset %}
 {% block content %}
 <h1 class="h1 dm-text-strong" style="{{ S.h1 }}">Your pre-onboarding link is ready</h1>
 {{ ui.greeting(first_name) }}
-<p class="t-body dm-text-body" style="{{ S.p }}">Here's your link to complete your pre-onboarding with {{ organization_name }} for the <strong class="dm-text-strong" style="{{ S.strong }}">{{ position }}</strong> role. Finishing it before your start date means your first day can be about meeting people, not paperwork.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}">Here's your link to complete your pre-onboarding with {{ organization_name }} for the <strong class="dm-text-strong" style="{{ S.strong }}">{{ position }}</strong> role.{% if (start_passed|default(false)) %} Please finish it as soon as you can, so we have everything we need for you.{% else %} Finishing it before your start date means your first day can be about meeting people, not paperwork.{% endif %}</p>
+{% if manager_name or not (start_passed|default(false)) %}
 {% call ui.details() %}
-{{ ui.detail_row("Start date", joining_date_display or "To be confirmed", first=True) }}
-{% if manager_name %}{{ ui.detail_row("Reporting to", manager_name) }}{% endif %}
+{% if not (start_passed|default(false)) %}{{ ui.detail_row("Start date", joining_date_display or "To be confirmed", first=True) }}{% endif %}
+{% if manager_name %}{{ ui.detail_row("Reporting to", manager_name, first=(start_passed|default(false))) }}{% endif %}
 {% endcall %}
+{% endif %}
 {{ welcome.message(welcome_blocks) }}
 {{ welcome.steps(next_steps) }}
 {{ welcome.portal_link(portal_url, expires_display) }}

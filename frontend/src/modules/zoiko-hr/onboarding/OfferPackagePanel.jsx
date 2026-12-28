@@ -6,6 +6,7 @@
  * issues the ticked documents that are ready, and ticked documents waiting for the new hire's address or outside-activities
  * declaration are released automatically when they enter it.
  */
+import { sendPortalInvite } from "../../../utils/portalInvite";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, Download, Eye, FileSignature, Hourglass, Info, Loader2, Pencil, Send, ShieldAlert, UserRound, Zap } from "lucide-react";
@@ -177,7 +178,8 @@ export default function OfferPackagePanel({ hireId, onSent, onError, footer: Foo
     setResending(true);
     setError("");
     try {
-      const r = await sendOnboardingPortalInvite(hireId);
+      const r = await sendPortalInvite(sendOnboardingPortalInvite, hireId);
+      if (!r) return;
       setResult({ message: r?.email_sent === false ? "The portal link was created, but the e-mail could not be sent."
         : `The onboarding portal link was e-mailed to ${pkg?.email || pkg?.candidate_name}.`, issued: [] });
     } catch (e) {

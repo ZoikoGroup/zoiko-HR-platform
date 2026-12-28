@@ -246,7 +246,8 @@ export const resetOnboardingSettings = () => api.post("/hr/onboarding/settings/r
 // the offer-accepted welcome e-mail and portal message as typed (not saved yet): rendered by the server, or sent to yourself
 export const previewWelcomeMessage = (payload) => api.post("/hr/onboarding/settings/welcome-preview", payload);
 export const sendTestWelcomeMessage = (payload) => api.post("/hr/onboarding/settings/welcome-test", payload);
-export const sendOnboardingPortalInvite = (newHireId) => api.post(`/hr/onboarding/new-hires/${newHireId}/portal-invite`);
+export const sendOnboardingPortalInvite = (newHireId, { confirmPastStart = false } = {}) =>
+  api.post(`/hr/onboarding/new-hires/${newHireId}/portal-invite${confirmPastStart ? "?confirm_past_start=true" : ""}`);
 export const sendOnboardingPackage = (newHireId, categories) =>
   api.post(`/hr/onboarding/new-hires/${newHireId}/send-package`, categories && categories.length ? { categories } : {});
 
