@@ -1,5 +1,5 @@
 {
- "head": "i4e6a8c0d2f3",
+ "head": "j5f7b9d1e3a4",
  "schema": {
   "allowances": {
    "allowance_type": "VARCHAR(100) NOT NULL",
@@ -2685,6 +2685,7 @@
    "is_deleted": "BOOLEAN NOT NULL",
    "kind": "VARCHAR(20)",
    "onboarding_new_hire_id": "INTEGER",
+   "optional": "BOOLEAN NOT NULL",
    "organization_id": "INTEGER NOT NULL",
    "rejection_reason": "TEXT",
    "reviewed_at": "DATETIME",
