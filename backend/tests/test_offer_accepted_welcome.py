@@ -307,3 +307,29 @@ def test_settings_preview_and_test_email(env):
     assert sent == {"sent": True, "to": "hr@acme.com"}
     test_mail = _welcome_mails(env)[-1]
     assert test_mail["to"] == "hr@acme.com" and test_mail["ctx"]["welcome_blocks"] == [{"type": "paragraph", "lines": ["Hello Sam"]}]
+
+
+# ── HR Admin BUG-24: one e-mail, one onboarding ──────────────────────────────────────────────────────────────────────
+def test_the_same_email_is_not_used_for_two_new_hires(env):
+    def add(name, mail, **extra):
+        return env.c.post("/hr/onboarding/records", json={"candidate_name": name, "email": mail, "position": "UI developer",
+                                                          "start_onboarding": False, **extra})
+    first = _ok(add("Kiran", "kiran.kumar@mail.com"))
+    r = add("Kiran Kumar", "KIRAN.kumar@mail.com", allow_same_email=True)
+    assert r.status_code == 400 and r.json()["detail"]["field"] == "email" and "already used by Kiran" in r.json()["detail"]["message"]
+    other = _ok(add("Laxman Rao", "laxman.rao@mail.com"))
+    r = env.c.put(f"/hr/onboarding/records/{other['id']}", json={"email": "kiran.kumar@mail.com"})
+    assert r.status_code == 400 and "already used by Kiran" in r.text, "editing cannot create the duplicate either"
+    # coming back after a cancelled onboarding: HR confirms
+    _ok(env.c.put(f"/hr/onboarding/records/{first['id']}", json={"status": "cancelled"}))
+    r = add("Kiran Kumar", "kiran.kumar@mail.com")
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "EMAIL_USED_BEFORE"
+    _ok(add("Kiran Kumar", "kiran.kumar@mail.com", allow_same_email=True))
+
+
+# ── HR Admin BUG-27: a missing duty links to its own box ─────────────────────────────────────────────────────────────
+def test_missing_role_details_link_to_their_box_under_the_sections_name():
+    from app.modules.hr import onboarding_package as P
+    for key, box in (("role.offer_responsibilities", "rp-offer"), ("employment.duties_paragraph", "rp-duties"), ("kpi.areas", "rp-kpi")):
+        assert P._settings_path(key).endswith("#onboarding-profiles-" + box)
+        assert P.field_source(key) == "Engagement and role profiles"

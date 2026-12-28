@@ -39,6 +39,29 @@ def _slug(text: str) -> str:
     return _SLUG.sub("_", str(text or "").lower()).strip("_")[:40]
 
 
+# HR Admin BUG-16: "Set up with AI" turned the blanks of the company's own forms (a leave request, an approval sheet) into
+# portal questions. What HR or the company fills in, and what the form already asks, is never put to the new hire.
+_HR_FILLS = re.compile(
+    r"^(?:(?:employee|emp|staff|personnel|payroll)\s*(?:id|code|no|number|#)"
+    r"|(?:employee|staff|full|candidate|applicant|your)\s*(?:full\s*)?name|name\s*(?:of\s*(?:the\s*)?(?:employee|candidate))?"
+    r"|(?:reporting\s*)?(?:manager|supervisor|hr|hod|department head|team lead|management|director)(?:'?s)?\s*(?:name|approval|signature|sign|remarks?|comments?|decision|use only)?"
+    r"|(?:approval|approved|authori[sz]ed|sanctioned|checked|verified|reviewed|received|issued|prepared|recommended)(?:\s*(?:by|on|date|status))?"
+    r"|(?:for\s*)?(?:hr|office|official|internal)\s*use(?:\s*only)?|(?:remarks?|comments?)"
+    r"|from|to|from\s*date|to\s*date|start\s*date|end\s*date|reason|reason\s*for\s*(?:leave|absence|request)|(?:type|nature)\s*of\s*leave|leave\s*type"
+    r"|(?:number|no)\s*of\s*days|total\s*days|days|date|signature|place"
+    r"|designation|department|job\s*title|position|date\s*of\s*joining|joining\s*date|ctc|salary)$", re.I)
+
+
+def not_for_new_hire(label) -> bool:
+    t = " ".join(re.sub(r"[^A-Za-z0-9#']+", " ", str(label or "").replace("’", "'")).split())
+    return bool(t) and bool(_HR_FILLS.match(t))
+
+
+def is_emergency_contact(label) -> bool:
+    """One box called "Emergency contact": the form asks for the contact's name, relationship and phone instead (BUG-19)."""
+    return bool(re.search(r"\bemergency\b", str(label or ""), re.I))
+
+
 # ── portal forms ─────────────────────────────────────────────────────────────────────────────────────────────────────
 def get_override(db, organization_id: int, canonical_id: str) -> Optional[OrgFormOverride]:
     return (db.query(OrgFormOverride).filter(OrgFormOverride.organization_id == organization_id,
@@ -57,6 +80,8 @@ def apply_override(fields: list, override: Optional[OrgFormOverride]) -> list:
     hidden = set(override.hidden_keys or [])
     out = [f for f in fields if f["key"] not in hidden]
     for f in override.added_fields or []:
+        if not_for_new_hire(f.get("label")) or (override.canonical_id == "HR-ONB-001" and is_emergency_contact(f.get("label"))):
+            continue
         out.append({**f, "custom": True})
     order = [k for k in (override.field_order or []) if isinstance(k, str)]
     if order:

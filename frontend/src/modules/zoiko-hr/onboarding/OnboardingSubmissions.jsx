@@ -15,7 +15,7 @@ import { openFile } from "../../../utils/fileViewer";
 
 export const SUBMISSION_STATUSES = [
   { value: "pending", label: "Needs review", tone: "amber", icon: Inbox },
-  { value: "requested", label: "Requested", tone: "blue", icon: Hourglass },
+  { value: "requested", label: "Awaiting Upload", tone: "blue", icon: Hourglass },
   { value: "approved", label: "Approved", tone: "green", icon: CheckCircle2 },
   { value: "rejected", label: "Rejected", tone: "red", icon: FileX2 },
 ];
@@ -36,9 +36,10 @@ export function sortSubmissions(items) {
 const hireOf = (d) => d.onboarding_new_hire_id;
 const reviewable = (d) => !["SIGN", "ACKNOWLEDGE", "INFO", "VOLUNTARY"].includes(d?.package_mode);
 
-function SubmissionStatus({ status }) {
+function SubmissionStatus({ status, mode }) {
   const st = SUBMISSION_STATUSES.find((s) => s.value === status);
-  return <StatusPill tone={st?.tone || "gray"} icon={st?.icon}>{st?.label || status || "—"}</StatusPill>;
+  const waiting = status === "requested" && { SIGN: "Awaiting signature", ACKNOWLEDGE: "Awaiting acknowledgement" }[mode];
+  return <StatusPill tone={st?.tone || "gray"} icon={st?.icon}>{waiting || st?.label || status || "—"}</StatusPill>;
 }
 
 export function ReissueBadge() {
@@ -116,7 +117,7 @@ function DetailPanel({ doc, onClose, onReviewed, onError }) {
         </header>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-6">
           <div className={`${sectionCls} flex flex-wrap items-center gap-2`}>
-            <SubmissionStatus status={d.status} />
+            <SubmissionStatus status={d.status} mode={d.package_mode} />
             {d.details_changed && <ReissueBadge />}
             <span className="text-xs text-gray-500">
               {[MODE_LABEL[d.package_mode] || d.package_mode, d.version ? `Version ${d.version}` : null,
@@ -278,7 +279,7 @@ export default function OnboardingSubmissions({ records = [], onChanged, onError
               </td>
               <td className={`${td} whitespace-nowrap`}>{typeLabel(d.kind)}</td>
               <td className={`${td} whitespace-nowrap`}>{MODE_LABEL[d.package_mode] || d.package_mode || "—"}</td>
-              <td className={`${td} whitespace-nowrap`}><SubmissionStatus status={d.status} /></td>
+              <td className={`${td} whitespace-nowrap`}><SubmissionStatus status={d.status} mode={d.package_mode} /></td>
               <td className={`${td} whitespace-nowrap text-gray-500`}>{d.submitted_at ? shortDate(d.submitted_at) : "—"}</td>
               <td className={`${td} whitespace-nowrap text-gray-500`}>{d.reviewed_by_name || "—"}</td>
             </tr>

@@ -1,6 +1,6 @@
 /*
  * Onboarding › Pre-Onboarding — new hires before day one (offer accepted / pre-joining): their pre-onboarding link,
- * requested documents and pre-boarding tasks, in the Recruitment look: KPI row, a "New hires" and a "Tasks" view with
+ * requested documents and pre-onboarding tasks, in the Recruitment look: KPI row, a "New hires" and a "Tasks" view with
  * filters, a right-hand detail panel per new hire and a slide-over form for adding or editing a task.
  * Numbers are counted from the loaded tasks and documents; the open-task trend and checklist progress come from the
  * onboarding insights.
@@ -118,7 +118,7 @@ function DocStatusSummary({ counts }) {
     { key: "approved", label: "Approved", value: counts.approved, cls: counts.approved > 0 ? "bg-emerald-50 text-emerald-700 ring-emerald-200/80" : "bg-slate-50 text-slate-500 ring-slate-200/70" },
   ];
   return (
-    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+    <div className="grid grid-cols-1 gap-1.5 sm:w-max sm:grid-cols-[repeat(2,max-content)]">
       {items.map((it) => (
         <span key={it.key}
           className={`inline-flex items-center justify-between gap-2 whitespace-nowrap rounded-lg px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${it.cls}`}>
@@ -241,13 +241,13 @@ export default function PreOnboarding() {
     }
   };
 
-  // every pre-boarding task of the organisation (the list the KPIs count)
+  // every pre-onboarding task of the organisation (the list the KPIs count)
   const fetchTasks = async () => {
     try {
       const data = await getOnboardingTasks();
       setAllTasks(asList(data));
     } catch (err) {
-      showAction("error", err.message || "Failed to load pre-boarding tasks");
+      showAction("error", err.message || "Failed to load pre-onboarding tasks");
     } finally {
       setTasksLoading(false);
     }
@@ -520,7 +520,7 @@ export default function PreOnboarding() {
           )}
         </DetailSection>
 
-        <DetailSection title="Pre-boarding tasks" action={<button type="button" onClick={() => openAddTask(rec.id)} className="text-xs font-medium text-blue-600 hover:text-blue-800">+ Add</button>}>
+        <DetailSection title="Pre-onboarding tasks" action={<button type="button" onClick={() => openAddTask(rec.id)} className="text-xs font-medium text-blue-600 hover:text-blue-800">+ Add</button>}>
           <TaskProgress done={done} total={recordTasks.length} />
           {recordTasks.length === 0 ? (
             <p className="mt-2 text-sm text-gray-500">No tasks yet.</p>
@@ -677,7 +677,7 @@ export default function PreOnboarding() {
       {tasksLoading ? (
         <div className="px-5 py-10 text-center text-sm text-gray-500">Loading tasks...</div>
       ) : filteredTasks.length === 0 ? (
-        <EmptyState icon={ClipboardList} title={allTasks.length === 0 ? "No pre-boarding tasks yet." : "No tasks match these filters."}>
+        <EmptyState icon={ClipboardList} title={allTasks.length === 0 ? "No pre-onboarding tasks yet." : "No tasks match these filters."}>
           {allTasks.length === 0 ? "Add one for a new hire with “Add Task”." : null}
         </EmptyState>
       ) : (
@@ -750,7 +750,7 @@ export default function PreOnboarding() {
         )}
 
         <KpiGrid cols={4}>
-          <KpiCard label="Open Pre-boarding Tasks" icon={ListChecks} tone="blue" kpi={openKpi} loading={kpiLoading} />
+          <KpiCard label="Open Pre-Onboarding Tasks" icon={ListChecks} tone="blue" kpi={openKpi} loading={kpiLoading} />
           <KpiCard label="Overdue Tasks" icon={CalendarClock} tone="red" kpi={{ value: taskStats.overdue }} loading={kpiLoading} />
           <KpiCard label="Completed This Week" icon={CheckCircle2} tone="green" kpi={{ value: taskStats.completedWeek }} loading={kpiLoading} />
           <KpiCard label="New Hires With Open Tasks" icon={Users} tone="violet" kpi={{ value: taskStats.hiresWithOpen }} loading={kpiLoading} />
@@ -765,7 +765,7 @@ export default function PreOnboarding() {
       </div>
 
       {taskForm && (
-        <SlideOver title={taskForm.mode === "add" ? "Add pre-boarding task" : "Edit pre-boarding task"} icon={taskForm.mode === "add" ? CalendarPlus : Pencil}
+        <SlideOver title={taskForm.mode === "add" ? "Add pre-onboarding task" : "Edit pre-onboarding task"} icon={taskForm.mode === "add" ? CalendarPlus : Pencil}
           subtitle={taskFormHire ? `For ${taskFormHire.candidate_name}` : "Choose the new hire, then describe the task."}
           onClose={() => !taskForm.saving && setTaskForm(null)}>
           <form noValidate onSubmit={submitTaskForm} className="flex min-h-0 flex-1 flex-col">
@@ -784,7 +784,7 @@ export default function PreOnboarding() {
               </div>
               <div>
                 <label htmlFor="pt-title" className={labelCls}>Title <span className="text-rose-500">*</span></label>
-                <input id="pt-title" type="text" maxLength={200} value={taskForm.title} placeholder="Add pre-boarding task..."
+                <input id="pt-title" type="text" maxLength={200} value={taskForm.title} placeholder="Add pre-onboarding task..."
                   onChange={(e) => setTaskField("title", e.target.value)} className={fieldCls(false)} autoFocus />
               </div>
               <div>

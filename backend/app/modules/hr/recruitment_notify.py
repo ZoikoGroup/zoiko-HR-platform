@@ -34,9 +34,8 @@ def _app_base() -> str:
 
 
 def _org_name(db: Session, organization_id) -> str:
-    from app.modules.hr.models import Organization
-    org = db.query(Organization).filter(Organization.id == organization_id).first() if organization_id else None
-    return (org.name if org is not None else "") or "our team"
+    from app.modules.hr import company_profile
+    return company_profile.registered_name(db, organization_id, default="our team")
 
 
 def _person_name(emp) -> str:

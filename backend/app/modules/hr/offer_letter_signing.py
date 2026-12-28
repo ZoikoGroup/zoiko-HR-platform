@@ -37,6 +37,13 @@ SIGN_BOX_H = 42.0               # … and the tallest
 MIN_GAP = 24.0                  # points free between the closing and the signer's name to sign there
 
 
+# "Name: ________" (or "Full name:", "Candidate's name") with nothing after it
+_BLANK_NAME = re.compile(r"^\s*(?:(?:full|candidate|employee|print(?:ed)?)(?:['’]s)?\s+)*name(?:\s+of\s+(?:the\s+)?(?:candidate|employee))?"
+                         r"\s*[:\-–]?[\s_.…]*$", re.I)
+DATE_W = 105.0                  # points: "28 September 2026" as it is stamped
+CLEAR_H = 26.0                  # points: a signature lower than this is hard to read
+
+
 def _lines(page) -> list:
     """[(fitz.Rect, text)] of a page's visual lines, top to bottom."""
     import fitz
@@ -81,13 +88,68 @@ def _same(a: str, b: str) -> bool:
     return " ".join(str(a or "").split()).casefold() == " ".join(str(b or "").split()).casefold()
 
 
+def _room_beside(page, lines: list, rect, blank_right: float, free: float) -> Optional[tuple]:
+    """(x, bottom, height) right of a signature line squeezed between two others ("Name:" above, "Date:" below), where a
+    signature can be drawn large enough to read (HR Admin BUG-12). None when the line itself has room, or nothing is free."""
+    if free >= CLEAR_H:
+        return None
+    x = blank_right + 8
+    if page.rect.x1 - 36 - x < 90:
+        return None
+    others = [r for r, _t in lines if r is not rect and r.x1 > x and r.x0 < x + SIGN_BOX_W]
+    if rect.x1 > x + 1:                                    # more on this line (a "Date:" next to the signature)
+        return None
+    top = max([r.y1 for r in others if r.y1 <= rect.y0 + 2] + [rect.y1 - 34])
+    bottom = min([r.y0 for r in others if r.y0 >= rect.y1 - 2] + [rect.y1 + 8])
+    height = bottom - top
+    return (x, bottom, height) if height >= CLEAR_H else None
+
+
+def _blank_name(page, lines: list, i: int) -> Optional[tuple]:
+    """(x, baseline, size) of the empty "Name:" line next to the candidate's signature line lines[i]."""
+    import fitz
+    for j in sorted((k for k in range(max(0, i - 3), min(len(lines), i + 4)) if k != i), key=lambda k: abs(k - i)):
+        rect, text = lines[j]
+        if not _BLANK_NAME.match(" ".join(text.split())) or not re.search(r"[:_]", text):
+            continue
+        between = lines[min(i, j) + 1: max(i, j)]
+        if any(_CLOSING.match(t) or _EMPLOYER.search(t) for _r, t in between):
+            continue
+        clip = fitz.Rect(page.rect.x0, rect.y0 - 1, page.rect.x1, rect.y1 + 1)
+        label = page.search_for("name", clip=clip)
+        if not label:
+            continue
+        blanks = [r.x0 for r in page.search_for("___", clip=clip) if r.x0 >= label[0].x1 - 1]
+        size = min(max((rect.y1 - rect.y0) * 0.72, 7.5), 12)
+        return (min(blanks) if blanks else label[0].x1 + 6) + 2, rect.y1 - (rect.y1 - rect.y0) * 0.24, size
+    return None
+
+
+def _write_name(page, spot: tuple, name: str) -> float:
+    """The candidate's name on their "Name:" line, printed before the letter is sent (they confirm it by signing). Returns where it
+    ends."""
+    import fitz
+    x, y, size = spot
+    room = page.rect.x1 - 30 - x
+    font, kw = fitz.Font("helv"), {"fontname": "helv"}
+    if any(ord(c) > 255 for c in name):
+        from app.modules.doc_templates.renderer import FONT_DIR
+        deva = any("\u0900" <= c <= "\u097f" for c in name)
+        path = str(FONT_DIR / ("NotoSansDevanagari-Regular.ttf" if deva else "NotoSans-Regular.ttf"))
+        font, kw = fitz.Font(fontfile=path), {"fontname": "zname", "fontfile": path}
+    while size > 6 and font.text_length(name, fontsize=size) > room:
+        size -= 0.5
+    page.insert_text((x, y), name, fontsize=size, color=(0.06, 0.16, 0.26), **kw)
+    return x + font.text_length(name, fontsize=size)
+
+
 def find_spots(pdf: bytes, signer_name: str = "") -> dict:
     """{"candidate": (page, x, y_line_bottom, free_above, date_spot|None) | None, "employer": (page, rect_of_space) | None}.
 
     The employer's space is a fitz.Rect where its signature is drawn; the candidate's is the start of their line."""
     import fitz
     doc = fitz.open("pdf", pdf)
-    spots: dict = {"candidate": None, "employer": None}
+    spots: dict = {"candidate": None, "employer": None, "name": None, "beside": False}
     try:
         for page_no, page in enumerate(doc):
             lines = _lines(page)
@@ -120,7 +182,15 @@ def find_spots(pdf: bytes, signer_name: str = "") -> dict:
                             dblank = [r.x0 for r in page.search_for("___", clip=clip2) if r.x0 >= ds[0].x1 - 1]
                             date_spot = (page_no, min(dblank) if dblank else ds[0].x1 + 6, rect2.y1)
                             break
-                spots["candidate"] = (page_no, x, rect.y1, max(free, 12.0), date_spot)
+                blank_right = max([r.x1 for r in page.search_for("_", clip=clip) if r.x0 >= label_end - 1] + [x + 60])
+                beside = _room_beside(page, lines, rect, blank_right, free)
+                spots["beside"] = bool(beside)
+                if beside:
+                    spots["candidate"] = (page_no, beside[0], beside[1], beside[2], date_spot)
+                else:
+                    spots["candidate"] = (page_no, x, rect.y1, max(free, 12.0), date_spot)
+                name_spot = _blank_name(page, lines, i)
+                spots["name"] = (page_no, *name_spot) if name_spot else None
             if spots["employer"] is None and signer_name:
                 # the signer's block: "Sincerely," … (space) … the signatory's name
                 for i, (rect, text) in enumerate(lines):
@@ -282,6 +352,18 @@ def prepare(pdf: bytes, *, signer_name: str = "", employer_signature: Optional[b
             info["candidate_spot"] = "added"
         else:
             info["candidate_spot"] = "letter"
+            name_end = 0.0
+            if spots["name"] is not None and (candidate_name or "").strip():
+                try:
+                    name_end = _write_name(doc[spots["name"][0]], spots["name"][1:], " ".join(candidate_name.split()))
+                except Exception:
+                    logger.warning("offer letter: the candidate's name could not be printed on its line", exc_info=True)
+            over_name = (name_end > cand[1] and cand[0] == spots["name"][0]
+                         and cand[2] - min(cand[3], SIGN_BOX_H) < spots["name"][2] < cand[2])
+            if spots["beside"] or over_name:                            # drawn next to three tight lines: clear of the name and the date
+                page_no, x, bottom, free, date_spot = cand
+                clear = max(x, name_end + 10, (date_spot[1] + DATE_W + 10) if date_spot and date_spot[0] == page_no else 0)
+                cand = (page_no, max(x, min(clear, doc[page_no].rect.x1 - 36 - 90)), bottom, free, date_spot)
         heights = [p.rect.height for p in doc]
         drawn = doc.tobytes(garbage=3, deflate=True)
     finally:

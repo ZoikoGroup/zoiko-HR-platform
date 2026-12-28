@@ -73,7 +73,7 @@ async function load(t, over = {}) {
   CURRENT.over = over;
   const svc = {
     getOnboardingDocuments: async () => over.docs ?? [{ id: 1, title: "NDA copy", category: "nda", status: "pending", onboarding_new_hire_id: 7, file_url: "/hr/onboarding/documents/1/file", created_at: "2026-10-01T10:00:00Z" }],
-    getOnboardingRecords: async () => [{ id: 7, candidate_name: "Ann Lee", status: "pre_joining" }, { id: 8, candidate_name: "Old Hire", status: "completed" }],
+    getOnboardingRecords: async () => over.records ?? [{ id: 7, candidate_name: "Ann Lee", status: "pre_joining" }, { id: 8, candidate_name: "Old Hire", status: "completed" }],
     createOnboardingDocument: async (fd) => { calls.create.push(Object.fromEntries(fd.entries())); if (over.createError) throw over.createError; return {}; },
     updateOnboardingDocument: async (id, p) => { calls.update.push([id, p]); if (over.updateError) throw over.updateError; return {}; },
     requestOnboardingDocuments: async (id, cats) => { calls.request.push([id, cats]); return cats.map((c, i) => ({ id: 100 + i, category: c, status: "requested" })); },
@@ -578,4 +578,49 @@ test("R1-23: the Upload Document file picker shows a Browse button and the chose
   fireEvent.click(screen.getByRole("button", { name: "Remove offer.pdf" }));
   await settle();
   assert.match(box.textContent, /No file chosen/);
+});
+
+// ── HR Admin BUG-23 … BUG-26 ───────────────────────────────────────────────────────────────────────────────────────
+const LIST = {
+  records: [
+    { id: 7, candidate_name: "Kiran", status: "pre_joining", email: "kiran@mail.com" },
+    { id: 8, candidate_name: "Kiran Kumar", status: "pre_joining", email: "KIRAN@mail.com " },
+    { id: 9, candidate_name: "Yaswanth", status: "pre_joining", email: "yash@mail.com" },
+  ],
+  docs: [
+    { id: 1, title: "Offer Letter", category: "offer_letter", kind: "package", board_state: "executed", status: "approved", onboarding_new_hire_id: 8, updated_at: "2026-12-07T10:00:00Z" },
+    { id: 2, title: "NDA", category: "nda", kind: "package", board_state: "awaiting_signature", status: "requested", requires_signature: true, onboarding_new_hire_id: 9, updated_at: "2026-12-28T10:00:00Z" },
+    { id: 3, title: "ID proof", category: "id_proof", kind: "upload", status: "requested", onboarding_new_hire_id: 7, updated_at: "2026-12-11T10:00:00Z" },
+  ],
+};
+const rowNames = () => screen.getAllByTestId("employee-row").map((r) => r.querySelector("td").textContent);
+
+test("BUG-23: the Sent tab counts what the Files Sent card counts, and lists those files", async (t) => {
+  await load(t, LIST);
+  assert.match(document.querySelector('[data-testid="count-sent"]').textContent, /Files Sent\s*2/);
+  const tab = screen.getByRole("tab", { name: /^Sent\W*2/ });
+  fireEvent.click(tab);
+  await settle();
+  assert.equal(rowNames().length, 2);
+  assert.ok(within(screen.getByRole("list", { name: "Matching files of Kiran Kumar" })).getByText("Offer Letter"));
+  assert.ok(within(screen.getByRole("list", { name: "Matching files of Yaswanth" })).getByText("NDA"));
+});
+
+test("BUG-25: a pending upload has one name and one count on the card, the tab and the table", async (t) => {
+  await load(t, LIST);
+  assert.match(document.querySelector('[data-testid="count-requested"]').textContent, /Awaiting Upload\s*1/);
+  assert.ok(screen.getByRole("tab", { name: /^Awaiting Upload\W*1/ }));
+  assert.ok(screen.getByText(/1 awaiting upload/));
+  assert.equal(screen.queryByText(/to upload$/), null);
+  assert.ok(screen.getByRole("tab", { name: /^To sign or acknowledge\W*1/ }), "a signature is not an upload");
+});
+
+test("BUG-26 and BUG-24: the latest update is first, and a shared email is pointed out", async (t) => {
+  await load(t, LIST);
+  const names = rowNames();
+  assert.match(names[0], /Yaswanth/);
+  assert.match(names[1], /^K?Kiran(?! Kumar)/);
+  assert.match(names[2], /Kiran Kumar/);
+  assert.match(names[1], /Same email as Kiran Kumar/);
+  assert.doesNotMatch(names[0], /Same email/);
 });

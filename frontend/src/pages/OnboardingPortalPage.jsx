@@ -314,6 +314,37 @@ function OperationalDocRow({ doc, token, onError }) {
   );
 }
 
+/** The state of the whole "Required Signatures" section: something to sign, waiting for HR, or all done (HR Admin BUG-14). */
+function SignaturesBadge({ open, waiting }) {
+  const [label, tone] = open ? ["Action Required", "text-blue-700 bg-blue-50 border-blue-200/60"]
+    : waiting ? ["Waiting for HR", "text-amber-700 bg-amber-50 border-amber-200/70"]
+      : ["Completed", "text-emerald-700 bg-emerald-50 border-emerald-200/70"];
+  return <span className={`shrink-0 text-xs font-medium px-2 py-0.5 rounded-full border ${tone}`}>{label}</span>;
+}
+
+/** A document the new hire will get, before HR has sent it. */
+function PendingDocCard({ doc }) {
+  const action = { SIGN: "sign", ACKNOWLEDGE: "read and acknowledge", COMPLETE: "fill in" }[doc.mode] || "open";
+  return (
+    <div className="flex items-start gap-3 rounded-2xl border border-dashed border-slate-300 bg-white/70 p-4 sm:p-5">
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-slate-100 text-slate-500"><Clock className="h-5 w-5" /></span>
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <h4 className="text-sm font-semibold text-slate-900 break-words">{doc.title}</h4>
+          <span className="rounded-full border border-amber-200/70 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+            {doc.waiting_for === "address" ? "Waiting for your address" : "Being prepared by HR"}
+          </span>
+        </div>
+        <p className="mt-1 text-xs text-slate-500">
+          {doc.waiting_for === "address"
+            ? `It is prepared as soon as you give your home address. You can then ${action} it here.`
+            : `HR will send it to you. You can ${action} it here, and you'll get an email when it's ready.`}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function UploadableDocRow({ doc, token, onUpdated, onError }) {
   const [file, setFile] = useState(null);
   const [fileError, setFileError] = useState(null);
@@ -357,11 +388,15 @@ function UploadableDocRow({ doc, token, onUpdated, onError }) {
         <div className="flex items-center gap-2.5 min-w-0">
           <FileText className="h-4 w-4 text-slate-400 shrink-0" />
           <span className="text-sm font-semibold text-slate-800">{doc.title}</span>
+          {doc.optional && open && (
+            <span className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600">Optional</span>
+          )}
         </div>
         <StatusBadge status={doc.status} requiresSignature={false} />
       </div>
 
       {doc.description && <p className="mt-1.5 text-xs text-slate-600 break-words">{doc.description}</p>}
+      {doc.optional && open && <p className="mt-1.5 text-xs text-slate-500">Only if it applies to you. You can submit without it.</p>}
       {doc.status === "rejected" && doc.rejection_reason && (
         <p className="mt-2 text-xs text-rose-600 bg-rose-50 border border-rose-100 rounded-lg p-2.5 break-words">
           Revision requested: {doc.rejection_reason}
@@ -557,6 +592,7 @@ export default function OnboardingPortalPage() {
   const [banner, setBanner] = useState({ type: "", text: "" });
   const [submitting, setSubmitting] = useState(false);
   const [detailErrors, setDetailErrors] = useState({});
+  const [editDetails, setEditDetails] = useState(false);
   const [detailsDone, setDetailsDone] = useState(null); // { released, nextActions } after "Submit details"
 
   const load = async () => {
@@ -580,7 +616,14 @@ export default function OnboardingPortalPage() {
   const refreshStatus = async () => {
     try {
       const data = await getPortal(token);
-      if (data) setView(data);
+      if (data) {
+        const wasInForm = view?.details_in_form;
+        setView(data);
+        if (wasInForm && !data.details_in_form) {              // the starter form just supplied them
+          setDetails(detailsFromView(data));
+          setCountryManual(Boolean(countryIso(data?.details?.country)));
+        }
+      }
     } catch {
       /* the next full load shows any problem */
     }
@@ -642,6 +685,10 @@ export default function OnboardingPortalPage() {
 
   // Group documents by what the new hire must do: sign, acknowledge, upload/complete, or nothing (for information / voluntary)
   const documents = view?.documents || [];
+  // agreements the welcome e-mail names that HR has not sent yet: listed with what they wait for (HR Admin BUG-13)
+  const pendingDocs = view?.pending_documents || [];
+  const pendingSignatures = pendingDocs.filter((d) => d.mode === "SIGN");
+  const pendingOthers = pendingDocs.filter((d) => d.mode !== "SIGN");
   const { signableDocs, ackDocs, operationalDocs, uploadableDocs, progress: docProgress } = useMemo(() => {
     const signable = [];
     const acks = [];
@@ -661,6 +708,7 @@ export default function OnboardingPortalPage() {
         return;                                   // optional / informational: not counted in progress
       } else {
         uploadable.push(d);
+        if (d.optional && d.status === "requested") return;   // "if applicable": counted once it is uploaded
       }
       total++;
       if (d.status === "approved" || (!d.requires_signature && mode !== "ACKNOWLEDGE" && d.status === "pending")) completed++;
@@ -734,6 +782,8 @@ export default function OnboardingPortalPage() {
   }
 
   const orientation = view.orientation || [];
+  const detailsInForm = !!view.details_in_form;
+  const detailsGiven = !!view.details?.details_submitted_at;
   const submission = view.submission || null;
 
   const submitAll = async () => {
@@ -946,20 +996,18 @@ export default function OnboardingPortalPage() {
         </section>
 
         {/* Section 1: Signable Documents (Requires Electronic Signature) */}
-        {signableDocs.length > 0 && (
-          <section className="space-y-3">
+        {signableDocs.length + pendingSignatures.length > 0 && (
+          <section className="space-y-3" aria-label="Required signatures">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="grid h-6 w-6 place-items-center rounded-lg bg-blue-600 text-white shadow-xs">
                   <PenTool className="h-3.5 w-3.5" />
                 </span>
                 <h2 className="text-base font-bold text-slate-900 tracking-tight">
-                  Required Signatures ({signableDocs.filter((d) => d.status === "approved").length} of {signableDocs.length} signed)
+                  Required Signatures ({signableDocs.filter((d) => d.status === "approved").length} of {signableDocs.length + pendingSignatures.length} signed)
                 </h2>
               </div>
-              <span className="text-xs font-medium text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200/60">
-                Action Required
-              </span>
+              <SignaturesBadge open={signableDocs.some((d) => d.status !== "approved")} waiting={pendingSignatures.length > 0} />
             </div>
 
             <div className="space-y-3">
@@ -972,6 +1020,7 @@ export default function OnboardingPortalPage() {
                   onError={(text) => setBanner({ type: "error", text })}
                 />
               ))}
+              {pendingSignatures.map((doc) => <PendingDocCard key={doc.category} doc={doc} />)}
             </div>
 
             <p className="flex items-center gap-1.5 px-1 text-xs text-slate-500">
@@ -991,8 +1040,8 @@ export default function OnboardingPortalPage() {
               Some of your agreements are prepared as soon as you give these details. They appear above for signing straight away.
             </p>
             {needs.includes("address") && (
-              <a href="#portal-details" className="block rounded-2xl border border-slate-200 bg-white p-4 text-sm font-medium text-blue-700 hover:bg-blue-50/40">
-                Add your residential address below – it is printed in your Non-Disclosure Agreement and Employment Contract. →
+              <a href={detailsInForm ? "#portal-form-HR-ONB-001" : "#portal-details"} className="block rounded-2xl border border-slate-200 bg-white p-4 text-sm font-medium text-blue-700 hover:bg-blue-50/40">
+                Add your residential address {detailsInForm ? "on the New starter information form" : "below"} – it is printed in your Non-Disclosure Agreement and Employment Contract. →
               </a>
             )}
             {needs.includes("outside_activities") && (
@@ -1013,6 +1062,13 @@ export default function OnboardingPortalPage() {
               <AcknowledgeDocCard key={doc.id} doc={doc} token={token} ack={view.package}
                 onUpdated={applyView} onError={(text) => setBanner({ type: "error", text })} />
             ))}
+          </section>
+        )}
+
+        {pendingOthers.length > 0 && (
+          <section className="space-y-3" aria-label="Documents on their way">
+            <h2 className="text-base font-bold tracking-tight text-slate-900">On their way to you</h2>
+            {pendingOthers.map((doc) => <PendingDocCard key={doc.category} doc={doc} />)}
           </section>
         )}
 
@@ -1078,7 +1134,9 @@ export default function OnboardingPortalPage() {
         <PortalMyDocuments token={token} refreshKey={view} onUpdated={applyView}
           onError={(text) => setBanner({ type: "error", text })} />
 
-        {/* Section 5: Personal Details (Emergency Contacts Excluded) */}
+        {/* Section 5: Personal Details. Asked on the New starter form while it is open (HR Admin BUG-15); afterwards the
+            details given there are shown, and can be updated. */}
+        {!detailsInForm && (
         <section id="portal-details" className="scroll-mt-20 rounded-3xl border border-blue-100/90 bg-white p-5 sm:p-7 shadow-sm">
           <div className="border-b border-slate-100 pb-4 mb-5">
             <div className="flex items-center gap-2">
@@ -1088,7 +1146,9 @@ export default function OnboardingPortalPage() {
               <h2 className="text-base font-bold text-slate-900 tracking-tight">Your Contact & Address Details</h2>
             </div>
             <p className="mt-1 text-xs text-slate-500">
-              Provide your residential address and contact phone number to finalize your employee profile.
+              {detailsGiven && !editDetails
+                ? "Taken from your New starter information form. Update them here if something changes."
+                : "Provide your residential address and contact phone number to finalize your employee profile."}
             </p>
           </div>
 
@@ -1097,6 +1157,17 @@ export default function OnboardingPortalPage() {
               <CheckCircle2 className="h-3.5 w-3.5" /> Submitted on {formatDate(view.details.details_submitted_at)}. You can update them below.
             </p>
           )}
+          {detailsGiven && !editDetails ? (
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="min-w-0 break-words text-sm text-slate-700">
+                {[details.phone, details.address, details.city, details.state, details.postal_code, details.country].filter(Boolean).join(", ")}
+              </p>
+              <button type="button" onClick={() => setEditDetails(true)}
+                className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                Update details
+              </button>
+            </div>
+          ) : (
           <form onSubmit={saveDetails} noValidate className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {DETAIL_FIELDS.map((f) => {
               const err = detailErrors[f.key];
@@ -1178,7 +1249,9 @@ export default function OnboardingPortalPage() {
               </button>
             </div>
           </form>
+          )}
         </section>
+        )}
 
         {/* Section 6: Orientation (if any) */}
         {orientation.length > 0 && (

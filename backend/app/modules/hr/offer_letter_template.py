@@ -771,7 +771,7 @@ def printed_fields(db, organization_id: Optional[int], canonical_id: Optional[st
 
 
 # bumped when the way spots are filled changes: a letter that was made before and not sent yet is made again
-RENDER_VERSION = 5
+RENDER_VERSION = 6
 _SPOTS: dict = {}                        # (original file, its details) -> its spots; the file never changes under its key
 
 

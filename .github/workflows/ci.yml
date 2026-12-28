@@ -171,6 +171,12 @@ jobs:
         working-directory: backend
         run: pip install -r requirements.txt
 
+      # Importing app.main does not load the modules that are imported inside functions: a file Python 3.10 cannot read
+      # (quotes nested in an f-string) passed CI and broke "Save for approval" in production (HR Admin BUG-20, Dec 2026).
+      - name: Every file compiles on the VM's Python
+        working-directory: backend
+        run: python -m compileall -q -f app alembic scripts
+
       - name: App starts
         working-directory: backend
         env:

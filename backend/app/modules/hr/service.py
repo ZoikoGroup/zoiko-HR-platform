@@ -3293,14 +3293,30 @@ def _check_hire_links(db: Session, values: dict, organization_id: int) -> None:
             raise BadRequestException("The selected manager was not found.")
 
 
+def _check_hire_email(db: Session, email, organization_id: int, *, confirmed: bool, exclude_id: Optional[int] = None) -> None:
+    """One e-mail, one onboarding (HR Admin BUG-24). An e-mail in an onboarding that is still open is refused; one from a
+    finished or cancelled onboarding (someone coming back) needs HR's confirmation."""
+    from fastapi import HTTPException
+    q = db.query(OnboardingNewHire).filter(func.lower(func.trim(OnboardingNewHire.email)) == str(email or "").strip().lower(),
+                                           OnboardingNewHire.organization_id == organization_id,
+                                           OnboardingNewHire.is_deleted == False)  # noqa: E712
+    if exclude_id:
+        q = q.filter(OnboardingNewHire.id != exclude_id)
+    rows = q.order_by(OnboardingNewHire.id.desc()).all()
+    current = next((r for r in rows if r.status not in ("completed", "cancelled")), None)
+    if current is not None:
+        raise HTTPException(400, {"code": "EMAIL_IN_USE", "field": "email", "message": (
+            f"This email is already used by {current.candidate_name}, who is being onboarded. Enter a different email.")})
+    if rows and not confirmed:
+        state = "completed onboarding" if rows[0].status == "completed" else "had their onboarding cancelled"
+        raise HTTPException(409, {"code": "EMAIL_USED_BEFORE", "message": (
+            f"This email belongs to {rows[0].candidate_name}, who {state}.")})
+
+
 def create_new_hire(db: Session, data: OnboardingNewHireCreate, organization_id: int) -> OnboardingNewHire:
-    values = data.model_dump(exclude={"tenant_id", "start_onboarding"})
+    values = data.model_dump(exclude={"tenant_id", "start_onboarding", "allow_same_email"})
     _check_hire_links(db, values, organization_id)
-    dup = db.query(OnboardingNewHire.id).filter(
-        func.lower(OnboardingNewHire.email) == str(values["email"]).lower(), OnboardingNewHire.organization_id == organization_id,
-        OnboardingNewHire.is_deleted == False, OnboardingNewHire.status.notin_(["completed", "cancelled"])).first()
-    if dup:
-        raise BadRequestException("This person is already being onboarded.")
+    _check_hire_email(db, values["email"], organization_id, confirmed=data.allow_same_email)
     new_hire = OnboardingNewHire(**values)
     new_hire.organization_id = organization_id
     db.add(new_hire)
@@ -3593,7 +3609,7 @@ def update_new_hire(db: Session, new_hire_id: int, data: OnboardingNewHireUpdate
     new_hire = get_new_hire_by_id(db, new_hire_id, organization_id)
     previous_status = new_hire.status
 
-    update_data = data.model_dump(exclude_unset=True, exclude={"tenant_id", "force_complete", "force_reason"})
+    update_data = data.model_dump(exclude_unset=True, exclude={"tenant_id", "force_complete", "force_reason", "allow_same_email"})
     for required in ("candidate_name", "email", "position", "status", "joining_status"):
         if required in update_data and update_data[required] is None:
             update_data.pop(required)
@@ -3617,6 +3633,7 @@ def update_new_hire(db: Session, new_hire_id: int, data: OnboardingNewHireUpdate
     restore = {f: getattr(new_hire, f) for f in set(update_data) | {"completed_at", "joining_status", "portal_token_hash",
                                                                      "portal_token_enc"} if hasattr(new_hire, f)}
     if "email" in update_data and str(update_data["email"]).lower() != str(new_hire.email or "").lower():
+        _check_hire_email(db, update_data["email"], organization_id, confirmed=data.allow_same_email, exclude_id=new_hire.id)
         new_hire.email_status = None                   # a new address has not bounced
     for field, value in update_data.items():
         setattr(new_hire, field, value)

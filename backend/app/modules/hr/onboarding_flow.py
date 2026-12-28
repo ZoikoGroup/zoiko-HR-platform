@@ -87,9 +87,20 @@ def app_base() -> str:
 
 
 def _org_name(db: Session, organization_id) -> str:
-    from app.modules.hr.models import Organization
-    org = db.query(Organization).filter(Organization.id == organization_id).first()
-    return (org.name if org is not None else "") or "your new employer"
+    """The company's registered name, as its letters print it (HR Admin BUG-10)."""
+    from app.modules.hr import company_profile
+    return company_profile.registered_name(db, organization_id, default="your new employer")
+
+
+def company_for(db: Session, hire: OnboardingNewHire) -> str:
+    """The employer named in this hire's offer letter (an organisation can hire through more than one legal entity)."""
+    from app.modules.hr import company_profile, onboarding_package
+    try:
+        offer = onboarding_package._offer_for(db, hire)[1]
+    except Exception:
+        offer = None
+    return company_profile.registered_name(db, hire.organization_id, getattr(offer, "employer_entity_id", None),
+                                           default="your new employer")
 
 
 def _first_name(hire: OnboardingNewHire) -> str:
@@ -260,7 +271,7 @@ def next_steps(db: Session, hire: OnboardingNewHire) -> list[dict]:
     steps: list[dict] = []
     if not (hire.profile_details or {}).get("details_submitted_at"):
         steps.append({"title": "Confirm your personal details",
-                      "detail": "Check your contact details, address and emergency contact."})
+                      "detail": "Your contact details, address and emergency contact, on the New starter information form."})
     from app.modules.hr.onboarding_package import PACKAGE_CATEGORIES
     rows = (db.query(OnboardingDocument)
             .filter(OnboardingDocument.onboarding_new_hire_id == hire.id, OnboardingDocument.is_deleted == False)  # noqa: E712
@@ -269,7 +280,7 @@ def next_steps(db: Session, hire: OnboardingNewHire) -> list[dict]:
                and d.category not in PACKAGE_CATEGORIES]
     if uploads:
         steps.append({"title": f"Upload {_plural(len(uploads), 'document')}",
-                      "detail": ", ".join(d.title for d in uploads)})
+                      "detail": ", ".join(d.title + (" (if applicable)" if d.optional else "") for d in uploads)})
     done = {d.category for d in rows if d.status == "approved"}
     try:
         from app.modules.hr import onboarding_package
@@ -283,8 +294,13 @@ def next_steps(db: Session, hire: OnboardingNewHire) -> list[dict]:
         modes = {d["mode"] for d in action}
         verbs = [v for m, v in (("SIGN", "sign"), ("ACKNOWLEDGE", "acknowledge"), ("COMPLETE", "complete")) if m in modes]
         verb = verbs[0] if len(verbs) == 1 else ", ".join(verbs[:-1]) + " or " + verbs[-1]
+        sent = {d.category for d in rows}
+        waiting = [d for d in action if d.get("category") not in sent]
+        note = ("" if not waiting else " (they appear in your portal as soon as HR sends them)" if len(waiting) == len(action)
+                else f" ({', '.join(d.get('title') or '' for d in waiting)}: in your portal as soon as HR sends "
+                     f"{'it' if len(waiting) == 1 else 'them'})")
         steps.append({"title": f"{verb[0].upper()}{verb[1:]} {_plural(len(action), 'onboarding document')} from your offer package",
-                      "detail": ", ".join(d.get("title") or "" for d in action)})
+                      "detail": ", ".join(d.get("title") or "" for d in action) + note})
     info = [d for d in package if d.get("mode") == "INFO"]
     if info:
         steps.append({"title": f"Review {_plural(len(info), 'policy', 'policies')} shared for your information",
@@ -297,7 +313,7 @@ def welcome_context(db: Session, hire: OnboardingNewHire, settings: Optional[Onb
     Values come from the hire's own organisation only."""
     from app.modules.hr import welcome_message as WM
     settings = settings or get_settings(db, hire.organization_id)
-    company = _org_name(db, hire.organization_id)
+    company = company_for(db, hire)
     rendered = WM.render_for_hire(db, hire, settings, company_name=company)
     hr_name, hr_email = _hr_contact(db, hire.organization_id)
     return {
@@ -317,7 +333,7 @@ def welcome_context(db: Session, hire: OnboardingNewHire, settings: Optional[Onb
 def _portal_welcome(db: Session, hire: OnboardingNewHire) -> dict:
     """The same rendered welcome message the e-mails carry (the portal never formats the raw text itself)."""
     from app.modules.hr import welcome_message as WM
-    rendered = WM.render_for_hire(db, hire, company_name=_org_name(db, hire.organization_id))
+    rendered = WM.render_for_hire(db, hire, company_name=company_for(db, hire))
     return {"welcome_message": rendered["text"], "welcome_blocks": rendered["blocks"], "welcome_html": rendered["html"],
             "welcome_signature": rendered["signature"]}
 
@@ -405,6 +421,7 @@ def _send_offer_accepted_welcome(db: Session, offer, hire: OnboardingNewHire, de
         url = current_portal_url(db, hire)
         expires = hire.portal_expires_at
     letter_in_portal = _link_signed_offer(db, hire, offer)
+    _request_letter_documents(db, hire)
     ctx = welcome_context(db, hire, settings)
     accepted = getattr(offer, "accepted_at", None) or now
     attachments = [item["attachment"] for item in deferred_mail if item.get("attachment")]
@@ -423,11 +440,63 @@ def _send_offer_accepted_welcome(db: Session, offer, hire: OnboardingNewHire, de
             hire.portal_invited_at = datetime.utcnow()
             db.commit()
         from app.modules.hr.service import log_onboarding_activity
+        _tell_hr_documents_to_send(db, hire)
         log_onboarding_activity(db, hire.id, "Offer accepted email sent",
                                 f"{hire.candidate_name} was sent the offer-accepted welcome email"
                                 + (" with their pre-onboarding link." if url else "; HR will send the pre-onboarding link."),
                                 hire.organization_id)
     return ok
+
+
+def _request_letter_documents(db: Session, hire: OnboardingNewHire) -> None:
+    """HR Admin BUG-11: the documents the offer letter lists, each with its own upload. Never fails what called it."""
+    try:
+        from app.modules.hr import onboarding_letter_documents
+        onboarding_letter_documents.request(db, hire)
+    except Exception:
+        db.rollback()
+        logger.exception("the offer letter's documents could not be requested from new hire %s", hire.id)
+
+
+def pending_package_documents(db: Session, hire: OnboardingNewHire) -> list[dict]:
+    """HR Admin BUG-13: package documents the new hire will sign, acknowledge or complete that they do not have yet. The
+    welcome e-mail names them, so the portal lists them too, with what they wait for."""
+    try:
+        from app.modules.hr import onboarding_package as P
+        rows = P._rows(db, hire)
+        present = {d.category for d in db.query(OnboardingDocument).filter(
+            OnboardingDocument.onboarding_new_hire_id == hire.id, OnboardingDocument.is_deleted == False).all()}  # noqa: E712
+        held = set(((hire.profile_details or {}).get("_package") or {}).get("held") or [])
+        details = hire.profile_details or {}
+        no_address = not any(details.get(k) for k in ("address", "city"))
+        out = []
+        for d in P._org().documents_for_hire(db, hire):
+            cat = d["category"]
+            if d.get("mode") not in ("SIGN", "ACKNOWLEDGE", "COMPLETE") or cat == "offer_letter" or cat in present \
+                    or P._row_state(db, rows.get(cat)) != "not_sent":
+                continue
+            out.append({"category": cat, "title": d["title"], "mode": d["mode"],
+                        "waiting_for": "address" if no_address and cat in held else "hr"})
+        return out
+    except Exception:
+        logger.exception("documents still to be sent could not be listed for new hire %s", hire.id)
+        return []
+
+
+def _tell_hr_documents_to_send(db: Session, hire: OnboardingNewHire) -> None:
+    """The new hire was told they will get these to sign: HR is reminded to send them."""
+    titles = [d["title"] for d in pending_package_documents(db, hire)]
+    if not titles:
+        return
+    try:
+        from app.modules.super_admin.admin_notifications import notify_org_admins
+        notify_org_admins(db, org_id=hire.organization_id, title=f"Send {_plural(len(titles), 'document')} to {hire.candidate_name}"[:200],
+                          message=f"{hire.candidate_name} accepted the offer. Send these from Onboarding › Documents: {', '.join(titles)}.",
+                          notification_type="onboarding")
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("HR could not be told about the documents to send to new hire %s", hire.id)
 
 
 # ── pre-onboarding link ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -569,9 +638,19 @@ def _details_with_form_answers(db, hire) -> dict:
     return details
 
 
-def portal_view(db: Session, hire: OnboardingNewHire) -> dict:
-    from app.modules.hr import onboarding_package
+def onboarding_package_submitted(hire: OnboardingNewHire) -> bool:
+    return bool(((hire.profile_details or {}).get("_package") or {}).get("submitted_at"))
 
+
+def portal_view(db: Session, hire: OnboardingNewHire) -> dict:
+    from app.modules.hr import onboarding_documents, onboarding_package
+
+    if not onboarding_package_submitted(hire):       # hires who had their link before these existed catch up when they open it
+        _request_letter_documents(db, hire)
+        starter = onboarding_documents.starter_submission(db, hire)
+        if starter is not None and starter.status in ("SUBMITTED", "VERIFIED") \
+                and not (hire.profile_details or {}).get("details_submitted_at"):
+            onboarding_documents.details_from_form(db, hire, starter)
     docs = (db.query(OnboardingDocument)
             .filter(OnboardingDocument.onboarding_new_hire_id == hire.id, OnboardingDocument.is_deleted == False)  # noqa: E712
             .order_by(OnboardingDocument.id).all())
@@ -617,7 +696,7 @@ def portal_view(db: Session, hire: OnboardingNewHire) -> dict:
             "package_mode": mode,
             "mode_label": extra.get("mode_label"),
             "template_id": extra.get("template_id"),
-            "optional": bool(extra.get("optional")),
+            "optional": bool(extra.get("optional")) or bool(d.optional),
             "acknowledged_at": extra.get("acknowledged_at"),
             "has_package_file": bool(extra.get("package_file")),
             "needs_declaration": needs_declaration,
@@ -630,7 +709,7 @@ def portal_view(db: Session, hire: OnboardingNewHire) -> dict:
     return {
         "candidate_name": hire.candidate_name,
         "position": hire.position,
-        "organization_name": _org_name(db, hire.organization_id),
+        "organization_name": company_for(db, hire),
         "joining_date": hire.joining_date,
         "manager_name": hire.manager_name,
         "department_name": hire.department_name,
@@ -641,6 +720,9 @@ def portal_view(db: Session, hire: OnboardingNewHire) -> dict:
         "details": {k: v for k, v in _details_with_form_answers(db, hire).items() if not str(k).startswith("_")},
         "phone": hire.phone,
         "documents": doc_items,
+        "pending_documents": pending_package_documents(db, hire),
+        # the phone and address are asked on the New starter form while it is open (BUG-15)
+        "details_in_form": onboarding_package.starter_form_open(db, hire),
         "package": onboarding_package.portal_package_status(db, hire),
         "submission": onboarding_package.submission_status(db, hire),
         "orientation": [{"title": s.title, "date": s.date, "time": s.time, "location": s.location,
@@ -672,6 +754,12 @@ def save_portal_details(db: Session, hire: OnboardingNewHire, data: dict) -> dic
     values = {k: data.get(k) for k in PORTAL_DETAIL_RULES if k in data and str(data.get(k) or "").strip()}
     previous = {**{k: before.get(k) for k in PORTAL_DETAIL_RULES if k != "phone"}, "phone": before["phone"]}
     cleaned, errors = field_rules.validate_record(values, PORTAL_DETAIL_RULES, previous=previous)
+    from app.modules.hr.onboarding_documents import emergency_problems
+    if any(k in values for k in ("emergency_contact_phone", "emergency_contact_name")):     # BUG-19: someone else, not themselves
+        for key, message in emergency_problems({**previous, **values}, own_phone=values.get("phone") or hire.phone,
+                                               own_name=hire.candidate_name).items():
+            if key in values:
+                errors.setdefault(key, message)
     submit = bool(data.get("submit"))
     if submit:
         for key in PORTAL_DETAIL_REQUIRED:
@@ -747,9 +835,13 @@ def start_onboarding(db: Session, hire: OnboardingNewHire) -> None:
             except Exception:
                 db.rollback()
                 logger.warning("auto checklist %s could not be assigned to new hire %s", template_id, hire.id)
-        if settings.required_document_categories:
+        _request_letter_documents(db, hire)        # what the offer letter lists; the Settings categories add to it
+        wanted = list(settings.required_document_categories or [])
+        if (hire.profile_details or {}).get("_letter_documents"):
+            wanted = [c for c in wanted if c != "bank_details"]     # answered on the Bank and payroll details form
+        if wanted:
             try:
-                request_documents(db, hire, list(settings.required_document_categories), notify=False)
+                request_documents(db, hire, wanted, notify=False)
             except Exception:
                 # never let a document request stop the pre-onboarding link below from going out
                 db.rollback()
@@ -890,7 +982,7 @@ def notify_document_request(db: Session, hire: OnboardingNewHire, documents: lis
                 _tell_hr_link_expired(db, hire)        # the reminder would carry a dead link: HR decides instead
             return False                              # revoked: the new hire is not sent a link again
         return bool(send_onboarding_document_request(
-            hire.email, _first_name(hire), _org_name(db, hire.organization_id), documents, url,
+            hire.email, _first_name(hire), company_for(db, hire), documents, url,
             joining_date_display=_upcoming_start_display(hire), is_reminder=is_reminder, db=db,
             organization_id=hire.organization_id))
     except Exception:
@@ -985,7 +1077,7 @@ def run_document_reminders(db: Session, today: Optional[date] = None) -> int:
                 continue
             owed = db.query(OnboardingDocument).filter(
                 OnboardingDocument.onboarding_new_hire_id == hire.id, OnboardingDocument.is_deleted == False,  # noqa: E712
-                OnboardingDocument.status.in_(["requested", "rejected"])).all()
+                OnboardingDocument.status.in_(["requested", "rejected"]), OnboardingDocument.optional.is_(False)).all()
             if owed:
                 invited = hire.portal_invited_at
                 sent += notify_document_request(db, hire, [{"title": d.title, "note": f"Rejected: {d.rejection_reason}" if d.rejection_reason else "Still needed"} for d in owed], is_reminder=True)

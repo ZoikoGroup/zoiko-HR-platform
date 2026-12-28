@@ -13,7 +13,7 @@ import { Briefcase, Copy, Loader2, Pencil, Plus, Save, Star, Trash2, Users, X } 
 import { PrimaryButton, SecondaryButton, StatusPill } from "../recruitment/ui";
 import { deleteEngagementProfile, deleteRoleProfile, getOnboardingProfiles, saveEngagementProfile, saveRoleProfile }
   from "../../../service/hrService";
-import { announceSettingsSaved } from "./settingsUi";
+import { announceSettingsSaved, useSectionHash } from "./settingsUi";
 import ProfileQuickSetup from "./ProfileQuickSetup";
 
 const inputCls = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100";
@@ -162,6 +162,15 @@ const ROLE_KEYS = ["title", "about", "offer_responsibilities", "contract_duties"
 
 const clean = (v) => (Array.isArray(v) ? v.map((s) => (typeof s === "string" ? s.trim() : s)).filter((s) => s !== "") : v);
 
+// a "Missing details" link names one box of the role editor: "#onboarding-profiles-rp-offer" (HR Admin BUG-27)
+const BOX_KEYS = { "rp-title": "title", "rp-about": "about", "rp-groups": "responsibility_groups", "rp-offer": "offer_responsibilities",
+  "rp-duties": "contract_duties", "rp-skills": "required_skills", "rp-setup": "work_setup", "rp-perf": "performance_structure", "rp-kpi": "kpi_areas" };
+export const boxFromHash = (hash) => {
+  const id = String(hash || "").replace(/^#onboarding-profiles-/, "");
+  return BOX_KEYS[id] ? id : "";
+};
+const isBlank = (v) => (Array.isArray(v) ? v.filter(Boolean).length === 0 : !String(v || "").trim());
+
 export default function OnboardingProfilesSettings() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -186,8 +195,31 @@ export default function OnboardingProfilesSettings() {
       draft.default = false;
     }
     setErrors({});
+    setTarget("");
     setEditing({ kind, isNew: !profile || duplicate, slug: profile && !duplicate ? profile.slug : "", draft });
   };
+
+  // the link opens the role that misses the text (a new role when there is none yet), at that box
+  const section = useSectionHash();
+  const [target, setTarget] = useState("");
+  const loaded = !!data;
+  useEffect(() => {
+    const box = boxFromHash(section.hash);
+    if (!box || !loaded) return;
+    const roles = data.role_profiles || [];
+    open("role", roles.find((r) => isBlank(r[BOX_KEYS[box]])) || roles[0] || null);
+    setTarget(box);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [section.hash, section.key, loaded]);
+  useEffect(() => {
+    if (!target || !editing) return undefined;
+    const el = document.getElementById(target);
+    if (!el) return undefined;
+    const marks = ["ring-4", "ring-amber-200", "border-amber-400"];
+    el.classList.add(...marks);
+    const timer = setTimeout(() => { el.scrollIntoView?.({ block: "center" }); el.focus({ preventScroll: true }); }, 50);
+    return () => { clearTimeout(timer); el.classList.remove(...marks); };
+  }, [target, editing?.slug, editing?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async () => {
     const { kind, isNew, draft } = editing;
@@ -305,6 +337,11 @@ export default function OnboardingProfilesSettings() {
                 <ul className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-700" role="alert">
                   {Object.entries(errors).map(([k, v]) => <li key={k}><strong>{k.replace(/_/g, " ")}:</strong> {v}</li>)}
                 </ul>
+              )}
+              {target && editing.kind === "role" && (
+                <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+                  {editing.isNew ? "Add a role with the highlighted text" : `Fill in the highlighted box for ${editing.draft.title}`}. Your documents are waiting for it.
+                </p>
               )}
               {editing.kind === "role"
                 ? <RoleForm draft={editing.draft} suggestions={editing.isNew ? roleSuggestions : []}

@@ -538,8 +538,8 @@ def _deliver(db, doc: GeneratedDocument, actor, *, wait_for_email: bool = False)
         doc.recipient_name = fields._full_name(candidate)
         raw, expires = signing.issue_candidate_token(db, doc)
         db.flush()
-        org_name = (getattr(actor.organization, "organization_name", None)
-                    or getattr(actor.organization, "display_name", None) or "Your employer")
+        from app.modules.hr import company_profile
+        org_name = company_profile.registered_name(db, doc.organization_id, doc.entity_id, default="Your employer")
         if doc.execution_mode == "SIGN_CANDIDATE":
             sent = notify.candidate_link(db, doc, candidate, raw, expires, org_name, wait=wait_for_email)
         else:
@@ -695,6 +695,18 @@ def file_bytes(doc: GeneratedDocument, which: str = "pdf") -> bytes:
         return storage.get_store().get(key)
     except (FileNotFoundError, ValueError):
         raise HTTPException(410, "The stored file is missing. Restore it from backup.")
+
+
+def preview_html(doc: GeneratedDocument) -> str:
+    """What the screens show. A signed document shows its signed copy: the stored page was drawn before anyone signed, so
+    the name, signature and date looked blank on an executed letter (HR Admin BUG-12)."""
+    if doc.executed_pdf_path:
+        try:
+            from app.modules.hr import offer_letter_overlay as O
+            return O.html_of(O._pdf_page_images(file_bytes(doc, "pdf")), doc.title or "Signed document", alt="Signed document page")
+        except Exception:
+            logger.warning("the signed copy of document %s could not be shown; the issued page is used", doc.id, exc_info=True)
+    return file_bytes(doc, "html").decode("utf-8")
 
 
 def serialize(doc: GeneratedDocument, *, viewer_is_hr: bool = True) -> dict:

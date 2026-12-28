@@ -759,13 +759,14 @@ def _place_picture(paragraph, png: bytes, width_pt: float, height_pt: float, num
     inline = run._r.xpath(".//wp:inline")[0]
     graphic = inline.xpath("./a:graphic")[0]
     cx, cy = int(Pt(width_pt)), int(Pt(height_pt))
+    name = "Letterhead" if behind else "Picture"      # outside the f-string: Python 3.10 (production) allows no quotes in it
     anchor = parse_xml(
         '<wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0" '
         f'simplePos="0" relativeHeight="0" behindDoc="{int(behind)}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>'
         f'<wp:positionH relativeFrom="page"><wp:posOffset>{int(Pt(x))}</wp:posOffset></wp:positionH>'
         f'<wp:positionV relativeFrom="page"><wp:posOffset>{int(Pt(y))}</wp:posOffset></wp:positionV>'
         f'<wp:extent cx="{cx}" cy="{cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>'
-        f'<wp:docPr id="{900 + number}" name="{'Letterhead' if behind else 'Picture'} {number}" descr="{'Letterhead' if behind else 'Picture'}"/><wp:cNvGraphicFramePr/></wp:anchor>')
+        f'<wp:docPr id="{900 + number}" name="{name} {number}" descr="{name}"/><wp:cNvGraphicFramePr/></wp:anchor>')
     anchor.append(graphic)
     inline.getparent().replace(inline, anchor)
 

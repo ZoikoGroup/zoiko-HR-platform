@@ -85,8 +85,8 @@ def status_done(status: Optional[str]) -> bool:
 
 def needs_action(doc: OnboardingDocument) -> bool:
     """Is this row something the new hire must act on (so it belongs on their checklist)?"""
-    if doc.status == "available":
-        return False
+    if doc.status == "available" or (doc.optional and doc.status == "requested"):
+        return False                       # "if applicable": on the checklist once the new hire uploads it
     if kind_of(doc) == "package":
         return mode_for(doc) in ("SIGN", "ACKNOWLEDGE", "COMPLETE")
     return True
@@ -125,7 +125,8 @@ def status_label(doc: OnboardingDocument) -> str:
         return "Submitted – HR to review"
     if doc.status == "rejected":
         return f"Returned – {doc.rejection_reason}" if doc.rejection_reason else "Returned"
-    return {"SIGN": "To sign", "ACKNOWLEDGE": "To acknowledge", "COMPLETE": "To complete"}.get(mode, "To upload")
+    return {"SIGN": "To sign", "ACKNOWLEDGE": "To acknowledge",
+            "COMPLETE": "To complete"}.get(mode, "Optional" if doc.optional else "To upload")
 
 
 # ── the submission pipeline (A) ──────────────────────────────────────────────────────────────────────────────────────
@@ -253,7 +254,7 @@ def form_answers(db, sub: OnboardingFormSubmission, *, reveal: bool = False) -> 
         if v in (None, ""):
             continue
         masked = k in fin and not reveal
-        out.append({"label": f.get("label") or k, "value": mask(v) if masked else str(v), "masked": masked})
+        out.append({"label": f.get("label") or k, "value": mask(v) if masked else OD.display_value(f, v), "masked": masked})
     for k, v in vals.items():                        # values of fields the current form no longer has (renamed or removed):
         if k not in seen and v not in (None, "") and not k.startswith("_"):     # a bank or ID number stays masked
             masked = sensitive_label(k) and not reveal
@@ -580,7 +581,7 @@ def list_item_extras(db, doc: OnboardingDocument, names: Optional[dict] = None) 
             "position": hire.position if hire is not None else None,
             "submitted_at": doc.submitted_at, "reviewed_by_name": names.get(doc.reviewed_by) if doc.reviewed_by else None,
             "reviewed_at": doc.reviewed_at, "kind": kind_of(doc), "version": int(doc.version or 1), "board_state": state,
-            "details_changed": bool(doc.details_changed)}
+            "details_changed": bool(doc.details_changed), "optional": bool(doc.optional)}
 
 
 def sort_for_review(items: list[dict]) -> list[dict]:

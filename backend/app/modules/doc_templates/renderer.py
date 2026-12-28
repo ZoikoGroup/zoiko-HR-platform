@@ -878,6 +878,30 @@ def _pdf_signatures(data: dict, width: float, st: dict, f: dict):
     return t
 
 
+def _ink_only(png: bytes) -> bytes:
+    """A drawn signature without the empty canvas around it, so it fills its space instead of shrinking to a few points
+    (HR Admin BUG-12). Unchanged when nothing can be told apart."""
+    from PIL import Image, ImageChops
+    try:
+        img = Image.open(io.BytesIO(png)).convert("RGBA")
+        alpha = img.getchannel("A")
+        if alpha.getextrema()[0] < 250:
+            box = alpha.point(lambda a: 255 if a > 24 else 0).getbbox()
+        else:
+            gray = img.convert("L")
+            corner = gray.getpixel((0, 0))
+            box = ImageChops.difference(gray, Image.new("L", gray.size, corner)).point(lambda d: 255 if d > 28 else 0).getbbox()
+        if not box or (box[2] - box[0]) * (box[3] - box[1]) < 40:
+            return png
+        pad = 4
+        img = img.crop((max(0, box[0] - pad), max(0, box[1] - pad), min(img.width, box[2] + pad), min(img.height, box[3] + pad)))
+        out = io.BytesIO()
+        img.save(out, "PNG")
+        return out.getvalue()
+    except Exception:
+        return png
+
+
 def stamp_signatures(pdf: bytes, marks: list[dict]) -> bytes:
     """Draw each signature on its party's signature line, and the signing date on its date line, in a copy of `pdf`.
 
@@ -954,7 +978,7 @@ def stamp_signatures(pdf: bytes, marks: list[dict]) -> bytes:
             drawn = False
             if m.get("image"):
                 try:
-                    img = ImageReader(io.BytesIO(m["image"]))
+                    img = ImageReader(io.BytesIO(_ink_only(m["image"])))
                     iw, ih = img.getSize()
                     scale = min(box_w / max(iw, 1), box_h / max(ih, 1))
                     c.drawImage(img, x + 2, y + 2, width=iw * scale, height=ih * scale, mask="auto")

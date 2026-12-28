@@ -200,7 +200,7 @@ function alertsFor(r, p) {
   const out = [];
   if (p?.overdue) out.push({ key: "overdue", icon: AlertTriangle, tone: "text-rose-600 bg-rose-50 ring-rose-200", n: p.overdue, text: `${p.overdue} overdue checklist item${p.overdue === 1 ? "" : "s"}` });
   if (p?.pending_documents) out.push({ key: "docs", icon: FileClock, tone: "text-amber-700 bg-amber-50 ring-amber-200", n: p.pending_documents, text: `${p.pending_documents} document${p.pending_documents === 1 ? "" : "s"} pending review` });
-  if (p?.open_tasks) out.push({ key: "tasks", icon: ListChecks, tone: "text-gray-600 bg-gray-100 ring-gray-200", n: p.open_tasks, text: `${p.open_tasks} open pre-boarding task${p.open_tasks === 1 ? "" : "s"}` });
+  if (p?.open_tasks) out.push({ key: "tasks", icon: ListChecks, tone: "text-gray-600 bg-gray-100 ring-gray-200", n: p.open_tasks, text: `${p.open_tasks} open pre-onboarding task${p.open_tasks === 1 ? "" : "s"}` });
   if (ACTIVE_STATUSES.includes(r.status) && r.portal_invited_at && portalExpired(r)) out.push({ key: "link", icon: Link2, tone: "text-rose-600 bg-rose-50 ring-rose-200", text: "Pre-onboarding link expired" });
   return out;
 }
@@ -849,8 +849,8 @@ function HireDetail({ rec, progress, panel, link, busy, employees, act, onClose 
                 )}
               </DetailSection>
 
-              <DetailSection title="Pre-boarding tasks">
-                {recordTasks.length === 0 ? <p className="mb-2 text-sm text-gray-400">No pre-boarding tasks yet.</p> : (
+              <DetailSection title="Pre-onboarding tasks">
+                {recordTasks.length === 0 ? <p className="mb-2 text-sm text-gray-400">No pre-onboarding tasks yet.</p> : (
                   <ul className="mb-3 space-y-2">
                     {recordTasks.map((t) => (
                       <li key={t.id} className="flex items-start gap-2 text-sm">
@@ -1134,11 +1134,24 @@ export default function NewHires() {
       notes: formData.notes.trim() || null,
       employment_type: formData.employment_type || null,
     };
+    // someone who was onboarded before under this email: HR is asked first (HR Admin BUG-24)
+    const saveChecked = async (send) => {
+      try {
+        return await send({});
+      } catch (err) {
+        if (err?.detail?.code !== "EMAIL_USED_BEFORE") throw err;
+        if (!window.confirm(`${err.detail.message} Use the same email for ${payload.candidate_name}?`)) {
+          throw Object.assign(new Error(err.detail.message), { detail: { field: "email", message: err.detail.message } });
+        }
+        return send({ allow_same_email: true });
+      }
+    };
     if (editId) {
-      await updateOnboardingRecord(editId, payload);
+      await saveChecked((extra) => updateOnboardingRecord(editId, { ...payload, ...extra }));
       flash(`${payload.candidate_name} updated.`);
     } else {
-      const created = await createOnboardingRecord({ ...payload, status: formData.status, start_onboarding: formData.start_onboarding });
+      const created = await saveChecked((extra) => createOnboardingRecord({
+        ...payload, status: formData.status, start_onboarding: formData.start_onboarding, ...extra }));
       flash(formData.start_onboarding
         ? `${payload.candidate_name} added. Onboarding started and the pre-onboarding link was emailed.`
         : `${payload.candidate_name} added.`);
@@ -1462,7 +1475,7 @@ export default function NewHires() {
         <KpiGrid cols={6}>
           <KpiCard label="Active New Hires" icon={UserPlus} tone="blue" kpi={kpis.active_new_hires} loading={insights.loading} />
           <KpiCard label="Joining This Month" icon={CalendarDays} tone="violet" kpi={kpis.joining_this_month} loading={insights.loading} />
-          <KpiCard label="Pre-boarding Tasks Open" icon={ClipboardList} tone="amber" kpi={kpis.preboarding_open} loading={insights.loading} />
+          <KpiCard label="Pre-Onboarding Tasks Open" icon={ClipboardList} tone="amber" kpi={kpis.preboarding_open} loading={insights.loading} />
           <KpiCard label="Documents Pending" icon={FileClock} tone="pink" kpi={kpis.documents_pending} loading={insights.loading} />
           <KpiCard label="Checklist Completion" icon={ListChecks} tone="teal" kpi={kpis.checklist_completion} format={fmtPct} loading={insights.loading} />
           <KpiCard label="Completed This Month" icon={CheckCircle2} tone="green" kpi={kpis.completed} loading={insights.loading} />
