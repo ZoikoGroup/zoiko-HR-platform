@@ -245,6 +245,9 @@ def variant_checksum(v: TemplateVariant) -> str:
     return blocks.checksum(v.content, v.field_contract, v.clause_rules, v.applicability, v.options, v.language)
 
 
+DIRECT_EDIT = "direct_edit"            # variant option: edited directly by an organisation admin (hr/onboarding_document_edit)
+
+
 def is_package(canonical_id: str) -> bool:
     """Onboarding package documents (PKG-…) and the organisation's own documents (ORG<id>-…) use the package vocabulary and
     the package renderer (doc_templates/package_blocks.py)."""
@@ -258,7 +261,11 @@ def validate_variant(db, v: TemplateVariant, content=None, field_contract=None, 
     if is_package(v.canonical_id):
         # placeholders are the package's dictionary, clause wording the counsel clause library; locked blocks can be neither
         # changed, removed nor moved
-        return blocks.validate_package_content(content) + blocks.locked_blocks_in_place(base_content(db, v), content)
+        base = base_content(db, v)
+        if (v.options or {}).get(DIRECT_EDIT):
+            # the organisation's admin edits the document itself (Onboarding Settings): only the signature block is fixed
+            base = [b for b in base if isinstance(b, dict) and b.get("type") == "signature_block"]
+        return blocks.validate_package_content(content) + blocks.locked_blocks_in_place(base, content)
     problems = blocks.validate_content(content, field_contract, clause_rules)
     problems += blocks.locked_blocks_preserved(base_content(db, v), content)
     return problems

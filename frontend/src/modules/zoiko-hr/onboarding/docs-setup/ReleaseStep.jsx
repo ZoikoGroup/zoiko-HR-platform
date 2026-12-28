@@ -144,7 +144,7 @@ export default function ReleaseStep({ session, onSession, onBusy }) {
   };
 
   const counts = useMemo(() => summary ? [
-    [summary.settings, "settings"], [summary.clauses, "clause wordings"], [summary.draft_templates, "documents"],
+    [summary.settings, "settings"], [summary.clauses, "wording passages"], [summary.draft_templates, "documents"],
     [summary.package_changes, "package changes"],
     [summary.form_fields, "form questions"], [summary.categories, "upload categories"],
   ] : [], [summary]);
@@ -272,11 +272,6 @@ export default function ReleaseStep({ session, onSession, onBusy }) {
                 : "rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50"}>
               {released ? "Next: check for missing details" : "Open Settings"}
             </Link>
-            {(created.clauses_pending || []).length > 0 && !released && (
-              <Link to="/zoiko-hr/onboarding/settings#offer-package" className="rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50">
-                Clause wording waiting for counsel ({created.clauses_pending.length})
-              </Link>
-            )}
           </div>
           {session.undo_available && (
             <div className="rounded-xl border border-gray-200 p-3">

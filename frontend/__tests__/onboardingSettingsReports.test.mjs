@@ -60,7 +60,7 @@ async function loadSettings(t, over = {}) {
     getOfferPackageSignature: async () => ({ blob: new Blob(["png"], { type: "image/png" }), filename: "signature.png" }),
     uploadOfferPackageSignature: async () => ({ settings: { has_signature: true }, clauses: [], documents: [], mode_labels: {} }),
     deleteOfferPackageSignature: async () => ({ settings: { has_signature: false }, clauses: [], documents: [], mode_labels: {} }),
-    getPackageStatusBoard: async () => ({ totals: {}, hires: [] }),
+    getPackageStatusBoard: async () => ({ totals: {}, hires: [] }), getOnboardingDocuments: async () => [],
     getCompanyProfile: async () => ({ profile: { legal_name: "" }, completeness: { percent: 0, missing: [], complete: false }, fields: [] }),
     saveCompanyProfile: async (p) => ({ profile: p, completeness: { percent: 100, missing: [], complete: true }, fields: [] }),
     prefillCompanyProfile: async () => ({ proposal: {}, saved: false }),

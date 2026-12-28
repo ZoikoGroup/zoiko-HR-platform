@@ -63,7 +63,7 @@ test("notice rules: add a rule for an employee type and the header Save sends it
     getOfferPackageSignature: async () => ({ blob: new Blob(["png"], { type: "image/png" }), filename: "signature.png" }),
     uploadOfferPackageSignature: async () => ({ settings: { has_signature: true }, clauses: [], documents: [], mode_labels: {} }),
     deleteOfferPackageSignature: async () => ({ settings: { has_signature: false }, clauses: [], documents: [], mode_labels: {} }),
-    getPackageStatusBoard: async () => ({ totals: {}, hires: [] }),
+    getPackageStatusBoard: async () => ({ totals: {}, hires: [] }), getOnboardingDocuments: async () => [],
     getCompanyProfile: async () => ({ profile: { notice_rules: rules, pay_frequency: "" }, completeness: { percent: 100, missing: [], complete: true }, fields }),
     saveCompanyProfile: async (p) => { saved.push(p); return { profile: { ...p }, completeness: { percent: 100, missing: [], complete: true }, fields }; },
     prefillCompanyProfile: async () => ({ proposal: {} }),

@@ -99,7 +99,7 @@ def schema(db, hire, category: str) -> list[dict]:
     """The form, in document order. Items: heading | info | choice | text | table | fields | answer | signature."""
     ctx = _context(db, hire, category)
     items, hr_only = [], False
-    for i, b in enumerate(R.blocks(category, ctx)):
+    for i, b in enumerate(R.blocks(category, ctx, keep_positions=True)):
         t, bid = b.get("t"), f"b{i}"
         if t in ("h1", "h2", "h3"):
             hr_only = bool(_HR_ONLY.search(b.get("text", "")))

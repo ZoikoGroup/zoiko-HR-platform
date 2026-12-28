@@ -307,7 +307,7 @@ export default function ReviewStep({ session, onSession }) {
       {areas.map(({ area, items }) => (
         <section key={area} aria-labelledby={`area-${area}`} className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 id={`area-${area}`} className="text-sm font-semibold text-gray-900">{area} <span className="font-normal text-gray-500">({items.length})</span></h3>
+            <h3 id={`area-${area}`} className="text-sm font-semibold text-gray-900">{area === "Clause wording" ? "Wording from your documents" : area} <span className="font-normal text-gray-500">({items.length})</span></h3>
             {items.some((p) => p.decision === "pending" && !p.problem && !p.conflict_group) && (
               <button type="button" onClick={() => acceptHigh(area, items)} disabled={!!bulkBusy}
                 className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50">

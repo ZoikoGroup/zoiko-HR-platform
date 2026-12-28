@@ -1,14 +1,19 @@
 /*
  * Onboarding › Settings › "Preview documents": every document new hires receive, as it is generated today for a sample
- * new hire (nothing is saved or sent). The list is on the left, the chosen document on the right.
+ * new hire (nothing is sent). The list is on the left, the chosen document on the right. An organisation admin can edit the
+ * document itself (Edit); a detail missing in settings has a "Fill in" link to its field.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Download, RefreshCw, X } from "lucide-react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Download, ExternalLink, Pencil, RefreshCw, X } from "lucide-react";
 import ZoikoLoader from "../../../components/ZoikoLoader";
 import { getTestPackage, getTestPackagePreview } from "../../../service/onboardingSetupService";
 import { SecondaryButton } from "../recruitment/ui";
+import { FIT_WIDTH } from "../../../utils/pdfFit";
+import { goToSection, useIsOrgAdmin } from "./settingsUi";
 
-const count = (d) => (d.settings_gaps?.length || 0) + (d.missing_clauses?.length || 0);
+const PackageDocumentEditor = lazy(() => import("./PackageDocumentEditor"));     // loaded when someone edits
+
+const count = (d) => d.settings_gaps?.length || 0;
 const iconBtn = "grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40";
 
 export default function DocumentsPreview({ onClose }) {
@@ -17,6 +22,8 @@ export default function DocumentsPreview({ onClose }) {
   const [index, setIndex] = useState(0);
   const [view, setView] = useState({ category: "", url: "", error: "" });
   const [attempt, setAttempt] = useState(0);
+  const [editing, setEditing] = useState(false);
+  const canEdit = useIsOrgAdmin() !== false;
   const files = useRef(new Map());                      // category → object URL, so going back is instant
   const box = useRef(null);
 
@@ -26,6 +33,22 @@ export default function DocumentsPreview({ onClose }) {
     catch (e) { setListError(e?.message || "The documents could not be loaded."); }
   }, []);
   useEffect(() => { load(); }, [load]);
+  // the document was changed: its preview is made again, and what it still misses is counted again
+  const edited = (changed) => {
+    const url = files.current.get(changed);
+    if (url) URL.revokeObjectURL(url);
+    files.current.delete(changed);
+    setAttempt((n) => n + 1);
+    load();
+  };
+  /** Closes the preview and opens the one field that fills the gap. */
+  const fillIn = (e, path) => {
+    const [page, id] = path.split("#");
+    if (!id || (page && page !== window.location.pathname)) return;         // another page: an ordinary link
+    e.preventDefault();
+    onClose();
+    goToSection(id);
+  };
 
   const documents = pack?.documents || [];
   const doc = documents[index];
@@ -62,6 +85,7 @@ export default function DocumentsPreview({ onClose }) {
   }, []);
 
   const onKeyDown = (e) => {
+    if (editing) return;                                  // the editor on top has the keyboard
     if (e.key === "Escape") { e.stopPropagation(); onClose(); return; }
     if (e.key !== "Tab") return;
     const items = [...box.current.querySelectorAll("button:not([disabled]), a[href], select, iframe")];
@@ -74,6 +98,7 @@ export default function DocumentsPreview({ onClose }) {
   const ready = view.category === category && view.url;
   const missing = doc ? count(doc) : 0;
   return (
+    <>
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 sm:p-4" onClick={onClose}>
       <div ref={box} role="dialog" aria-modal="true" aria-label="Preview documents" tabIndex={-1} onKeyDown={onKeyDown} onClick={(e) => e.stopPropagation()}
         className="flex h-full w-full max-w-6xl flex-col overflow-hidden bg-white shadow-xl outline-none sm:h-[92vh] sm:rounded-2xl">
@@ -119,6 +144,17 @@ export default function DocumentsPreview({ onClose }) {
                 <button type="button" aria-label="Previous document" className={iconBtn} disabled={index === 0} onClick={() => setIndex(index - 1)}><ChevronLeft className="h-4 w-4" /></button>
                 <button type="button" aria-label="Next document" className={iconBtn} disabled={index === documents.length - 1} onClick={() => setIndex(index + 1)}><ChevronRight className="h-4 w-4" /></button>
                 <p className="min-w-0 flex-1 truncate text-sm font-semibold text-gray-900">{doc.title} <span className="font-normal text-gray-500">{index + 1} of {documents.length}</span></p>
+                {canEdit && (
+                  <button type="button" onClick={() => setEditing(true)} aria-label={`Edit ${doc.title}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700">
+                    <Pencil className="h-4 w-4" aria-hidden="true" />Edit
+                  </button>
+                )}
+                {ready && (
+                  <a href={view.url} target="_blank" rel="noreferrer" aria-label="Open in a new tab" title="Open in a new tab (zoom, page numbers, print)" className={iconBtn}>
+                    <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                  </a>
+                )}
                 {ready && (
                   <a href={view.url} download={`Sample - ${doc.title}.pdf`} className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">
                     <Download className="h-4 w-4" aria-hidden="true" />Download
@@ -127,12 +163,28 @@ export default function DocumentsPreview({ onClose }) {
               </div>
               {(missing > 0 || doc.per_hire?.length > 0) && (
                 <div className="space-y-1 border-b border-gray-200 px-4 py-2 text-xs">
-                  {missing > 0 && <p className="text-amber-800">Missing in settings: {[...doc.settings_gaps.map((g) => g.meaning), ...doc.missing_clauses.map((c) => c.title)].join(", ")}.</p>}
+                  {missing > 0 && (
+                    <div className="text-amber-800">
+                      <p className="font-semibold">Missing in settings</p>
+                      <ul aria-label="Missing in settings" className="mt-1 flex max-h-28 flex-wrap gap-x-5 gap-y-1.5 overflow-y-auto">
+                        {doc.settings_gaps.map((g) => {
+                          const path = g.fill_path || g.settings_path;
+                          return (
+                            <li key={g.key || g.meaning} className="inline-flex items-center gap-1.5">
+                              {g.meaning}
+                              {path && <a href={path} onClick={(e) => fillIn(e, path)} aria-label={`Fill in ${g.meaning}`}
+                                className="rounded-md border border-amber-300 bg-white px-2 py-0.5 font-semibold text-amber-900 hover:bg-amber-50">Fill in</a>}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  )}
                   {doc.per_hire?.length > 0 && <p className="text-gray-600">Filled in for each new hire: {doc.per_hire.map((g) => g.meaning).join(", ")}.</p>}
                 </div>
               )}
-              <div className="min-h-0 flex-1 bg-gray-100">
-                {ready ? <iframe key={view.url} src={view.url} title={doc.title} className="h-full w-full border-0" />
+              <div className="min-h-0 min-w-0 flex-1 overflow-hidden bg-gray-100">
+                {ready ? <iframe key={view.url} src={`${view.url}${FIT_WIDTH}`} title={doc.title} className="block h-full w-full max-w-full border-0" />
                   : (
                     <div className="grid h-full place-items-center p-6">
                       {view.error ? (
@@ -146,5 +198,11 @@ export default function DocumentsPreview({ onClose }) {
         )}
       </div>
     </div>
+    {editing && doc && (
+      <Suspense fallback={<div role="status" className="fixed inset-0 z-[60] grid place-items-center bg-slate-900/60"><span className="sr-only">Opening the editor</span></div>}>
+        <PackageDocumentEditor category={doc.category} title={doc.title} onClose={() => setEditing(false)} onSaved={() => edited(doc.category)} />
+      </Suspense>
+    )}
+    </>
   );
 }

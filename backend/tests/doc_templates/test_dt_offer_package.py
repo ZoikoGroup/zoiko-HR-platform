@@ -123,8 +123,9 @@ def test_supplied_clause_replaces_hook_and_us_spelling():
                           clauses={"remedies": {"text": REMEDIES}}, spelling="US", draft=False, status_text="ISSUED")
     html = R.render_html("nda", ctx)
     assert GOVERNING_LAW in html and REMEDIES in html and "{{clause:remedies}}" not in html
-    # a hook without counsel wording stays visible on a hire's document, as what is missing (never the raw "{{…}}" token)
-    assert f"Missing: {C.CLAUSES['confidentiality_and_ip'][0]}" in html and "{{clause:confidentiality_and_ip}}" not in html
+    # a place without wording is left out of a hire's document: neither a gap nor the raw "{{…}}" token (HR Admin BUG-28)
+    assert "confidentiality_and_ip" in ctx.left_out
+    assert "(clause wording)" not in html and "{{clause:confidentiality_and_ip}}" not in html
     assert "DRAFT – NOT FOR ISSUE" not in html
     assert "unless authorized" in html and "authorised" not in html
     app_form = R.render_html("job_application", ctx)
@@ -183,22 +184,23 @@ def _states(world, h):
     return {d["category"]: d for d in world.get("a_admin", f"/hr/onboarding/new-hires/{h.id}/package").json()["documents"]}
 
 
-def test_without_clauses_only_hook_free_documents_are_sent(world):
+def test_without_company_details_only_documents_that_need_none_are_sent(world):
     h, token = _new_hire(world)
     docs = _states(world, h)
-    assert not docs["nda"]["ready"] and {"confidentiality_and_ip", "remedies"} <= {c["key"] for c in docs["nda"]["missing_clauses"]}
+    assert not docs["nda"]["ready"] and docs["nda"]["missing_fields"] and docs["nda"]["missing_clauses"] == [], \
+        "it waits for company details, never for clause wording"
     r = world.post("a_admin", f"/hr/onboarding/new-hires/{h.id}/send-package")
     assert r.status_code == 200, r.text
     body = r.json()
-    assert {i["category"] for i in body["issued"]} == {"daily_kpi", "daily_work_report"}, \
-        "documents without clause hooks or missing company data go out; the rest wait"
+    assert {i["category"] for i in body["issued"]} == {"daily_kpi", "daily_work_report", "job_application"}, \
+        "documents without missing company data go out; the rest wait"
     held = {x["category"]: x for x in body["held"]}
     assert set(held) >= {"offer_letter", "nda", "employment_contract", "velocity_report"}
     assert "company.group_name_caps" in held["velocity_report"]["missing_fields"], "no company name saved yet"
     rows = {r.category: r.status for r in world.db.query(OnboardingDocument).filter_by(onboarding_new_hire_id=h.id)}
-    assert rows == {"daily_kpi": "requested", "daily_work_report": "available"}
+    assert rows == {"daily_kpi": "requested", "daily_work_report": "available", "job_application": "requested"}
     from app.modules.hr import onboarding_flow
-    assert onboarding_flow.progress(world.db, h)["documents_total"] == 1, "information documents never block completion"
+    assert onboarding_flow.progress(world.db, h)["documents_total"] == 2, "information documents never block completion"
     preview = world.get("a_admin", f"/hr/onboarding/new-hires/{h.id}/package/nda/preview.pdf")
     assert preview.status_code == 200 and "DRAFT – NOT FOR ISSUE" not in _text(preview.content), \
         "a hire's preview has no draft watermark (an incomplete document is simply not sendable)"
@@ -716,12 +718,11 @@ def test_a_revoked_link_cannot_reach_the_hires_other_documents(world):
 
 
 def test_the_hire_cannot_submit_while_documents_are_held_or_declined(world):
-    # HR's settings lack wording only the contract uses: the contract is held (not the hire's doing)
-    contract_only = {"working_time"}                       # a required clause only the Employment Contract uses
-    clauses = {k: v for k, v in _all_clauses().items() if k not in contract_only}
-    assert world.put("a_admin", "/hr/onboarding/package/settings", json={**SETTINGS, "clauses": clauses}).status_code == 200
+    # a detail only the contract uses is not entered yet: the contract is held (not the hire's doing)
+    assert world.put("a_admin", "/hr/onboarding/package/settings", json={**SETTINGS, "clauses": _all_clauses()}).status_code == 200
     h, token = _new_hire(world)
-    world.put("a_admin", f"/hr/onboarding/new-hires/{h.id}/package/inputs", json={"values": INPUTS})
+    world.put("a_admin", f"/hr/onboarding/new-hires/{h.id}/package/inputs",
+              json={"values": {k: v for k, v in INPUTS.items() if k != "employment.base_pay"}})
     world.post("a_admin", f"/hr/onboarding/new-hires/{h.id}/send-package")
     world.client.put(f"/public/onboarding/{token}/details", json={"address": "5 River Road", "city": "York",
                      "postal_code": "YO1 1AA", "country": "United Kingdom"})

@@ -135,7 +135,7 @@ test("the test package lists what to fix in Settings and what each hire provides
       documents: [
         { category: "offer_letter", title: "Offer Letter", mode_label: "E-signature", ready: true, settings_gaps: [], missing_clauses: [],
           per_hire: [{ key: "employment.base_pay", meaning: "Base pay" }] },
-        { category: "nda", title: "NDA", mode_label: "E-signature", ready: false, missing_clauses: [{ key: "remedies", title: "Remedies" }],
+        { category: "nda", title: "NDA", mode_label: "E-signature", ready: false, missing_clauses: [],
           settings_gaps: [{ key: "employer.legal_name", meaning: "Employer's legal name", source: "Settings › Company profile",
             settings_path: "/zoiko-hr/onboarding/settings#company-profile" }], per_hire: [] },
       ] }),
@@ -147,7 +147,6 @@ test("the test package lists what to fix in Settings and what each hire provides
   assert.ok(screen.getByText("1 of 2 documents can be generated. Fix the items below in Settings."));
   const link = screen.getByRole("link", { name: "Employer's legal name" });
   assert.equal(link.getAttribute("href"), "/zoiko-hr/onboarding/settings#company-profile");
-  assert.ok(screen.getByRole("link", { name: "Clause wording: Remedies" }));
   assert.ok(screen.getByText("Typed for each new hire: Base pay."));
 });
 
@@ -246,7 +245,7 @@ const GAPS = {
     { key: "clause.speak_up_channel", meaning: "Speak-up channel", documents: ["NDA"],
       inputs: [{ target: "clause_token", key: "speak_up_channel", label: "Speak-up channel", kind: "text", value: "" }] },
   ],
-  clauses: [{ key: "remedies", title: "Remedies", documents: ["NDA"], drafting_note: "What happens on a breach." }],
+  clauses: [],
   hire_defaults: [{ key: "employment.work_location", meaning: "Work location", documents: ["Employment Contract"],
     inputs: [{ target: "profile", key: "default_work_location", label: "Default work location", kind: "text", value: "" }] }],
   links: [{ key: "employer.countersigner", meaning: "Someone to countersign for the employer", source: "Settings › Employer countersignature",
@@ -274,14 +273,12 @@ test("Missing details asks for every gap in Settings and saves them in one go", 
   fireEvent.change(screen.getByLabelText("Notice period unit (employee)"), { target: { value: "calendar_days" } });
   fireEvent.change(screen.getByLabelText("Speak-up channel"), { target: { value: "ethics@acme.example" } });
   fireEvent.change(screen.getByLabelText("Default work location"), { target: { value: "Leeds office" } });
-  fireEvent.change(screen.getByLabelText("Remedies"), { target: { value: "Our counsel's remedies wording." } });
-  assert.equal(save.disabled, true, "clause wording needs the confirmation");
-  fireEvent.click(screen.getByRole("checkbox", { name: /approved for use/ }));
+  assert.equal(screen.queryByText("Clause wording"), null, "wording is edited in the document (BUG-28)");
   fireEvent.click(save);
   await settle();
   assert.deepEqual(saved[0], {
     profile: { signatory_name: "Avery Admin", notice_period_value: 30, notice_period_unit: "calendar_days", default_work_location: "Leeds office" },
-    package: {}, clause_tokens: { speak_up_channel: "ethics@acme.example" }, clauses: { remedies: "Our counsel's remedies wording." },
+    package: {}, clause_tokens: { speak_up_channel: "ethics@acme.example" },
   });
   assert.equal(refreshed, 1);
   assert.ok(screen.getByText("Nothing missing"));

@@ -102,7 +102,7 @@ def _input(target: str, key: str, profile: dict, cfg: dict, spec: dict) -> Optio
 def _clause_token_input(token: str, profile: dict) -> dict:
     from app.modules.hr import onboarding_clause_tokens as T
     return {"target": "clause_token", "key": token, "label": T.label(token), "kind": "text", "options": None,
-            "hint": "Used inside your clause wording", "value": profile.get(T.profile_key(token)),
+            "hint": "Used in your documents' wording", "value": profile.get(T.profile_key(token)),
             "field_id": f"cp-{T.profile_key(token)}"}
 
 

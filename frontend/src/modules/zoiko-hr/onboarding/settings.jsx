@@ -2,7 +2,7 @@
  * Onboarding › Settings: "Set up with AI", four cards showing how far the setup is, and the authorised signature upload.
  *
  * A document that is held back by a missing detail links to the one form that fills it ("…/settings#company-profile",
- * "…#clause-ip_assignment"): that form alone opens, with a way back. Every other address shows the page itself.
+ * "…#cp-legal_name"): that form alone opens, with a way back. Every other address shows the page itself.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, Eye } from "lucide-react";

@@ -762,7 +762,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Where every new hire's onboarding documents stand, and what needs you next. · What the squares mean · 2 need your attention · Waiting on the new hire for 3 · All documents done · Awaiting the filled form · Needs your review · Shared (no action needed) · Declined or expired · Returned to the new hire · Not in this hire's package · The document status could not be loaded. · Waiting on new hires · Sent to sign, acknowledge or fill in · Needs your attention · To review, declined or returned · Not sent yet · Send them from the hire's panel · New hires appear here once they are added under New Hires. · Nothing to compare with in the previous period · Rows per page"
+   "about": "Where every new hire's onboarding documents stand, and what needs you next. · What the squares mean · 2 need your attention · Waiting on the new hire for 3 · All documents done · Awaiting the filled form · Needs your review · Shared (no action needed) · Declined or expired · Returned to the new hire · Not in this hire's package · The document status could not be loaded. · Waiting on new hires · Sent to sign, acknowledge or fill in · Needs your attention · Not sent yet · Send them from the hire's panel · New hires appear here once they are added under New Hires. · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback"
   },
   {
    "section": "PRODUCTS",
@@ -776,7 +776,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Upload your documents and let AI set up your onboarding. · Set up with AI · Saved. It applies to documents created from now on. · Not saved. Fix the highlighted fields and save again. · Leave without saving your changes? · Company and legal details · I confirm this wording is approved for use in our employment documents. · Defaults for every new hire · Printed when a new hire's offer does not say otherwise. · Set elsewhere in Settings · The check runs again after saving. · One per line · Saved. The list below shows what is still missing. · Save missing details · Employee Notice Period Rules"
+   "about": "Upload your documents and let AI set up your onboarding. · Set up with AI · Saved. It applies to documents created from now on. · Not saved. Fix the highlighted fields and save again. · Leave without saving your changes? · Company and legal details · Defaults for every new hire · Printed when a new hire's offer does not say otherwise. · Set elsewhere in Settings · The check runs again after saving. · One per line · Saved. The list below shows what is still missing. · Save missing details · Employee Notice Period Rules · Configure notice periods for different employee types and scenarios. Employee types are your engagement profiles. · Add notice rule · Ready for documents"
   },
   {
    "section": "PRODUCTS",

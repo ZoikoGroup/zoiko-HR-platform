@@ -26,7 +26,7 @@ from contextlib import contextmanager
 from typing import Optional
 
 from fastapi import HTTPException
-from sqlalchemy import func
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from app.modules.doc_templates import renderer, signing, state, storage
@@ -625,6 +625,10 @@ def document_edit_view(db, hire, category: str) -> dict:
             standard = _base_template_content(db, hire, category)
         except HTTPException:
             standard = content          # an own document whose template is no longer released: show the issued wording
+        if state in EDITABLE_STATES:    # clauses are edited as ordinary text, like the rest of the document
+            from app.modules.hr import onboarding_clause_text as CT
+            content = CT.as_text(content, cfg.get("clauses") or {})[0]
+            standard = CT.as_text(standard, cfg.get("clauses") or {})[0]
         return {
             "category": category, "title": d["title"], "template_id": d["template_id"],
             "state": state, "editable": state in EDITABLE_STATES,
@@ -1582,7 +1586,7 @@ DERIVED_FROM = {"employment.work_pattern": ("employment.working_hours",),
 
 def readiness(ctx: R.RenderContext, category: str) -> dict:
     fields, clauses = [], []
-    for tok in C.tokens_in(category, R.content_for(category, ctx)):
+    for tok in C.tokens_in(category, _printed(R.content_for(category, ctx), ctx)):
         ck = C.clause_key(tok)
         if ck:
             if ctx.clause_value(ck) is None:
@@ -1603,6 +1607,16 @@ def readiness(ctx: R.RenderContext, category: str) -> dict:
             and employer_signs_on_page(R.content_for(category, ctx)):
         fields.append(SIGNATURE_KEY)
     return {"ready": not fields and not clauses, "missing_fields": fields, "missing_clauses": clauses}
+
+
+def _printed(content, ctx):
+    """The content without the parts shown only when a value is set that is not set: what they mention is never missing."""
+    if isinstance(content, list):
+        return [_printed(b, ctx) for b in content
+                if not (isinstance(b, dict) and b.get("t") == "when" and not R._truthy(ctx.values.get(b["key"])))]
+    if isinstance(content, dict):
+        return {k: _printed(v, ctx) for k, v in content.items()}
+    return content
 
 
 SIGNATURE_KEY = "employer.signature"
@@ -1965,16 +1979,28 @@ def status_board(db, organization_id: int, *, include_finished: bool = False) ->
     with values_cache(db):
         q = db.query(OnboardingNewHire).filter(OnboardingNewHire.organization_id == organization_id,
                                                OnboardingNewHire.is_deleted == False)  # noqa: E712
-        q = q.filter(OnboardingNewHire.status != "cancelled") if include_finished else             q.filter(OnboardingNewHire.status.in_(_BOARD_ACTIVE))
+        # every row of the organisation in one query: a file waiting for HR's review counts whatever it is (an upload, a form or a
+        # package document), as on the Documents page (HR Admin BUG-29)
+        rows = (db.query(OnboardingDocument)
+                .filter(OnboardingDocument.organization_id == organization_id,
+                        OnboardingDocument.is_deleted == False)  # noqa: E712
+                .order_by(OnboardingDocument.id.desc()).all())
+        reviews: dict = {}
+        for r in rows:
+            if r.status == "pending":
+                reviews[r.onboarding_new_hire_id] = reviews.get(r.onboarding_new_hire_id, 0) + 1
+        if include_finished:
+            q = q.filter(OnboardingNewHire.status != "cancelled")
+        else:                                             # someone already completed is shown while a file still needs review
+            q = q.filter(or_(OnboardingNewHire.status.in_(_BOARD_ACTIVE),
+                             and_(OnboardingNewHire.status == "completed",
+                                  OnboardingNewHire.id.in_([i for i in reviews if i is not None]))))
         hires = q.order_by(OnboardingNewHire.joining_date.is_(None), OnboardingNewHire.joining_date, OnboardingNewHire.id).all()
         by_hire: dict = {}
         ORG = _org()
         if hires:
-            rows = (db.query(OnboardingDocument)
-                    .filter(OnboardingDocument.onboarding_new_hire_id.in_([h.id for h in hires]),
-                            OnboardingDocument.is_deleted == False,  # noqa: E712
-                            OnboardingDocument.category.in_(ORG.known_categories(db, organization_id)))
-                    .order_by(OnboardingDocument.id.desc()).all())
+            shown, known = {h.id for h in hires}, set(ORG.known_categories(db, organization_id))
+            rows = [r for r in rows if r.onboarding_new_hire_id in shown and r.category in known]
             gen_ids = {r.document_id for r in rows if r.document_id}
             if gen_ids:                                   # loaded once: _gen() then finds them in the session
                 db.query(GeneratedDocument).filter(GeneratedDocument.id.in_(gen_ids)).all()
@@ -2008,8 +2034,10 @@ def status_board(db, organization_id: int, *, include_finished: bool = False) ->
             out.append({"new_hire_id": hire.id, "candidate_name": hire.candidate_name, "position": hire.position,
                         "status": hire.status, "joining_date": hire.joining_date.isoformat() if hire.joining_date else None,
                         "sent_at": pkg.get("sent_at"), "documents": docs, "counts": counts,
+                        "to_review": reviews.get(hire.id, 0),
                         "done": sum(n for s, n in counts.items() if s in _DONE),
                         "total": sum(1 for v in docs.values() if v["state"] != "not_included")})
+        totals["to_review"] = sum(reviews.values())         # the Documents page's "Needs review"
         return {"documents": documents, "hires": out, "totals": totals}
 
 

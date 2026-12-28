@@ -30,8 +30,8 @@ const GROUPS = [
   ["signatory", "Signatory", PenLine, "The person who signs the documents for the company."],
   ["legal", "Legal & policy defaults", FileText, null],
   ["formatting", "Formatting", Palette, "Paper, spelling, dates and number style of the documents."],
-  ["clauses", "Clause merge-field values", FileText, "Optional values for the {{merge fields}} inside your clause wording, such as "
-    + "{{speak_up_channel}}. Leave a field blank to print the new hire's own details, the HR contact or the standard wording."],
+  ["clauses", "Other values in your documents", FileText, "Optional values for fields such as "
+    + "{{clause.speak_up_channel}} in your documents. Leave a field blank to print the new hire's own details, the HR contact or the standard wording."],
 ];
 const WIDE = new Set(["legal_name", "address_line1", "address_line2", "governing_law_text", "affidavit_stamp_paper_note",
   "compliance_documents", "brands", "task_system_name", "reports_channel_text", "velocity_motto", "velocity_deadline_text"]);
@@ -333,7 +333,7 @@ function EmployerNotice({ value, unit, onChange, error, required }) {
 
 export default function CompanyProfileSettings() {
   const [view, setView] = useState(null);
-  // the clause merge-field values are advanced and optional: folded away unless a link points into them
+  // these extra values are advanced and optional: folded away unless a link points into them
   const { hash } = useSectionHash();
   const [showClauseValues, setShowClauseValues] = useState(false);
   useEffect(() => {
@@ -519,7 +519,7 @@ export default function CompanyProfileSettings() {
               : group === "clauses" && !showClauseValues && !specs.some((s) => errors[s.key]) ? (
                 <p className="text-sm text-gray-500">
                   {specs.filter((s) => form[s.key] !== undefined && form[s.key] !== null && String(form[s.key]).trim() !== "").length} of {specs.length} filled.
-                  Only needed when your own clause wording uses a merge field.
+                  Only needed when your documents use one of these fields.
                 </p>
               ) : (
               <div className="grid gap-4 sm:grid-cols-2">{specs.map((s) => renderField(s))}</div>

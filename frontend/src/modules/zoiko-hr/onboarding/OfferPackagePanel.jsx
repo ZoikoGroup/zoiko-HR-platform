@@ -36,7 +36,7 @@ const STATE = {
 const UNSENT = ["not_sent", "declined"];
 /** Can HR choose to send this document now? Ready, or waiting only for something the new hire enters in the portal. */
 const sendable = (d) => UNSENT.includes(d.state) && (d.ready
-  || (d.missing_clauses.length === 0 && d.missing_fields.length > 0 && d.missing_fields.every((f) => f.candidate_provides)));
+  || (d.missing_fields.length > 0 && d.missing_fields.every((f) => f.candidate_provides)));
 
 /** One typed input for a value HR enters: the organisation's own fields carry their type (choice, yes/no, date, number). */
 export function HireValueInput({ id, field, value, onChange, className, placeholder, maxLength }) {
@@ -143,15 +143,6 @@ export default function OfferPackagePanel({ hireId, onSent, onError, footer: Foo
     return [...m.values()];
   }, [pkg]);
 
-  const missingClauses = useMemo(() => {
-    if (!pkg) return [];
-    const m = new Map();
-    pkg.documents.forEach((d) => {
-      if (["not_sent", "declined"].includes(d.state)) d.missing_clauses.forEach((c) => m.set(c.key, c.title));
-    });
-    return [...m.values()];
-  }, [pkg]);
-
   const ready = pkg?.ready_to_send || [];
   const chosenReady = ready.filter((c) => chosen.has(c));
   const chosenWaiting = [...chosen].filter((c) => !ready.includes(c));
@@ -167,9 +158,9 @@ export default function OfferPackagePanel({ hireId, onSent, onError, footer: Foo
     return {
       withHire: docs.filter((d) => d.state.startsWith("awaiting_") || d.state === "needs_review"),
       done: docs.filter((d) => ["completed", "available"].includes(d.state)),
-      waitingForHire: unsent.filter((d) => !d.ready && d.missing_clauses.length === 0
+      waitingForHire: unsent.filter((d) => !d.ready
         && d.missing_fields.length > 0 && d.missing_fields.every((f) => f.candidate_provides)),
-      blocked: unsent.filter((d) => !d.ready && (d.missing_clauses.length > 0 || d.missing_fields.some((f) => !f.candidate_provides))),
+      blocked: unsent.filter((d) => !d.ready && d.missing_fields.some((f) => !f.candidate_provides)),
       hireNeeds: [...new Set(unsent.flatMap((d) => d.missing_fields.filter((f) => f.candidate_provides).map(hireNeedText)))],
     };
   }, [pkg]);
@@ -390,37 +381,9 @@ export default function OfferPackagePanel({ hireId, onSent, onError, footer: Foo
             )}
             {status.blocked.length > 0 && (
               <p className="text-amber-800">
-                {status.blocked.map((d) => d.title).join(", ")}: see what is missing below
-                {status.blocked.some((d) => d.missing_clauses.length) ? " (counsel wording in Settings › Offer package)" : ""}.
+                {status.blocked.map((d) => d.title).join(", ")}: see what is missing below.
               </p>
             )}
-          </div>
-        )}
-
-        {missingClauses.length > 0 && (
-          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-            <p className="flex items-start gap-2 font-semibold"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />Counsel wording needed</p>
-            <p className="mt-1 text-xs leading-5">
-              Documents that use these clauses stay as watermarked drafts and are not sent until your employment counsel's wording is
-              added: {missingClauses.join(", ")}.
-            </p>
-            <Link to="/zoiko-hr/onboarding/settings#offer-package" className="mt-2 inline-block text-xs font-semibold text-amber-900 underline">
-              Add clause wording in Settings › Offer package
-            </Link>
-          </div>
-        )}
-
-        {missingSettings.length > 0 && (
-          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-            <p className="flex items-start gap-2 font-semibold"><Info className="mt-0.5 h-4 w-4 shrink-0" />Set once in Settings</p>
-            <ul className="mt-1 space-y-1 text-xs leading-5">
-              {missingSettings.map((f) => (
-                <li key={f.key}>
-                  <Link to={f.settings_path} className="font-semibold underline">{f.meaning}</Link>
-                  <span className="text-amber-800"> – {f.source || "Onboarding settings"} · used in {f.docs.join(", ")}</span>
-                </li>
-              ))}
-            </ul>
           </div>
         )}
 
@@ -428,7 +391,7 @@ export default function OfferPackagePanel({ hireId, onSent, onError, footer: Foo
           <fieldset id="pkg-missing" className="scroll-mt-4 rounded-2xl border border-amber-200 bg-white p-4">
             <legend className="px-1 text-sm font-semibold text-gray-800">Fill in to send – {pkg?.candidate_name}</legend>
             <p className="mb-3 text-xs text-gray-500">
-              These values are printed in the documents. Details for this new hire are saved for them only; clause details
+              These values are printed in the documents. Details for this new hire are saved for them only; details
               (marked “all new hires”) are saved once in Settings › Company profile and used for everyone.
             </p>
             <div className="space-y-3">
@@ -542,10 +505,6 @@ export default function OfferPackagePanel({ hireId, onSent, onError, footer: Foo
                           )}
                         </span>
                       </li>
-                    )}
-                    {d.missing_clauses.length > 0 && (
-                      <li className="flex gap-1.5 text-amber-800"><ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        Counsel wording: {d.missing_clauses.map((c) => c.title).join("; ")}</li>
                     )}
                     {candidateFields.length > 0 && (
                       <li className="flex gap-1.5 text-slate-600"><UserRound className="mt-0.5 h-3.5 w-3.5 shrink-0" />

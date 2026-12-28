@@ -204,7 +204,7 @@ test("BUG-22: Send Onboarding Docs & Request documents intercept with settings c
     percent: 33,
     steps: [
       { key: "company", title: "Company profile", done: false, required: true, detail: "2 required detail(s) missing: Legal name, Address" },
-      { key: "wording", title: "Values & clause wording", done: false, required: true, detail: "1 document needs clause wording" },
+      { key: "wording", title: "Details the documents print", done: false, required: true, detail: "1 document needs details" },
     ],
   }));
 

@@ -1,12 +1,13 @@
 /*
  * Onboarding Settings at a glance: where the onboarding documents stand, in four full-colour cards that follow a document's
  * way: ready to send, sent, waiting for the new hire, completed. Every figure is counted live from the organisation's own
- * documents. The two checks load and fail on their own, so a slow one never holds the other back.
+ * documents, sent ones with the rule of the Documents page, so both pages agree. The two checks load and fail on their own, so a slow one never holds the other back.
  */
 import { useEffect, useState } from "react";
 import { ArrowRight, CheckCircle2, FileCheck2, PenLine, Send } from "lucide-react";
-import { getPackageStatusBoard } from "../../../service/hrService";
+import { getOnboardingDocuments, getPackageStatusBoard } from "../../../service/hrService";
 import { getSettingsGaps } from "../../../service/onboardingSetupService";
+import { isSentToHire } from "./documentCounts";
 
 const share = (part, all) => (all ? Math.max(0, Math.min(100, Math.round((100 * part) / all))) : 0);
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -61,20 +62,23 @@ const AWAITING = [["awaiting_signature", "to sign"], ["awaiting_acknowledgement"
 
 export default function SettingsKpiCards({ refreshKey = 0 }) {
   const gaps = useCheck(() => getSettingsGaps(), refreshKey);
-  const board = useCheck(() => getPackageStatusBoard(true), refreshKey);
+  const board = useCheck(() => Promise.all([getPackageStatusBoard(true), getOnboardingDocuments()])
+    .then(([status, docs]) => status && Array.isArray(docs) && { totals: status.totals || {}, docs }), refreshKey);
 
   const g = gaps.data || {};
-  const items = [...(g.fields || []), ...(g.links || []), ...(g.clauses || [])];
+  const items = [...(g.fields || []), ...(g.links || [])];
   const missing = names(items.map((i) => (i.meaning || i.title || i.label || "").replace(/ \(image\)$/, "")), 1);
   const total = g.documents_total || 0;
   const ready = g.documents_ready || 0;
 
-  const t = board.data?.totals || {};
-  const n = (k) => t[k] || 0;
-  const sent = Object.keys(t).filter((k) => k !== "not_sent").reduce((sum, k) => sum + n(k), 0);
+  const files = (board.data?.docs || []).filter(isSentToHire);
+  const n = (k) => files.filter((d) => d.board_state === k).length;
+  const sent = files.length;
+  const all = sent + (board.data?.totals.not_sent || 0);         // with the documents still to be sent to these new hires
   const waiting = AWAITING.reduce((sum, [k]) => sum + n(k), 0);
-  const done = n("completed") + n("available");
-  const reached = (board.data?.hires || []).filter((h) => Object.values(h.documents || {}).some((d) => !["not_sent", "not_included"].includes(d.state))).length;
+  const done = files.filter((d) => ["completed", "available"].includes(d.board_state || d.status)).length;
+  const reached = new Set(files.map((d) => d.onboarding_new_hire_id)).size;
+  const review = (board.data?.docs || []).filter((d) => d.status === "pending").length;
   return (
     <section aria-label="Onboarding documents at a glance" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <KpiCard color="bg-blue-700" icon={FileCheck2} label="Ready to send" {...gaps} value={ready} of={total} percent={share(ready, total)}
@@ -84,12 +88,12 @@ export default function SettingsKpiCards({ refreshKey = 0 }) {
             Fill in<ArrowRight className="h-4 w-4" aria-hidden="true" />
           </a>
         )} />
-      <KpiCard color="bg-violet-700" icon={Send} label="Sent to new hires" {...board} value={sent} percent={share(sent, sent + n("not_sent"))}
+      <KpiCard color="bg-violet-700" icon={Send} label="Sent to new hires" {...board} value={sent} of={all ? `${all} documents` : undefined} percent={share(sent, all)}
         note={sent ? `To ${count(reached, "new hire")}` : "Nothing sent yet"} />
-      <KpiCard color="bg-orange-700" icon={PenLine} label="Waiting for new hires" {...board} value={waiting} percent={share(waiting, sent)}
+      <KpiCard color="bg-orange-700" icon={PenLine} label="Waiting for new hires" {...board} value={waiting} of={sent ? `${sent} sent` : undefined} percent={share(waiting, sent)}
         note={waiting ? AWAITING.filter(([k]) => n(k)).map(([k, w]) => `${n(k)} ${w}`).join(", ") : "Nothing is waiting"} />
-      <KpiCard color="bg-emerald-700" icon={CheckCircle2} label="Completed" {...board} value={done} percent={share(done, sent)}
-        note={n("needs_review") ? `${n("needs_review")} for you to review` : sent ? `${share(done, sent)}% of the documents sent` : "Signed and finished documents show here"} />
+      <KpiCard color="bg-emerald-700" icon={CheckCircle2} label="Completed" {...board} value={done} of={sent ? `${sent} sent` : undefined} percent={share(done, sent)}
+        note={review ? `${review} for you to review` : sent ? `${share(done, sent)}% of the documents sent` : "Signed and finished documents show here"} />
     </section>
   );
 }

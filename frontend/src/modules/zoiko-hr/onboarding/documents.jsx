@@ -30,20 +30,9 @@ import { getPackageDocuments } from "../../../service/docsSetupService";
 import { getSetupStatus } from "../../../service/onboardingSetupService";
 import { MAX_FILE_MB, validateUploadForm, serverUploadErrors, extensionOf } from "../../../utils/onboardingDocForm";
 import FileInput from "../../../components/FileInput";
+import { PACKAGE_CATEGORIES, isSentToHire } from "./documentCounts";
 
-// The 10 offer-package documents are generated and issued from the Offer package panel, never requested as uploads.
-export const PACKAGE_CATEGORIES = [
-  { value: "offer_letter", label: "Offer Letter" },
-  { value: "job_description", label: "Job Description" },
-  { value: "daily_kpi", label: "Daily Key Performance Indicators" },
-  { value: "nda", label: "Non-Disclosure Agreement" },
-  { value: "employment_contract", label: "Employment Contract" },
-  { value: "exclusivity_affidavit", label: "Affidavit of Employment Exclusivity" },
-  { value: "self_disclosure", label: "Voluntary Self-Disclosure Form" },
-  { value: "job_application", label: "Job Application Form" },
-  { value: "daily_work_report", label: "Daily Work Report (DWR)" },
-  { value: "velocity_report", label: "Project Velocity Report" },
-];
+export { PACKAGE_CATEGORIES, isSentToHire };
 
 export const UPLOAD_CATEGORIES = [
   { value: "id_proof", label: "ID proof" },
@@ -100,17 +89,6 @@ const labelCls = "mb-1 block text-sm font-medium text-gray-700";
 const fieldCls = (bad) => `w-full rounded-xl border ${bad ? "border-rose-300" : "border-gray-200"} bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100`;
 
 const statusOf = (doc) => doc.status || "pending";
-/**
- * "Files sent": a document HR sent to a new hire — a package document that has been issued (any state but "not sent"),
- * or a file shared with them as "Sent – no action needed". Upload requests and HR's own uploads are not counted.
- */
-export function isSentToHire(doc) {
-  if (!doc?.onboarding_new_hire_id) return false;
-  if (doc.status === "available") return true;
-  const isPackage = doc.kind ? doc.kind === "package" : PACKAGE_CATEGORIES.some((c) => c.value === doc.category);
-  if (!isPackage) return false;
-  return doc.board_state ? doc.board_state !== "not_sent" : Boolean(doc.package_mode || doc.document_id);
-}
 /** One meaning of "Awaiting Upload" for the card, the tab and the table (HR Admin BUG-25): the new hire still has to upload it.
  * Something to sign or acknowledge is waiting for them too, but not for an upload. */
 export function isAwaitingUpload(doc) {
@@ -1128,7 +1106,7 @@ export default function OnboardingDocuments() {
                     </ul>
                   ) : (
                     <p className="mt-1 text-xs text-amber-800">
-                      Complete your required company profile, package documents, or clause wording in Onboarding Settings.
+                      Complete your company profile and document details in Onboarding Settings.
                     </p>
                   )}
                 </div>
