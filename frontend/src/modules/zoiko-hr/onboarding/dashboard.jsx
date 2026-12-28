@@ -235,7 +235,7 @@ function AttentionNeeded({ data, loading }) {
   const payroll = data?.kpis?.payroll_to_verify?.value;
   const items = overdue ? [
     { label: "Overdue checklist items", count: overdue.checklist_items, to: "/zoiko-hr/onboarding/checklists", icon: ClipboardCheck },
-    { label: "Overdue pre-boarding tasks", count: overdue.preboarding_tasks, to: "/zoiko-hr/onboarding/pre-onboarding", icon: CalendarCheck },
+    { label: "Overdue pre-onboarding tasks", count: overdue.preboarding_tasks, to: "/zoiko-hr/onboarding/pre-onboarding", icon: CalendarCheck },
     ...(payroll != null ? [{ label: "Payroll forms to verify", count: payroll, to: "/zoiko-hr/onboarding/new-hires", icon: WalletCards }] : []),
   ] : [];
   const open = items.filter((i) => Number(i.count) > 0);
@@ -243,7 +243,7 @@ function AttentionNeeded({ data, loading }) {
     <Card title="Attention needed">
       {loading ? <div className="h-32 animate-pulse rounded-xl bg-gray-50" />
         : !overdue ? <EmptyState icon={AlertCircle} title="Not available">Live onboarding metrics could not be loaded.</EmptyState>
-        : !open.length ? <EmptyState icon={CheckCircle2} title="Nothing overdue">No overdue checklist items or pre-boarding tasks.</EmptyState> : (
+        : !open.length ? <EmptyState icon={CheckCircle2} title="Nothing overdue">No overdue checklist items or pre-onboarding tasks.</EmptyState> : (
           <ul className="space-y-2">
             {open.map((i) => (
               <li key={i.label}>
@@ -342,7 +342,7 @@ export default function OnboardingDashboard() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7">
         <KpiCard label="Active New Hires" icon={Users} tone="blue" kpi={k.active_new_hires} loading={insights.loading} />
         <KpiCard label="Joining This Month" icon={CalendarDays} tone="green" kpi={k.joining_this_month} loading={insights.loading} />
-        <KpiCard label="Pre-boarding Tasks Open" icon={CalendarCheck} tone="violet" kpi={k.preboarding_open} loading={insights.loading} />
+        <KpiCard label="Pre-Onboarding Tasks Open" icon={CalendarCheck} tone="violet" kpi={k.preboarding_open} loading={insights.loading} />
         <KpiCard label="Documents Pending" icon={FileText} tone="amber" kpi={k.documents_pending} loading={insights.loading} />
         <KpiCard label="Checklist Completion" icon={Percent} tone="teal" kpi={k.checklist_completion} loading={insights.loading} format={pct} />
         <KpiCard label="Completed This Month" icon={CheckCircle2} tone="pink" kpi={k.completed} loading={insights.loading} />

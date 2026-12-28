@@ -265,6 +265,28 @@ def get_profile(db, organization_id: int) -> dict:
     return profile
 
 
+def registered_name(db, organization_id: Optional[int], entity=None, *, default: str = "") -> str:
+    """The company name printed on its letters, for the e-mails and pages that go with them (HR Admin BUG-10): the employer
+    entity's legal name, else the Company Profile's, else the account's name. Same choice as the letter's
+    employer.legal_name (doc_templates.fields._own_entity): an entity that only repeats the account's name does not count."""
+    if not organization_id or db is None:
+        return default
+    org = db.get(Organization, organization_id)
+    account = [str(getattr(org, k, None) or "").strip() for k in ("organization_name", "display_name")] if org is not None else []
+    try:
+        legal = str(get_profile(db, organization_id).get("legal_name") or "").strip()
+        if isinstance(entity, int):
+            from app.modules.doc_templates.models import EmployerEntity
+            entity = db.get(EmployerEntity, entity)
+        own = str(getattr(entity, "legal_name", None) or "").strip()
+        if own and not (legal and own.casefold() in {a.casefold() for a in account if a}):
+            return own
+    except Exception:
+        logger.warning("the registered name of org %s could not be read", organization_id, exc_info=True)
+        legal = ""
+    return legal or next((a for a in account if a), "") or default
+
+
 # ── derived values used by the documents ─────────────────────────────────────────────────────────────────────────────
 
 def address_parts(profile: dict) -> list[str]:

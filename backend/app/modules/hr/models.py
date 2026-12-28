@@ -1029,6 +1029,7 @@ class OnboardingDocument(Base):
     reviewed_by             = Column(Integer, ForeignKey("employees.id"), nullable=True)
     reviewed_at             = Column(DateTime, nullable=True)
     details_changed         = Column(Boolean, nullable=False, default=False, server_default="false")   # sent, unsigned, hire's details changed since
+    optional                = Column(Boolean, nullable=False, default=False, server_default="false")   # "if applicable": never holds up onboarding
     is_deleted              = Column(Boolean, default=False, nullable=False)
     created_by              = Column(String(100), nullable=True)
     created_at              = Column(DateTime, server_default=func.now(), nullable=False)

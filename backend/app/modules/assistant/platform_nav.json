@@ -706,7 +706,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Overview of onboarding activities and metrics. · Total New Hires · Checklist Items Pending · Monthly Joining Trend · New hires appear here by stage once an offer is sent or accepted. · New hires with a joining date ahead of today appear here. · Live onboarding metrics could not be loaded. · Add New Hire · New hires by current stage · Overdue checklist items · Overdue pre-boarding tasks · Payroll forms to verify · Active New Hires · Joining This Month · Pre-boarding Tasks Open · Completed This Month · Payroll Forms to Verify · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded."
+   "about": "Overview of onboarding activities and metrics. · Total New Hires · Checklist Items Pending · Monthly Joining Trend · New hires appear here by stage once an offer is sent or accepted. · New hires with a joining date ahead of today appear here. · Live onboarding metrics could not be loaded. · Add New Hire · New hires by current stage · Overdue checklist items · Overdue pre-onboarding tasks · Payroll forms to verify · Active New Hires · Joining This Month · Pre-Onboarding Tasks Open · Completed This Month · Payroll Forms to Verify · Nothing to compare with in the previous period · Rows per page · Upcoming · Calendar · Panels · Feedback · Insights could not be loaded."
   },
   {
    "section": "PRODUCTS",
@@ -734,7 +734,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Track pre-onboarding links, requested documents and pre-joining tasks. · Review uploads in Documents · Move to Pre-Joining · Move to In Progress · Nobody is in pre-onboarding right now. · Documents to request · Waiting for new hire · Due in 7 days · Pre-onboarding link created, but the email could not be sent. Copy the link and share it. · Could not copy automatically. Select the link and copy it. · The task could not be saved. · Add one for a new hire with “Add Task”. · Open Pre-boarding Tasks · Completed This Week · New Hires With Open Tasks · Add pre-boarding task · Edit pre-boarding task · Choose the new hire, then describe the task. · Set up docs for your organisation"
+   "about": "Track pre-onboarding links, requested documents and pre-joining tasks. · Review uploads in Documents · Move to Pre-Joining · Move to In Progress · Nobody is in pre-onboarding right now. · Documents to request · Waiting for new hire · Due in 7 days · Pre-onboarding link created, but the email could not be sent. Copy the link and share it. · Could not copy automatically. Select the link and copy it. · The task could not be saved. · Add one for a new hire with “Add Task”. · Open Pre-Onboarding Tasks · Completed This Week · New Hires With Open Tasks · Add pre-onboarding task · Edit pre-onboarding task · Choose the new hire, then describe the task. · Set up docs for your organisation"
   },
   {
    "section": "PRODUCTS",

@@ -62,10 +62,37 @@ export function birthDateProblem(value) {
   return "";
 }
 
+/** The same number however it was typed ("+91 81868 20135", "8186820135"): the server's onboarding_documents.same_phone. */
+export function samePhone(a, b) {
+  const [x, y] = [a, b].map((v) => String(v || "").replace(/\D/g, "").replace(/^0+/, ""));
+  if (x.length < 7 || y.length < 7) return false;
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  return long.endsWith(short) && long.length - short.length <= 3;
+}
+
+/** The emergency contact must be someone else, and a contact that was started needs name, relationship and phone (BUG-19). */
+export function emergencyProblem(key, values, submitting = false) {
+  if (key === "emergency_contact_phone" && samePhone(values[key], values.mobile_phone)) {
+    return "This is your own number. Enter your emergency contact's number.";
+  }
+  const tidy = (v) => String(v || "").trim().replace(/\s+/g, " ").toLowerCase();
+  if (key === "emergency_contact_name" && tidy(values[key])
+    && tidy(values[key]) === tidy(`${values.legal_first_name || ""} ${values.legal_last_name || ""}`)) {
+    return "This is your own name. Enter the name of the person to call in an emergency.";
+  }
+  const parts = ["emergency_contact_name", "emergency_contact_relation", "emergency_contact_phone"];
+  if (submitting && parts.includes(key) && !tidy(values[key]) && parts.some((k) => tidy(values[k]))) {
+    return "Add the contact's name, relationship and phone number.";
+  }
+  return "";
+}
+
 /** The rule's message for one field ("" when fine, blank or a kept masked value). */
 function problemFor(form, field, values, keepMasked) {
   const value = values[field.key];
   if (field.key === "date_of_birth") return birthDateProblem(value);
+  const emergency = emergencyProblem(field.key, values);
+  if (emergency) return emergency;
   if (!field.rule || keepMasked || value === undefined || value === null || String(value).trim() === "") return "";
   const country = ADDRESS_RULES.has(field.rule) ? (values.country || form.work_country)
     : BANK_RULES.has(field.rule) ? bankCountry(form, values) : form.work_country;
@@ -149,7 +176,7 @@ export default function PortalStructuredForms({ token, onChanged }) {
         errors[`${id}:${field.key}`] = `${field.label} is required.`;
         return;
       }
-      const message = problemFor(withCountry(form), field, values, kept);
+      const message = problemFor(withCountry(form), field, values, kept) || (submitting ? emergencyProblem(field.key, values, true) : "");
       if (message) errors[`${id}:${field.key}`] = message;
     });
     if (submitting && !declarations[id] && form.declaration) errors[`${id}:declaration`] = "Confirm the declaration before submitting.";
@@ -295,7 +322,7 @@ export default function PortalStructuredForms({ token, onChanged }) {
         const writable = editable(form);
         const statusLabel = String(form.status || "NOT_STARTED").replace(/_/g, " ").toLowerCase();
         return (
-          <article key={id} className="bg-white rounded-2xl shadow-xs hover:shadow-sm border border-blue-100/80 p-5 sm:p-6 transition-all duration-200">
+          <article key={id} id={`portal-form-${id}`} className="scroll-mt-20 bg-white rounded-2xl shadow-xs hover:shadow-sm border border-blue-100/80 p-5 sm:p-6 transition-all duration-200">
             <div className="flex flex-wrap justify-between items-start gap-3 border-b border-slate-100 pb-3.5 mb-4">
               <div>
                 <h3 className="font-semibold text-slate-900 text-base">{form.title}</h3>

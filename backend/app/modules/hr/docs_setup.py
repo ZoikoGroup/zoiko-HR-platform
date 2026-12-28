@@ -970,6 +970,9 @@ def _known_form_label(label: str) -> bool:
     words = {"name", "first name", "last name", "surname", "date of birth", "email", "e-mail", "phone", "mobile", "address", "city",
              "postcode", "pin code", "postal code", "country", "signature", "date", "nationality", "state"}
     low = label.lower().strip()
+    from app.modules.hr import onboarding_org_settings as OS
+    if OS.not_for_new_hire(label) or OS.is_emergency_contact(label):
+        return True
     # lines the company completes or signs (office use), not questions for the new hire
     if re.search(r"signature|signed|sign here|reviewer|reviewed by|verified|verification|approved by|approver|checked by|"
                  r"office use|hr use|for hr|authori[sz]ed|witness|stamp|seal", low):
@@ -1204,6 +1207,8 @@ def validate_value(db, organization_id: int, target: str, key: str, value):
             from app.modules.hr import onboarding_org_settings as OS
             cid = key.split(".", 1)[0]
             try:
+                if OS.not_for_new_hire((value or {}).get("label")):
+                    return value, "HR or the company fills this in; it is not a question for the new hire."
                 clean = OS._clean_added([value], {f["key"] for f in OS._starter_fields(db, cid)})
             except HTTPException as e:
                 return value, str(e.detail)
@@ -3032,10 +3037,11 @@ def apply(db, actor, s: DocsSetupSession, idempotency_key: Optional[str], role_t
             s.status = "applying"
             s.idempotency_key = idempotency_key[:80]
             s.settings_snapshot_before = storage.encrypt_text(json.dumps(snapshot(db, s.organization_id), default=str))
-            _apply_settings(db, actor, s, created)
-            _apply_document_fields(db, actor, s, created)
-            _apply_templates(db, actor, s, created)
-            _apply_package_forms_categories(db, actor, s, created)
+            for what, step in (("your settings", _apply_settings), ("the fields of your documents", _apply_document_fields),
+                               ("your documents", _apply_templates),
+                               ("the document list, form questions and upload categories", _apply_package_forms_categories)):
+                with _saving(what):
+                    step(db, actor, s, created)
             s.status, s.applied_at, s.applied_by = "applied", datetime.utcnow(), actor.id
             s.applied_summary = {**summary(db, s), "created": created}
             for f in _files(db, s):
@@ -3047,10 +3053,71 @@ def apply(db, actor, s: DocsSetupSession, idempotency_key: Optional[str], role_t
                                             "detail": e.detail})
     except Exception as exc:
         logger.exception("docs setup apply %s failed", s.id)
-        raise HTTPException(500, {"code": "APPLY_FAILED", "message": f"Nothing was changed: {type(exc).__name__}."})
+        # HR Admin BUG-20: never a bare error name; say what it was working on and what to do next
+        raise HTTPException(500, {"code": "APPLY_FAILED", "message": (
+            f"Nothing was changed. Something went wrong on our side while saving {_applying_what(exc)}. Try again. If it happens "
+            "again, contact support and mention this step.")})
     db.expire_all()
     s = db.get(DocsSetupSession, s.id)
     return {"applied": True, "repeat": False, "summary": s.applied_summary, **view(db, s)}
+
+
+@contextmanager
+def _saving(what: str):
+    """Note on an unexpected error what was being saved (the innermost note is kept), for the message HR sees."""
+    try:
+        yield
+    except HTTPException:
+        raise
+    except Exception as exc:
+        if not getattr(exc, "docs_setup_what", None):
+            try:
+                exc.docs_setup_what = what
+            except Exception:
+                pass
+        raise
+
+
+def _applying_what(exc) -> str:
+    return getattr(exc, "docs_setup_what", None) or "your setup"
+
+
+def _save_template(db, actor, s, created, f, m) -> None:
+    from app.modules.doc_templates import content as CT
+    from app.modules.hr import onboarding_package_org as ORG
+    blocks, _warnings = build_template_content(db, f)
+    reason = f"Built from {f.filename} by Set up docs for your organisation (session {s.id})."
+    if m["action"] == "variant_of":
+        v = ORG.customise(db, actor, m["category"])
+        if v.status in ("LEGAL_REVIEW", "LEGAL_APPROVED"):
+            # an earlier version still waiting for approval or release: the uploaded one replaces it (no new hire ever
+            # got a document from an unreleased version)
+            CT.withdraw_variant(db, actor, v, "RETIRED", f"Replaced by {f.filename} (Set up docs for your organisation, "
+                                                         f"session {s.id}) before it was released.")
+            created.setdefault("replaced_unreleased", []).append(v.id)
+            v = ORG.customise(db, actor, m["category"])
+        if v.status != "IN_DRAFT":
+            raise HTTPException(409, f"{C.DOCS[m['category']]['title']}: a version is already in legal review. Finish it first.")
+        CT.update_variant(db, actor, v, {"content": blocks, "change_reason": reason})
+        _attach_word_master(db, f, v, m)          # your own version of a standard document keeps your file's design too
+        created["variants"].append(v.id)
+    else:
+        from app.modules.hr import docx_import
+        title = m.get("title") or docx_import.title_from(blocks, f.filename)
+        v = ORG.create_org_template(db, actor, title=title, content=blocks, change_reason=reason)
+        _attach_word_master(db, f, v, m)
+        created["variants"].append(v.id)
+        created["definitions"].append(v.canonical_id)
+        ORG.add_org_document(db, actor, {"canonical_id": v.canonical_id, "mode": m.get("mode") or "ACKNOWLEDGE",
+                                         "signers": m.get("signers") or [],
+                                         "applies_to_engagement_slugs": m.get("engagement_slugs") or []},
+                             session_id=s.id, allow_unreleased=True)
+        row = ORG.row_for(db, s.organization_id, ORG.ORG_PREFIX + v.canonical_id) or db.query(ORG.OrgPackageDocument).filter(
+            ORG.OrgPackageDocument.organization_id == s.organization_id,
+            ORG.OrgPackageDocument.canonical_id == v.canonical_id).first()
+        if row is not None:
+            row.variant_id = v.id
+            created["package_rows"].append(row.id)
 
 
 def _detail_text(detail) -> str:
@@ -3213,47 +3280,11 @@ def _attach_word_master(db, f: DocsSetupFile, v, m: dict) -> None:
 
 
 def _apply_templates(db, actor, s, created) -> None:
-    from app.modules.doc_templates import content as CT
-    from app.modules.doc_templates import package_templates as PT
-    from app.modules.doc_templates.models import TemplateVariant
-    from app.modules.hr import onboarding_package_org as ORG
     for f in _files(db, s):
         m = _confirmed(f)
-        if m.get("action") not in ("variant_of", "new_document"):
-            continue
-        blocks, _warnings = build_template_content(db, f)
-        reason = f"Built from {f.filename} by Set up docs for your organisation (session {s.id})."
-        if m["action"] == "variant_of":
-            v = ORG.customise(db, actor, m["category"])
-            if v.status in ("LEGAL_REVIEW", "LEGAL_APPROVED"):
-                # an earlier version still waiting for approval or release: the uploaded one replaces it (no new hire ever
-                # got a document from an unreleased version)
-                CT.withdraw_variant(db, actor, v, "RETIRED", f"Replaced by {f.filename} (Set up docs for your organisation, "
-                                                             f"session {s.id}) before it was released.")
-                created.setdefault("replaced_unreleased", []).append(v.id)
-                v = ORG.customise(db, actor, m["category"])
-            if v.status != "IN_DRAFT":
-                raise HTTPException(409, f"{C.DOCS[m['category']]['title']}: a version is already in legal review. Finish it first.")
-            CT.update_variant(db, actor, v, {"content": blocks, "change_reason": reason})
-            _attach_word_master(db, f, v, m)          # your own version of a standard document keeps your file's design too
-            created["variants"].append(v.id)
-        else:
-            from app.modules.hr import docx_import
-            title = m.get("title") or docx_import.title_from(blocks, f.filename)
-            v = ORG.create_org_template(db, actor, title=title, content=blocks, change_reason=reason)
-            _attach_word_master(db, f, v, m)
-            created["variants"].append(v.id)
-            created["definitions"].append(v.canonical_id)
-            ORG.add_org_document(db, actor, {"canonical_id": v.canonical_id, "mode": m.get("mode") or "ACKNOWLEDGE",
-                                             "signers": m.get("signers") or [],
-                                             "applies_to_engagement_slugs": m.get("engagement_slugs") or []},
-                                 session_id=s.id, allow_unreleased=True)
-            row = ORG.row_for(db, s.organization_id, ORG.ORG_PREFIX + v.canonical_id) or db.query(ORG.OrgPackageDocument).filter(
-                ORG.OrgPackageDocument.organization_id == s.organization_id,
-                ORG.OrgPackageDocument.canonical_id == v.canonical_id).first()
-            if row is not None:
-                row.variant_id = v.id
-                created["package_rows"].append(row.id)
+        if m.get("action") in ("variant_of", "new_document"):
+            with _saving(f"“{f.filename}” as a template"):
+                _save_template(db, actor, s, created, f, m)
 
 
 def _auto_release_templates(db, actor, s: DocsSetupSession, created: dict) -> None:

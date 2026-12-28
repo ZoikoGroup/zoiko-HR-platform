@@ -79,6 +79,8 @@ def mode_of(category_or_row) -> Optional[str]:
 
 def is_blocking(doc: OnboardingDocument) -> bool:
     """Does this document hold up completion while it is not approved?"""
+    if doc.optional and doc.status in ("requested", "rejected"):
+        return False                                   # "if applicable" in the offer letter: the new hire may leave it out
     return doc.status != NO_ACTION_STATUS and mode_of(doc) not in ("VOLUNTARY", "INFO")
 
 
@@ -1765,9 +1767,18 @@ def field_meaning(key: str) -> str:
     return C.FIELDS[key][0] if key in C.FIELDS else key
 
 
+PROFILES_SECTION = "Engagement and role profiles"       # the section's own heading in Settings
+# a role's missing text → its box in the role profile editor, which the link opens (HR Admin BUG-27)
+_ROLE_BOXES = {"role.title": "rp-title", "role.about": "rp-about", "role.responsibility_groups": "rp-groups",
+               "role.offer_responsibilities": "rp-offer", "employment.duties_paragraph": "rp-duties", "role.required_skills": "rp-skills",
+               "role.work_setup": "rp-setup", "role.performance_structure": "rp-perf", "kpi.areas": "rp-kpi"}
+
+
 def field_source(key: str) -> str:
     if key.startswith("clause."):
         return "Settings › Company Profile › Clause details"
+    if key.startswith(("engagement.", "role.")) or key in ("kpi.areas", "employment.duties_paragraph"):
+        return PROFILES_SECTION
     return C.FIELDS[key][1] if key in C.FIELDS else ""
 
 
@@ -1789,7 +1800,9 @@ def _settings_path(key: str) -> Optional[str]:
         return base + "company-profile-clauses"
     if key in ("employment.notice_text", "employment.employer_notice_text"):
         return base + "company-profile-legal"
-    if key.startswith(("engagement.", "role.")) or key == "kpi.areas":
+    if key in _ROLE_BOXES:
+        return base + "onboarding-profiles-" + _ROLE_BOXES[key]
+    if key.startswith(("engagement.", "role.")):
         return base + "onboarding-profiles"
     if key.startswith(("company.", "employer.")):
         return base + "company-profile"
@@ -2592,7 +2605,8 @@ def _outstanding_for_hire(db, hire) -> list[dict]:
         if d.id not in package_ids and is_blocking(d) and d.status in ("requested", "rejected"):
             out.append({"title": d.title, "action": "upload" if d.status == "requested" else "upload again"})
     # QA report #17 (BUG-16): the contact & address details and the structured forms are part of "everything"
-    if not contact_details_complete(hire):
+    # (BUG-15: while the New starter form is open they are answered there, so they are not asked for a second time)
+    if not contact_details_complete(hire) and not starter_form_open(db, hire):
         out.append({"title": "Your contact and address details", "action": "complete"})
     out.extend(_open_portal_forms(db, hire))
     needs = portal_package_status(db, hire)["needs"]
@@ -2645,6 +2659,11 @@ def _open_portal_forms(db, hire) -> list[dict]:
             if getattr(latest.get(cid), "status", None) not in ("SUBMITTED", "VERIFIED")]
 
 
+def starter_form_open(db, hire) -> bool:
+    from app.modules.hr.onboarding_documents import starter_submission
+    return getattr(starter_submission(db, hire), "status", None) not in ("SUBMITTED", "VERIFIED")
+
+
 def submission_status(db, hire) -> dict:
     pkg = (hire.profile_details or {}).get("_package") or {}
     outstanding = outstanding_for_hire(db, hire)
@@ -2652,7 +2671,8 @@ def submission_status(db, hire) -> dict:
     open_titles = {o["title"] for o in outstanding}
     from app.modules.hr.onboarding_documents import FORMS, PORTAL_FORMS
     steps = [{"title": t, "done": t not in open_titles}
-             for t in ("Your contact and address details", *(FORMS[c] for c in PORTAL_FORMS))]
+             for t in (*(["Your contact and address details"] if "Your contact and address details" in open_titles else []),
+                       *(FORMS[c] for c in PORTAL_FORMS))]
     return {"submitted_at": pkg.get("submitted_at"), "outstanding": outstanding, "can_submit": not outstanding, "steps": steps}
 
 

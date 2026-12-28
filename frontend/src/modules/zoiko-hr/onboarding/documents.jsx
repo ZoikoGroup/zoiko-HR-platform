@@ -56,7 +56,7 @@ export const UPLOAD_CATEGORIES = [
 export const CATEGORIES = [...PACKAGE_CATEGORIES, ...UPLOAD_CATEGORIES];
 
 export const STATUSES = [
-  { value: "requested", label: "Requested (waiting for new hire)", short: "Requested", cls: "bg-blue-100 text-blue-800", tone: "blue" },
+  { value: "requested", label: "Awaiting Upload", short: "Awaiting Upload", cls: "bg-blue-100 text-blue-800", tone: "blue" },
   { value: "pending", label: "Needs review", short: "Needs review", cls: "bg-yellow-100 text-yellow-800", tone: "amber" },
   { value: "approved", label: "Approved", short: "Approved", cls: "bg-green-100 text-green-800", tone: "green" },
   { value: "rejected", label: "Rejected", short: "Rejected", cls: "bg-red-100 text-red-800", tone: "red" },
@@ -110,6 +110,20 @@ export function isSentToHire(doc) {
   const isPackage = doc.kind ? doc.kind === "package" : PACKAGE_CATEGORIES.some((c) => c.value === doc.category);
   if (!isPackage) return false;
   return doc.board_state ? doc.board_state !== "not_sent" : Boolean(doc.package_mode || doc.document_id);
+}
+/** One meaning of "Awaiting Upload" for the card, the tab and the table (HR Admin BUG-25): the new hire still has to upload it.
+ * Something to sign or acknowledge is waiting for them too, but not for an upload. */
+export function isAwaitingUpload(doc) {
+  return doc?.status === "requested" && !doc.requires_signature && !["SIGN", "ACKNOWLEDGE"].includes(doc.package_mode);
+}
+const isAwaitingAnswer = (doc) => doc?.status === "requested" && !isAwaitingUpload(doc);
+/** The filter tabs and the cards count with the same rules, so their numbers always agree (HR Admin BUG-23). */
+export function matchesDocFilter(doc, filter) {
+  if (!filter) return true;
+  if (filter === "sent") return isSentToHire(doc);
+  if (filter === "requested") return isAwaitingUpload(doc);
+  if (filter === "answer") return isAwaitingAnswer(doc);
+  return statusOf(doc) === filter;
 }
 // Signed, acknowledged, voluntary and information package documents are completed by the new hire, never reviewed by HR.
 const reviewable = (doc) => !["SIGN", "ACKNOWLEDGE", "INFO", "VOLUNTARY"].includes(doc?.package_mode);
@@ -345,7 +359,7 @@ export default function OnboardingDocuments() {
   }, [records]);
 
   const statusCounts = useMemo(() => STATUSES.reduce((acc, s) => {
-    acc[s.value] = documents.filter((d) => statusOf(d) === s.value).length;
+    acc[s.value] = documents.filter((d) => matchesDocFilter(d, s.value)).length;
     return acc;
   }, {}), [documents]);
 
@@ -359,7 +373,7 @@ export default function OnboardingDocuments() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return documents.filter((d) => (!categoryFilter || d.category === categoryFilter)
-      && (!statusFilter || statusOf(d) === statusFilter)
+      && matchesDocFilter(d, statusFilter)
       && (!q || [d.title, categoryLabel(d.category), recordName(d.onboarding_new_hire_id)].some((v) => String(v || "").toLowerCase().includes(q))));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [documents, categoryFilter, statusFilter, search, records]);
@@ -620,10 +634,11 @@ export default function OnboardingDocuments() {
   const summaryOf = (docs) => {
     const pkgCats = new Set(PACKAGE_CATEGORIES.map((c) => c.value));
     return {
-      packageSent: new Set(docs.filter((d) => pkgCats.has(d.category)).map((d) => d.category)).size,
+      packageSent: new Set(docs.filter((d) => pkgCats.has(d.category) && (!d.kind || isSentToHire(d))).map((d) => d.category)).size,
       toSign: docs.filter((d) => d.requires_signature && d.status === "requested").length,
       toAck: docs.filter((d) => d.package_mode === "ACKNOWLEDGE" && d.status === "requested").length,
-      toUpload: docs.filter((d) => !d.requires_signature && d.package_mode !== "ACKNOWLEDGE" && ["requested", "rejected"].includes(d.status)).length,
+      toUpload: docs.filter(isAwaitingUpload).length,
+      rejected: docs.filter((d) => d.status === "rejected").length,
       review: docs.filter((d) => d.status === "pending").length,
       done: docs.filter((d) => ["approved", "available"].includes(d.status)).length,
       total: docs.length,
@@ -636,14 +651,18 @@ export default function OnboardingDocuments() {
     activeHires.forEach((r) => ids.add(String(r.id)));          // active hires appear even before anything is sent
     return [...ids].map((key) => {
       const rec = key === "none" ? null : recordOf(key);
-      return { key, rec, name: key === "none" ? "Not linked to a new hire" : (rec?.candidate_name || `New hire #${key}`) };
-    }).sort((a, b) => (a.key === "none") - (b.key === "none") || a.name.localeCompare(b.name));
+      const email = String(rec?.email || "").trim().toLowerCase();
+      const twin = email && records.find((r) => String(r.id) !== key && String(r.email || "").trim().toLowerCase() === email);
+      return { key, rec, last: summaryOf(docsOf(key)).last || "", sameEmailAs: twin?.candidate_name || "",
+        name: key === "none" ? "Not linked to a new hire" : (rec?.candidate_name || `New hire #${key}`) };
+    }).sort((a, b) => (a.key === "none") - (b.key === "none")
+      || String(b.last).localeCompare(String(a.last)) || a.name.localeCompare(b.name));     // latest update first (HR Admin BUG-26)
   })();
   const visibleEmployees = employees.filter((e) => {
     const docs = docsOf(e.key);
     const q = search.trim().toLowerCase();
     if (q && ![e.name, e.rec?.email, e.rec?.position, ...docs.map((d) => d.title)].some((v) => String(v || "").toLowerCase().includes(q))) return false;
-    if (statusFilter && !docs.some((d) => statusOf(d) === statusFilter)) return false;
+    if (statusFilter && !docs.some((d) => matchesDocFilter(d, statusFilter))) return false;
     if (categoryFilter && !docs.some((d) => d.category === categoryFilter)) return false;
     if (recordFilter && e.key !== String(recordFilter)) return false;
     return true;
@@ -652,8 +671,11 @@ export default function OnboardingDocuments() {
 
   const statusTabs = [
     { value: "", label: "All", count: documents.length },
-    ...STATUSES.map((s) => ({ value: s.value, label: s.short, count: statusCounts[s.value] || 0 })),
+    ...STATUSES.filter((s) => s.value !== "available").map((s) => ({ value: s.value, label: s.short, count: statusCounts[s.value] || 0 })),
+    { value: "sent", label: "Sent", count: sentCount },
   ];
+  const answerCount = documents.filter(isAwaitingAnswer).length;
+  if (answerCount) statusTabs.splice(2, 0, { value: "answer", label: "To sign or acknowledge", count: answerCount });
 
   const rowActions = (doc) => {
     const status = statusOf(doc);
@@ -684,7 +706,8 @@ export default function OnboardingDocuments() {
       {sum.review > 0 && <StatusPill tone="amber" icon={Inbox}>{sum.review} to review</StatusPill>}
       {sum.toSign > 0 && <StatusPill tone="blue" icon={Hourglass}>{sum.toSign} to sign</StatusPill>}
       {sum.toAck > 0 && <StatusPill tone="blue" icon={Hourglass}>{sum.toAck} to acknowledge</StatusPill>}
-      {sum.toUpload > 0 && <StatusPill tone="violet" icon={FileUp}>{sum.toUpload} to upload</StatusPill>}
+      {sum.toUpload > 0 && <StatusPill tone="violet" icon={FileUp}>{sum.toUpload} awaiting upload</StatusPill>}
+      {sum.rejected > 0 && <StatusPill tone="red" icon={FileX2}>{sum.rejected} rejected</StatusPill>}
       {sum.done > 0 && <StatusPill tone="green" icon={CheckCircle2}>{sum.done} done</StatusPill>}
       {sum.total === 0 && <span className="text-xs text-gray-400">No documents yet</span>}
     </div>
@@ -841,7 +864,7 @@ export default function OnboardingDocuments() {
               <SearchInput value={search} onChange={setSearch} placeholder="Search employee or document…" label="Search employees" />
               <FilterSelect label="Category" value={categoryFilter} onChange={setCategoryFilter} allLabel="All categories" options={CATEGORIES} />
               <FilterSelect label="Status" value={statusFilter} onChange={setStatusFilter} allLabel="All statuses"
-                options={STATUSES.map((s) => ({ value: s.value, label: s.label }))} />
+                options={statusTabs.slice(1).map((s) => ({ value: s.value, label: s.label }))} />
             </div>
           </div>
 
@@ -862,6 +885,7 @@ export default function OnboardingDocuments() {
                       <td className={td}>
                         {e.key === "none" ? <span className="font-medium text-gray-700">{e.name}</span>
                           : <PersonCell name={e.name} sub={[e.rec?.position, e.rec?.email].filter(Boolean).join(" · ") || undefined} />}
+                        {e.sameEmailAs && <p className="mt-1 text-xs font-medium text-amber-700">Same email as {e.sameEmailAs}</p>}
                       </td>
                       <td className={`${td} whitespace-nowrap`}>
                         {e.key === "none" ? <span className="text-gray-400">—</span> : (
@@ -873,7 +897,16 @@ export default function OnboardingDocuments() {
                           </div>
                         )}
                       </td>
-                      <td className={td}>{summaryPills(sum)}</td>
+                      <td className={td}>
+                        {summaryPills(sum)}
+                        {statusFilter && (
+                          <ul aria-label={`Matching files of ${e.name}`} className="mt-1.5 space-y-0.5 text-xs text-gray-600">
+                            {docs.filter((d) => matchesDocFilter(d, statusFilter)).map((d) => (
+                              <li key={d.id} className="flex items-center gap-1.5"><FileText className="h-3.5 w-3.5 shrink-0 text-gray-400" />{d.title}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </td>
                       <td className={`${td} whitespace-nowrap text-gray-500`}>{sum.last ? relativeTime(sum.last) : "—"}</td>
                       <td className={`${td} text-right`}>
                         <button type="button" onClick={(ev) => { ev.stopPropagation(); setOpenHire(e.key); setPreviewId(null); }}

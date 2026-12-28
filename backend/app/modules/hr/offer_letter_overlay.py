@@ -1108,7 +1108,7 @@ def _pdf_page_images(pdf: bytes, dpi: int = 110) -> list:
     return out
 
 
-def html_of(images: list, title: str) -> str:
+def html_of(images: list, title: str, alt: str = "Offer letter page") -> str:
     import html as _html
     pages = []
     for im in images:
@@ -1116,7 +1116,7 @@ def html_of(images: list, title: str) -> str:
         buf = io.BytesIO()
         small.save(buf, "JPEG", quality=82)
         uri = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
-        pages.append(f'<img src="{uri}" alt="Offer letter page" style="display:block;width:100%;height:auto;margin:0 0 16px;'
+        pages.append(f'<img src="{uri}" alt="{_html.escape(alt)}" style="display:block;width:100%;height:auto;margin:0 0 16px;'
                      'box-shadow:0 4px 18px rgba(15,23,42,.12);background:#fff;">')
     return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{_html.escape(title)}</title></head><body><div style="margin:-8px;padding:16px;background:#EEF1F4;min-height:100vh;">'

@@ -336,6 +336,9 @@ def render_email(
     didn't supply."""
     branding = dict(_get_org_branding(organization_id, db=db))
     org_logo = branding.pop("org_logo", None)
+    letter_name = _letter_company_name(template_name, context)
+    if letter_name and branding.get("tenant_name"):
+        branding["tenant_name"] = branding["company_name"] = letter_name
     full_context = {**branding, **context}
     org_logo_url = _org_logo_public_url(db, organization_id) if org_logo else ""
     full_context.update(_layout_context(branding, context, org_logo, org_logo_url))
@@ -463,6 +466,16 @@ def footer_contact_for(template_name: str) -> str:
     if name in _PLATFORM_SUPPORT_TEMPLATES or name.startswith(_PLATFORM_SUPPORT_PREFIXES):
         return "platform"
     return "hr"
+
+
+# E-mails that go with a candidate's or new hire's letters: headed by the same company name the letter prints (BUG-10), which
+# their senders pass as organization_name (company_profile.registered_name), not by the account's display name.
+_COMPANY_NAME_PREFIXES = ("interview_", "offer_", "onboarding_", "candidate_", "orientation_", "careers_application_")
+
+
+def _letter_company_name(template_name: str, context: dict) -> str:
+    name = (template_name or "").rsplit("/", 1)[-1]
+    return str(context.get("organization_name") or "").strip() if name.startswith(_COMPANY_NAME_PREFIXES) else ""
 
 
 def _get_org_branding(organization_id=None, db=None) -> dict:

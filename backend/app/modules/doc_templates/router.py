@@ -612,7 +612,7 @@ def preview_document(document_id: int, db: Session = Depends(get_db), user=Depen
     if access.role_of(user) not in ("admin", "hr_admin", "manager"):
         raise HTTPException(404, "Document not found")
     doc = _doc(db, user, document_id)
-    html = service.file_bytes(doc, "html").decode("utf-8")
+    html = service.preview_html(doc)
     state.add_event(db, doc, "previewed", actor_id=user.id)
     db.commit()
     return {"html": html, "document_number": doc.document_number, "status": doc.status}
@@ -970,7 +970,7 @@ def signatory_queue(db: Session = Depends(get_db), user=Depends(get_current_user
 @ess_router.get("/signatory-queue/{document_id}/preview")
 def signatory_preview(document_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     doc = _signatory_doc(db, user, document_id)
-    html = service.file_bytes(doc, "html").decode("utf-8")
+    html = service.preview_html(doc)
     state.add_event(db, doc, "previewed", actor_id=user.id, detail={"as": "signatory"})
     db.commit()
     return {"html": html, "document_number": doc.document_number, "status": doc.status}
@@ -989,7 +989,7 @@ def my_document(document_id: int, db: Session = Depends(get_db), user=Depends(ge
 @ess_router.get("/{document_id}/preview")
 def my_document_preview(document_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     doc = _mine(db, user, document_id)
-    html = service.file_bytes(doc, "html").decode("utf-8")
+    html = service.preview_html(doc)
     signing.mark_viewed(db, doc, user.id)
     return {"html": html, "document_number": doc.document_number, "status": doc.status}
 
@@ -1202,7 +1202,7 @@ def public_sign_view(request: Request, token: str, db: Session = Depends(get_db)
     html = ""
     if doc.rendered_html_path:
         try:
-            html = service.file_bytes(doc, "html").decode("utf-8")
+            html = service.preview_html(doc)
         except Exception:
             html = ""
     if not html:

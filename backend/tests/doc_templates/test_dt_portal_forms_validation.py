@@ -115,7 +115,8 @@ def test_verify_refuses_invalid_stored_values(world, portal):
 def test_submission_waits_for_contact_details_and_both_forms(world, portal):
     h, token = portal
     status = world.client.get(f"/public/onboarding/{token}").json()["submission"]
-    assert {"title": "Your contact and address details", "action": "complete"} in status["outstanding"]
+    # the phone and address are asked once, on the New starter form, while it is open (HR Admin BUG-15)
+    assert not any(o["title"] == "Your contact and address details" for o in status["outstanding"])
     assert {"title": "New starter information", "action": "complete and submit"} in status["outstanding"]
     assert {"title": "Bank and payroll details", "action": "complete and submit"} in status["outstanding"]
     assert not any(o["title"] == "Emergency contacts" for o in status["outstanding"]), "not shown on the portal"
@@ -124,7 +125,7 @@ def test_submission_waits_for_contact_details_and_both_forms(world, portal):
     world.client.put(f"/public/onboarding/{token}/details", json=details)                        # phone left blank
     r = world.client.post(f"/public/onboarding/{token}/submit-signed-package")
     assert r.status_code == 409 and r.json()["detail"]["code"] == "ONBOARDING_INCOMPLETE"
-    assert {"title": "Your contact and address details", "action": "complete"} in r.json()["detail"]["outstanding"]
+    assert {"title": "New starter information", "action": "complete and submit"} in r.json()["detail"]["outstanding"]
 
     assert world.client.put(f"/public/onboarding/{token}/details", json={**details, "phone": "+91 98765 43210", "submit": True}).status_code == 200
     assert _put(world, token, "HR-ONB-001", GOOD_001).status_code == 200                       # a draft is not enough

@@ -794,7 +794,7 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 ## `onboarding_documents` (default TENANT_FILE; most sensitive column rank 5)
 - **PLATFORM_META**: `id`, `organization_id`, `version`, `is_deleted`, `created_at`, `updated_at`
 - **PERSONAL_BASIC**: `onboarding_new_hire_id`, `document_id`, `form_submission_id`, `created_by`
-- **TENANT_FILE**: `title`, `category`, `file_path`, `status`, `kind`, `history`, `submitted_at`, `reviewed_by`, `reviewed_at`, `details_changed`
+- **TENANT_FILE**: `title`, `category`, `file_path`, `status`, `kind`, `history`, `submitted_at`, `reviewed_by`, `reviewed_at`, `details_changed`, `optional`
 - **SPECIAL_CATEGORY**: `rejection_reason`
 
 ## `onboarding_form_submissions` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 5)

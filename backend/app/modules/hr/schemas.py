@@ -2634,6 +2634,7 @@ class OnboardingNewHireCreate(BaseModel):
     employment_type: Optional[Literal["full_time", "part_time", "contract", "internship", "freelance"]] = None
     status: Optional[Literal["offer_sent", "offer_accepted", "pre_joining", "in_progress"]] = "offer_accepted"
     joining_status: Optional[Literal["not_joined", "joined", "no_show", "deferred"]] = "not_joined"
+    allow_same_email: bool = False       # HR confirmed that a finished or cancelled onboarding with this e-mail is fine
     start_onboarding: bool = True        # apply Settings: checklists, document requests, pre-onboarding invite
     tenant_id: Optional[str] = None
 
@@ -2653,6 +2654,7 @@ class OnboardingNewHireCreate(BaseModel):
         return _ruled("phone", "Phone")(v)
 
 class OnboardingNewHireUpdate(BaseModel):
+    allow_same_email: bool = False
     candidate_name: Optional[str] = Field(None, min_length=1, max_length=150)
     email: Optional[EmailStr] = None
 
@@ -2819,6 +2821,7 @@ class OnboardingDocumentResponse(BaseModel):
     version: int = 1
     board_state: Optional[str] = None           # the board's state vocabulary (completed / available = done)
     details_changed: bool = False               # sent, not signed, and the hire's details changed since: reissue
+    optional: bool = False                      # "if applicable": the new hire may leave it out
 
     model_config = {"from_attributes": True}
 

@@ -13,6 +13,7 @@
 """
 import json
 import logging
+import re
 from datetime import date, datetime, timedelta
 from typing import Optional
 
@@ -57,13 +58,22 @@ PORTAL_FORMS = ("HR-ONB-001", "HR-ONB-017")
 FIELD_RULES = {
     "legal_first_name": "person_name", "legal_last_name": "person_name", "preferred_name": "person_name",
     "personal_email": "email", "mobile_phone": "phone", "city": "place_name", "region": "state", "postal_code": "postal_code",
-    "country": "country", "preferred_language": "language", "nationality": "country", "national_identifier": "tax_id_person",
+    "country": "country", "address_line1": "address", "preferred_language": "language", "nationality": "country", "national_identifier": "tax_id_person",
     "account_holder": "person_full_name", "bank_name": "bank_name", "account_number": "bank_account",
     "routing_code": "bank_routing", "swift_bic": "bic", "bank_country": "country", "tax_identifier": "tax_id_person", "social_security_number": "social_payroll_ref",
     **{f"contact{n}_{part}": rule for n in (1, 2, 3)
        for part, rule in (("name", "person_full_name"), ("relationship", "person_name"), ("phone", "phone"),
                           ("alt_phone", "phone"), ("email", "email"))},
 }
+# HR Admin BUG-19: the emergency contact on the New starter form, asked as three answers (the keys of the portal details)
+EMERGENCY_FIELDS = (
+    {"key": "emergency_contact_name", "label": "Emergency contact name", "type": "text", "rule": "person_full_name"},
+    {"key": "emergency_contact_relation", "label": "Relationship to you", "type": "text", "rule": "person_name"},
+    {"key": "emergency_contact_phone", "label": "Emergency contact phone", "type": "text", "rule": "phone", "input": "phone"},
+)
+EMERGENCY_KEYS = tuple(f["key"] for f in EMERGENCY_FIELDS)
+OWN_NUMBER = "This is your own number. Enter your emergency contact's number."
+OWN_NAME = "This is your own name. Enter the name of the person to call in an emergency."
 # a date of birth is a real past date of someone old enough to work (not in the future, not over 100 years ago)
 BIRTH_DATE_KEYS = {"date_of_birth"}
 MIN_WORKING_AGE = 14
@@ -123,6 +133,14 @@ def visible_fields(db, organization_id: int, canonical_id: str, country: Optiona
         if flag:
             f["required"] = True
         out.append(f)
+    if canonical_id == "HR-ONB-001":
+        from app.modules.hr.onboarding_org_settings import is_emergency_contact
+        override = OS.get_override(db, organization_id, canonical_id)
+        required = any(f.get("required") and is_emergency_contact(f.get("label"))
+                       for f in (override.added_fields if override is not None else None) or [])
+        at = next((i + 1 for i, f in enumerate(out) if f["key"] == "preferred_language"),
+                  next((i for i, f in enumerate(out) if f.get("custom")), len(out)))
+        out[at:at] = [{**f, "required": required, "classification": "PERSONAL_BASIC"} for f in EMERGENCY_FIELDS]
     if canonical_id == BANK_FORM:
         keys = {f["key"] for f in out}
         if "bank_country" not in keys:
@@ -179,7 +197,47 @@ def field_problems(fields: list[dict], values: dict, *, work_country: Optional[s
             cleaned[key] = out
         except field_rules.FieldRuleError as e:
             errors[key] = str(e)
+    for key, message in emergency_problems({**values, **cleaned}).items():
+        if any(f["key"] == key for f in fields):
+            errors.setdefault(key, message)
     return cleaned, errors
+
+
+def same_phone(a, b) -> bool:
+    """The same number however it was typed ("+91 81868 20135", "8186820135")."""
+    a, b = (re.sub(r"\D", "", str(v or "")).lstrip("0") for v in (a, b))
+    if len(a) < 7 or len(b) < 7:
+        return False
+    short, long = sorted((a, b), key=len)
+    return long.endswith(short) and len(long) - len(short) <= 3
+
+
+def emergency_problems(values: dict, *, own_phone=None, own_name=None) -> dict:
+    """The emergency contact must be someone else: not the new hire's own number or name."""
+    out = {}
+    own_phone = own_phone or values.get("mobile_phone")
+    own_name = own_name or " ".join(str(values.get(k) or "") for k in ("legal_first_name", "legal_last_name"))
+    if same_phone(values.get("emergency_contact_phone"), own_phone):
+        out["emergency_contact_phone"] = OWN_NUMBER
+    name = " ".join(str(values.get("emergency_contact_name") or "").split()).casefold()
+    if name and name == " ".join(str(own_name or "").split()).casefold():
+        out["emergency_contact_name"] = OWN_NAME
+    return out
+
+
+def _emergency_incomplete(values: dict, fields: list) -> list[str]:
+    """A contact that was started needs all three answers (a name nobody can call is no use)."""
+    asked = {f["key"]: f["label"] for f in fields if f["key"] in EMERGENCY_KEYS}
+    given = [k for k in asked if str(values.get(k) or "").strip()]
+    return [asked[k] for k in asked if k not in given] if given else []
+
+
+def display_value(field: dict, value) -> str:
+    """An answer in words: a list stored as a code ("en") is shown by its name ("English") (HR Admin BUG-18)."""
+    if field.get("rule") == "language" or field.get("input") == "language":
+        from app.core.field_rules import LANGUAGES
+        return dict(LANGUAGES).get(str(value).strip().lower(), str(value))
+    return str(value)
 
 
 def _date_problem(key: str, value: str) -> Optional[str]:
@@ -369,7 +427,7 @@ def prefill_values(hire: OnboardingNewHire, fields: list[dict], saved: dict) -> 
     details = hire.profile_details or {}
     keys = {f.get("key") for f in fields}
     known = {"address_line1": details_address_line(details), "mobile_phone": details.get("phone") or hire.phone,
-             "personal_email": hire.email}
+             "personal_email": hire.email, **{k: details.get(k) for k in EMERGENCY_KEYS}}
     for form_key, detail_key in PREFILL_FROM_DETAILS.items():
         known.setdefault(form_key, details.get(detail_key))
     names = str(hire.candidate_name or "").split()
@@ -430,6 +488,7 @@ def save_portal_form(db, hire: OnboardingNewHire, canonical_id: str, values: dic
     _store_values(sub, current, fields)
     if submit:
         missing = [f["label"] for f in fields if f.get("required") and not (current.get(f["key"]) or "").strip()]
+        missing += [label for label in _emergency_incomplete(current, fields) if label not in missing]
         if canonical_id == "HR-ONB-003" and not (current.get("contact1_name") and current.get("contact1_phone")):
             missing.append("at least one emergency contact")
         if missing:
@@ -445,9 +504,40 @@ def save_portal_form(db, hire: OnboardingNewHire, canonical_id: str, values: dic
         from app.modules.hr import onboarding_submissions
         # its row in Onboarding › Documents (filled PDF, bank values masked), activity, HR digest, checklist: one commit
         onboarding_submissions.on_submitted(db, hire, "form", sub)
+        if canonical_id == "HR-ONB-001":
+            details_from_form(db, hire, sub)
     else:
         db.commit()
     return serialize_submission(db, sub, fields)
+
+
+def details_from_form(db, hire: OnboardingNewHire, sub: OnboardingFormSubmission) -> bool:
+    """HR Admin BUG-15: the phone and address are asked once, on the New starter form. Submitting it completes "Your contact
+    and address details" too (and releases the agreements waiting for the address). False when a value does not pass the
+    details' own rules: that section then opens on the portal with what to correct."""
+    from app.modules.hr import onboarding_flow
+    vals = _values(sub)
+    data = {"phone": vals.get("mobile_phone"), "city": vals.get("city"), "state": vals.get("region"), "country": vals.get("country"),
+            "postal_code": vals.get("postal_code"),
+            "address": ", ".join(str(v).strip() for v in (vals.get("address_line1"), vals.get("address_line2")) if str(v or "").strip()),
+            **{k: vals.get(k) for k in EMERGENCY_KEYS}}
+    data = {k: v for k, v in data.items() if str(v or "").strip()}
+    try:
+        onboarding_flow.save_portal_details(db, hire, {**data, "submit": True})
+        return True
+    except HTTPException:
+        db.rollback()
+        return False
+    except Exception:
+        db.rollback()
+        logger.exception("contact details could not be taken from the starter form of new hire %s", hire.id)
+        return False
+
+
+def starter_submission(db, hire: OnboardingNewHire) -> Optional[OnboardingFormSubmission]:
+    return (db.query(OnboardingFormSubmission).filter(OnboardingFormSubmission.new_hire_id == hire.id,
+                                                      OnboardingFormSubmission.canonical_id == "HR-ONB-001")
+            .order_by(OnboardingFormSubmission.id.desc()).first())
 
 
 def _sub(db, actor, sub_id) -> OnboardingFormSubmission:
@@ -543,6 +633,10 @@ def _apply(db, actor, sub: OnboardingFormSubmission) -> None:
         updates = {"first_name": vals.get("legal_first_name"), "last_name": vals.get("legal_last_name"), "personal_email": vals.get("personal_email"),
                    "phone": vals.get("mobile_phone"), "current_address": addr, "city": vals.get("city"), "state": vals.get("region"),
                    "country": vals.get("country"), "pincode": vals.get("postal_code"), "language": vals.get("preferred_language")}
+        if vals.get("emergency_contact_name") and vals.get("emergency_contact_phone"):
+            updates["emergency_contacts"] = [{"name": vals["emergency_contact_name"], "relationship": vals.get("emergency_contact_relation") or "",
+                                              "primaryPhone": vals["emergency_contact_phone"], "alternatePhone": "", "address": "",
+                                              "isPrimary": True}]
         if vals.get("date_of_birth"):
             try:
                 updates["date_of_birth"] = date.fromisoformat(vals["date_of_birth"][:10])
@@ -620,7 +714,8 @@ def _form_context(ctx):
     fields = fields_for(ctx.db, sub, country, region)
     fin = _financial_keys(fields)
     vals = _values(sub)
-    ctx.form_values = {k: (mask(v) if k in fin else v) for k, v in vals.items() if v}
+    by_key = {f["key"]: f for f in fields}
+    ctx.form_values = {k: (mask(v) if k in fin else display_value(by_key.get(k) or {}, v)) for k, v in vals.items() if v}
 
 
 hooks.context(list(FORMS), _form_context)
