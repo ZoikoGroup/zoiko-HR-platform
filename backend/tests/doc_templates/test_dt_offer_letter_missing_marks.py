@@ -1,6 +1,7 @@
 """HR Admin BUG-1 to BUG-9 of the offer documents: what is missing is highlighted (never blank), a numbered placeholder is no
 choice, the panel shows what is filled, and the manager's and signatory's names and titles are their own."""
 import io
+import re
 from datetime import date, timedelta
 
 import docx
@@ -101,10 +102,13 @@ def test_the_benefits_start_on_a_new_line_with_the_same_bullet(monkeypatch):
     pdf, _text = _draw(monkeypatch, _word_template(data), data, VALUES)
     page = fitz.open(stream=pdf, filetype="pdf")[0]
     words = page.get_text("words")
-    place = {n: next(w for w in words if w[4].endswith(n)) for n in ("its:", "Paid", "Public", "Insurance")}
-    tops = [round(place[w][1]) for w in ("its:", "Paid", "Public", "Insurance")]
+    # by the start of each word: fonts differ between machines, and some join letters ("fi") into one character
+    names = ("Bene", "Paid", "Publ", "Insur")
+    place = {n: w for n in names for w in words if re.sub(r"^[^A-Za-z]+", "", w[4]).startswith(n)}
+    assert set(place) == set(names), [w[4] for w in words]
+    tops = [round(place[w][1]) for w in names]
     assert tops == sorted(set(tops)), tops
-    lefts = {round(place[w][0]) for w in ("Paid", "Public", "Insurance")}
+    lefts = {round(place[w][0]) for w in names[1:]}
     assert len(lefts) == 1, lefts
     assert S.listed("- A\n- B", "Benefits: ") == "\n• A\n• B" and S.listed("One", "Benefits: ") == "One"
     assert S.listed("- A.\n- B", "You also get ") == "A; B"
