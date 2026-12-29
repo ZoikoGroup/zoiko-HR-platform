@@ -87,20 +87,9 @@ def app_base() -> str:
 
 
 def _org_name(db: Session, organization_id) -> str:
-    """The company's registered name, as its letters print it (HR Admin BUG-10)."""
+    """The organisation's name as Organization details shows it (its documents print the registered legal name)."""
     from app.modules.hr import company_profile
-    return company_profile.registered_name(db, organization_id, default="your new employer")
-
-
-def company_for(db: Session, hire: OnboardingNewHire) -> str:
-    """The employer named in this hire's offer letter (an organisation can hire through more than one legal entity)."""
-    from app.modules.hr import company_profile, onboarding_package
-    try:
-        offer = onboarding_package._offer_for(db, hire)[1]
-    except Exception:
-        offer = None
-    return company_profile.registered_name(db, hire.organization_id, getattr(offer, "employer_entity_id", None),
-                                           default="your new employer")
+    return company_profile.organization_name(db, organization_id, default="your new employer")
 
 
 def _first_name(hire: OnboardingNewHire) -> str:
@@ -313,7 +302,7 @@ def welcome_context(db: Session, hire: OnboardingNewHire, settings: Optional[Onb
     Values come from the hire's own organisation only."""
     from app.modules.hr import welcome_message as WM
     settings = settings or get_settings(db, hire.organization_id)
-    company = company_for(db, hire)
+    company = _org_name(db, hire.organization_id)
     rendered = WM.render_for_hire(db, hire, settings, company_name=company)
     hr_name, hr_email = _hr_contact(db, hire.organization_id)
     return {
@@ -333,7 +322,7 @@ def welcome_context(db: Session, hire: OnboardingNewHire, settings: Optional[Onb
 def _portal_welcome(db: Session, hire: OnboardingNewHire) -> dict:
     """The same rendered welcome message the e-mails carry (the portal never formats the raw text itself)."""
     from app.modules.hr import welcome_message as WM
-    rendered = WM.render_for_hire(db, hire, company_name=company_for(db, hire))
+    rendered = WM.render_for_hire(db, hire, company_name=_org_name(db, hire.organization_id))
     return {"welcome_message": rendered["text"], "welcome_blocks": rendered["blocks"], "welcome_html": rendered["html"],
             "welcome_signature": rendered["signature"]}
 
@@ -709,7 +698,7 @@ def portal_view(db: Session, hire: OnboardingNewHire) -> dict:
     return {
         "candidate_name": hire.candidate_name,
         "position": hire.position,
-        "organization_name": company_for(db, hire),
+        "organization_name": _org_name(db, hire.organization_id),
         "joining_date": hire.joining_date,
         "manager_name": hire.manager_name,
         "department_name": hire.department_name,
@@ -982,7 +971,7 @@ def notify_document_request(db: Session, hire: OnboardingNewHire, documents: lis
                 _tell_hr_link_expired(db, hire)        # the reminder would carry a dead link: HR decides instead
             return False                              # revoked: the new hire is not sent a link again
         return bool(send_onboarding_document_request(
-            hire.email, _first_name(hire), company_for(db, hire), documents, url,
+            hire.email, _first_name(hire), _org_name(db, hire.organization_id), documents, url,
             joining_date_display=_upcoming_start_display(hire), is_reminder=is_reminder, db=db,
             organization_id=hire.organization_id))
     except Exception:

@@ -642,16 +642,10 @@ def _record_application(db: Session, site, posting, req, org, *, name, email, ph
     return {"candidate_id": cand.id, "repeat": repeat}
 
 
-def _registered(db, org) -> str:
-    """The company name as its letters and later e-mails print it (HR Admin BUG-10)."""
-    from app.modules.hr import company_profile
-    return company_profile.registered_name(db, org.id, default=_org_name(org)) if org is not None else _org_name(org)
-
-
 def _tell_applicant(db, org, req, cand, name) -> None:
     try:
         from app.services.email_service import send_careers_application_received
-        send_careers_application_received(cand.email, name, req.title, _registered(db, org), db=db, organization_id=org.id if org else None)
+        send_careers_application_received(cand.email, name, req.title, _org_name(org), db=db, organization_id=org.id if org else None)
     except Exception:
         logger.exception("careers: confirmation email to candidate %s failed", cand.id)
 

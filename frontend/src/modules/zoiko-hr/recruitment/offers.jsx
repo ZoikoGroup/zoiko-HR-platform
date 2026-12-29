@@ -1237,6 +1237,8 @@ export default function OfferManagement({ mode = "all" }) {
                   <input value={form.work_pattern} onChange={(e) => setOfferField("work_pattern", e.target.value)}
                     maxLength={200} placeholder="e.g. Mon–Fri, 9:30–18:30" {...offerInput("work_pattern")} />
                   <OfferFieldError id="offer-pattern-error">{offerErrors.work_pattern}</OfferFieldError>
+                  {!offerErrors.work_pattern && letterFields.includes("employment.work_pattern")
+                    && <p className="mt-1 text-xs text-gray-500">Printed on your offer letter after the hours. Enter the days and times.</p>}
                 </div>
                 {/* BUG-17: the working terms the offer letter prints are asked for here, not discovered after the offer is made */}
                 <div className="sm:col-span-2 grid grid-cols-1 gap-3 sm:grid-cols-3" data-testid="offer-terms">

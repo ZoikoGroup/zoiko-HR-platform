@@ -243,6 +243,21 @@ def wrong_value(key: str, value: str) -> str:
     return ""
 
 
+_WEEKLY_HOURS = re.compile(r"[\s,;:|–—-]*\(?\b\d+(?:\.\d+)?\s*(?:hours?|hrs?)\b(?:\s*(?:(?:per|an?|each|/)\s*week\b|weekly\b)|(?=\s*\)?\s*$))\)?", re.I)
+
+
+def asks_timings(own: str) -> bool:
+    """Does this spot stand for the working days and timings ("[Working Days and Timings]", "[Shift]")?"""
+    return bool(_TIMINGS.search(str(own or "").replace("_", " ")))
+
+
+def timings_of(pattern: str) -> str:
+    """The offer's Working pattern as it goes in a timings spot, without the weekly hours the letter prints itself
+    ("Mon–Fri, 40 hours per week" -> "Mon–Fri"); "" when no days or times are left ("40")."""
+    text = _WEEKLY_HOURS.sub("", str(pattern or "")).strip(" ,;:|–—-")
+    return "" if not text or wrong_value("timings", text) else text
+
+
 _DUTY = re.compile(r"^(?:(?:key|main|core|primary|job|role)\s+)*(?:responsibilit(?:y|ies)|dut(?:y|ies)|tasks?)[\s#:.()\d]*$", re.I)
 
 
@@ -285,6 +300,8 @@ _PERIOD_AFTER = re.compile(r"^\s*(?:/-)?\s*\(?(?:(?:per|an?|each|every|/)\s*(mon
 _PERIODS = {"annum": "year", "annually": "year", "yearly": "year", "pa": "year", "lpa": "year", "monthly": "month", "pm": "month"}
 _UNIT_AFTER = re.compile(r"^[\s\-]*\(?(?:calendar |working |business )?(months?|days?|weeks?|hours?|hrs?)\b", re.I)
 _UNIT_BEFORE = re.compile(r"\((?:in )?(months?|days?|hours?|hrs?)\)|\bin (months|days|hours)\b", re.I)
+_WEEK = re.compile(r"\bweek(?:ly)?\b", re.I)
+_WEEK_AFTER = re.compile(r"^\s*\(?(?:(?:per|an?|each|every|/)\s*)?week(?:ly)?\b", re.I)
 _VALUE = re.compile(r"^(?:([A-Z]{3})\s+)?(-?\d[\d,. ]*?)(?:\s+([A-Z]{3}))?(?:\s+(per \w+|one-off))?$")
 
 
@@ -331,7 +348,10 @@ def written(key: str, before: str, after: str, value_of: Callable[[str], str], *
             return value, 0
         if float(value) == 0:
             return NOT_APPLICABLE, 0
-        return f"{value} {UNITS[field]}{'' if float(value) == 1 else 's'}", 0
+        text = f"{value} {UNITS[field]}{'' if float(value) == 1 else 's'}"
+        if field == "offer.hours_per_week" and not _WEEK.search((before or "")[-40:]) and not _WEEK_AFTER.match(after or ""):
+            text += " per week"
+        return text, 0
     if field == "offer.benefits_summary":
         return listed(value_of(field) or "", before), 0
     if field not in PAY:

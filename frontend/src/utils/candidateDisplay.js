@@ -7,14 +7,17 @@ export function shown(value, empty = "-") {
   return text === "" ? empty : text;
 }
 
-/** "5 yrs", "1 yr 6 mos" or "6 mos"; 0 is a real answer and is shown as "0 yrs"; nothing entered shows the placeholder. */
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** "5 years", "1 year 6 months" or "6 months"; 0 is a real answer and is shown as "0 years"; nothing entered shows the
+ * placeholder. */
 export function experienceText(value, empty = "-", months = null) {
   const m = Number(months) || 0;
   if ((value == null || value === "") && !m) return empty;
   const n = Number(value);
   if (!Number.isFinite(n)) return empty;
-  if (m) return `${n ? `${n} ${n === 1 ? "yr" : "yrs"} ` : ""}${m} ${m === 1 ? "mo" : "mos"}`;
-  return `${n} ${n === 1 ? "yr" : "yrs"}`;
+  if (m) return `${n ? `${plural(n, "year")} ` : ""}${plural(m, "month")}`;
+  return plural(n, "year");
 }
 
 const SOURCES = { referral: "Referral", linkedin: "LinkedIn", indeed: "Indeed", company_website: "Company Website", recruiter: "Recruiter", other: "Other" };

@@ -279,8 +279,8 @@ def render_form_pdf(db, hire: OnboardingNewHire, sub: OnboardingFormSubmission) 
     title = OD.FORMS.get(sub.canonical_id, sub.canonical_id)
     decl = (sub.data or {}).get("_declaration") or {}
     when = (decl.get("accepted_at") or (sub.submitted_at.isoformat() if sub.submitted_at else ""))[:10]
-    from app.modules.hr import onboarding_flow
-    story = [Paragraph(escape(onboarding_flow._org_name(db, hire.organization_id)), small),
+    from app.modules.hr import company_profile
+    story = [Paragraph(escape(company_profile.registered_name(db, hire.organization_id, default="your new employer")), small),
              Paragraph(escape(f"{title} ({sub.canonical_id})"), head),
              Paragraph(escape(f"Submitted by {hire.candidate_name} on {when}"), body), Spacer(1, 4 * mm)]
     rows = [[Paragraph(escape(a["label"]), body), Paragraph(escape(a["value"]), body)] for a in answers] or \

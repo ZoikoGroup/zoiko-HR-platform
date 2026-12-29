@@ -1307,7 +1307,7 @@ def resend_offer_letter(db: Session, actor, offer: RecruitmentOffer) -> Generate
     doc.recipient_name = fields._full_name(candidate)
     raw, expires = signing.issue_candidate_token(db, doc)
     from app.modules.hr import company_profile
-    organization_name = company_profile.registered_name(db, doc.organization_id, doc.entity_id, default="Your employer")
+    organization_name = company_profile.organization_name(db, doc.organization_id, default="Your employer")
     if not notify.candidate_link(db, doc, candidate, raw, expires, organization_name, wait=True):
         signing.revoke_candidate_tokens(db, doc)
         db.commit()

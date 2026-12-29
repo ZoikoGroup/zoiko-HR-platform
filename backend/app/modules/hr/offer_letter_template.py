@@ -771,7 +771,7 @@ def printed_fields(db, organization_id: Optional[int], canonical_id: Optional[st
 
 
 # bumped when the way spots are filled changes: a letter that was made before and not sent yet is made again
-RENDER_VERSION = 6
+RENDER_VERSION = 7
 _SPOTS: dict = {}                        # (original file, its details) -> its spots; the file never changes under its key
 
 
@@ -830,6 +830,18 @@ def usable_values(values) -> dict:
     return {str(k): str(v) for k, v in values.items() if str(v or "").strip() and not S.wrong_value(k, v)}
 
 
+def with_pattern(typed: dict, spots: list[dict], pattern) -> dict:
+    """The typed spots, with the offer's Working pattern in a "[Working Days and Timings]" spot nobody typed anything in: the
+    offer already holds it, so it is not asked for twice. What was typed on the offer wins."""
+    from app.modules.hr import offer_letter_spots as S
+    text = S.timings_of(pattern)
+    if not text:
+        return typed
+    known = {s["field"][len(S.ASK):]: text for s in spots
+             if (s.get("field") or "").startswith(S.ASK) and S.asks_timings(s.get("own"))}
+    return {**known, **typed}
+
+
 def open_spots(db, organization_id: Optional[int], canonical_id: Optional[str], offer=None, value_of=None) -> list[dict]:
     """The spots of the letter in use that nothing fills for this offer, one per place: each is typed on the offer (or
     given fixed words for every letter) before the letter can be sent. [{key, label, own, snippet, choices}].
@@ -838,9 +850,10 @@ def open_spots(db, organization_id: Optional[int], canonical_id: Optional[str], 
         return []
     from app.modules.hr import offer_letter_spots as S
     spots = letter_spots(active_template(db, organization_id))
-    out = open_in(spots, offer_values(offer))
+    typed = with_pattern(offer_values(offer), spots, getattr(offer, "work_pattern", None))
+    out = open_in(spots, typed)
     duties = _duties(db, offer) if any(S.is_duty(s["own"]) for s in out) else []
-    fill = _filler(value_of, offer_values(offer)) if value_of is not None else None
+    fill = _filler(value_of, typed) if value_of is not None else None
     by_key = {s.get("key"): s for s in reversed(spots)}
     for s in out:
         s["example"] = S.example_for(s["own"])
@@ -1013,12 +1026,13 @@ def _render_kept_design(t: dict, value_of, title: str, logo: Optional[bytes] = N
         typed = json.loads(value_of("offer.letter_values") or "{}")
     except (TypeError, ValueError):
         typed = {}
-    typed = usable_values(typed)
+    spots = letter_spots(t)
+    typed = with_pattern(usable_values(typed), spots, value_of("employment.work_pattern"))
     fill = _filler(value_of, typed)
     marks: Optional[list] = None
     if must_fill is not None:
         marks = []
-        fill = _marking(fill, value_of, typed, letter_spots(t), must_fill, marks)
+        fill = _marking(fill, value_of, typed, spots, must_fill, marks)
     name = value_of("employer.trading_name") or value_of("employer.legal_name") or ""
     if t.get("kind") == "docx":
         made = None
@@ -1669,13 +1683,20 @@ def get_template(db: Session = Depends(get_db), user=Depends(get_current_user)):
 # the offer form's own details that a letter can print (BUG-17): the form asks for each one the organisation's letter uses
 OFFER_FORM_FIELDS = ("offer.hours_per_week", "offer.probation_months", "offer.notice_period_days",
                      "employment.employment_type_label", "offer.benefits_summary", "offer.work_arrangement_label",
-                     "offer.contract_end_date", "offer.internship_end_date")
+                     "offer.contract_end_date", "offer.internship_end_date", "employment.work_pattern")
 
 
 @router.get("/offer-fields", summary="Which of the offer form's details the organisation's own offer letter prints")
 def offer_form_fields(db: Session = Depends(get_db), user=Depends(get_current_user)):
     printed = set()
     in_use = False
+    try:                                              # the letter's "[Working Days and Timings]" prints the Working pattern
+        from app.modules.hr import offer_letter_spots as S
+        if any((s.get("field") or "").startswith(S.ASK) and S.asks_timings(s.get("own"))
+               for s in letter_spots(active_template(db, user.organization_id))):
+            printed.add("employment.work_pattern")
+    except Exception:
+        logger.warning("offer letter: its spots could not be read", exc_info=True)
     for cid in LETTER_IDS:
         try:
             got = printed_fields(db, user.organization_id, cid)
