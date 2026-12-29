@@ -137,9 +137,9 @@ import { experienceText, shown, sourceLabel, candidateCsv, candidateTimeline } f
 const CAND = { id: 5, name: "Ann Lee", email: "ann@x.com", phone: "+919876543210", position: "Engineer", location: "Pune", experience: 5, source: "linkedin", status: "applied", resume_link: "https://x.com/cv.pdf", notes: "Strong", applied_at: "2026-10-01T10:00:00Z", requisition_title: null };
 
 test("display helpers show what was entered, including 0 years", () => {
-  assert.equal(experienceText(5), "5 yrs");
-  assert.equal(experienceText(1), "1 yr");
-  assert.equal(experienceText(0), "0 yrs");
+  assert.equal(experienceText(5), "5 years");
+  assert.equal(experienceText(1), "1 year");
+  assert.equal(experienceText(0), "0 years");
   assert.equal(experienceText(null), "-");
   assert.equal(shown("  "), "-");
   assert.equal(shown("Pune"), "Pune");
@@ -161,14 +161,28 @@ test("the candidates list shows phone, location and experience for each candidat
   render(React.createElement(Page));
   await settle();
   const headers = [...document.querySelectorAll("thead th")].map((h) => h.textContent);
-  // experience shares the Location cell ("5 yrs experience") so the table fits without sideways scrolling
+  // experience shares the Location cell ("5 years experience") so the table fits without sideways scrolling
   for (const h of ["Phone", "Location"]) assert.ok(headers.includes(h), h);
   const rows = [...document.querySelectorAll("tbody tr")].map((r) => r.textContent);
   assert.match(rows[0], /\+919876543210/);
   assert.match(rows[0], /Pune/);
-  assert.match(rows[0], /5 yrs/);
+  assert.match(rows[0], /5 years/);
   assert.match(rows[0], /LinkedIn/);
-  assert.match(rows[1], /0 yrs/);
+  assert.match(rows[1], /0 years/);
+});
+
+test("without a resume link the record shows only the uploaded CV, never 'Not provided' (HR Admin BUG-36, 37)", async (t) => {
+  const real = { ...(await import("../src/service/hrService.js")) };
+  t.mock.module("react-router-dom", { exports: { NavLink: ({ children }) => React.createElement("a", null, typeof children === "function" ? children({ isActive: false }) : children), useParams: () => ({ id: "5" }), useSearchParams: () => [new URLSearchParams()], useNavigate: () => () => {} } });
+  t.mock.module("../src/components/HRPage.jsx", { exports: { default: ({ children }) => React.createElement("div", null, children) } });
+  t.mock.module("../src/service/hrService.js", { exports: { ...real, getCandidates: async () => ({ items: [] }), getRequisitions: async () => ({ items: [] }),
+    getCandidateById: async () => ({ ...CAND, resume_link: null, resume_file_name: "Ann_Lee_CV.pdf", resume_file_size: 4096, experience: 0, experience_months: 6 }) } });
+  const { default: Page } = await import(`../src/modules/zoiko-hr/recruitment/candidates.jsx?t=${Math.random()}`);
+  render(React.createElement(Page));
+  await settle();
+  assert.equal(screen.queryByText("Resume link"), null);
+  assert.ok(screen.getByText(/Ann_Lee_CV\.pdf/));
+  assert.ok(screen.getByText("6 months"));
 });
 
 test("the candidate record shows every detail that was entered", async (t) => {
@@ -183,7 +197,7 @@ test("the candidate record shows every detail that was entered", async (t) => {
   render(React.createElement(Page));
   await settle();
   const text = document.body.textContent;
-  for (const want of ["ann@x.com", "+919876543210", "Pune", "5 yrs", "LinkedIn", "Open link", "Strong"]) assert.ok(text.includes(want), want);
+  for (const want of ["ann@x.com", "+919876543210", "Pune", "5 years", "LinkedIn", "Open link", "Strong"]) assert.ok(text.includes(want), want);
   assert.doesNotMatch(text, /No activity recorded/);
   // opening Edit shows the saved values
   fireEvent.click(screen.getByRole("button", { name: /Edit/ }));

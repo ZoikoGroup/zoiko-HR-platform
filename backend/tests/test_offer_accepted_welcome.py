@@ -333,3 +333,24 @@ def test_missing_role_details_link_to_their_box_under_the_sections_name():
     for key, box in (("role.offer_responsibilities", "rp-offer"), ("employment.duties_paragraph", "rp-duties"), ("kpi.areas", "rp-kpi")):
         assert P._settings_path(key).endswith("#onboarding-profiles-" + box)
         assert P.field_source(key) == "Engagement and role profiles"
+
+
+# ── HR Admin BUG-2 (2026-12-29): e-mails and the portal use the name in Organization details ─────────────────────────
+def test_the_emails_use_the_organizations_name_not_the_legal_name(env):
+    from app.modules.hr import company_profile, onboarding_flow, recruitment_notify
+    from app.modules.hr.models import OnboardingNewHire
+    from app.services import email_service
+    company_profile.save_profile(env.db, env.hr, {"legal_name": "Sample Tech Solutions Pvt. Ltd."})
+    hire = _ok(env.c.post("/hr/onboarding/records", json={"candidate_name": "Ravi Kumar", "email": "ravi.kumar@mail.com",
+                                                          "position": "Tester", "joining_date": JOIN.isoformat(),
+                                                          "start_onboarding": False}))
+    env.sent.clear()
+    row = env.db.get(OnboardingNewHire, hire["id"])
+    _ok(env.c.post(f"/hr/onboarding/new-hires/{hire['id']}/portal-invite"))
+    mail = env.sent[-1]
+    out = email_service.render_email(mail["template"], mail["ctx"], organization_id=1, db=env.db)
+    for text in (str(mail["kw"]) + str(mail["ctx"]), out.html, out.text):
+        assert "Acme" in text and "Sample Tech" not in text
+    assert onboarding_flow.portal_view(env.db, row)["organization_name"] == "Acme"
+    assert recruitment_notify._org_name(env.db, 1) == "Acme"
+    assert company_profile.registered_name(env.db, 1) == "Sample Tech Solutions Pvt. Ltd.", "documents keep the legal name"

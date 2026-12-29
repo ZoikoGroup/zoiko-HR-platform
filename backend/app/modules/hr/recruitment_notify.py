@@ -35,7 +35,7 @@ def _app_base() -> str:
 
 def _org_name(db: Session, organization_id) -> str:
     from app.modules.hr import company_profile
-    return company_profile.registered_name(db, organization_id, default="our team")
+    return company_profile.organization_name(db, organization_id, default="our team")
 
 
 def _person_name(emp) -> str:

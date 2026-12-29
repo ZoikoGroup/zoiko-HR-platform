@@ -76,7 +76,7 @@ def test_what_is_missing_is_highlighted_in_a_word_letter(monkeypatch):
     data = _word()
     t = _word_template(data)
     pdf, text = _draw(monkeypatch, t, data, VALUES)
-    assert "Working hours: 40 hours, [Working Days and Timings]" in text
+    assert "Working hours: 40 hours per week, [Working Days and Timings]" in text
     assert "[Responsibility 1]" in text and "[Responsibility 2]" in text
     assert "Reporting to: Morgan Lee" in text and "Chris Admin HR Director Acme Ltd" in text
     assert O.has_missing_marks(pdf)
@@ -87,7 +87,7 @@ def test_what_is_missing_is_highlighted_in_a_word_letter(monkeypatch):
     keys = {s["own"]: s["key"] for s in T.letter_spots(t) if s["field"].startswith(S.ASK)}
     typed = {keys["Working Days and Timings"]: "Monday to Friday", keys["Responsibility 1"]: "Test", keys["Responsibility 2"]: "Report"}
     pdf, text = _draw(monkeypatch, t, data, {**VALUES, "offer.letter_values": __import__("json").dumps(typed)})
-    assert "[" not in text and "40 hours, Monday to Friday" in text and not O.has_missing_marks(pdf)
+    assert "[" not in text and "40 hours per week, Monday to Friday" in text and not O.has_missing_marks(pdf)
 
 
 def test_a_missing_detail_of_the_offer_is_highlighted_too(monkeypatch):
@@ -178,8 +178,8 @@ def test_the_panel_the_letter_and_sending_agree(world, monkeypatch):
         gaps = world.get("a_hr", f"{url}/letter/readiness").json()["missing_details"]
         return {g["spot"]["own"]: g["spot"] for g in gaps if g.get("spot")}
     now = spots()
-    assert now["Working Days and Timings"]["snippet"] == "…hours: 40 hours, [Working Days and Timings]" \
-        or "40 hours, [Working Days and Timings]" in now["Working Days and Timings"]["snippet"], now
+    assert now["Working Days and Timings"]["snippet"] == "…hours: 40 hours per week, [Working Days and Timings]" \
+        or "40 hours per week, [Working Days and Timings]" in now["Working Days and Timings"]["snippet"], now
     assert now["Working Days and Timings"]["example"] == "Monday to Friday, 9 AM to 6 PM"
     assert now["Responsibility 1"]["choices"] == ["Run the test cases.", "Track the open bugs."], "real ones"
 
@@ -206,3 +206,37 @@ def test_the_panel_the_letter_and_sending_agree(world, monkeypatch):
     doc = world.db.get(GeneratedDocument, world.db.get(RecruitmentOffer, o["id"]).document_id)
     sent = storage.get_store().get(doc.pdf_path)
     assert not O.has_missing_marks(sent) and "[" not in fitz.open(stream=sent, filetype="pdf")[0].get_text()
+
+
+# ── HR Admin BUG-1 (2026-12-29): "Working hours: 40 hours, 40" ───────────────────────────────────────────────────────
+def test_the_working_pattern_of_the_offer_fills_the_timings(monkeypatch):
+    data = _word()
+    t = _word_template(data)
+    key = next(s["key"] for s in T.letter_spots(t) if s["own"] == "Working Days and Timings")
+
+    def line(pattern, typed=None):
+        values = {**VALUES, "employment.work_pattern": pattern}
+        if typed:
+            values["offer.letter_values"] = __import__("json").dumps({key: typed})
+        return _draw(monkeypatch, t, data, values)[1]
+    assert "Working hours: 40 hours per week, Mon–Fri" in line("Mon–Fri")
+    assert "Working hours: 40 hours per week, Mon–Fri" in line("Mon–Fri", "40"), "a 40 saved earlier gives way to the pattern"
+    again = line("Mon–Fri, 40 hours per week")
+    assert "40 hours per week, Mon–Fri" in again and again.count("40 hours") == 1, "the hours are not repeated"
+    assert "40 hours per week, Monday to Friday, 9 AM to 6 PM" in line("Mon–Fri", "Monday to Friday, 9 AM to 6 PM"), "typed text wins"
+    assert "[Working Days and Timings]" in line("40"), "a pattern with no days or times is still asked for"
+
+
+def test_the_pattern_without_the_weekly_hours():
+    assert S.timings_of("Mon–Fri (40 hrs/week)") == "Mon–Fri"
+    assert S.timings_of("40 hours per week, Mon–Fri, 9:30–18:30") == "Mon–Fri, 9:30–18:30"
+    assert S.timings_of("Mon–Fri, 8 hours per day") == "Mon–Fri, 8 hours per day"
+    assert S.timings_of("40") == S.timings_of("40 hours") == S.timings_of(None) == ""
+
+
+def test_the_hours_say_per_week_once():
+    hours = {"offer.hours_per_week": "40"}.get
+    assert S.written("offer.hours_per_week", "Working hours: ", ", x", hours)[0] == "40 hours per week"
+    assert S.written("offer.hours_per_week", "Hours per week: ", "", hours)[0] == "40 hours"
+    assert S.written("offer.hours_per_week", "", " per week", hours)[0] == "40 hours"
+    assert S.written("offer.hours_per_week", "", " hours per week", hours)[0] == "40"

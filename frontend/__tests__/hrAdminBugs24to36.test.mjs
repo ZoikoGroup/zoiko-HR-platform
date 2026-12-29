@@ -21,7 +21,7 @@ test("BUG-25: experience takes years and months", () => {
   const p = candidatePayload(f);
   assert.deepEqual([p.experience, p.experience_months], [0, 6]);
   assert.deepEqual([experienceText(0, "-", 6), experienceText(1, "-", 6), experienceText(5), experienceText(0), experienceText(null)],
-    ["6 mos", "1 yr 6 mos", "5 yrs", "0 yrs", "-"]);
+    ["6 months", "1 year 6 months", "5 years", "0 years", "-"]);
 });
 
 test("BUG-27: a past start date is confirmed before the link is sent", async () => {

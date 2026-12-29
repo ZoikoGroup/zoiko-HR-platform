@@ -918,7 +918,8 @@ export default function Candidates() {
                 { icon: Briefcase, label: "Experience", value: experienceText(candidate.experience, "Not provided", candidate.experience_months) },
                 { icon: ExternalLink, label: "Source", value: sourceLabel(candidate.source, "Not provided") },
                 { icon: Calendar, label: "Applied", value: formatDate(candidate.applied_at || candidate.created_at) },
-                { icon: ExternalLink, label: "Resume link", value: candidate.resume_link ? <a href={candidate.resume_link} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline break-all">Open link</a> : "Not provided" },
+                // only when a link was entered: the CV file has its own section below, which also says when there is none
+                ...(candidate.resume_link ? [{ icon: ExternalLink, label: "Resume link", value: <a href={candidate.resume_link} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline break-all">Open link</a> }] : []),
               ].map(({ icon: Icon, label, value }) => (
                 <div key={label} className="flex items-start gap-2 text-gray-700">
                   <Icon className="w-4 h-4 text-gray-400 mt-0.5 shrink-0" />

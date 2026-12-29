@@ -265,8 +265,15 @@ def get_profile(db, organization_id: int) -> dict:
     return profile
 
 
+def organization_name(db, organization_id: Optional[int], *, default: str = "") -> str:
+    """The organisation's name as Organization details shows it: what its e-mails and the new hire's portal call it. Only
+    documents print the registered legal name (registered_name)."""
+    org = db.get(Organization, organization_id) if organization_id and db is not None else None
+    return (str(org.name or "").strip() if org is not None else "") or default
+
+
 def registered_name(db, organization_id: Optional[int], entity=None, *, default: str = "") -> str:
-    """The company name printed on its letters, for the e-mails and pages that go with them (HR Admin BUG-10): the employer
+    """The company name printed on its documents. E-mails and the portal use organization_name. The employer
     entity's legal name, else the Company Profile's, else the account's name. Same choice as the letter's
     employer.legal_name (doc_templates.fields._own_entity): an entity that only repeats the account's name does not count."""
     if not organization_id or db is None:

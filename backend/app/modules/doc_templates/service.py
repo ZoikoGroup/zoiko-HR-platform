@@ -539,7 +539,7 @@ def _deliver(db, doc: GeneratedDocument, actor, *, wait_for_email: bool = False)
         raw, expires = signing.issue_candidate_token(db, doc)
         db.flush()
         from app.modules.hr import company_profile
-        org_name = company_profile.registered_name(db, doc.organization_id, doc.entity_id, default="Your employer")
+        org_name = company_profile.organization_name(db, doc.organization_id, default="Your employer")
         if doc.execution_mode == "SIGN_CANDIDATE":
             sent = notify.candidate_link(db, doc, candidate, raw, expires, org_name, wait=wait_for_email)
         else:
