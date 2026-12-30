@@ -80,19 +80,21 @@ function Item({ item, value, onChange, error, disabled, idx }) {
       return (
         <div className="space-y-2" role="group" aria-label={item.headers.join(", ")}>
           <div className={`${head} ${columns}`} style={vars} aria-hidden="true">
-            {item.headers.map((h) => <span key={h} className="min-w-0 px-0.5 text-xs font-semibold text-slate-600">{h}</span>)}
+            {item.headers.map((h, i) => <span key={i} className="min-w-0 px-0.5 text-xs font-semibold text-slate-600">{h}</span>)}
           </div>
           {item.rows.map((row, ri) => (
             <div key={ri} className={card}>
-              {item.rows.length > 1 && <p className={`mb-1.5 text-xs font-semibold text-slate-700 ${onlyNarrow}`}>Entry {ri + 1}</p>}
+              {item.rows.length > 1 && !row[0]?.fixed && <p className={`mb-1.5 text-xs font-semibold text-slate-700 ${onlyNarrow}`}>Entry {ri + 1}</p>}
               <div className={`grid grid-cols-2 gap-2 ${columns}`} style={vars}>
-                {row.map((cell, ci) => (
+                {row.map((cell, ci) => (cell.fixed ? (
+                  <span key={ci} className="flex min-w-0 items-center px-0.5 text-sm font-medium text-slate-700">{cell.value}</span>
+                ) : (
                   <label key={ci} className="block min-w-0">
                     <span className={cellLabel}>{item.headers[ci]}</span>
-                    <input aria-label={`${item.headers[ci]}, row ${ri + 1}`} className={input} placeholder={cell.placeholder || ""}
+                    <input aria-label={row[0]?.fixed ? row[0].value : `${item.headers[ci]}, row ${ri + 1}`} className={input} placeholder={cell.placeholder || ""}
                       value={(grid[ri] || [])[ci] ?? ""} disabled={disabled} maxLength={300} onChange={(e) => set(ri, ci, e.target.value)} />
                   </label>
-                ))}
+                )))}
               </div>
             </div>
           ))}

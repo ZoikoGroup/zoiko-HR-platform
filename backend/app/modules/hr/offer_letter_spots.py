@@ -16,7 +16,7 @@ from typing import Callable, Optional
 
 # a part of the pay an offer does not hold separately: its row is left out of the letter instead of printing a blank
 COMPONENT = re.compile(r"\b(hra|house rent|allowances?|conveyance|bonus|gratuity|provident|e?pf|esic?|insurance|medical|"
-                       r"deductions?|variable|incentives?|lta|leave travel|professional tax|tds|reimbursements?|perquisites?)\b", re.I)
+                       r"deductions?|variable|incentives?|lta|leave travel|professional tax|tds|reimbursements?|perquisites?|component pay)\b", re.I)
 _BASIC = re.compile(r"\bbasic\b", re.I)
 SIGNING = re.compile(r"\b(sign|signature|signed|signatory|witness)\b", re.I)        # a table to sign in: left to write on
 # spots that are not a detail of the offer: removing them leaves nothing blank
@@ -55,9 +55,30 @@ def is_code(own: str) -> bool:
     return bool(_CODE.match(str(own or "").strip()))
 
 
+def component_code(label: str) -> str:
+    """The spot of a part of the pay in a sample's pay table ("House Rent Allowance" -> "[HOUSE_RENT_ALLOWANCE]"): a value in
+    every letter, typed on each offer, since an offer holds only the whole pay."""
+    words = [w.upper() for w in re.findall(r"[A-Za-z][A-Za-z0-9]*", re.sub(r"\(.*?\)", " ", str(label or "")))][:5]
+    code = "_".join(words)
+    if not (is_component(code) or _BASIC.search(code.replace("_", " "))) or not is_code(code):
+        code = f"{code}_COMPONENT_PAY" if code else "COMPONENT_PAY"
+    return f"[{code}]"
+
+
 def is_component(label: str, components_in_table: int = 0) -> bool:
     label = str(label or "").replace("_", " ")
     return bool(COMPONENT.search(label or "") or (components_in_table and _BASIC.search(label or "")))
+
+
+def pay_amount(own: str, value: str, currency: str = None, country: str = None) -> str:
+    """A bare number typed for a part of the pay ("600000"), written the way the letter writes the whole pay
+    ("6,00,000.00 INR"). Anything else is the person's own wording and is kept."""
+    if not re.fullmatch(r"\d{4,12}(\.\d{1,2})?", str(value or "")) \
+            or not (is_component(own, 1) or "COMPONENT_PAY" in str(own or "")):
+        return value
+    from app.modules.doc_templates.formatting import format_money
+    code, _, amount = format_money(value, currency, "en", country).rpartition(" ")
+    return f"{amount} {code}".strip()
 
 
 def context_label(before: str) -> str:
@@ -153,6 +174,8 @@ def resolve(own: str, before: str = "", row_label: str = "", mapped: str = "", a
             field = context_field or own_field
         elif not (before or "").strip() and not row_label:
             return "document.date"                            # alone on its line: the letter's own date
+    if not deliberate and not own_field and context_field in PAY and _OFTEN.search(own or ""):
+        return ""                                              # "Base Salary: … paid on a [monthly / bi-weekly] schedule"
     if not deliberate and context_field and (not own_field or is_generic(own)):
         field = context_field
     elif not deliberate and field in PAY and is_generic(own) and not about_pay(before):
@@ -165,6 +188,9 @@ def resolve(own: str, before: str = "", row_label: str = "", mapped: str = "", a
 _PAY_WORDS = re.compile(r"\b(salary|salaries|ctc|compensation|remuneration|pay|paid|wage|wages|stipend|fee|fees|package|earnings?)\b", re.I)
 _NOT_PAY = re.compile(r"\b(budget|equipment|gear|home[- ]office|allowance|reimburse\w*|bonus|relocation|learning|training|"
                       r"stock|equity|options?|vacation|leave|holiday|days|insurance|cover)\b", re.I)
+
+
+_OFTEN = re.compile(r"\b(monthly|weekly|bi-?weekly|fortnightly|semi-?monthly|quarterly)\b", re.I)
 
 
 def about_pay(before: str) -> bool:
@@ -217,7 +243,7 @@ _TIMINGS = re.compile(r"\b(timings?|shift|working days|work days|days of work|wo
 _EXAMPLES = [
     (_TIMINGS, "Monday to Friday, 9 AM to 6 PM"),
     (re.compile(r"\bpercent(age)?\b|%", re.I), "10"),
-    (re.compile(r"\b(amount|budget|stipend|bonus|allowance|value)\b", re.I), "INR 50,000"),
+    (re.compile(r"\b(amount|budget|stipend|bonus|allowance|salary|contribution|value)\b", re.I), "INR 50,000"),
     (re.compile(r"\b(vesting|duration|tenure|term|period)\b", re.I), "12 months"),
     (re.compile(r"\btime\b", re.I), "9 AM"),
     (re.compile(r"\bdate\b", re.I), "15 January 2027"),

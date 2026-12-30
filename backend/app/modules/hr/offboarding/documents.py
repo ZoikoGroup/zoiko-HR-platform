@@ -186,6 +186,8 @@ def _body(doc: OffboardingDocument) -> list:
     c = doc.content or {}
     org = c.get("org") or {}
     name, role = c.get("employee_name"), c.get("designation") or "employee"
+    # issued ahead of the last day: the letter says what will happen, never that it already has
+    leaving = bool(c.get("last_working_day") and c.get("issued_on") and c["issued_on"] < c["last_working_day"])
     if doc.kind == "resignation_acknowledgement":
         return [f"Dear {name},",
                 f"We acknowledge your resignation dated {_fmt(c.get('resignation_date'))}. It has been accepted, and your "
@@ -193,6 +195,13 @@ def _body(doc: OffboardingDocument) -> list:
                 "Before then, please complete the tasks listed in My Exit, including the handover of your work and the return "
                 "of company property. Your final settlement will be processed after your last working day.",
                 "Thank you for your contribution to the team."]
+    if doc.kind == "relieving_letter" and leaving:
+        return ["To whom it may concern,",
+                f"This is to certify that {name} (employee code {c.get('employee_code')}) has been employed with {org.get('name')} "
+                f"as {role} since {_fmt(c.get('date_of_joining'))}.",
+                f"{name} will be relieved of their duties with effect from the close of business on "
+                f"{_fmt(c.get('last_working_day'))}, subject to completing the exit formalities.",
+                "We wish them every success in the future."]
     if doc.kind == "relieving_letter":
         return ["To whom it may concern,",
                 f"This is to certify that {name} (employee code {c.get('employee_code')}) was employed with {org.get('name')} "
@@ -202,6 +211,12 @@ def _body(doc: OffboardingDocument) -> list:
                 "We wish them every success in the future."]
     if doc.kind == "experience_letter":
         dept = f" in the {c['department']} department" if c.get("department") else ""
+        if leaving:
+            return ["To whom it may concern,",
+                    f"This is to certify that {name} has worked with {org.get('name')} as {role}{dept} since "
+                    f"{_fmt(c.get('date_of_joining'))}. Their last working day is {_fmt(c.get('last_working_day'))}.",
+                    "During this period their work and conduct have been found to be satisfactory.",
+                    "We wish them every success in their future career."]
         return ["To whom it may concern,",
                 f"This is to certify that {name} worked with {org.get('name')} as {role}{dept} from "
                 f"{_fmt(c.get('date_of_joining'))} to {_fmt(c.get('last_working_day'))}.",
@@ -241,11 +256,15 @@ def render_pdf(doc: OffboardingDocument) -> bytes:
         story.append(Paragraph(escape(p), body))
     st = c.get("settlement")
     if doc.kind == "settlement_statement" and st:
+        from app.modules.doc_templates.formatting import format_money
         cur = st.get("currency") or ""
+
+        def money(v):                      # rupees are grouped the Indian way (1,00,000.00), as in the offer letter
+            return format_money(v or 0, cur, "en", "IN" if cur == "INR" else None).split(" ")[-1]
         rows = [["Description", f"Amount ({cur})"]]
-        rows += [[escape(l["label"]), f"{l['amount']:,.2f}"] for l in st.get("earnings") or []]
-        rows += [[escape("Less: " + l["label"]), f"-{l['amount']:,.2f}"] for l in st.get("deductions") or []]
-        rows.append(["Net amount", f"{st.get('net_amount', 0):,.2f}"])
+        rows += [[escape(l["label"]), money(l["amount"])] for l in st.get("earnings") or []]
+        rows += [[escape("Less: " + l["label"]), f"-{money(l['amount'])}"] for l in st.get("deductions") or []]
+        rows.append(["Net amount", money(st.get("net_amount"))])
         t = Table(rows, colWidths=[120 * mm, 40 * mm])
         t.setStyle(TableStyle([("FONT", (0, 0), (-1, 0), "Helvetica-Bold"), ("FONT", (0, -1), (-1, -1), "Helvetica-Bold"),
                                ("ALIGN", (1, 0), (1, -1), "RIGHT"), ("LINEBELOW", (0, 0), (-1, 0), 0.6, colors.grey),

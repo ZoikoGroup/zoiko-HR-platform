@@ -32,6 +32,7 @@ logger = logging.getLogger("zoiko.onboarding.forms")
 FILLABLE_MODES = ("COMPLETE",)
 TEXT_MAX, CELL_MAX, LINE_MAX = 4000, 300, 300
 _TOKEN = re.compile(r"\{\{\s*([a-z_]+(?::[a-z_]+|\.[a-z_][a-z0-9_]*)?)\s*\}\}")
+_BLANK_LINE = re.compile(r"[\s_.\u2026\-\u2013\u2014]*_[\s_.\u2026\-\u2013\u2014]*")      # "____": a line to write on, no words
 _HR_ONLY = re.compile(r"use only", re.I)
 ANSWERABLE_HOOKS = {"criminal_record_question"}      # clause wording that asks the new hire something
 
@@ -64,19 +65,31 @@ def _expand_text(text, ctx) -> str:
 
 
 def _prefill(text, ctx) -> str:
-    """A prefilled answer: only the hire's real values (never a printed fallback such as "Not provided")."""
-    return _TOKEN.sub(lambda m: "" if C.clause_key(m.group(1)) else str(ctx.values.get(m.group(1)) or ""),
-                      str(text or "")).replace("**", "").strip()
+    """A prefilled answer: only the hire's real values (never a printed fallback such as "Not provided", nor a blank line)."""
+    out = _TOKEN.sub(lambda m: "" if C.clause_key(m.group(1)) else str(ctx.values.get(m.group(1)) or ""),
+                     str(text or "")).replace("**", "").strip()
+    return "" if _BLANK_LINE.fullmatch(out) else out
 
 
 def _cell(value, ctx) -> dict:
     """A table / field cell: placeholders start filled in (editable), example text is a hint, blank is empty."""
+    if isinstance(value, str) and _BLANK_LINE.fullmatch(value.strip()):
+        return {"value": "", "placeholder": ""}
     if isinstance(value, dict):
         return {"value": "", "placeholder": str(value.get("ex") or "")}
     s = str(value or "")
     if "{{" in s:
         return {"value": _prefill(s, ctx), "placeholder": ""}
     return {"value": "", "placeholder": s}
+
+
+def _table_cell(value, ctx) -> dict:
+    """A cell of a table. Words printed in it ("Serial number") are the row's label: shown, never typed over, and kept in the
+    filled document. A blank with a hint ("XXXX XXXX ____") is typed in."""
+    text = str(value or "").replace("**", "").strip()
+    if isinstance(value, str) and text and "{{" not in text and "__" not in text and re.search(r"\w", text):
+        return {"value": text, "placeholder": "", "fixed": True}
+    return _cell(value, ctx)
 
 
 def _clause_choice_options(b, ctx) -> Optional[list]:
@@ -140,8 +153,9 @@ def schema(db, hire, category: str) -> list[dict]:
             items.append({"type": "text", "id": bid, "label": _expand_text(b["label"], ctx), "hint": b.get("hint") or "",
                           "rows": max(2, min(10, int(b.get("lines") or 3)))})
         elif t == "table":
-            rows = [[_cell(v, ctx) for v in r] for r in b["rows"]]
-            items.append({"type": "table", "id": bid, "headers": list(b["headers"]), "rows": rows})
+            rows = [[_table_cell(v, ctx) for v in r] for r in b["rows"]]
+            headers = [_prefill(h, ctx) if "{{" in str(h) else str(h).replace("**", "") for h in b["headers"]]
+            items.append({"type": "table", "id": bid, "headers": headers, "rows": rows})
         elif t == "hook":
             res = ctx.clause_value(b["key"])
             if res and res[0] == "na":
@@ -184,7 +198,8 @@ def clean_answers(items: list[dict], raw: dict) -> dict:
             rows = []
             for ri, row in enumerate(it["rows"]):
                 given = grid[ri] if ri < len(grid) and isinstance(grid[ri], list) else []
-                rows.append([_clean_text(given[ci] if ci < len(given) else "", CELL_MAX) for ci in range(len(row))])
+                rows.append([c["value"] if c.get("fixed") else _clean_text(given[ci] if ci < len(given) else "", CELL_MAX)
+                             for ci, c in enumerate(row)])
             out[fid] = rows
         elif t == "signature":
             sig = raw.get(fid) if isinstance(raw.get(fid), dict) else {}
@@ -260,7 +275,9 @@ def fill_blocks(blocks: list, answers: dict, signed_on: str = "") -> list:
             out.append({**b, "rows": rows})
         elif t == "table" and bid in answers:
             grid = answers[bid]
-            rows = [[_p(grid[ri][ci]) if ri < len(grid) and ci < len(grid[ri]) else "" for ci in range(len(r))]
+            # the first column keeps its printed label (forms submitted before labels were kept saved it as blank)
+            rows = [[(_p(grid[ri][ci]) if ri < len(grid) and ci < len(grid[ri]) else "")
+                     or (r[ci] if ci == 0 and isinstance(r[ci], str) else "") for ci in range(len(r))]
                     for ri, r in enumerate(b["rows"])]
             filled = [r for r in rows if any(c.strip() for c in r)]
             out.append({**b, "rows": filled or rows[:1]})

@@ -393,7 +393,7 @@ LETTER_FIX_LINKS = {
     "pack": ("Set up offer letters in Recruitment Settings", OFFER_LETTER_SETTINGS_HREF),
     "template": ("Set up offer letters in Recruitment Settings", OFFER_LETTER_SETTINGS_HREF),
     "clauses": ("Set up offer letters in Recruitment Settings", OFFER_LETTER_SETTINGS_HREF),
-    "approval": ("Recruitment settings (Candidates → Privacy settings)", "/zoiko-hr/recruitment/candidates"),
+    "approval": ("Recruitment settings", "/zoiko-hr/recruitment/settings"),
     "wording": ("Set up offer letters in Recruitment Settings", OFFER_LETTER_SETTINGS_HREF),
 }
 
@@ -1136,12 +1136,12 @@ def save_letter_values(db: Session, actor, offer: RecruitmentOffer, values: dict
     active = own_letter.active_template(db, actor.organization_id)
     if not active:
         raise HTTPException(409, own_letter.TEMPLATE_REQUIRED)
-    known = {sp.get("key") for sp in own_letter.letter_spots(active) if sp.get("key")}
+    known = {sp.get("key"): sp.get("own") for sp in own_letter.letter_spots(active) if sp.get("key")}
     cleaned = {}
     for key, value in (values or {}).items():
         if key not in known:
             raise HTTPException(422, "Your offer letter has changed since this page was opened. Reload it and try again.")
-        cleaned[key] = own_letter.clean_spot_text(value)
+        cleaned[key] = S.pay_amount(known[key], own_letter.clean_spot_text(value), offer.currency, offer.work_country)
         wrong = S.wrong_value(key, cleaned[key])
         if wrong:
             raise HTTPException(422, wrong)

@@ -641,9 +641,16 @@ def render_pdf_template(data: bytes, layout: dict, mappings: list[dict], value_o
     return out
 
 
+_LIKE_HELVETICA = re.compile(r"helvetica|arial|nimbus ?sans|liberation ?sans(?! ?narrow)", re.I)
+_LIKE_TIMES = re.compile(r"times|nimbus ?rom|liberation ?serif|tinos", re.I)
+_STANDARD = {("helv", False, False): "helv", ("helv", True, False): "hebo", ("helv", False, True): "heit", ("helv", True, True): "hebi",
+             ("times", False, False): "tiro", ("times", True, False): "tibo", ("times", False, True): "tiit", ("times", True, True): "tibi"}
+
+
 class _Pen:
-    """The font the details are drawn with, measured exactly: Noto Sans, shipped with the app (the same on every server,
-    every character it draws copies out of the PDF as itself; Arial's shared glyphs copy "-" out as a soft hyphen)."""
+    """The fonts the details are drawn with, measured exactly. A letter set in Helvetica / Arial or Times is filled in with the
+    same letters (they come with the PDF library, so on every server); any other with Noto Sans, shipped with the app, which
+    also draws the characters those do not have ("₹"). Every character copies out of the PDF as itself."""
 
     def __init__(self):
         import fitz
@@ -652,13 +659,30 @@ class _Pen:
                       True: str(bold) if bold.exists() else sans_font_path(bold=True)}
         self.fonts = {b: fitz.Font(fontfile=p) for b, p in self.paths.items()}
         self.names = {False: "zhrsans", True: "zhrsansb"}
+        self.standard: dict = {}
 
-    def width(self, text: str, size: float, bold: bool) -> float:
-        return self.fonts[bold].text_length(text, fontsize=size)
+    def _font(self, text: str, st: dict):
+        """(font, the name it goes by on a page) for a word in this style of the template."""
+        import fitz
+        name = st.get("font") or ""
+        family = "helv" if _LIKE_HELVETICA.search(name) else "times" if _LIKE_TIMES.search(name) else None
+        if family:
+            code = _STANDARD[(family, bool(st["bold"]), bool(st.get("italic")))]
+            font = self.standard.get(code) or self.standard.setdefault(code, fitz.Font(code))
+            if all(ch.isspace() or font.has_glyph(ord(ch)) for ch in text):
+                return font, "zhr" + code
+        return self.fonts[bool(st["bold"])], self.names[bool(st["bold"])]
 
-    def ready(self, page) -> None:
-        for bold in (False, True):
-            page.insert_font(fontname=self.names[bold], fontfile=self.paths[bold])
+    def width(self, text: str, size: float, st: dict) -> float:
+        return self._font(text, st)[0].text_length(text, fontsize=size)
+
+    def write(self, page, x: float, y: float, text: str, size: float, st: dict, have: set) -> None:
+        """Draw a word; `have`: the fonts this page has already."""
+        font, name = self._font(text, st)
+        if name not in have:
+            have.add(name)
+            page.insert_font(fontname=name, fontbuffer=font.buffer)
+        page.insert_text((x, y), text, fontname=name, fontsize=size, color=st["colour"])
 
 
 def _word_styles(page, words: list) -> list[dict]:
@@ -685,6 +709,7 @@ def _word_styles(page, words: list) -> list[dict]:
         name = str(best.get("font", ""))
         out.append({"size": float(best.get("size") or 10), "colour": ((c >> 16 & 255) / 255, (c >> 8 & 255) / 255, (c & 255) / 255),
                     "font": name, "base": float(best.get("origin", (0, w["y1"]))[1]),
+                    "italic": bool(best.get("flags", 0) & 2) or bool(re.search(r"italic|oblique", name, re.I)),
                     "bold": bool(best.get("flags", 0) & 16) or bool(re.search(r"bold|black|heavy|semibold|demi", name, re.I))})
     return out
 
@@ -733,7 +758,7 @@ def _scales(words: list, styles: list, pen: "_Pen") -> dict:
         t = w["t"]
         if len(t) < 4:
             continue
-        drawn = pen.width(t, st["size"], st["bold"])
+        drawn = pen.width(t, st["size"], st)
         if drawn > 0:
             ratios.setdefault(st["font"], []).append((w["x1"] - w["x0"]) / drawn)
     out = {f: min(1.12, max(0.85, median(r))) for f, r in ratios.items() if len(r) >= 2}
@@ -798,7 +823,7 @@ def _paragraphs(segs: list, words: list, styles: list, pen: "_Pen") -> list[list
                 continue
             first = words[t["ids"][0]]
             room = right_of(s) - s["x1"]
-            if (first["x1"] - first["x0"]) + pen.width(" ", s["size"], False) * 0.8 < room - 1.0:
+            if (first["x1"] - first["x0"]) + pen.width(" ", s["size"], styles[s["ids"][0]]) * 0.8 < room - 1.0:
                 break                                    # its first word would have fitted here: a new paragraph
             if s["x1"] - s["x0"] < 0.6 * (row_right(s) - s["x0"]):
                 break                                    # a short line ("Date: 22 May"), in a column of its own
@@ -838,7 +863,8 @@ def _reflow_page(page, page_layout: dict, items: list, value_of: Callable[[str],
     repl: dict = {}                                  # first word of a detail -> (text, style index)
     gone: set = set()                                # words that are replaced or removed
     for slot in items:
-        value = _cased(_slot_value(slot, value_of), slot["sample"], slot["field"])
+        printed = slot["sample"] if str(slot["sample"]).strip().startswith("[") else " ".join(w["t"] for w in slot.get("run") or []) or slot["sample"]
+        value = _cased(_slot_value(slot, value_of), printed, slot["field"])
         if _same(value, slot["sample"]) or value.strip() == str(slot["sample"]).strip() \
                 or (not value.strip() and str(slot["field"]).startswith(S.ASK)):
             continue                                 # unchanged, or still to be typed on the offer: its spot stays as it is
@@ -898,9 +924,9 @@ def _reflow_page(page, page_layout: dict, items: list, value_of: Callable[[str],
     for rect in redact:
         page.add_redact_annot(rect, fill=False)
     page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE)
-    pen.ready(page)
-    for x, y, text, size, bold, colour in writes:
-        page.insert_text((x, y), text, fontname=pen.names[bold], fontsize=size, color=colour)
+    have: set = set()
+    for x, y, text, size, st in writes:
+        pen.write(page, x, y, text, size, st, have)
 
 
 _SEPARATOR = re.compile(r"[|·•/–—-]")
@@ -1010,7 +1036,7 @@ def _set_paragraph(chain, words, styles, repl, gone, scale, pen, page_right, seg
             measured = []
             for text, st in unit:
                 size = st["size"] * scale.get(st["font"], scale["*"]) * shrink
-                measured.append((text, st, size, pen.width(text, size, st["bold"]), pen.width(" ", size, st["bold"])))
+                measured.append((text, st, size, pen.width(text, size, st), pen.width(" ", size, st)))
             whole = sum(m[3] + m[4] for m in measured) - measured[-1][4]
             if cur and len(unit) > 1 and x + measured[0][4] + whole > limit + 0.5:
                 lines.append(cur)                        # the whole part goes onto the next line
@@ -1074,8 +1100,10 @@ def _set_paragraph(chain, words, styles, repl, gone, scale, pen, page_right, seg
             x = (seg0["x0"] + seg0["x1"]) / 2 - width / 2
         # a justified paragraph stays justified (its last line is not stretched)
         stretch = max(0.0, (right - x - width) / (len(line) - 1)) if justified and n < len(lines) - 1 and len(line) > 1 else 0.0
+        if stretch > seg0["size"] * 0.5:                 # a long word went to the next line: no wide gaps between the words
+            stretch = 0.0
         for m, (text, st, size, w, _space) in enumerate(line):
-            writes.append((x, y, text, size, st["bold"], st["colour"]))
+            writes.append((x, y, text, size, st))
             if m + 1 < len(line):
                 x += w + line[m + 1][4] + stretch
 
@@ -1195,20 +1223,35 @@ def docx_to_pdf(data: bytes) -> Optional[bytes]:
     return pdf or _word_to_pdf(data) or docx_pdf.to_pdf(data)
 
 
+def _whole(text: str, needle: str) -> int:
+    """Where `needle` stands in `text` as words of its own (never "to" inside "photographs" or "Anu" in "annual"), or -1."""
+    low, want, at = text.lower(), needle.lower(), -1
+    if not want:
+        return -1
+    while True:
+        at = low.find(want, at + 1)
+        if at < 0:
+            return -1
+        end = at + len(want)
+        if not (at and want[0].isalnum() and low[at - 1].isalnum()) and not (
+                end < len(low) and want[-1].isalnum() and low[end].isalnum()):
+            return at
+
+
 def _replace_in_paragraph(p, needle: str, value) -> bool:
     """Replace `needle` in a Word paragraph, keeping the formatting of the run it starts in. True when something changed.
-    `value` is the text, or a function (text before, text after) -> (text, characters before it to replace as well)."""
+    `value` is the text, or a function (text before, text after, the text itself) -> (text, characters before it to replace as well)."""
     changed = False
     for _ in range(20):
         runs = p.runs
         full = "".join(r.text for r in runs)
-        at = full.lower().find(needle.lower())
+        at = _whole(full, needle)
         if at < 0:
             break
         end, pos, first = at + len(needle), 0, True
         new = value
         if callable(value):
-            new, eaten = value(full[:at], full[end:])
+            new, eaten = value(full[:at], full[end:], full[at:end])
             at -= eaten
         if new.endswith(".") and full[end:end + 1] == ".":
             new = new[:-1]                             # "… at Acme Pvt. Ltd." ends the sentence: one full stop
@@ -1223,7 +1266,7 @@ def _replace_in_paragraph(p, needle: str, value) -> bool:
             r.text = (before + new + after) if first else after
             first = False
         changed = True
-        if needle.lower() in new.lower():              # never loop on a value that contains what it replaces
+        if _whole(new, needle) >= 0:                   # never loop on a value that contains what it replaces
             break
     return changed
 
@@ -1261,7 +1304,7 @@ def fill_spots(doc, mappings: list[dict], value_of: Callable[[str], str], found:
               if m.get("field") and not m.get("auto") and m["field"] != "__remove__" and m.get("text")}
 
     def writer(field):
-        return lambda before, after: S.written(field, before, after, value_of) if field else ("", 0)
+        return lambda before, after, _own="": S.written(field, before, after, value_of) if field else ("", 0)
 
     listed = []                                          # the paragraphs of the cells handled as "label | value"
     for table in list(_tables(doc)):
@@ -1376,6 +1419,8 @@ def render_docx(data: bytes, mappings: list[dict], value_of: Callable[[str], str
             C.replace_docx_logos(doc, logo, org_name)
         except Exception:
             logger.warning("offer letter: the Word sample's logo could not be replaced", exc_info=True)
+    kept_elements = list(M._paragraphs(doc))             # held, so that an id stays one paragraph's
+    as_uploaded = {id(p._p): "".join(r.text for r in p.runs) for p in kept_elements}
     fill_spots(doc, mappings, value_of, spot_fields=spot_fields)   # bracketed spots and empty labelled cells, from their place
     paragraphs = list(M._paragraphs(doc))
     # every detail is first marked, then written: a value is never replaced again by a shorter detail inside it
@@ -1391,7 +1436,6 @@ def render_docx(data: bytes, mappings: list[dict], value_of: Callable[[str], str
     from app.modules.hr.offer_letter_template import _HAND, under_acceptance
     for m in ordered:
         needle, value = " ".join(str(m["text"]).split()), value_of(m["field"]) or ""
-        value = _cased(value, needle, m["field"])
         if _same(value, needle):                         # unchanged, but kept from a shorter detail inside it
             for p in paragraphs:
                 _replace_in_paragraph(p, needle, mark(value or needle))
@@ -1399,9 +1443,9 @@ def render_docx(data: bytes, mappings: list[dict], value_of: Callable[[str], str
         hit = False
         blank_line = str(m["field"]).startswith("keep|")
 
-        def written(before, after, f=m["field"], n=needle):
+        def written(before, after, own, f=m["field"], n=needle):
             text, eaten = S.written(f, before, after, value_of)
-            return mark(_cased(text, n, f)), eaten
+            return mark(_cased(text, own if not n.startswith("[") else n, f)), eaten      # in capitals where the letter has it so
         for n, p in enumerate(paragraphs):
             if blank_line and (_HAND.search(p.text or "") or under_acceptance([q.text for q in paragraphs[max(0, n - 6): n]])):
                 continue                                 # "Date: ____" beside a signature is the signer's own to fill
@@ -1429,6 +1473,9 @@ def render_docx(data: bytes, mappings: list[dict], value_of: Callable[[str], str
         for key in [k for k in marks if k in text]:
             _replace_in_paragraph(p, key, marks[key])
     _complete_leftovers(doc, value_of)
+    legal = str(value_of("employer.legal_name") or "").strip()
+    for p in list(M._paragraphs(doc)):
+        _tidy(p, "".join(r.text for r in p.runs) if p.runs else "", as_uploaded.get(id(p._p), ""), legal)
     for p in list(M._paragraphs(doc)):                   # what is still missing gets its brackets back
         for r in p.runs:
             if _OPEN in r.text or _CLOSE in r.text:
@@ -1436,6 +1483,41 @@ def render_docx(data: bytes, mappings: list[dict], value_of: Callable[[str], str
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()
+
+
+_DANGLING = (                                             # what a detail left empty would leave behind, and what is written instead
+    (re.compile(r",(\s*,)+"), ","), (re.compile(r"\(\s*\)"), ""), (re.compile(r"(?:^|(?<=\t)) *[|•·] *| *[|•·] *(?=\t|$)"), ""),
+    (re.compile(r"\s+(?:or|and)\s*(?=[.,;](?:\s|$))"), ""),
+    (re.compile(r"([|•·])(\s*[|•·])+"), r"\1"), (re.compile(r"(?<=\S) {2,}(?=\S)"), " "), (re.compile(r"(?<=\w) +(?=[,.;](?:\s|$))"), ""))
+
+
+def _tidy(p, text: str, before: str, legal: str) -> None:
+    """A filled line without what an empty detail leaves behind ("Address |", "Anita Rao, , starting"), and without the
+    company's name twice ("Google [Legal Entity Name]"). Lines nothing was filled in are left as they are."""
+    if not text.strip() or text == before:
+        return
+    if legal:
+        for m in reversed(list(re.finditer(re.escape(legal) + r"\s+(?=" + re.escape(legal) + r")", text, re.I))):
+            _cut(p, m.start(), m.end(), "")
+    for pattern, new in _DANGLING:
+        if pattern.search(before) or not before:             # the letter's own way of writing
+            continue
+        text = "".join(r.text for r in p.runs)
+        for m in reversed(list(pattern.finditer(text))):
+            _cut(p, m.start(), m.end(), m.expand(new))
+
+
+def _cut(p, start: int, end: int, new: str) -> None:
+    """Replace the characters start..end of a paragraph, whatever runs they are in."""
+    pos, first = 0, True
+    for r in p.runs:
+        t = r.text
+        a, b = pos, pos + len(t)
+        pos = b
+        if b <= start or a >= end:
+            continue
+        r.text = t[: max(0, start - a)] + (new if first else "") + (t[end - a:] if end < b else "")
+        first = False
 
 
 _OPEN, _CLOSE = "\ue002", "\ue003"        # the brackets of a missing detail while the letter's other spots are filled
@@ -1487,9 +1569,19 @@ def fill_leftovers(data: bytes, value_of: Callable[[str], str], token_value: Opt
 _BARE_LABEL = re.compile(r"^\s*[\w][\w /&().-]{0,40}:\s*$")
 
 
+def _alone(p) -> bool:
+    """Is this now empty line one that can go (no picture in it, and not the only line of a table cell)?"""
+    el = p._element
+    if any(x.tag.rsplit("}", 1)[-1] in ("drawing", "pict", "sectPr", "br") for x in el.iter()):
+        return False
+    parent = el.getparent()
+    return parent is not None and (parent.tag.rsplit("}", 1)[-1] == "body" or sum(1 for c in parent if c.tag == el.tag) > 1)
+
+
 def _drop_if_bare_label(p, emptied: bool) -> None:
     """"Address:" left with nothing after it (the candidate has no address): the line goes, not a bare label."""
-    if emptied and _BARE_LABEL.match("".join(r.text for r in p.runs) if p.runs else (p.text or "")):
+    text = "".join(r.text for r in p.runs) if p.runs else (p.text or "")
+    if emptied and (_BARE_LABEL.match(text) or (not text.strip() and _alone(p))):
         el = p._element
         if el.getparent() is not None:
             el.getparent().remove(el)

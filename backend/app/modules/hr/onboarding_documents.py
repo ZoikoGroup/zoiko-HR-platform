@@ -585,7 +585,8 @@ def verify_submission(db, actor, sub: OnboardingFormSubmission) -> OnboardingFor
         access.require_hr(actor)
     elif not is_finance_permitted(db, actor):
         raise HTTPException(403, {"code": "FINANCE_PERMISSION_REQUIRED",
-                                  "message": "Bank and payroll details are verified by someone with finance permission."})
+                                  "message": "Bank and payroll details are verified by a finance viewer. An organization admin chooses who in "
+                                             "Onboarding Settings, under Finance viewers."})
     if sub.status != "SUBMITTED":
         raise HTTPException(409, "Only a submitted form can be verified.")
     country, region = _location_of(db, sub)

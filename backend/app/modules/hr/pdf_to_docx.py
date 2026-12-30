@@ -73,7 +73,58 @@ def _nameless_fonts(page) -> dict:
                 best = (off, look)
         if best and best[0] < 25:
             out[font] = best[1]
+            # Tahoma, Verdana and Segoe UI are only named when the letters are theirs: a web font (Roboto, Inter) comes closest
+            # to them, and where they are not installed the letter would be set in something quite different
+            if best[1][0] in ("Tahoma", "Verdana", "Segoe UI", "Calibri") and best[0] > 6:
+                out[font] = ("Arial", best[1][1], best[1][2])
+    try:
+        heavy = _heavy_fonts(page)
+    except Exception:
+        logger.info("the weight of a PDF's nameless fonts could not be read", exc_info=True)
+        heavy = set()
+    for font in heavy:
+        family, _bold, italic = out.get(font) or ("Arial", False, False)
+        out[font] = (family, True, italic)
     return out
+
+
+def _heavy_fonts(page) -> set:
+    """The fonts without a name whose strokes are clearly thicker than those of the page's running text: its bold ones."""
+    import fitz
+    from PIL import Image
+    zoom = 3.0
+    pix = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), colorspace="gray", alpha=False)
+    img = Image.frombytes("L", (pix.width, pix.height), pix.samples)
+    ink: dict = {}
+    count: dict = {}
+    for b in page.get_text("dict", flags=fitz.TEXT_PRESERVE_WHITESPACE)["blocks"]:
+        for ln in b.get("lines") or []:
+            for s in ln["spans"]:
+                letters = len(re.sub(r"[^A-Za-z0-9]", "", s["text"]))
+                if not s["font"].startswith("Type3") or letters < 3 or not s["size"]:
+                    continue
+                count[s["font"]] = count.get(s["font"], 0) + letters
+                if len(ink.setdefault(s["font"], [])) >= 30:
+                    continue
+                box = img.crop(tuple(int(v * zoom) for v in s["bbox"]))
+                hist = box.histogram()
+                total = sum(hist)
+                if total < 60:
+                    continue
+                c = s.get("color", 0)
+                own = 0.299 * (c >> 16 & 255) + 0.587 * (c >> 8 & 255) + 0.114 * (c & 255)
+                paper = max(range(256), key=hist.__getitem__)          # the ground the text stands on, light or dark
+                if abs(own - paper) < 40:
+                    continue
+                covered = sum(n * min(1.0, abs(v - paper) / abs(own - paper)) for v, n in enumerate(hist))
+                # per letter and size, so that long and short words, capitals and small letters compare
+                caps = sum(1 for ch in s["text"] if ch.isupper())
+                ink[s["font"]].append(covered / zoom ** 2 / (s["size"] ** 2 * (letters + 0.35 * caps)))
+    if not count:
+        return set()
+    body = max(count, key=count.get)
+    usual = statistics.median(ink[body]) if ink.get(body) else 0
+    return {f for f, shares in ink.items() if usual and shares and statistics.median(shares) > usual * 1.25}
 
 
 # ── reading the PDF ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -89,6 +140,8 @@ def _spans(line: dict, known: Optional[dict] = None, clip=None) -> list[dict]:
         if name.startswith("Type3"):                                   # a font without a name
             family, bold, italic = (known or {}).get(name) or ("Arial", False, False)
             flags, name = 16 * bold + 2 * italic, family
+        if name == "ZapfDingbats" and not text.strip(" \u25a0nI"):    # its square, told as a letter by some versions of the library
+            text, name = re.sub("[nI]", "\u25a0", text), "Helvetica"
         out.append({"text": text, "size": round(s["size"] * 2) / 2, "font": _font(name), "color": s.get("color", 0),
                     "bold": bool(flags & 16) or bool(re.search(r"(?i)bold|black|semibold|heavy", name)),
                     "italic": bool(flags & 2) or bool(re.search(r"(?i)italic|oblique", name)), "x0": s["bbox"][0], "x1": s["bbox"][2]})
@@ -141,7 +194,7 @@ def _lines(page, skip: list, known: Optional[dict] = None, clip=None) -> list[di
         if _BULLET_ONLY.match("".join(s["text"] for s in row["spans"])):
             row["spans"].append({**p["spans"][0], "text": " "})
             row["base"] = p["base"]
-        elif gap > size * 1.8:
+        elif gap > size * 1.35:
             row["spans"].append({**p["spans"][0], "text": "\t", "bold": False, "italic": False})
             row["tabs"].append(p["x0"])
         elif gap > size * 0.12 and not row["spans"][-1]["text"].endswith(" ") and not p["spans"][0]["text"].startswith(" "):
@@ -149,11 +202,78 @@ def _lines(page, skip: list, known: Optional[dict] = None, clip=None) -> list[di
         row["spans"] += p["spans"]
         row.update(x1=max(row["x1"], p["x1"]), y0=min(row["y0"], p["y0"]), y1=max(row["y1"], p["y1"]))
     for r in rows:
+        _currency_signs(r["spans"])
         r["text"] = "".join(s["text"] for s in r["spans"])
         r["size"] = max(s["size"] for s in r["spans"] if s["text"].strip())
         r["bold"] = all(s["bold"] for s in r["spans"] if s["text"].strip())
     rows.sort(key=lambda r: (r["y0"], r["x0"]))
     return rows
+
+
+def _currency_signs(spans: list) -> None:
+    """"\u25a04,50,000": a PDF made with a font that has no "\u20b9" prints a black block in its place. It is written as the sign."""
+    for i, s in enumerate(spans):
+        after = s["text"] + "".join(x["text"] for x in spans[i + 1:i + 3])
+        if "\u25a0" in s["text"] and re.search("\u25a0\\s?(?:\\d|\\[)", after):
+            s["text"] = re.sub("\u25a0(?=\\s?(?:\\d|\\[|$))", "\u20b9", s["text"])
+            near = next((x for x in spans[i + 1:] if x["text"].strip()), None)
+            if near is not None and s["text"].strip() == "\u20b9":
+                s.update({k: near[k] for k in ("font", "bold", "italic", "color", "size")})
+
+
+def _drawn_bullets(page, lines: list) -> list:
+    """Bullets a web page draws as small shapes instead of letters: written as the bullet of the line beside them. Their boxes."""
+    taken = []
+    for d in page.get_drawings():
+        r = d["rect"]
+        if not d.get("fill") or not 1.5 <= r.width <= 7 or abs(r.width - r.height) > 1:
+            continue
+        mid = (r.y0 + r.y1) / 2
+        ln = next((x for x in lines if x["y0"] < mid < x["y1"] and 1 < x["x0"] - r.x1 < 24), None)
+        if ln is None or _BULLET.match(ln["text"]):
+            continue
+        first = ln["spans"][0]
+        mark = {**first, "text": "\u2022", "bold": False, "italic": False, "x0": r.x0, "x1": r.x1}
+        ln["spans"] = [mark, {**mark, "text": " ", "x0": r.x1, "x1": first["x0"]}, *ln["spans"]]
+        ln["x0"], ln["text"] = r.x0, "\u2022 " + ln["text"]
+        taken.append(r)
+    return taken
+
+
+def _boxes(page, pg: dict) -> list:
+    """The shaded or framed boxes text stands in ("Subject: …" on a tinted band): each line inside gets its box, so the Word
+    paragraph has that shading and border and they move together. Their rectangles."""
+    fills, frames, marks = [], [], []
+    for d in page.get_drawings():
+        r = d["rect"]
+        fill, ink = d.get("fill"), d.get("color")
+        shade = "".join(f"{round(c * 255):02X}" for c in fill) if fill and len(fill) == 3 else None
+        if shade and shade != "FFFFFF" and r.width > 100 and 12 <= r.height <= pg["h"] * 0.4 and r.width < pg["w"] * 0.95:
+            fills.append((r, shade))
+        elif shade and r.width <= 8 and r.height >= 12:
+            marks.append((r, shade))                                   # a coloured bar at the side of a box
+        if ink and len(ink) == 3 and any(it[0] == "re" for it in d["items"]) and r.width > 100 and 12 <= r.height <= pg["h"] * 0.4:
+            frames.append((r, "".join(f"{round(c * 255):02X}" for c in ink), d.get("width") or 0.5))
+    rules = _segments(page)[0]
+    out = []
+    near = lambda a, b, by=2.0: all(abs(x - y) < by for x, y in zip(a, b))   # noqa: E731
+    for r, shade in fills + [(f[0], None) for f in frames if not any(near(f[0], x[0], 3) for x in fills)]:
+        if any(r.intersects(t["box"]) for t in pg["tables"]) or any(near(r, o["rect"], 3) or o["rect"].contains(r) for o in out):
+            continue
+        inside = [ln for ln in pg["lines"] if r.x0 - 1 <= ln["x0"] and ln["x1"] <= r.x1 + 6 and r.y0 - 1 <= (ln["y0"] + ln["y1"]) / 2 <= r.y1 + 1]
+        if not inside:
+            continue
+        frame = next(((c, w) for f, c, w in frames if near(f, r, 3)), None)
+        ends = [x for x in rules if abs(x["x0"] - r.x0) < 3 and abs(x["x1"] - r.x1) < 3 and (abs(x["y0"] - r.y0) < 2 or abs(x["y1"] - r.y1) < 2)]
+        if frame is None and len(ends) >= 2:                           # a frame drawn as separate lines
+            frame = (ends[0]["color"], ends[0]["y1"] - ends[0]["y0"])
+        bar = next(((c, m.width) for m, c in marks if abs(m.x0 - r.x0) < 2 and abs(m.y0 - r.y0) < 3 and abs(m.y1 - r.y1) < 3), None)
+        box = {"rect": r, "shade": shade, "frame": frame, "bar": bar, "top": max(0.0, min(ln["y0"] for ln in inside) - r.y0),
+               "bottom": max(0.0, r.y1 - max(ln["y1"] for ln in inside)), "x0": min(ln["x0"] for ln in inside)}
+        for ln in inside:
+            ln["box"] = box
+        out.append(box)
+    return out
 
 
 def _segments(page) -> tuple[list, list]:
@@ -279,7 +399,8 @@ def _drawn_lines(pg: dict, left: float, right: float) -> None:
     """The lines drawn between the text: one under a line of text and as wide as the page's text becomes that line's border (it
     moves with it); a short one is a place to sign and becomes a line of its own."""
     page, taken = pg["page"], []
-    rules = [r for r in _segments(page)[0] if not any(t["box"].y0 - 2 <= r["y0"] <= t["box"].y1 + 2 for t in pg["tables"])]
+    in_box = lambda r: any(b["rect"].y0 - 2 <= r["y0"] <= b["rect"].y1 + 2 and r["x1"] - r["x0"] > b["rect"].width * 0.95 for b in pg.get("boxes") or [])   # noqa: E731
+    rules = [r for r in _segments(page)[0] if not in_box(r) and not any(t["box"].y0 - 2 <= r["y0"] <= t["box"].y1 + 2 for t in pg["tables"])]
     rows: list = []
     for r in sorted(rules, key=lambda r: (r["y0"], r["x0"])):         # columns may be a hair apart
         r["row"] = next((q["row"] for q in rules if q.get("row") is not None and abs(q["y0"] - r["y0"]) < 2), r["y0"])
@@ -318,6 +439,36 @@ def _rect(r: dict):
     return fitz.Rect(r["x0"], r["y0"], r["x1"], r["y1"])
 
 
+def _grid_cells(page, t, known: dict) -> Optional[dict]:
+    """A ruled table whose cells are all there, each with its own text formats, shading and place; None for one with merged cells."""
+    import fitz
+    if any(c is None for r in t.rows for c in r.cells) or len({len(r.cells) for r in t.rows}) != 1:
+        return None
+    _rules, fills = _segments(page)
+    fills += [{"x0": d["rect"].x0, "x1": d["rect"].x1, "y0": d["rect"].y0, "y1": d["rect"].y1, "color": "".join(f"{round(c * 255):02X}" for c in d["fill"])}
+              for d in page.get_drawings() if d.get("fill") and len(d["fill"]) == 3 and d["rect"].width >= 20 and d["rect"].height >= 9]
+    box = fitz.Rect(t.bbox)
+    ink = next(("".join(f"{round(c * 255):02X}" for c in d["color"]) for d in page.get_drawings()
+                if d.get("color") and len(d["color"]) == 3 and d["rect"].intersects(box + (-1, -1, 1, 1)) and (d["rect"].width > 20 or d["rect"].height > 8)), None)
+    if ink is None:
+        ink = next((r["color"] for r in _rules if box.y0 - 2 <= r["y0"] <= box.y1 + 2 and r["x0"] < box.x1 and r["x1"] > box.x0), "BFBFBF")
+    cells, rows, shades = [], [], []
+    for r in t.rows:
+        line = []
+        for c in r.cells:
+            inside = _lines(page, [], known, fitz.Rect(c))
+            line.append(inside)
+        cells.append(line)
+        rows.append(["\n".join(ln["text"].replace("\t", " ").strip() for ln in c) for c in line])
+        shades.append([next((f["color"] for f in reversed(fills) if f["color"] != "FFFFFF" and f["x0"] - 1 <= (c[0] + c[2]) / 2 <= f["x1"] + 1
+                             and f["y0"] - 1 <= (c[1] + c[3]) / 2 <= f["y1"] + 1), None) for c in r.cells])
+    if not any(any(r) for r in rows):
+        return None
+    first = t.rows[0].cells
+    return {"box": box, "rows": rows, "cells": cells, "shades": shades, "rules": [None] * len(rows), "grid": ink, "x0": first[0][0],
+            "widths": [c[2] - c[0] for c in first], "heights": [r.bbox[3] - r.bbox[1] for r in t.rows]}
+
+
 def _tables(page, known: Optional[dict] = None) -> list[dict]:
     """The ruled tables of the page with the text of every cell."""
     import fitz
@@ -338,6 +489,10 @@ def _tables(page, known: Optional[dict] = None) -> list[dict]:
         lined = [x for x in lined if x not in mine]
         rows = [["\n".join(" ".join(x.split()) for x in (c or "").split("\n") if x.strip()) for c in r] for r in t.extract()]
         if not any(any(r) for r in rows):
+            continue
+        whole = _grid_cells(page, t, known)
+        if whole is not None:
+            out.append(whole)
             continue
         lines = lines if lines is not None else _lines(page, [], known)
         box = fitz.Rect(t.bbox)
@@ -392,9 +547,20 @@ def _split_furniture(pages: list[dict]) -> tuple[list, list]:
             key = re.sub(r"\d+", "#", " ".join(ln["text"].split()))
             low = ln["y0"] > pg["h"] * 0.87
             if (low or ln["y1"] < pg["h"] * 0.13) and ln["tabs"] and _PAGE_NO.match(ln["text"].rsplit("\t", 1)[-1]):
+                if low:                                                # "Page 1 of 2" in a footer: Word counts the pages itself
+                    for s in ln["spans"][max(i for i, s in enumerate(ln["spans"]) if s["text"] == "\t") + 1:]:
+                        s["counts"] = True
+                    ln["numbered_page"] = True
+                    if n == 0 and (key in bottom or len(pages) == 1):
+                        footer.append(ln)
+                    continue
                 cut = max(i for i, s in enumerate(ln["spans"]) if s["text"] == "\t")
                 ln.update(spans=ln["spans"][:cut], tabs=ln["tabs"][:-1], text=ln["text"].rsplit("\t", 1)[0], x1=ln["spans"][cut - 1]["x1"])
             if (low or ln["y1"] < pg["h"] * 0.13) and _PAGE_NO.match(ln["text"]):
+                if low and n == 0 and re.search(r"(?i)page", ln["text"]):
+                    for s in ln["spans"]:
+                        s["counts"] = True
+                    footer.append(ln)
                 continue                                               # a page number is wrong as soon as the text moves
             if ln["y1"] < pg["h"] * 0.13 and key in top:
                 if n == 0:
@@ -430,7 +596,7 @@ def _paragraphs(lines: list[dict], left: float, right: float, body_size: float) 
         numbered = bool(_NUMBERED.match(ln["text"]))
         cur = out[-1] if out else None
         joins = False
-        if cur and prev and not bullet and not numbered and not ln["tabs"] and not prev["tabs"] and not prev.get("under"):
+        if cur and prev and not bullet and not numbered and not ln["tabs"] and not prev["tabs"] and not prev.get("under") and ln.get("box") is prev.get("box"):
             gap = ln["y0"] - prev["y1"]
             tight = -ln["size"] < gap < ln["size"] * 0.75
             same = abs(ln["size"] - prev["size"]) < 0.6 and ln["bold"] == prev["bold"] or (
@@ -439,7 +605,9 @@ def _paragraphs(lines: list[dict], left: float, right: float, body_size: float) 
             word = (ln["text"].split() or [""])[0]
             fits = prev["x1"] + (len(word) + 1) * ln["size"] * 0.5 < right
             aligned = (abs(ln["x0"] - cur["text_x"]) < 4 or abs(ln["x0"] - prev["x0"]) < 4) if align == cur["align"] == "left" else align == cur["align"]
-            joins = tight and same and aligned and not fits
+            # a sentence that goes on ("supplied by the candidate," / "completion of …") is one paragraph, however short its line
+            goes_on = prev["x1"] > left + (right - left) * 0.75 and ln["text"].lstrip()[:1].islower() and not prev["text"].rstrip().endswith(_ENDS)
+            joins = tight and same and aligned and (not fits or goes_on)
         if joins:
             cur["lines"].append(ln)
         else:
@@ -458,7 +626,11 @@ def _paragraphs(lines: list[dict], left: float, right: float, body_size: float) 
             out.append({"lines": [ln], "align": align, "bullet": bullet, "numbered": numbered, "bold": ln["bold"], "size": ln["size"],
                         "text_x": text_x, "gap": (ln["y0"] - (prev["under"]["y1"] if prev.get("under") else prev["y1"])) if prev else 0})
         prev = ln
-    for p in out:
+    for a, p in zip([None] + out, out):
+        box, before = p["lines"][0].get("box"), a["lines"][-1].get("box") if a else None
+        p["opens"] = box is not None and box is not before
+        if before is not None and box is not before:
+            p["gap"] -= min(31, before["bottom"])
         text = " ".join(x["text"].strip() for x in p["lines"])
         short = len(text) < 100 and len(p["lines"]) <= 2 and not p["bullet"] and "\t" not in text
         big = p["size"] >= body_size * 1.15
@@ -477,6 +649,27 @@ def _clean(text: str) -> str:
 
 
 def _add_run(p, s: dict, text: str):
+    if s.get("counts") and re.search(r"\d", text):                     # "Page 1 of 2": the first number is the page, the second how many
+        from copy import deepcopy
+        from docx.oxml import parse_xml
+        ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+        fields = iter(("PAGE", "NUMPAGES"))
+        for part in re.split(r"(\d+)", text):
+            name = next(fields, None) if part.isdigit() else None
+            if part and name is None:
+                _add_run(p, {**s, "counts": False}, part)
+            elif name:
+                look = _add_run(p, {**s, "counts": False}, part)._r
+                for xml in ('<w:fldChar {} w:fldCharType="begin"/>', f'<w:instrText {{}} xml:space="preserve"> {name} </w:instrText>',
+                            '<w:fldChar {} w:fldCharType="separate"/>', None, '<w:fldChar {} w:fldCharType="end"/>'):
+                    r = deepcopy(look)                                 # every piece in the look of the number it stands for
+                    if xml:
+                        for child in [c for c in r if not c.tag.endswith("}rPr")]:
+                            r.remove(child)
+                        r.append(parse_xml(xml.format(ns)))
+                    look.addprevious(r)
+                look.getparent().remove(look)
+        return None
     from docx.oxml.ns import qn
     from docx.shared import Pt, RGBColor
     r = p.add_run(_clean(text))
@@ -512,7 +705,7 @@ def _runs(lines: list[dict], drop: int = 0) -> list[tuple]:
                 continue
             if out and out[-1][1].endswith(" ") and text.startswith(" "):
                 text = text.lstrip(" ")
-            same = out and all(out[-1][0][k] == s[k] for k in ("font", "size", "bold", "italic", "color"))
+            same = out and all(out[-1][0][k] == s[k] for k in ("font", "size", "bold", "italic", "color")) and out[-1][0].get("counts") == s.get("counts")
             if (same or (out and not text.strip())) and not s.get("line") and not (out and out[-1][0].get("line")):
                 out[-1][1] += text
             else:
@@ -553,7 +746,9 @@ def _write_paragraph(container, p: dict, left: float, right: float, *, first: bo
         f.line_spacing_rule, f.line_spacing = WD_LINE_SPACING.EXACTLY, Pt(round(own + room, 1))
         f.space_before = Pt(round(f.space_before.pt - room, 1))
     under = ls[-1].get("under")
-    if under:
+    if ls[0].get("box"):
+        _write_box(para, p, left, right)
+    elif under:
         from docx.oxml import parse_xml
         gap = max(0, min(31, round(under["y0"] - ls[-1]["y1"])))
         border = parse_xml('<w:pBdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:bottom w:val="single" '
@@ -582,6 +777,39 @@ def _write_paragraph(container, p: dict, left: float, right: float, *, first: bo
         at_right = ls[0]["x1"] > right - 3 and x == ls[0]["tabs"][-1]
         f.tab_stops.add_tab_stop(Pt((right if at_right else x) - left), WD_TAB_ALIGNMENT.RIGHT if at_right else WD_TAB_ALIGNMENT.LEFT)
     return para
+
+
+def _write_box(para, p: dict, left: float, right: float) -> None:
+    """The shading, frame and side bar of the box a paragraph stands in. The paragraphs of one box get the same border and
+    indents, which Word draws as one box around them all."""
+    from docx.oxml import parse_xml
+    from docx.shared import Pt
+    ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    b, f = p["lines"][0]["box"], para.paragraph_format
+    r = b["rect"]
+    inner = max(r.x0 + 4.0, min(b["x0"], r.x0 + 31.0 + (b["bar"][1] if b["bar"] else 0)))
+    ink, size = b["frame"] or (b["shade"] or "FFFFFF", 0.25)
+    room = {"top": b["top"], "left": inner - r.x0, "bottom": b["bottom"], "right": inner - r.x0 if p["align"] == "center" else 4.0}
+    edges = []
+    for side in ("top", "left", "bottom", "right"):
+        color, wide = b["bar"] if side == "left" and b["bar"] else (ink, size)
+        edges.append(f'<w:{side} w:val="single" w:sz="{max(2, min(96, round(wide * 8)))}" w:space="{max(0, min(31, round(room[side] - wide)))}" w:color="{color}"/>')
+    ppr = para._p.get_or_add_pPr()
+    later = ("shd", "tabs", "suppressAutoHyphens", "spacing", "ind", "contextualSpacing", "jc", "outlineLvl", "rPr")
+    after = next((c for c in ppr if c.tag.rsplit("}", 1)[-1] in later), None)
+    for xml in [f'<w:pBdr {ns}>{"".join(edges)}</w:pBdr>'] + ([f'<w:shd {ns} w:val="clear" w:color="auto" w:fill="{b["shade"]}"/>'] if b["shade"] else []):
+        el = parse_xml(xml)
+        after.addprevious(el) if after is not None else ppr.append(el)
+    lead = p["lines"][0]["x0"] - inner
+    if p["align"] in ("left", "justify") and not p["bullet"] and not p["numbered"]:
+        f.left_indent, f.first_line_indent = Pt(inner - left), Pt(lead if lead > 3 else 0)
+    elif p["align"] in ("center", "right"):
+        f.left_indent = Pt(inner - left)
+    f.right_indent = Pt(right - r.x1 + (inner - r.x0 if p["align"] == "center" else 4.0))
+    if p["lines"][0].get("tabs"):
+        f.right_indent = Pt(min(f.right_indent.pt, right - r.x1 + 4.0))
+    if p.get("opens"):                                                 # the box's own room above its first line is not space before it
+        f.space_before = Pt(max(0.0, round(f.space_before.pt - min(31, b["top"]), 1)))
 
 
 def _cell_lines(text: str) -> list:
@@ -622,6 +850,9 @@ def _write_lined_table(doc, t: dict, left: float) -> None:
             cell = line.cells[j]
             cell.width = Pt(t["widths"][j])
             tcpr = cell._tc.get_or_add_tcPr()
+            if t.get("grid"):
+                tcpr.append(parse_xml(f'<w:tcBorders {ns}>' + "".join(f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="{t["grid"]}"/>'
+                                                                      for side in ("top", "left", "bottom", "right")) + '</w:tcBorders>'))
             if t["rules"][i]:
                 tcpr.append(parse_xml(f'<w:tcBorders {ns}><w:bottom w:val="single" w:sz="6" w:space="0" w:color="{t["rules"][i]}"/></w:tcBorders>'))
             if t["shades"][i][j]:
@@ -635,6 +866,8 @@ def _write_lined_table(doc, t: dict, left: float) -> None:
                 lead, trail = p["lines"][0]["x0"] - x, x + wide - p["lines"][0]["x1"]
                 if abs(lead - trail) < 2.5 and lead > pad + 2:
                     q.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                elif lead > pad + 12 and trail < pad + 3:
+                    q.alignment = WD_ALIGN_PARAGRAPH.RIGHT             # an amount set at the right of its column
                 q.paragraph_format.line_spacing_rule = WD_LINE_SPACING.AT_LEAST
                 q.paragraph_format.line_spacing = Pt(p["size"] * 1.3)
             for q in cell.paragraphs:
@@ -704,7 +937,7 @@ def _pictures(page) -> list[dict]:
     return out[:12]
 
 
-def _artwork(page, tables: list, taken: tuple = ()) -> Optional[bytes]:
+def _artwork(page, tables: list, taken: tuple = (), used: tuple = ()) -> Optional[bytes]:
     """The page without its text and tables, as a PNG with a transparent-white ground, or None when nothing is left.
     Hairlines and boxes in the middle of the text are left out: they would stay behind when the text moves."""
     import fitz
@@ -714,6 +947,9 @@ def _artwork(page, tables: list, taken: tuple = ()) -> Optional[bytes]:
     for d in page.get_drawings():
         r = fitz.Rect(d["rect"]) & page.rect
         white = d.get("fill") in ((1.0, 1.0, 1.0), None) and d.get("color") in ((1.0, 1.0, 1.0), None)
+        if any(abs(r.x0 - k.x0) < 3.5 and abs(r.y0 - k.y0) < 3.5 and r.x1 < k.x1 + 3.5 and r.y1 < k.y1 + 3.5 for k in used) or any(
+                r.y0 > k.y0 - 3 and r.y1 < k.y1 + 3 and r.x0 > k.x0 - 3 and r.x1 < k.x1 + 3 for k in used):
+            continue
         if white or any(r.intersects(t["box"]) for t in tables) or any(abs(r.y0 - k.y0) < 1.5 and abs(r.x0 - k.x0) < 1.5 and r.height < 3 for k in taken):
             continue
         edge = r.y1 < h * 0.22 or r.y0 > h * 0.88 or r.x1 < w * 0.08 or r.x0 > w * 0.92
@@ -840,8 +1076,13 @@ def convert(data: bytes) -> Optional[bytes]:
                         _codes_like_their_text(c, {**plain, **({"font": first["font"], "color": first["color"], "size": first["size"]} if first else {})})
             edges = [ln["x0"] for ln in pg["lines"]] + [t["box"].x0 for t in pg["tables"]]
             ends = [ln["x1"] for ln in pg["lines"]] + [t["box"].x1 for t in pg["tables"]]
+            pg["boxes"] = _boxes(pg["page"], pg)
+            pg["used"] = _drawn_bullets(pg["page"], pg["lines"]) + [b["rect"] for b in pg["boxes"]]
             _drawn_lines(pg, min(edges, default=56), max(ends, default=pg["w"] - 56))
-        art = [_artwork(pg["page"], pg["tables"], pg["taken"]) for pg in pages[:2]]
+            for ln in pg["lines"]:                                     # a place to sign inside a box stays inside it
+                if ln["spans"][0].get("line") and not ln.get("box"):
+                    ln["box"] = next((b for b in pg["boxes"] if b["rect"].x0 < ln["x0"] and ln["x1"] < b["rect"].x1 and b["rect"].y0 < ln["base"] < b["rect"].y1), None)
+        art = [_artwork(pg["page"], pg["tables"], pg["taken"], pg["used"]) for pg in pages[:2]]
         logos = []                                                     # pictures of the letterhead; the others go with the text
         for pg in pages:
             pg["pictures"] = _pictures(pg["page"])
