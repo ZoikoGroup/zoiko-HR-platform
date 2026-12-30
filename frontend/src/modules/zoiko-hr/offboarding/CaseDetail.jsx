@@ -158,7 +158,7 @@ function NoticeTab({ c, onSaved }) {
     <Card title="Notice and dates">
       <div className="grid max-w-2xl grid-cols-1 gap-4 sm:grid-cols-2">
         <Input label="Notice given on" type="date" value={c.resignation_date || ""} onChange={() => {}} disabled />
-        <Input label="Notice ends (company rules)" type="date" value={c.notice_end_date || ""} onChange={() => {}} disabled
+        <Input label="Notice ends" type="date" value={c.notice_end_date || ""} onChange={() => {}} disabled
           hint={c.notice_days != null ? `${c.notice_days} days` : undefined} />
         <Input label="Last working day" type="date" value={lwd} onChange={setLwd} disabled={!editable} min={c.resignation_date || undefined}
           hint="The account closes the day after." />
@@ -571,7 +571,7 @@ function SettlementTab({ c, onChanged }) {
             </tbody>
           </table>
         )}
-        <p className="mt-3 text-xs text-gray-500">Which leave types are paid out is set in Offboarding → Settings.</p>
+        <p className="mt-3 text-xs text-gray-500">Which leave types are paid out is set in Offboarding → Settings. Unused days are counted against the full yearly allowance: if your leave is earned month by month, add a deduction for the days not earned yet.</p>
       </Card>
       <PaidDialog open={paying} onClose={() => setPaying(false)}
         onSave={(body) => run(() => setSettlementStatus(c.id, "paid", body), "Marked paid.")} />

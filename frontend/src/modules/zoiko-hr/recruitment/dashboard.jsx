@@ -1,3 +1,4 @@
+import { canChangeRecruitment } from "../../../utils/recruitmentAccess";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -318,7 +319,7 @@ export default function RecruitmentDashboard() {
       actions={<>
         <SecondaryButton icon={refreshing ? SpinningRefresh : RefreshCw} onClick={refresh} disabled={refreshing} aria-busy={refreshing}
           aria-label={refreshing ? "Refreshing" : "Refresh"}>{refreshing ? "Refreshing…" : "Refresh"}</SecondaryButton>
-        <PrimaryButton icon={Plus} onClick={() => navigate("/zoiko-hr/recruitment/job-requisitions")}>New Requisition</PrimaryButton>
+        {canChangeRecruitment() && <PrimaryButton icon={Plus} onClick={() => navigate("/zoiko-hr/recruitment/job-requisitions")}>New Requisition</PrimaryButton>}
       </>}
     >
       {result && (

@@ -154,6 +154,7 @@ def login_employee(db: Session, data: LoginRequest) -> dict:
 
 # E-mail identity is scoped PER ORGANIZATION (app/modules/employee/identity.py, shared with employee/service.py). There is no
 # cross-organization uniqueness check any more: the same address may hold one account in each organization.
+from app.modules.employee.models import name_like  # noqa: E402
 from app.modules.employee import identity  # noqa: E402
 from app.modules.employee.ownership import filter_ids  # noqa: E402  (performance lists scoped to a team)
 
@@ -291,7 +292,7 @@ def get_organization_users(
         term = f"%{search}%"
         query = query.filter(
             (Employee.first_name.ilike(term)) |
-            (Employee.last_name.ilike(term)) |
+            (name_like(term)) |
             (Employee.email.ilike(term)) |
             (Employee.employee_code.ilike(term))
         )
@@ -698,7 +699,7 @@ def get_all_employees(
         search_term = f"%{search}%"
         query = query.filter(
             (Employee.first_name.ilike(search_term)) |
-            (Employee.last_name.ilike(search_term))  |
+            (name_like(search_term))  |
             (Employee.email.ilike(search_term))      |
             (Employee.employee_code.ilike(search_term))
         )
@@ -710,7 +711,7 @@ def get_all_employees(
         query = query.filter(Employee.status == status)
 
     total = query.count()
-    employees = query.offset((page - 1) * per_page).limit(per_page).all()
+    employees = query.order_by(Employee.id).offset((page - 1) * per_page).limit(per_page).all()
 
     return {
         "total":    total,
@@ -815,12 +816,11 @@ def get_hr_dashboard_stats(db: Session, organization_id: Optional[int] = None) -
         AttendanceRecord.date >= date.today() - timedelta(days=13),
         AttendanceRecord.status.in_(present_statuses),
     ).scalar() or 0
-    average_attendance = round((present_recent / (active * 14)) * 100, 2) if active else 0.0
+    # weekdays only: counting weekends as absences showed a fully present team as about 70%
+    weekdays = sum(1 for i in range(14) if (date.today() - timedelta(days=i)).weekday() < 5)
+    average_attendance = min(100.0, round((present_recent / (active * weekdays)) * 100, 1)) if active and present_recent else None
 
-    open_filter = [RecruitmentRequisition.status == RequisitionStatus.OPEN]
-    if organization_id:
-        open_filter.append(RecruitmentRequisition.organization_id == organization_id)
-    open_positions = db.query(func.count(RecruitmentRequisition.id)).filter(*open_filter).scalar() or 0
+    open_positions = _open_seats(db, organization_id)
 
     app_filter = [RecruitmentApplication.organization_id == organization_id] if organization_id else []
     total_applications = db.query(func.count(RecruitmentApplication.id)).filter(*app_filter).scalar() or 0
@@ -835,10 +835,7 @@ def get_hr_dashboard_stats(db: Session, organization_id: Optional[int] = None) -
     approved_docs = db.query(func.count(HrDocument.id)).filter(
         *doc_filter, HrDocument.status == HrDocumentStatus.APPROVED
     ).scalar() or 0
-    compliance_score = (
-        round((approved_docs / total_docs) * 100, 1) if total_docs
-        else (round((active / total) * 100, 1) if total else 0.0)
-    )
+    compliance_score = round((approved_docs / total_docs) * 100, 1) if total_docs else None      # no documents: no score
 
     return {
         "total_employees": total,
@@ -981,6 +978,16 @@ def update_organization(db: Session, organization_id: int, data) -> dict:
     return {"message": "Organization updated successfully."}
 
 
+def _open_seats(db: Session, organization_id) -> int:
+    """Seats still to fill across open requisitions: the same figure as the Recruitment dashboard."""
+    from app.modules.hr.models import RecruitmentRequisition, RequisitionStatus
+    q = db.query(RecruitmentRequisition.openings, RecruitmentRequisition.filled).filter(
+        RecruitmentRequisition.status == RequisitionStatus.OPEN)
+    if organization_id:
+        q = q.filter(RecruitmentRequisition.organization_id == organization_id)
+    return sum(max((openings or 0) - (filled or 0), 0) for openings, filled in q.all())
+
+
 def get_org_admin_dashboard_stats(db: Session, organization_id: int) -> dict:
     from app.modules.hr.models import Asset
     from datetime import date
@@ -1076,12 +1083,12 @@ def get_org_admin_dashboard_stats(db: Session, organization_id: int) -> dict:
     ).filter(AttendanceRecord.organization_id == organization_id).first()
 
     attendance_today = att_agg.attendance_today or 0
-    total_attendance_records = att_agg.total_attendance_records or 1
+    total_attendance_records = att_agg.total_attendance_records or 0
     present_records = att_agg.present_records or 0
-    average_attendance = round(present_records / total_attendance_records * 100, 1) if total_attendance_records else 0
+    average_attendance = round(present_records / total_attendance_records * 100, 1) if total_attendance_records else None
 
-    # ── Q7: Attendance trend (14 days) ─────────────────────────────────────
-    trend_start = today - timedelta(days=13)
+    # ── Q7: Attendance trend (30 days) ─────────────────────────────────────
+    trend_start = today - timedelta(days=29)
     trend_counts = dict(
         db.query(AttendanceRecord.date, func.count(AttendanceRecord.id))
         .filter(
@@ -1095,7 +1102,7 @@ def get_org_admin_dashboard_stats(db: Session, organization_id: int) -> dict:
     )
     attendance_trend = [
         {"day": (today - timedelta(days=i)).strftime("%b %d"), "present": trend_counts.get(today - timedelta(days=i), 0)}
-        for i in range(13, -1, -1)
+        for i in range(29, -1, -1)
     ]
 
     # ── Q8: Recent leave requests ──────────────────────────────────────────
@@ -1136,7 +1143,7 @@ def get_org_admin_dashboard_stats(db: Session, organization_id: int) -> dict:
         Designation, Employee.designation_id == Designation.id
     ).filter(
         Employee.organization_id == organization_id,
-        Employee.role == UserRole.EMPLOYEE,
+        Employee.role != UserRole.SUPER_ADMIN,
     ).order_by(Employee.created_at.desc()).limit(5).all()
 
     recent_employees = []
@@ -1183,7 +1190,7 @@ def get_org_admin_dashboard_stats(db: Session, organization_id: int) -> dict:
         "recent_employees": recent_employees,
         "average_attendance": average_attendance,
         "average_tenure_years": average_tenure_years,
-        "open_positions": 0,
+        "open_positions": _open_seats(db, organization_id),
         "currency": _org_currency(db, organization_id),
     }
 
@@ -1508,24 +1515,25 @@ def _year_balance(db: Session, employee_id: int, org_id: int, leave_type, year: 
     """The employee's balance of this leave type for that year. A leave in a year whose balance HR has not set up yet
     (typically next January) is held to that year's allowance: the leave policy's days for the type, else last year's
     total. The returned balance is not saved yet (id is None); the caller adds it when the leave is booked.
-    None only when the employee has never had a balance of this type, so the approver decides, as before."""
+    None only when the employee has never had a balance of this type and the leave policy gives no days for it, so the
+    approver decides, as before."""
     found = db.query(LeaveBalance).filter(
         LeaveBalance.employee_id == employee_id, LeaveBalance.organization_id == org_id,
         LeaveBalance.leave_type == leave_type, LeaveBalance.year == year,
     ).first()
     if found:
         return found
+    code = getattr(leave_type, "value", leave_type)
+    cfg = db.query(LeaveTypeConfig).filter(LeaveTypeConfig.organization_id == org_id,
+                                           LeaveTypeConfig.code == code).first()
     earlier = db.query(LeaveBalance).filter(
         LeaveBalance.employee_id == employee_id, LeaveBalance.organization_id == org_id,
         LeaveBalance.leave_type == leave_type, LeaveBalance.year < year,
     ).order_by(LeaveBalance.year.desc()).first()
-    if earlier is None:
+    if earlier is None and (cfg is None or not cfg.default_days_per_year):
         return None
-    code = getattr(leave_type, "value", leave_type)
-    cfg = db.query(LeaveTypeConfig).filter(LeaveTypeConfig.organization_id == org_id,
-                                           LeaveTypeConfig.code == code).first()
     total = cfg.default_days_per_year if cfg is not None else earlier.total_days
-    return LeaveBalance(employee_id=employee_id, organization_id=org_id, leave_type=earlier.leave_type,
+    return LeaveBalance(employee_id=employee_id, organization_id=org_id, leave_type=earlier.leave_type if earlier is not None else leave_type,
                         total_days=total or 0, used_days=0, pending_days=0, year=year)
 
 
@@ -1659,6 +1667,7 @@ def get_leave_requests(
     search: Optional[str] = None,
     department_name: Optional[str] = None,
     decided: Optional[bool] = None,
+    employee_ids: Optional[list[int]] = None,
 ):
     """Leave requests, newest first: a plain list (capped) without page/per_page, else a page dict.
 
@@ -1678,6 +1687,8 @@ def get_leave_requests(
         .filter(LeaveRequest.organization_id == org_id)
     )
 
+    if employee_ids is not None:                 # who the caller may see; an empty list matches nothing
+        query = query.filter(LeaveRequest.employee_id.in_(list(employee_ids)))
     if employee_id:
         query = query.filter(LeaveRequest.employee_id == employee_id)
     if status:
@@ -1697,7 +1708,7 @@ def get_leave_requests(
     if search and search.strip():
         term = f"%{search.strip()}%"
         query = query.filter(or_(
-            Employee.first_name.ilike(term), Employee.last_name.ilike(term), Employee.employee_code.ilike(term),
+            Employee.first_name.ilike(term), name_like(term), Employee.employee_code.ilike(term),
             (Employee.first_name + " " + Employee.last_name).ilike(term), Department.name.ilike(term),
         ))
 
@@ -2102,8 +2113,13 @@ def reset_leave_settings(db: Session, org_id: int, actor=None) -> None:
 
 # ── Leave Balances ─────────────────────────────────────────────────────────
 
-def get_leave_balances(db: Session, org_id: int, employee_id: Optional[int] = None) -> list[LeaveBalance]:
+def get_leave_balances(db: Session, org_id: int, employee_id: Optional[int] = None,
+                       employee_ids: Optional[list[int]] = None) -> list[LeaveBalance]:
+    from app.modules.hr import leave_policy
+    leave_policy.ensure_balances(db, org_id, employee_ids if employee_id is None else [employee_id])
     query = db.query(LeaveBalance).filter(LeaveBalance.organization_id == org_id)
+    if employee_ids is not None:
+        query = query.filter(LeaveBalance.employee_id.in_(list(employee_ids)))
     if employee_id:
         query = query.filter(LeaveBalance.employee_id == employee_id)
     return query.order_by(LeaveBalance.employee_id, LeaveBalance.leave_type).all()
@@ -2149,8 +2165,11 @@ def update_leave_balance(db: Session, balance_id: int, data: LeaveBalanceUpdate,
 
 # ── Leave Dashboard / Calendar ─────────────────────────────────────────────
 
-def get_leave_dashboard(db: Session, org_id: int, visible_roles: Optional[list] = None) -> LeaveDashboardStats:
-    base = db.query(LeaveRequest).filter(LeaveRequest.organization_id == org_id)
+def get_leave_dashboard(db: Session, org_id: int, visible_roles: Optional[list] = None,
+                        employee_ids: Optional[set] = None) -> LeaveDashboardStats:
+    """employee_ids: only these people are counted (None = the whole organization)."""
+    mine = [] if employee_ids is None else [LeaveRequest.employee_id.in_(list(employee_ids))]
+    base = db.query(LeaveRequest).filter(LeaveRequest.organization_id == org_id, *mine)
     total = base.count()
     pending = base.filter(LeaveRequest.status == RequestStatus.PENDING).count()
     approved = base.filter(LeaveRequest.status == RequestStatus.APPROVED).count()
@@ -2161,14 +2180,16 @@ def get_leave_dashboard(db: Session, org_id: int, visible_roles: Optional[list] 
     days_approved = db.query(func.coalesce(func.sum(LeaveRequest.days), 0)).filter(
         LeaveRequest.organization_id == org_id,
         LeaveRequest.status == RequestStatus.APPROVED,
-        not_wfh,
+        not_wfh, *mine,
     ).scalar()
     days_pending = db.query(func.coalesce(func.sum(LeaveRequest.days), 0)).filter(
         LeaveRequest.organization_id == org_id,
         LeaveRequest.status == RequestStatus.PENDING,
-        not_wfh,
+        not_wfh, *mine,
     ).scalar()
     emp_filters = [Employee.organization_id == org_id, Employee.status == EmployeeStatus.ACTIVE]
+    if employee_ids is not None:
+        emp_filters.append(Employee.id.in_(list(employee_ids)))
     if visible_roles:
         emp_filters.append(Employee.role.in_(visible_roles))
     employee_count = db.query(func.count(Employee.id)).filter(*emp_filters).scalar()
@@ -2178,6 +2199,7 @@ def get_leave_dashboard(db: Session, org_id: int, visible_roles: Optional[list] 
         LeaveRequest.status == RequestStatus.APPROVED,
         LeaveRequest.start_date <= today,
         LeaveRequest.end_date >= today,
+        *mine,
     ]
     # People, not requests: someone with two overlapping approvals is still one person.
     on_leave_today = db.query(func.count(func.distinct(LeaveRequest.employee_id))).filter(*covering_today, not_wfh).scalar()
@@ -2198,7 +2220,10 @@ def get_leave_dashboard(db: Session, org_id: int, visible_roles: Optional[list] 
     )
 
 
-def get_leave_calendar(db: Session, org_id: int, year: Optional[int] = None, month: Optional[int] = None) -> list[LeaveCalendarEvent]:
+def get_leave_calendar(db: Session, org_id: int, year: Optional[int] = None, month: Optional[int] = None,
+                       visible_ids: Optional[set] = None) -> list[LeaveCalendarEvent]:
+    """visible_ids: whose leave the caller may see in full (None = everyone). For other colleagues the calendar only says
+    that they are away: the kind of leave (sick, maternity ...) and requests still waiting are not shown."""
     query = db.query(LeaveRequest).filter(
         LeaveRequest.organization_id == org_id,
         LeaveRequest.status.in_([RequestStatus.APPROVED, RequestStatus.PENDING]),
@@ -2214,6 +2239,8 @@ def get_leave_calendar(db: Session, org_id: int, year: Optional[int] = None, mon
     elif month:
         query = query.filter(func.extract("month", LeaveRequest.start_date) == month)
     records = query.order_by(LeaveRequest.start_date).all()
+    if visible_ids is not None:
+        records = [r for r in records if r.employee_id in visible_ids or r.status == RequestStatus.APPROVED]
 
     people = _rows_by_id(db, Employee, [r.employee_id for r in records], Employee.organization_id == org_id)
     events = []
@@ -2223,7 +2250,7 @@ def get_leave_calendar(db: Session, org_id: int, year: Optional[int] = None, mon
             id=r.id,
             employee_id=r.employee_id,
             employee_name=emp.full_name if emp else "",
-            leave_type=r.leave_type,
+            leave_type=r.leave_type if visible_ids is None or r.employee_id in visible_ids else None,
             start_date=r.start_date,
             end_date=r.end_date,
             days=r.days,
@@ -2232,29 +2259,32 @@ def get_leave_calendar(db: Session, org_id: int, year: Optional[int] = None, mon
     return events
 
 
-def get_leave_statistics(db: Session, org_id: int) -> LeaveStatisticsResponse:
+def get_leave_statistics(db: Session, org_id: int, employee_ids: Optional[set] = None) -> LeaveStatisticsResponse:
+    """employee_ids: only these people are counted (None = the whole organization)."""
+    mine = [] if employee_ids is None else [LeaveRequest.employee_id.in_(list(employee_ids))]
+    staff = [] if employee_ids is None else [Employee.id.in_(list(employee_ids))]
     total_employees = db.query(func.count(Employee.id)).filter(
-        Employee.organization_id == org_id,
+        Employee.organization_id == org_id, *staff,
         Employee.status == EmployeeStatus.ACTIVE,
     ).scalar()
     total_requests = db.query(func.count(LeaveRequest.id)).filter(
-        LeaveRequest.organization_id == org_id,
+        LeaveRequest.organization_id == org_id, *mine,
     ).scalar()
     approved_count = db.query(func.count(LeaveRequest.id)).filter(
-        LeaveRequest.organization_id == org_id,
+        LeaveRequest.organization_id == org_id, *mine,
         LeaveRequest.status == RequestStatus.APPROVED,
     ).scalar()
     pending_count = db.query(func.count(LeaveRequest.id)).filter(
-        LeaveRequest.organization_id == org_id,
+        LeaveRequest.organization_id == org_id, *mine,
         LeaveRequest.status == RequestStatus.PENDING,
     ).scalar()
     rejected_count = db.query(func.count(LeaveRequest.id)).filter(
-        LeaveRequest.organization_id == org_id,
+        LeaveRequest.organization_id == org_id, *mine,
         LeaveRequest.status == RequestStatus.REJECTED,
     ).scalar()
     approval_rate = (approved_count / total_requests * 100) if total_requests else 0.0
     total_days = db.query(func.coalesce(func.sum(LeaveRequest.days), 0)).filter(
-        LeaveRequest.organization_id == org_id,
+        LeaveRequest.organization_id == org_id, *mine,
         LeaveRequest.status == RequestStatus.APPROVED,
     ).scalar()
     avg_days = (total_days / approved_count) if approved_count else 0.0
@@ -2264,7 +2294,7 @@ def get_leave_statistics(db: Session, org_id: int) -> LeaveStatisticsResponse:
         func.count(LeaveRequest.id).label("count"),
         func.coalesce(func.sum(LeaveRequest.days), 0).label("days"),
     ).filter(
-        LeaveRequest.organization_id == org_id,
+        LeaveRequest.organization_id == org_id, *mine,
     ).group_by(LeaveRequest.leave_type).all()
 
     monthly = db.query(
@@ -2273,7 +2303,7 @@ def get_leave_statistics(db: Session, org_id: int) -> LeaveStatisticsResponse:
         LeaveRequest.status.label("status"),
         func.count(LeaveRequest.id).label("count"),
     ).filter(
-        LeaveRequest.organization_id == org_id,
+        LeaveRequest.organization_id == org_id, *mine,
     ).group_by("yr", "mo", LeaveRequest.status).order_by("yr", "mo").all()
 
     # BUG-28: the report's bars and its Rejected card need the per-status split, not just a monthly total.
@@ -2308,7 +2338,15 @@ def get_leave_statistics(db: Session, org_id: int) -> LeaveStatisticsResponse:
 
 # ── Pay Grades ──────────────────────────────────────────────────────────────
 
+def _check_pay_range(low, high) -> None:
+    if low is not None and low < 0:
+        raise BadRequestException("The minimum salary cannot be negative.")
+    if low is not None and high is not None and high < low:
+        raise BadRequestException("The maximum salary cannot be lower than the minimum.")
+
+
 def create_pay_grade(db: Session, data: PayGradeCreate, org_id: int) -> PayGrade:
+    _check_pay_range(data.min_salary, data.max_salary)
     grade = PayGrade(**data.model_dump(), organization_id=org_id)
     db.add(grade)
     db.commit()
@@ -2324,6 +2362,7 @@ def update_pay_grade(db: Session, grade_id: int, data: PayGradeUpdate, org_id: i
         raise NotFoundException("PayGrade", grade_id)
     for key, value in data.model_dump(exclude_unset=True).items():
         setattr(grade, key, value)
+    _check_pay_range(grade.min_salary, grade.max_salary)
     db.commit()
     db.refresh(grade)
     return grade
@@ -2338,6 +2377,7 @@ def delete_pay_grade(db: Session, grade_id: int, org_id: int) -> None:
 # ── Compensation Bands ──────────────────────────────────────────────────────
 
 def create_compensation_band(db: Session, data: CompensationBandCreate, org_id: int) -> CompensationBand:
+    _check_pay_range(data.min_salary, data.max_salary)
     band = CompensationBand(**data.model_dump(), organization_id=org_id)
     db.add(band)
     db.commit()
@@ -2353,6 +2393,7 @@ def update_compensation_band(db: Session, band_id: int, data: CompensationBandUp
         raise NotFoundException("CompensationBand", band_id)
     for key, value in data.model_dump(exclude_unset=True).items():
         setattr(band, key, value)
+    _check_pay_range(band.min_salary, band.max_salary)
     db.commit()
     db.refresh(band)
     return band
@@ -3058,12 +3099,12 @@ def create_engagement_survey(db: Session, data: EngagementSurveyCreate, organiza
     return survey
 
 
-def get_engagement_surveys(db: Session, organization_id: Optional[int] = None, employee_id: Optional[int] = None, page: Optional[int] = None, per_page: Optional[int] = None):
+def get_engagement_surveys(db: Session, organization_id: Optional[int] = None, employee_ids: Optional[list[int]] = None, page: Optional[int] = None, per_page: Optional[int] = None):
     query = db.query(EngagementSurvey)
     if organization_id:
         query = query.filter(EngagementSurvey.organization_id == organization_id)
-    if employee_id:
-        query = query.filter(EngagementSurvey.employee_id == employee_id)
+    if employee_ids is not None:
+        query = query.filter(EngagementSurvey.employee_id.in_(employee_ids))
     return list_or_page(query.order_by(EngagementSurvey.created_at.desc()), page, per_page, label="/hr/engagement")
 
 
@@ -3080,12 +3121,12 @@ def create_ess_request(db: Session, data: EssRequestCreate, organization_id: int
     return request
 
 
-def get_ess_requests(db: Session, organization_id: Optional[int] = None, employee_id: Optional[int] = None, page: Optional[int] = None, per_page: Optional[int] = None):
+def get_ess_requests(db: Session, organization_id: Optional[int] = None, employee_ids: Optional[list[int]] = None, page: Optional[int] = None, per_page: Optional[int] = None):
     query = db.query(EssRequest)
     if organization_id:
         query = query.filter(EssRequest.organization_id == organization_id)
-    if employee_id:
-        query = query.filter(EssRequest.employee_id == employee_id)
+    if employee_ids is not None:
+        query = query.filter(EssRequest.employee_id.in_(employee_ids))
     return list_or_page(query.order_by(EssRequest.created_at.desc()), page, per_page, label="/hr/ess")
 
 
@@ -3102,9 +3143,10 @@ def update_ess_request(db: Session, request_id: int, data, organization_id: int)
     return req
 
 
-def delete_ess_request(db: Session, request_id: int, organization_id: int) -> None:
+def delete_ess_request(db: Session, request_id: int, organization_id: int, owner_id: Optional[int] = None) -> None:
+    """owner_id: the request must belong to this person (None = HR, any request)."""
     req = db.query(EssRequest).filter(EssRequest.id == request_id, EssRequest.organization_id == organization_id).first()
-    if not req:
+    if not req or (owner_id is not None and req.employee_id != owner_id):
         from app.core.exceptions import NotFoundException
         raise NotFoundException("EssRequest", request_id)
     db.delete(req)
@@ -3400,15 +3442,35 @@ def _offer_pay_fields(db: Session, new_hire: OnboardingNewHire) -> dict:
     return out
 
 
-def _hire_entity(db: Session, new_hire, organization_id: int):
-    """The employer entity of the accepted offer, else the organization's default entity."""
+def _hire_accepted_offer(db: Session, new_hire):
     from app.modules.hr.models import OfferStatus, RecruitmentCandidate, RecruitmentOffer
     cand = db.query(RecruitmentCandidate).filter(RecruitmentCandidate.onboarding_new_hire_id == new_hire.id).first()
-    if cand is not None:
-        offer = (db.query(RecruitmentOffer).filter(RecruitmentOffer.candidate_id == cand.id, RecruitmentOffer.status == OfferStatus.ACCEPTED)
-                 .order_by(RecruitmentOffer.id.desc()).first())
-        if offer is not None and offer.employer_entity_id:
-            return offer.employer_entity_id
+    if cand is None:
+        return None
+    return (db.query(RecruitmentOffer).filter(RecruitmentOffer.candidate_id == cand.id, RecruitmentOffer.status == OfferStatus.ACCEPTED)
+            .order_by(RecruitmentOffer.id.desc()).first())
+
+
+# the person's own terms: what HR typed on the employee record is kept when onboarding completes
+OWN_TERM_FIELDS = ("engagement_profile_slug", "notice_period_value", "notice_period_unit")
+
+
+def _hire_own_terms(db: Session, new_hire) -> dict:
+    """The employee category and notice period agreed while hiring: HR's choice for the documents or the offer type, and the
+    notice written on the accepted offer. Empty when nothing was agreed, so the company's rules keep applying."""
+    from app.modules.hr import onboarding_package
+    offer = _hire_accepted_offer(db, new_hire)
+    eng, source = onboarding_package.engagement_with_source(db, new_hire)
+    days = getattr(offer, "notice_period_days", None)
+    return {"engagement_profile_slug": (eng or {}).get("slug") if source in ("chosen", "offer") else None,
+            "notice_period_value": days, "notice_period_unit": "calendar_days" if days is not None else None}
+
+
+def _hire_entity(db: Session, new_hire, organization_id: int):
+    """The employer entity of the accepted offer, else the organization's default entity."""
+    offer = _hire_accepted_offer(db, new_hire)
+    if offer is not None and offer.employer_entity_id:
+        return offer.employer_entity_id
     from app.modules.doc_templates.preflight import default_entity
     e = default_entity(db, organization_id)
     return e.id if e is not None else None
@@ -3440,6 +3502,7 @@ def _hire_employee_fields(db: Session, new_hire: OnboardingNewHire, organization
         "work_country": new_hire.work_country,
         "work_region": new_hire.work_region,
         "employing_entity_id": _hire_entity(db, new_hire, organization_id),
+        **_hire_own_terms(db, new_hire),
         **profile,
     }
 
@@ -3565,8 +3628,13 @@ def _create_employee_from_onboarding(db: Session, new_hire: OnboardingNewHire, o
     fields = _hire_employee_fields(db, new_hire, organization_id)
 
     if existing is not None and _is_pending_hire_account(existing):
+        from app.modules.hr.models import EmployeeHistory
+        edited = {f for (f,) in db.query(EmployeeHistory.field_name).filter(
+            EmployeeHistory.employee_id == existing.id, EmployeeHistory.field_name.in_(OWN_TERM_FIELDS)).all()}
+        if edited & {"notice_period_value", "notice_period_unit"}:
+            edited |= {"notice_period_value", "notice_period_unit"}
         for field, value in fields.items():
-            if value not in (None, ""):
+            if value not in (None, "") and field not in edited:
                 setattr(existing, field, value)
         new_hire.employee_id = existing.id
         db.commit()
@@ -3574,8 +3642,8 @@ def _create_employee_from_onboarding(db: Session, new_hire: OnboardingNewHire, o
         return existing, None
 
     if existing is not None:
-        # already an employee (e.g. added by an employee import): link, and fill pay/country only where it is empty
-        for field in ("country", "ctc"):
+        # already an employee (e.g. added by an employee import): link, and fill pay, country and own terms only where empty
+        for field in ("country", "ctc", *OWN_TERM_FIELDS):
             if field in fields and getattr(existing, field, None) in (None, ""):
                 setattr(existing, field, fields[field])
         new_hire.employee_id = existing.id
@@ -4952,7 +5020,7 @@ def get_travel_requests(
         search_term = f"%{search.strip()}%"
         people = db.query(Employee.id).filter(
             Employee.organization_id == organization_id,
-            or_(Employee.first_name.ilike(search_term), Employee.last_name.ilike(search_term), Employee.email.ilike(search_term),
+            or_(Employee.first_name.ilike(search_term), name_like(search_term), Employee.email.ilike(search_term),
                 (func.coalesce(Employee.first_name, "") + " " + func.coalesce(Employee.last_name, "")).ilike(search_term)),
         )
         query = query.filter(
@@ -5056,7 +5124,7 @@ def get_travel_approvals(
         query = query.filter(TravelApproval.status == status)
     
     total = query.count()
-    approvals = query.offset((page - 1) * per_page).limit(per_page).all()
+    approvals = query.order_by(TravelApproval.id.desc()).offset((page - 1) * per_page).limit(per_page).all()
     
     return {
         "total": total,
@@ -5451,12 +5519,20 @@ def update_travel_policy(db: Session, policy_id: int, data: TravelPolicyUpdate) 
 # TRAVEL SETTINGS SERVICE
 # ════════════════════════════════════════════════════════════════════════════
 
+# A sensible starting limit per day in the organization's own currency (500 rupees or yen a day would flag every claim).
+_DAILY_TRAVEL_LIMIT = {"INR": 10000, "PKR": 30000, "BDT": 12000, "LKR": 40000, "NPR": 15000, "JPY": 30000, "KRW": 300000,
+                       "PHP": 10000, "THB": 8000, "IDR": 3000000, "VND": 5000000, "KES": 25000, "NGN": 200000, "ZAR": 5000,
+                       "AED": 1500, "SAR": 1500, "QAR": 1500, "MXN": 5000, "BRL": 1500}
+
+
 def get_travel_settings(db: Session, organization_id: int) -> TravelSetting:
     settings = db.query(TravelSetting).filter(
         TravelSetting.organization_id == organization_id
     ).first()
     if not settings:
-        settings = TravelSetting(organization_id=organization_id)
+        org = db.query(Organization).filter(Organization.id == organization_id).first()
+        settings = TravelSetting(organization_id=organization_id,
+                                 expense_limit_per_day=_DAILY_TRAVEL_LIMIT.get((getattr(org, "currency", None) or "").upper(), 500))
         db.add(settings)
         db.commit()
         db.refresh(settings)
@@ -5727,7 +5803,7 @@ def get_employees(
         search_term = f"%{search}%"
         query = query.filter(
             (Employee.first_name.ilike(search_term)) |
-            (Employee.last_name.ilike(search_term))  |
+            (name_like(search_term))  |
             (Employee.email.ilike(search_term))      |
             (Employee.employee_code.ilike(search_term)) |
             (Employee.job_title.ilike(search_term))
@@ -5743,7 +5819,7 @@ def get_employees(
         query = query.filter(Employee.employment_type == employment_type)
 
     total = query.count()
-    employees = query.offset((page - 1) * per_page).limit(per_page).all()
+    employees = query.order_by(Employee.id).offset((page - 1) * per_page).limit(per_page).all()
 
     return {
         "total":    total,
@@ -6056,7 +6132,7 @@ def get_employee_reports(db: Session, filters: Optional[dict] = None, organizati
             search_term = f"%{filters['search']}%"
             query = query.filter(
                 (Employee.first_name.ilike(search_term)) |
-                (Employee.last_name.ilike(search_term))  |
+                (name_like(search_term))  |
                 (Employee.email.ilike(search_term))      |
                 (Employee.employee_code.ilike(search_term))
             )

@@ -4,8 +4,9 @@
  * Testing step 5.5 from the "Remove Super Admin Approval Requirement from New
  * Organization Creation" prompt: a render test for RegistrationSuccessPage.jsx
  * confirming the updated copy ("Your workspace is ready" / "no approval
- * needed") and a working sign-in call-to-action — no approval or email-
- * confirmation gate messaging left, and the primary button navigates to /login.
+ * needed") and a working sign-in call-to-action. The server refuses a sign-in
+ * until the emailed link is used (EMAIL_NOT_VERIFIED), so the page says so,
+ * except when the address was already confirmed through Google.
  *
  * Follows the same pattern as documentPagesSharedComponents.test.mjs: mocks
  * react-router-dom's hooks (the page reads useLocation().state and calls
@@ -55,13 +56,11 @@ test("RegistrationSuccessPage: renders immediate-usability copy (no approval mes
 
   assert.ok(screen.getByText("Your workspace is ready"));
   assert.ok(screen.getByText(/Workspace activated — no approval needed/));
-  assert.ok(screen.getByText("Account created — ready to sign in"));
+  assert.ok(screen.getByText("Confirm your email address to sign in"));
+  assert.equal(screen.queryByText(/You can sign in now/), null, "sign-in is refused until the address is confirmed");
+  assert.ok(screen.getByRole("button", { name: "send it again" }));
+  assert.equal(screen.getByRole("link", { name: "Contact support" }).getAttribute("href"), "/contact");
   assert.ok(screen.getByText("admin@newco.example"));
-  assert.equal(
-    screen.queryByText(/confirm your email address/i),
-    null,
-    "email confirmation must not block sign-in after registration"
-  );
 
   assert.equal(
     screen.queryByText(/awaiting.*approval/i),
@@ -73,6 +72,13 @@ test("RegistrationSuccessPage: renders immediate-usability copy (no approval mes
     null,
     "no 'once approved' copy may remain"
   );
+});
+
+test("RegistrationSuccessPage: an address confirmed through Google can sign in at once", async (t) => {
+  await flushRender(t, { ...SUCCESS_STATE, emailConfirmed: true }, () => {});
+  assert.ok(screen.getByText("Account created — ready to sign in"));
+  assert.ok(screen.getByText(/You can sign in now using/));
+  assert.equal(screen.queryByRole("button", { name: "send it again" }), null);
 });
 
 test("RegistrationSuccessPage: Sign In button navigates to /login", async (t) => {

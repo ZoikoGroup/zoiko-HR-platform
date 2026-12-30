@@ -329,7 +329,7 @@ def get_my_organization(
 )
 def update_my_organization(
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_admin),
     data: OrganizationUpdate = Body(...),
 ):
     if not current_user.organization_id:
@@ -348,7 +348,7 @@ def update_my_organization(
 @cached_response(prefix="hr:org-dashboard", ttl=TTL_DASHBOARD)
 def organization_dashboard_stats(
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_admin),
 ):
     return service.get_org_admin_dashboard_stats(db, current_user.organization_id)
 
@@ -360,7 +360,7 @@ def organization_dashboard_stats(
 )
 def organization_detailed_metrics(
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_admin),
 ):
     return service.get_org_admin_detailed_metrics(db, current_user.organization_id)
 
@@ -399,7 +399,7 @@ def engagement_dashboard(
 )
 def compensation_dashboard(
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_admin),
 ):
     return service.get_compensation_dashboard(db, current_user.organization_id)
 
@@ -416,12 +416,12 @@ def workforce(db: Session = Depends(get_db), current_user=Depends(get_current_us
 
 
 @hr_router.get("/compensation", summary="Compensation overview")
-def compensation_overview(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def compensation_overview(db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
     return service.get_compensation_dashboard(db, current_user.organization_id)
 
 
 @hr_router.get("/learning", summary="Learning overview")
-def learning_overview(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def learning_overview(db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
     from app.modules.hr import learning_service
     return learning_service.get_learning_dashboard(db, current_user.organization_id)
 
@@ -468,7 +468,8 @@ def leave_dashboard(
     current_user = Depends(get_current_user),
 ):
     visible_roles = _get_employee_visible_roles()
-    return service.get_leave_dashboard(db, current_user.organization_id, visible_roles=visible_roles)
+    return service.get_leave_dashboard(db, current_user.organization_id, visible_roles=visible_roles,
+                                       employee_ids=ownership.visible_employee_ids(db, current_user))
 
 
 @hr_router.get(
@@ -482,7 +483,8 @@ def leave_calendar(
     year: Optional[int] = Query(None),
     month: Optional[int] = Query(None),
 ):
-    return service.get_leave_calendar(db, current_user.organization_id, year, month)
+    return service.get_leave_calendar(db, current_user.organization_id, year, month,
+                                      visible_ids=ownership.visible_employee_ids(db, current_user))
 
 
 @hr_router.get(
@@ -494,7 +496,8 @@ def leave_statistics(
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user),
 ):
-    return service.get_leave_statistics(db, current_user.organization_id)
+    return service.get_leave_statistics(db, current_user.organization_id,
+                                        employee_ids=ownership.visible_employee_ids(db, current_user))
 
 
 # ── Leave Requests ─────────────────────────────────────────────────────────
@@ -519,10 +522,10 @@ def list_leave_requests(
     department_name: Optional[str] = Query(None, max_length=150, description="Exact department name"),
     decided: Optional[bool] = Query(None, description="true = only approved/rejected requests"),
 ):
-    if current_user.role == UserRole.EMPLOYEE:
-        employee_id = current_user.id
-    return service.get_leave_requests(db, current_user.organization_id, employee_id, status, leave_type, start_date, end_date, department_id,
-                                      page=page, per_page=per_page, search=search, department_name=department_name, decided=decided)
+    # HR and organization admins: everyone. A manager: themselves and their direct reports. Everyone else: themselves.
+    employee_ids = ownership.scoped_employee_filter(db, current_user, employee_id)
+    return service.get_leave_requests(db, current_user.organization_id, None, status, leave_type, start_date, end_date, department_id,
+                                      page=page, per_page=per_page, search=search, department_name=department_name, decided=decided, employee_ids=employee_ids)
 
 
 # ── Leave Type Configs ─────────────────────────────────────────────────────
@@ -547,7 +550,7 @@ def list_leave_type_configs(
 def create_leave_type_config(
     data: LeaveTypeConfigCreate,
     db: Session = Depends(get_db),
-    current_user = Depends(get_current_user),
+    current_user = Depends(get_current_admin),
 ):
     return service.create_leave_type_config(db, data, current_user.organization_id, actor=current_user)
 
@@ -561,7 +564,7 @@ def update_leave_type_config(
     config_id: int,
     data: LeaveTypeConfigUpdate,
     db: Session = Depends(get_db),
-    current_user = Depends(get_current_user),
+    current_user = Depends(get_current_admin),
 ):
     return service.update_leave_type_config(db, config_id, data, current_user.organization_id, actor=current_user)
 
@@ -574,7 +577,7 @@ def update_leave_type_config(
 def delete_leave_type_config(
     config_id: int,
     db: Session = Depends(get_db),
-    current_user = Depends(get_current_user),
+    current_user = Depends(get_current_admin),
 ):
     service.delete_leave_type_config(db, config_id, current_user.organization_id, actor=current_user)
     return SuccessResponse(message="Leave type config deleted")
@@ -592,7 +595,8 @@ def list_leave_balances(
     current_user = Depends(get_current_user),
     employee_id: Optional[int] = Query(None, description="Filter by employee ID"),
 ):
-    return service.get_leave_balances(db, current_user.organization_id, employee_id)
+    return service.get_leave_balances(db, current_user.organization_id,
+                                      employee_ids=ownership.scoped_employee_filter(db, current_user, employee_id))
 
 
 @hr_router.put(
@@ -604,7 +608,7 @@ def update_leave_balance(
     balance_id: int,
     data: LeaveBalanceUpdate,
     db: Session = Depends(get_db),
-    current_user = Depends(get_current_user),
+    current_user = Depends(get_current_admin),
 ):
     return service.update_leave_balance(db, balance_id, data, current_user.organization_id)
 
@@ -618,8 +622,9 @@ def init_leave_balance(
     employee_id: int = Query(...),
     year: int = Query(...),
     db: Session = Depends(get_db),
-    current_user = Depends(get_current_user),
+    current_user = Depends(get_current_admin),
 ):
+    ownership.get_org_employee_or_404(db, current_user.organization_id, employee_id)
     service.init_leave_balance(db, employee_id, current_user.organization_id, year)
     return SuccessResponse(message=f"Leave balances initialized for employee {employee_id}")
 
@@ -647,7 +652,7 @@ def get_leave_settings(
 def update_leave_settings(
     data: LeaveSettingUpdate,
     db: Session = Depends(get_db),
-    current_user = Depends(get_current_user),
+    current_user = Depends(get_current_admin),
 ):
     return service.update_leave_settings(db, current_user.organization_id, data, actor=current_user)
 
@@ -659,7 +664,7 @@ def update_leave_settings(
 )
 def reset_leave_settings(
     db: Session = Depends(get_db),
-    current_user = Depends(get_current_user),
+    current_user = Depends(get_current_admin),
 ):
     service.reset_leave_settings(db, current_user.organization_id, actor=current_user)
     return SuccessResponse(message="Leave settings reset to defaults")
@@ -678,14 +683,24 @@ def get_leave_request(
     current_user = Depends(get_current_user),
 ):
     record = service.get_leave_request(db, leave_id, current_user.organization_id)
-    _own_leave_or_404(record, current_user, leave_id)
+    _visible_leave_or_404(db, record, current_user, leave_id)
     return record
 
 
-def _own_leave_or_404(record, user, leave_id):
-    """An employee can open or change only their own leave request; someone else's looks like it does not exist."""
-    if user.role == UserRole.EMPLOYEE and record.employee_id != user.id:
+def _visible_leave_or_404(db, record, user, leave_id):
+    """HR sees every leave request, a manager their own and their direct reports', everyone else only their own. Any other
+    request looks like it does not exist."""
+    if not ownership.can_see_employee(db, user, record.employee_id):
         raise NotFoundException("LeaveRequest", leave_id)
+
+
+def _own_leave_or_refuse(db, leave_id, user):
+    """The caller's own request, for the things a person may do to their own leave."""
+    record = service.get_leave_request(db, leave_id, user.organization_id)
+    _visible_leave_or_404(db, record, user, leave_id)
+    if record.employee_id != user.id:
+        raise ForbiddenException("You can approve or reject this request. Changing or deleting it is done by HR.")
+    return record
 
 
 @hr_router.put(
@@ -699,9 +714,8 @@ def update_leave_request(
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user),
 ):
-    if current_user.role == UserRole.EMPLOYEE:
-        record = service.get_leave_request(db, leave_id, current_user.organization_id)
-        _own_leave_or_404(record, current_user, leave_id)
+    if not ownership.is_admin(current_user):
+        record = _own_leave_or_refuse(db, leave_id, current_user)
         changes = data.model_dump(exclude_unset=True)
         if set(changes) - {"status"} or changes.get("status") != RequestStatus.CANCELLED:
             raise BadRequestException("You can only withdraw your own request. Changes and approvals are done by HR.")
@@ -719,9 +733,8 @@ def delete_leave_request(
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user),
 ):
-    if current_user.role == UserRole.EMPLOYEE:
-        record = service.get_leave_request(db, leave_id, current_user.organization_id)
-        _own_leave_or_404(record, current_user, leave_id)
+    if not ownership.is_admin(current_user):
+        record = _own_leave_or_refuse(db, leave_id, current_user)
         if record.status not in (RequestStatus.PENDING, RequestStatus.IN_PROGRESS):
             raise BadRequestException("Only a request nobody has decided yet can be removed.")
     service.delete_leave_request(db, leave_id, current_user.organization_id, actor=current_user)
@@ -732,7 +745,6 @@ def delete_leave_request(
     "/leaves/{leave_id}/review",
     response_model=LeaveRequestResponse,
     summary="Review (approve/reject) a leave request",
-    dependencies=[Depends(get_current_admin)],
 )
 def review_leave(
     leave_id: int,
@@ -740,6 +752,14 @@ def review_leave(
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user),
 ):
+    # HR decides anyone's leave; a manager decides for their direct reports only, and never for themselves.
+    if not ownership.is_admin(current_user):
+        if not ownership.is_manager(current_user):
+            raise ForbiddenException("Only HR or the person's manager can decide a leave request.")
+        record = service.get_leave_request(db, leave_id, current_user.organization_id)
+        _visible_leave_or_404(db, record, current_user, leave_id)
+        if record.employee_id == current_user.id:
+            raise ForbiddenException("You cannot decide your own leave request. HR will review it.")
     result = service.review_leave_request(db, leave_id, data, current_user.organization_id, current_user.id)
     # Notify org admins about leave review decision
     try:
@@ -762,7 +782,7 @@ def review_leave(
 # ── Compensation Endpoints (Expanded) ─────────────────────────────────────────
 
 @hr_router.get("/compensation/pay-grades", response_model=list[PayGradeResponse], summary="List pay grades")
-def get_pay_grades(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def get_pay_grades(db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
     return service.get_pay_grades(db, current_user.organization_id)
 
 @hr_router.post("/compensation/pay-grades", response_model=PayGradeResponse, summary="Create pay grade", dependencies=[Depends(get_current_admin)])
@@ -779,7 +799,7 @@ def delete_pay_grade(id: int, db: Session = Depends(get_db), current_user=Depend
     return {"message": "Pay grade deleted successfully."}
 
 @hr_router.get("/compensation/bands", response_model=list[CompensationBandResponse], summary="List bands")
-def get_compensation_bands(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def get_compensation_bands(db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
     return service.get_compensation_bands(db, current_user.organization_id)
 
 @hr_router.post("/compensation/bands", response_model=CompensationBandResponse, summary="Create band", dependencies=[Depends(get_current_admin)])
@@ -796,7 +816,7 @@ def delete_compensation_band(id: int, db: Session = Depends(get_db), current_use
     return {"message": "Compensation band deleted successfully."}
 
 @hr_router.get("/compensation/salary-components", response_model=list[SalaryComponentResponse], summary="List components")
-def get_salary_components(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def get_salary_components(db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
     return service.get_salary_components(db, current_user.organization_id)
 
 @hr_router.post("/compensation/salary-components", response_model=SalaryComponentResponse, summary="Create component", dependencies=[Depends(get_current_admin)])
@@ -813,7 +833,7 @@ def delete_salary_component(id: int, db: Session = Depends(get_db), current_user
     return {"message": "Salary component deleted successfully."}
 
 @hr_router.get("/compensation/salary-structures", response_model=list[SalaryStructureResponse], summary="List structures")
-def get_salary_structures(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def get_salary_structures(db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
     return service.get_salary_structures(db, current_user.organization_id)
 
 @hr_router.post("/compensation/salary-structures", response_model=SalaryStructureResponse, summary="Create structure", dependencies=[Depends(get_current_admin)])
@@ -834,7 +854,7 @@ def add_structure_component(id: int, data: StructureComponentCreate, db: Session
     return service.create_structure_component(db, data, current_user.organization_id, structure_id=id)
 
 @hr_router.get("/compensation/salary-structures/{id}/components", response_model=list[StructureComponentResponse], summary="Get structure components")
-def get_structure_components(id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def get_structure_components(id: int, db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
     return service.get_structure_components(db, id, current_user.organization_id)
 
 @hr_router.delete("/compensation/salary-structures/{id}/components/{comp_id}", summary="Remove component from structure", dependencies=[Depends(get_current_admin)])
@@ -852,7 +872,7 @@ def update_structure_component(id: int, comp_id: int, data: StructureComponentUp
 def get_salary_revisions(
     page: Optional[int] = Query(None, ge=1, description='Page number (omit for the full list)'),
     per_page: Optional[int] = Query(None, ge=1, le=200, description='Rows per page'),
-    db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
     return service.get_salary_revisions(db, current_user.organization_id, page=page, per_page=per_page)
 
 @hr_router.post("/compensation/revisions", response_model=SalaryRevisionResponse, summary="Create salary revision", dependencies=[Depends(get_current_admin)])
@@ -869,7 +889,7 @@ def delete_salary_revision(id: int, db: Session = Depends(get_db), current_user=
     return {"message": f"Salary revision {id} deleted successfully."}
 
 @hr_router.get("/compensation/allowances", response_model=list[AllowanceResponse], summary="List allowances")
-def get_allowances(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def get_allowances(db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
     return service.get_allowances(db, current_user.organization_id)
 
 @hr_router.post("/compensation/allowances", response_model=AllowanceResponse, summary="Add allowance", dependencies=[Depends(get_current_admin)])
@@ -886,7 +906,7 @@ def delete_allowance(id: int, db: Session = Depends(get_db), current_user=Depend
     return {"message": "Allowance deleted successfully."}
 
 @hr_router.get("/compensation/benefits", response_model=list[BenefitResponse], summary="List benefits")
-def get_benefits(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def get_benefits(db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
     return service.get_benefits(db, current_user.organization_id)
 
 @hr_router.post("/compensation/benefits", response_model=BenefitResponse, summary="Add benefit", dependencies=[Depends(get_current_admin)])
@@ -922,7 +942,7 @@ def create_compliance_record(data: ComplianceRecordCreate, db: Session = Depends
 )
 def list_compliance_records(
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_admin),
     employee_id: Optional[int] = Query(None, description="Filter by employee ID"),
 ):
     return service.get_compliance_records(db, organization_id=current_user.organization_id, employee_id=employee_id)
@@ -947,7 +967,7 @@ def list_compliance_records(
     summary="Compliance dashboard stats",
     tags=["📜 Compliance"],
 )
-def get_compliance_dashboard_endpoint(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def get_compliance_dashboard_endpoint(db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
     return service.get_compliance_dashboard(db, organization_id=current_user.organization_id)
 
 
@@ -957,7 +977,7 @@ def get_compliance_dashboard_endpoint(db: Session = Depends(get_db), current_use
     summary="List downloadable compliance report exports",
     tags=["📜 Compliance"],
 )
-def list_compliance_reports_endpoint(_=Depends(get_current_user)):
+def list_compliance_reports_endpoint(_=Depends(get_current_admin)):
     return service.get_compliance_reports()
 
 
@@ -973,7 +993,7 @@ def list_audits_endpoint(
     page: Optional[int] = Query(None, ge=1, description='Page number (omit for the full list)'),
     per_page: Optional[int] = Query(None, ge=1, le=200, description='Rows per page'),
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_admin),
     status_filter: Optional[str] = Query(None, alias="status"),
 ):
     return service.get_audits(db, status=status_filter, organization_id=current_user.organization_id, page=page, per_page=per_page)
@@ -997,7 +1017,7 @@ def create_audit_endpoint(data: AuditCreate, db: Session = Depends(get_db), curr
     summary="Get an audit by ID",
     tags=["📜 Compliance"],
 )
-def get_audit_endpoint(audit_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def get_audit_endpoint(audit_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
     return service.get_audit_by_id(db, audit_id, organization_id=current_user.organization_id)
 
 
@@ -1034,7 +1054,7 @@ def delete_audit_endpoint(audit_id: int, db: Session = Depends(get_db), current_
 )
 def list_regulations_endpoint(
     page: Optional[int] = Query(None, ge=1, description='Page number (omit for the full list)'),
-    per_page: Optional[int] = Query(None, ge=1, le=200, description='Rows per page'),db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    per_page: Optional[int] = Query(None, ge=1, le=200, description='Rows per page'),db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
     return service.get_regulatory_requirements(db, organization_id=current_user.organization_id, page=page, per_page=per_page)
 
 
@@ -1062,7 +1082,7 @@ def list_risks_endpoint(
     page: Optional[int] = Query(None, ge=1, description='Page number (omit for the full list)'),
     per_page: Optional[int] = Query(None, ge=1, le=200, description='Rows per page'),
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_admin),
     status_filter: Optional[str] = Query(None, alias="status"),
 ):
     return service.get_risk_assessments(db, status=status_filter, organization_id=current_user.organization_id, page=page, per_page=per_page)
@@ -1086,7 +1106,7 @@ def create_risk_endpoint(data: RiskCreate, db: Session = Depends(get_db), curren
     summary="Get a risk assessment by ID",
     tags=["📜 Compliance"],
 )
-def get_risk_endpoint(risk_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def get_risk_endpoint(risk_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
     return service.get_risk_assessment_by_id(db, risk_id, organization_id=current_user.organization_id)
 
 
@@ -1125,7 +1145,7 @@ def list_violations_endpoint(
     page: Optional[int] = Query(None, ge=1, description='Page number (omit for the full list)'),
     per_page: Optional[int] = Query(None, ge=1, le=200, description='Rows per page'),
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_admin),
     status_filter: Optional[str] = Query(None, alias="status"),
     severity: Optional[str] = Query(None),
 ):
@@ -1149,7 +1169,7 @@ def create_violation_endpoint(data: ViolationCreate, db: Session = Depends(get_d
     summary="Get a violation by ID",
     tags=["📜 Compliance"],
 )
-def get_violation_endpoint(violation_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def get_violation_endpoint(violation_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
     return service.get_compliance_violation_by_id(db, violation_id, organization_id=current_user.organization_id)
 
 
@@ -1188,7 +1208,7 @@ def list_corrective_actions_endpoint(
     page: Optional[int] = Query(None, ge=1, description='Page number (omit for the full list)'),
     per_page: Optional[int] = Query(None, ge=1, le=200, description='Rows per page'),
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_admin),
     violation_id: Optional[int] = Query(None),
     assigned_to: Optional[str] = Query(None),
 ):
@@ -1213,7 +1233,7 @@ def create_corrective_action_endpoint(data: CorrectiveActionCreate, db: Session 
     summary="Get a corrective action by ID",
     tags=["📜 Compliance"],
 )
-def get_corrective_action_endpoint(action_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def get_corrective_action_endpoint(action_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
     return service.get_corrective_action_by_id(db, action_id, organization_id=current_user.organization_id)
 
 
@@ -1246,6 +1266,8 @@ def delete_corrective_action_endpoint(action_id: int, db: Session = Depends(get_
     summary="Submit an engagement survey",
 )
 def create_engagement_survey(data: EngagementSurveyCreate, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    data = data.model_copy(update={"employee_id": ownership.on_behalf_employee_id(current_user, data.employee_id)})
+    ownership.get_org_employee_or_404(db, current_user.organization_id, data.employee_id)
     return service.create_engagement_survey(db, data, organization_id=current_user.organization_id)
 
 
@@ -1261,7 +1283,8 @@ def list_engagement_surveys(
     current_user=Depends(get_current_user),
     employee_id: Optional[int] = Query(None, description="Filter by employee ID"),
 ):
-    return service.get_engagement_surveys(db, organization_id=current_user.organization_id, employee_id=employee_id, page=page, per_page=per_page)
+    return service.get_engagement_surveys(db, organization_id=current_user.organization_id,
+                                          employee_ids=ownership.scoped_employee_filter(db, current_user, employee_id), page=page, per_page=per_page)
 
 
 @hr_router.post(
@@ -1270,6 +1293,8 @@ def list_engagement_surveys(
     summary="Create an ESS request",
 )
 def create_ess_request(data: EssRequestCreate, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    data = data.model_copy(update={"employee_id": ownership.on_behalf_employee_id(current_user, data.employee_id)})
+    ownership.get_org_employee_or_404(db, current_user.organization_id, data.employee_id)
     return service.create_ess_request(db, data, organization_id=current_user.organization_id)
 
 
@@ -1285,7 +1310,8 @@ def list_ess_requests(
     current_user=Depends(get_current_user),
     employee_id: Optional[int] = Query(None, description="Filter by employee ID"),
 ):
-    return service.get_ess_requests(db, organization_id=current_user.organization_id, employee_id=employee_id, page=page, per_page=per_page)
+    return service.get_ess_requests(db, organization_id=current_user.organization_id,
+                                    employee_ids=ownership.scoped_employee_filter(db, current_user, employee_id), page=page, per_page=per_page)
 
 
 @hr_router.put(
@@ -1297,7 +1323,7 @@ def update_ess_request(
     request_id: int,
     data: EssRequestUpdate,
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_admin),
 ):
     return service.update_ess_request(db, request_id, data, organization_id=current_user.organization_id)
 
@@ -1312,7 +1338,8 @@ def delete_ess_request(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    service.delete_ess_request(db, request_id, organization_id=current_user.organization_id)
+    service.delete_ess_request(db, request_id, organization_id=current_user.organization_id,
+                               owner_id=None if ownership.is_admin(current_user) else current_user.id)
     return {"message": f"ESS request {request_id} deleted successfully."}
 
 
@@ -2978,7 +3005,13 @@ def list_designations(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    return service.get_designations(db, organization_id=current_user.organization_id)
+    rows = service.get_designations(db, organization_id=current_user.organization_id)
+    return rows if ownership.is_admin(current_user) else [_without_pay(r) for r in rows]
+
+
+def _without_pay(row) -> DesignationResponse:
+    """A job title without its salary range: pay is for HR and organization admins only."""
+    return DesignationResponse.model_validate(row).model_copy(update={"min_salary": None, "max_salary": None})
 
 
 @hr_router.get(
@@ -2989,7 +3022,7 @@ def list_designations(
 def designation_report(
     months: int = Query(12, ge=1, le=36),
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_admin),
 ):
     return service.get_designation_report(db, organization_id=current_user.organization_id, months=months)
 
@@ -3039,7 +3072,8 @@ def get_designation(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    return service.get_designation_by_id(db, designation_id, organization_id=current_user.organization_id)
+    row = service.get_designation_by_id(db, designation_id, organization_id=current_user.organization_id)
+    return row if ownership.is_admin(current_user) else _without_pay(row)
 
 
 @hr_router.put(
@@ -3407,7 +3441,7 @@ def delete_hr_document(document_id: int, db: Session = Depends(get_db), current_
 )
 def document_dashboard_stats(
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_admin),
 ):
     return service.get_document_dashboard_stats(db, organization_id=current_user.organization_id)
 
@@ -3637,7 +3671,7 @@ def assign_document(
 def list_document_assignments(
     document_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_admin),
 ):
     return service.get_document_assignments(db, document_id, organization_id=current_user.organization_id)
 

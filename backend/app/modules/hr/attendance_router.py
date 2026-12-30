@@ -15,7 +15,6 @@ from app.modules.hr.attendance import records_service
 from app.modules.hr.attendance.records_service import RecordFilter
 from app.modules.hr.documents.audit_service import RequestCtx, request_ctx
 from app.modules.hr.models import AttendanceStatus, ShiftType
-from app.modules.employee.models import UserRole
 from app.modules.hr.schemas import (
     AttendanceCreate, AttendanceUpdate, AttendanceResponse,
     AttendanceDashboardResponse,
@@ -28,6 +27,15 @@ from app.modules.hr.schemas import (
 attendance_router = APIRouter(prefix="/hr/attendance", tags=["Attendance"])
 
 
+def _manager_or_admin(current_user=Depends(get_current_user)):
+    """The organization's attendance figures are for HR and managers; employees have My Attendance."""
+    from app.core.exceptions import ForbiddenException
+    from app.modules.employee import ownership
+    if not (ownership.is_admin(current_user) or ownership.is_manager(current_user)):
+        raise ForbiddenException("Attendance figures for the organization are for HR and managers.")
+    return current_user
+
+
 # ── DASHBOARD ─────────────────────────────────────────────────────────────────
 
 @attendance_router.get(
@@ -38,7 +46,7 @@ attendance_router = APIRouter(prefix="/hr/attendance", tags=["Attendance"])
 def attendance_dashboard(
     department: Optional[str] = Query(None),
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(_manager_or_admin),
 ):
     return attendance_service.get_attendance_dashboard(db, current_user.organization_id, department=department)
 
@@ -338,7 +346,7 @@ def attendance_trends(
     date_from: Optional[date] = Query(None),
     date_to:   Optional[date] = Query(None),
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(_manager_or_admin),
 ):
     return attendance_service.get_attendance_trends(db, date_from, date_to, organization_id=current_user.organization_id)
 
@@ -348,7 +356,7 @@ def department_analysis(
     date_from: Optional[date] = Query(None),
     date_to:   Optional[date] = Query(None),
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(_manager_or_admin),
 ):
     return attendance_service.get_department_analysis(db, date_from, date_to, organization_id=current_user.organization_id)
 
@@ -358,7 +366,7 @@ def overtime_analytics(
     date_from: Optional[date] = Query(None),
     date_to:   Optional[date] = Query(None),
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(_manager_or_admin),
 ):
     return attendance_service.get_overtime_analytics(db, date_from, date_to, organization_id=current_user.organization_id)
 
@@ -368,7 +376,7 @@ def attendance_kpis(
     date_from: Optional[date] = Query(None),
     date_to:   Optional[date] = Query(None),
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(_manager_or_admin),
 ):
     return attendance_service.get_attendance_kpis(db, date_from, date_to, organization_id=current_user.organization_id)
 
@@ -378,7 +386,7 @@ def shift_efficiency(
     date_from: Optional[date] = Query(None),
     date_to:   Optional[date] = Query(None),
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(_manager_or_admin),
 ):
     return attendance_service.get_shift_efficiency(db, date_from, date_to, organization_id=current_user.organization_id)
 
@@ -390,7 +398,7 @@ def attendance_analytics(
     date_from: Optional[date] = Query(None),
     date_to:   Optional[date] = Query(None),
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(_manager_or_admin),
 ):
     return attendance_service.get_attendance_analytics(db, date_from, date_to, organization_id=current_user.organization_id)
 
@@ -399,7 +407,7 @@ def attendance_analytics(
 @attendance_router.get("/leaves/dashboard", summary="Leave dashboard stats")
 def leave_dashboard(
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_admin),
 ):
     return attendance_service.get_leave_dashboard(db, organization_id=current_user.organization_id)
 
@@ -407,15 +415,13 @@ def leave_dashboard(
 @attendance_router.get("/leaves", summary="List leave requests")
 def list_leave_requests(
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_admin),
     page:       int  = Query(1, ge=1),
     per_page:   int  = Query(20, ge=1, le=200),
     employee_id: Optional[int] = Query(None),
     status:      Optional[str] = Query(None),
     leave_type:  Optional[str] = Query(None),
 ):
-    if current_user.role == UserRole.EMPLOYEE:
-        employee_id = current_user.id
     return attendance_service.get_leave_requests(db, page, per_page, employee_id, status, leave_type, organization_id=current_user.organization_id)
 
 @attendance_router.post("/leaves", response_model=LeaveRequestResponse, status_code=status.HTTP_201_CREATED)
@@ -431,7 +437,7 @@ def create_leave_request(
 def get_leave_balance(
     employee_id: Optional[int] = Query(None),
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_admin),
 ):
     return attendance_service.get_leave_balance(db, employee_id, organization_id=current_user.organization_id)
 
@@ -450,7 +456,7 @@ def init_leave_balance(
 def get_leave_request(
     leave_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_admin),
 ):
     return attendance_service.get_leave_request_by_id(db, leave_id, organization_id=current_user.organization_id)
 

@@ -12,6 +12,7 @@ function getModuleName(pathname) {
   if (pathname.startsWith("/zoiko-hr/travel")) return "Travel";
   if (pathname.startsWith("/zoiko-hr/departments")) return "Departments";
   if (pathname.startsWith("/zoiko-hr/designations")) return "Designations";
+  if (pathname.startsWith("/zoiko-hr/company-profile")) return "Settings";
   if (pathname.startsWith("/zoiko-hr/helpdesk")) return "Helpdesk";
   if (pathname.startsWith("/zoiko-hr/compliance")) return "Compliance";
   return "Zoiko HR";

@@ -10,6 +10,8 @@ import {
   Plus,
 } from "lucide-react";
 import * as hrService from "../../../service/hrService";
+import { getStoredUser } from "../../../service/api";
+import { isAllowedPathForRole } from "../../../hooks/useFilteredNavigation";
 
 export const DESIGNATION_NAV_ITEMS = [
   { label: "Dashboard", href: "/zoiko-hr/designations", icon: LayoutDashboard },
@@ -219,7 +221,7 @@ export default function DesignationLayout({
 
           {/* Unified White Folder Navigation Tabs */}
           <nav aria-label="Designations tabs" className="mt-4 flex items-end gap-1.5 overflow-x-auto border-b border-transparent pt-1 scrollbar-none -mb-px">
-            {DESIGNATION_NAV_ITEMS.map((item) => {
+            {DESIGNATION_NAV_ITEMS.filter((item) => isAllowedPathForRole(item.href, getStoredUser()?.role)).map((item) => {
               const Icon = item.icon;
               return (
                 <NavLink

@@ -14,7 +14,8 @@ import {
 } from "lucide-react";
 import { PrimaryButton, SecondaryButton, StatusPill } from "../recruitment/ui";
 import { getCompanyProfile, getOnboardingProfiles, prefillCompanyProfile, saveCompanyProfile } from "../../../service/hrService";
-import { COUNTRY_CHOICES } from "../../../utils/fieldRules";
+import { listLegalEntities } from "../../../service/docTemplatesService";
+import { COUNTRY_CHOICES, regionsFor } from "../../../utils/fieldRules";
 import SearchableSelect from "../../../components/SearchableSelect";
 import { SettingsCard, useSectionHash, useSettingsSection } from "./settingsUi";
 import { ImageCard } from "./OfferPackageSettings";
@@ -240,13 +241,22 @@ function RuleMenu({ active, onToggle, onRemove, label }) {
 // phones: type and stage on their own lines; tablets: two lines of four; from 1024px: one table row per rule
 const RULE_GRID = "sm:grid-cols-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1.1fr)_84px_minmax(0,1fr)_88px_32px]";
 
-/** Employee notice period rules: one row per employee type (engagement profile) and stage of employment. */
-function NoticeRules({ rules, onChange, types, error }) {
+// a rule keeps only the places it names; none = everywhere
+const placed = (rule, patch) => {
+  const next = { ...rule, ...patch };
+  ["country", "region", "entity_id"].forEach((k) => { if (!next[k]) delete next[k]; });
+  return next;
+};
+const isLimited = (r) => !!(r.country || r.region || r.entity_id);
+
+/** Employee notice period rules: one row per employee type (engagement profile), stage of employment and, when chosen,
+ * legal entity and work location. */
+function NoticeRules({ rules, onChange, types, entities, error }) {
   const list = Array.isArray(rules) ? rules : [];
   const typeOptions = [{ value: ALL_TYPES, label: "All employees" }, ...types];
   const update = (i, patch) => onChange(list.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const add = () => {
-    const used = new Set(list.filter((r) => r.active !== false).map((r) => `${r.employee_type}|${r.applies_when}`));
+    const used = new Set(list.filter((r) => r.active !== false && !isLimited(r)).map((r) => `${r.employee_type}|${r.applies_when}`));
     const free = typeOptions.flatMap((t) => STAGES.map(([s]) => [t.value, s])).find(([t, s]) => !used.has(`${t}|${s}`)) || [ALL_TYPES, "any"];
     onChange([...list, { employee_type: free[0], applies_when: free[1], value: "", unit: "calendar_days", active: true }]);
   };
@@ -257,7 +267,8 @@ function NoticeRules({ rules, onChange, types, error }) {
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white text-blue-600 ring-1 ring-blue-100" aria-hidden="true"><Clock3 className="h-5 w-5" /></span>
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-gray-900">Employee Notice Period Rules <span className="text-rose-600">*</span></h3>
-          <p className="text-xs text-gray-500">Configure notice periods for different employee types and scenarios. Employee types are your engagement profiles.</p>
+          <p className="text-xs text-gray-500">Configure notice periods for different employee types and scenarios. Employee types are your engagement profiles.
+            A notice period on the employee&apos;s own record always comes first. Then the employee&apos;s own type wins over All employees, and the most specific place wins: legal entity, then state / region, then country.</p>
         </div>
       </div>
 
@@ -296,11 +307,41 @@ function NoticeRules({ rules, onChange, types, error }) {
                 <RuleMenu active={active} label={`${name}, ${(STAGES.find(([v]) => v === r.applies_when) || [])[1] || ""}`}
                   onToggle={() => update(i, { active: !active })} onRemove={() => onChange(list.filter((_, j) => j !== i))} />
               </span>
+              <div className="col-span-full grid gap-2 border-t border-gray-100 pt-2 sm:grid-cols-3">
+                <select aria-label={`Rule ${i + 1}: country`} className={sel} value={r.country || ""}
+                  onChange={(e) => onChange(list.map((x, j) => (j === i ? placed(x, { country: e.target.value, region: "" }) : x)))}>
+                  <option value="">All countries</option>
+                  {COUNTRY_CHOICES.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+                </select>
+                {r.country && !regionsFor(r.country) ? (
+                  <input aria-label={`Rule ${i + 1}: state or region`} className={sel} maxLength={100} placeholder="All regions" value={r.region || ""}
+                    onChange={(e) => onChange(list.map((x, j) => (j === i ? placed(x, { region: e.target.value }) : x)))} />
+                ) : (
+                  <select aria-label={`Rule ${i + 1}: state or region`} className={`${sel} disabled:bg-gray-50 disabled:text-gray-500`} disabled={!r.country} value={r.region || ""}
+                    onChange={(e) => onChange(list.map((x, j) => (j === i ? placed(x, { region: e.target.value }) : x)))}>
+                    <option value="">{r.country ? "All states / regions" : "Choose a country first"}</option>
+                    {(regionsFor(r.country) || []).map((x) => <option key={x} value={x}>{x}</option>)}
+                  </select>
+                )}
+                <select aria-label={`Rule ${i + 1}: legal entity`} className={sel} value={r.entity_id || ""}
+                  onChange={(e) => onChange(list.map((x, j) => (j === i ? placed(x, { entity_id: e.target.value ? Number(e.target.value) : null }) : x)))}>
+                  <option value="">All legal entities</option>
+                  {r.entity_id && !entities.some((x) => x.id === r.entity_id) && <option value={r.entity_id}>Legal entity {r.entity_id}</option>}
+                  {entities.filter((x) => x.status === "active" || x.id === r.entity_id).map((x) => (
+                    <option key={x.id} value={x.id}>{x.legal_name || x.trading_name || `Legal entity ${x.id}`}{x.status !== "active" ? " (inactive)" : ""}</option>
+                  ))}
+                </select>
+              </div>
             </li>
           );
         })}
       </ul>
       {list.length === 0 && <p className="mt-2 rounded-xl border border-dashed border-gray-300 bg-white px-3 py-3 text-sm text-gray-500">No notice rules yet. Add one for all employees, then add rules for specific employee types if they differ.</p>}
+      {list.some((r) => r.active !== false) && list.every((r) => r.active === false || isLimited(r)) && (
+        <p role="status" className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          Every active rule is limited to one place. Add a rule for all countries and legal entities, so everyone else has a notice period too.
+        </p>
+      )}
       {error && <p id="cp-notice_rules-err" role="alert" className="mt-2 text-xs text-rose-600">{error}</p>}
       <button type="button" onClick={add}
         className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50">
@@ -349,6 +390,7 @@ export default function CompanyProfileSettings() {
   const [prefilling, setPrefilling] = useState(false);
   const [msg, setMsg] = useState(null);
   const [types, setTypes] = useState([]);
+  const [entities, setEntities] = useState([]);
 
   const hydrate = (res) => {
     setView(res);
@@ -365,6 +407,7 @@ export default function CompanyProfileSettings() {
     getOnboardingProfiles()
       .then((res) => live && setTypes((res?.engagement_profiles || []).map((p) => ({ value: p.slug, label: p.name || p.slug }))))
       .catch(() => {});                                      // the rules still work with "All employees"
+    listLegalEntities().then((res) => live && setEntities(Array.isArray(res?.items) ? res.items : [])).catch(() => {});
     return () => { live = false; };
   }, []);
 
@@ -444,7 +487,7 @@ export default function CompanyProfileSettings() {
               registeredCity={form.city} onChange={(v) => setField(s.key, v)} />
           : renderField(s, form.jurisdiction_country)))}
         {spec("notice_rules") && (
-          <NoticeRules rules={form.notice_rules} types={types} error={errors.notice_rules || errors.notice_period_value}
+          <NoticeRules rules={form.notice_rules} types={types} entities={entities} error={errors.notice_rules || errors.notice_period_value}
             onChange={(v) => setField("notice_rules", v)} />
         )}
         {spec("employer_notice_value") && (

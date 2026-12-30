@@ -701,7 +701,7 @@ def _notify_lifecycle_email(db, org, previous_status, new_status, reason):
         first_name = contact.first_name if contact else ""
         org_name = org.name
 
-        from datetime import datetime
+        from types import SimpleNamespace
         if new_status == OrganizationStatus.REJECTED:
             send_rejected(email, org_name, reason=reason or "", recipient_first_name=first_name, db=db, organization_id=org.id)
         elif new_status == OrganizationStatus.SUSPENDED:
@@ -713,10 +713,12 @@ def _notify_lifecycle_email(db, org, previous_status, new_status, reason):
             and previous_status
             and previous_status.lower() in ("suspended", "on_hold")
         ):
+            from app.modules.employee.service import _local_event_time
+            when, zone = _local_event_time(db, contact or SimpleNamespace(timezone=None, organization_id=org.id))
             send_reactivated(
                 email, org_name, recipient_first_name=first_name,
-                event_time_local=datetime.utcnow().strftime("%Y-%m-%d %H:%M"),
-                timezone=org.timezone or "UTC",
+                event_time_local=when,
+                timezone=zone,
                 db=db, organization_id=org.id,
             )
     except Exception:  # never fail the API call over an email

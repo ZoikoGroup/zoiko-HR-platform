@@ -5,6 +5,7 @@ import TravelLayout from "./TravelLayout";
 import { staffName, indexById, asPage } from "../../../utils/travelDisplay";
 import TravelPager from "./TravelPager";
 import { api } from "../../../service/api";
+import { peopleBothWays } from "../../../utils/bothSpellings";
 
 const PER_PAGE = 25;
 
@@ -62,7 +63,7 @@ export default function TravelRequests() {
 
   const loadStaff = async (term = "") => {
     try {
-      const empRes = await api.get(staffPickerPath(term));
+      const empRes = peopleBothWays(await api.get(staffPickerPath(term)));
       setEmployees(empRes?.items || empRes || []);
     } catch (err) {
       console.error("Failed to load staff:", err);

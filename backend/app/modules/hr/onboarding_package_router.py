@@ -77,6 +77,8 @@ def _with_rights(view: dict, user) -> dict:
 def put_settings(data: dict = Body(...), db: Session = Depends(get_db), user=Depends(get_current_admin)):
     # applies to documents generated from now on; documents already sent are final and never change
     onboarding_package.save_config(db, user, data)
+    from app.modules.hr import onboarding_doc_automation
+    onboarding_doc_automation.recheck_held(db, user.organization_id)
     return _with_rights(onboarding_package.settings_view(db, user.organization_id), user)
 
 

@@ -36,7 +36,8 @@ NOTICE_UNITS = ("calendar_days", "business_days", "weeks", "months")
 PAY_FREQUENCIES = ("monthly", "twice a month", "every two weeks", "weekly")
 CONFIDENTIALITY_DURATIONS = ("indefinitely", "for one year", "for two years", "for three years", "for five years")
 TIME_TRACKING_TOOLS = ("ZoikoTime", "Hubstaff", "Time Doctor", "Clockify", "Toggl Track")
-# Employee notice period rules: one rule per employee type (an engagement profile slug, or "all") and stage of employment.
+# Employee notice period rules: one rule per employee type (an engagement profile slug, or "all") and stage of employment,
+# optionally only for one legal entity (entity_id) and/or work location (country, region). Those keys are stored only when set.
 NOTICE_RULE_TYPE_ALL = "all"
 NOTICE_RULE_STAGES = ("any", "probation", "post_probation")
 NOTICE_RULES_MAX = 20
@@ -428,18 +429,97 @@ def _clean_notice_rules(value, label: str, limit: int, errors: dict, key: str) -
         except (TypeError, ValueError):
             errors[key] = f"Rule {n}: the notice period must be a whole number from 0 to 365."
             v = None
+        scope = _clean_rule_scope(item, n, errors, key)
         active = item.get("active") is not False
-        if active and (etype, stage) in seen:
-            errors[key] = f"Rule {n}: there is already an active rule for this employee type and stage."
+        same = (etype, stage, scope.get("entity_id"), scope.get("country"), scope.get("region"))
+        if active and same in seen:
+            errors[key] = f"Rule {n}: there is already an active rule for this employee type and stage" \
+                          + (" in the same place." if scope else ".")
         if active:
-            seen.add((etype, stage))
-        out.append({"employee_type": etype, "applies_when": stage, "value": v, "unit": unit, "active": active})
+            seen.add(same)
+        out.append({"employee_type": etype, "applies_when": stage, "value": v, "unit": unit, "active": active, **scope})
     return out
 
 
+def _clean_rule_scope(item: dict, n: int, errors: dict, key: str) -> dict:
+    """Where a notice rule applies: only the parts that are set. Nothing set = everywhere."""
+    from app.core import business_ids, regions
+    scope: dict = {}
+    country = str(item.get("country") or "").strip().upper()
+    region = " ".join(str(item.get("region") or "").split())[:100]
+    if country:
+        if not regions.country_name(country):
+            errors[key] = f"Rule {n}: choose a country from the list."
+        scope["country"] = country
+    if region:
+        if not country:
+            errors[key] = f"Rule {n}: choose the country of {region}."
+        known = business_ids.REGIONS.get(country)
+        if known is not None:
+            match = next((k for k in known if k.casefold() == region.casefold()), None)
+            if match is None:
+                errors[key] = f"Rule {n}: {region} is not a region of {regions.country_name(country) or country}."
+            region = match or region
+        scope["region"] = region
+    if item.get("entity_id") not in (None, "", 0):
+        try:
+            scope["entity_id"] = int(item["entity_id"])
+        except (TypeError, ValueError):
+            errors[key] = f"Rule {n}: choose the legal entity from the list."
+    return scope
+
+
+def _check_rule_entities(db, organization_id: int, rules: list, errors: dict) -> None:
+    wanted = {r["entity_id"] for r in rules if r.get("entity_id")}
+    if not wanted:
+        return
+    from app.modules.doc_templates.models import EmployerEntity
+    own = {i for (i,) in db.query(EmployerEntity.id).filter(EmployerEntity.organization_id == organization_id,
+                                                            EmployerEntity.id.in_(wanted)).all()}
+    for n, r in enumerate(rules, start=1):
+        if r.get("entity_id") and r["entity_id"] not in own:
+            errors["notice_rules"] = f"Rule {n}: choose a legal entity of your organisation."
+
+
+def active_rules(profile: dict) -> list[dict]:
+    return [r for r in profile.get("notice_rules") or [] if r.get("active") and r.get("value") is not None]
+
+
+def applies_everywhere(rule: dict) -> bool:
+    return not (rule.get("entity_id") or rule.get("country") or rule.get("region"))
+
+
+def _in_place(rule: dict, where: Optional[dict]) -> bool:
+    """Every place the rule names must match; a place that is not known for the person never matches."""
+    where = where or {}
+    if rule.get("entity_id") and rule["entity_id"] != where.get("entity_id"):
+        return False
+    if rule.get("country") and rule["country"] != str(where.get("country") or "").strip().upper():
+        return False
+    if rule.get("region") and rule["region"].casefold() != str(where.get("region") or "").strip().casefold():
+        return False
+    return True
+
+
+def rules_for(profile: dict, engagement_slug: Optional[str], where: Optional[dict] = None) -> dict:
+    """The rule for each stage: {"during": rule | None, "after": rule | None}. Rules for the person's own employee type win
+    over the all-employees rules. Among those, the most specific place wins (legal entity, then region, then country, then
+    everywhere); in the same place a rule for the stage wins over an "any time" rule."""
+    rules = [r for r in active_rules(profile) if _in_place(r, where)]
+    own = [r for r in rules if engagement_slug and r["employee_type"] == engagement_slug]
+    pick = own or [r for r in rules if r["employee_type"] == NOTICE_RULE_TYPE_ALL]
+
+    def best(stage):
+        fits = [r for r in pick if r["applies_when"] in (stage, "any")]
+        return max(fits, key=lambda r: (bool(r.get("entity_id")), bool(r.get("region")), bool(r.get("country")),
+                                        r["applies_when"] == stage), default=None)
+    return {"during": best("probation"), "after": best("post_probation")}
+
+
 def _fallback_rule(rules) -> Optional[dict]:
-    """The rule that also fills notice_period_value/unit: the active all-employees any-time rule, else the first active."""
-    active = [r for r in rules or [] if r.get("active") and r.get("value") is not None]
+    """The rule that also fills notice_period_value/unit: the active all-employees any-time rule, else the first active.
+    A rule for one legal entity or location never stands in for everyone."""
+    active = [r for r in active_rules({"notice_rules": rules}) if applies_everywhere(r)]
     exact = [r for r in active if r["employee_type"] == NOTICE_RULE_TYPE_ALL and r["applies_when"] == "any"]
     return (exact or active or [None])[0]
 
@@ -450,20 +530,17 @@ def _sync_notice_fallback(profile: dict) -> None:
     profile["notice_period_unit"] = rule["unit"] if rule else ""
 
 
-def notice_for(profile: dict, engagement_slug: Optional[str]) -> dict:
+def notice_for(profile: dict, engagement_slug: Optional[str], where: Optional[dict] = None) -> dict:
     """The employee's notice for a hire on this engagement profile: {"during": (value, unit) | None, "after": ...}, where
     "during" is the probation / assessment period. Rules for the hire's own employee type win over the all-employees rules;
-    an "any" rule fills a stage that has no rule of its own. With no rules, the single notice period applies throughout."""
-    rules = [r for r in profile.get("notice_rules") or [] if r.get("active") and r.get("value") is not None]
-    own = [r for r in rules if engagement_slug and r["employee_type"] == engagement_slug]
-    pick = own or [r for r in rules if r["employee_type"] == NOTICE_RULE_TYPE_ALL]
-    by_stage = {r["applies_when"]: (r["value"], r["unit"]) for r in pick}
-    if not by_stage:
+    an "any" rule fills a stage that has no rule of its own. `where` is {"country", "region", "entity_id"} (see rules_for).
+    With no rules, the single notice period applies throughout."""
+    found = {k: (r["value"], r["unit"]) if r else None for k, r in rules_for(profile, engagement_slug, where).items()}
+    if not any(found.values()):
         v, u = profile.get("notice_period_value"), profile.get("notice_period_unit")
         single = (v, u) if v is not None and u else None
         return {"during": single, "after": single}
-    return {"during": by_stage.get("probation") or by_stage.get("any"),
-            "after": by_stage.get("post_probation") or by_stage.get("any")}
+    return found
 
 
 def _validate_cross(profile: dict, errors: dict) -> None:
@@ -513,6 +590,8 @@ def save_profile(db, actor, data: dict, *, partial_keys: Optional[set] = None) -
             errors[key] = "Unknown field."
             continue
         profile[key] = _clean(key, value, errors)
+    if "notice_rules" in data and "notice_rules" not in errors:
+        _check_rule_entities(db, organization_id, profile["notice_rules"], errors)
     if "notice_rules" in data and "notice_rules" not in errors:
         _sync_notice_fallback(profile)
     _validate_cross(profile, errors)
@@ -594,6 +673,18 @@ def profile_view(db, organization_id: int) -> dict:
             "has_logo": has_logo, "has_signature": has_sig}
 
 
+def _offer_indian_id(offer, number) -> None:
+    """Propose a tax / registration number under the field it is valid for (GSTIN, PAN or CIN)."""
+    if not number:
+        return
+    from app.core import business_ids
+    value = business_ids.clean(number)
+    for key in ("gstin", "pan", "cin"):
+        if not business_ids.validate_id("IN", key, value):
+            offer(key, value)
+            return
+
+
 def prefill(db, organization_id: int) -> dict:
     """Proposed values from the Organization record and the default employer entity. Never saved here: HR reviews them in
     the form and saves. Only empty profile fields are proposed."""
@@ -622,13 +713,7 @@ def prefill(db, organization_id: int) -> dict:
         offer("state", getattr(entity, "region", None))
         offer("postal_code", getattr(entity, "postal_code", None))
         offer("country", (getattr(entity, "country", None) or "").upper() or None)
-        tax_id = getattr(entity, "tax_id", None)
-        if tax_id:
-            from app.core import business_ids
-            for key in ("gstin", "pan", "cin"):
-                if not business_ids.validate_id("IN", key, business_ids.clean(tax_id)):
-                    offer(key, business_ids.clean(tax_id))
-                    break
+        _offer_indian_id(offer, getattr(entity, "tax_id", None))
         reg_type = (getattr(entity, "registration_type", "") or "").lower()
         if reg_type in ("cin", "gstin", "pan"):
             offer(reg_type, getattr(entity, "registration_number", None))
@@ -639,6 +724,7 @@ def prefill(db, organization_id: int) -> dict:
         offer("general_email", getattr(entity, "email", None))
     if org is not None:
         offer("legal_name", getattr(org, "organization_name", None) or getattr(org, "display_name", None))
+        _offer_indian_id(offer, getattr(org, "tax_number", None))      # the number given at registration
         offer("website", getattr(org, "website", None))
         offer("city", getattr(org, "city", None))
         offer("state", getattr(org, "state", None))

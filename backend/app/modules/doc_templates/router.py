@@ -1120,7 +1120,7 @@ def _employee(db, user, employee_id: int):
 
 @entities_router.get("/employees/{employee_id}/jurisdiction")
 def get_jurisdiction(employee_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    return entities.serialize_jurisdiction(_employee(db, user, employee_id))
+    return entities.serialize_jurisdiction(db, _employee(db, user, employee_id))
 
 
 @entities_router.put("/employees/{employee_id}/jurisdiction")

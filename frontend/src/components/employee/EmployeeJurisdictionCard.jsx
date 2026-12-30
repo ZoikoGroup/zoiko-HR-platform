@@ -5,7 +5,8 @@ import { api } from "../../service/api";
 import { getEmployeeJurisdiction, updateEmployeeJurisdiction, listLegalEntities } from "../../service/docTemplatesService";
 import { formatDate } from "../../utils/dateTime";
 
-// Where a person works, for the document engine: work country / region / city, the legal entity that employs them,
+// The notice period and employee category agreed with the person (used first when they leave), and where they work, for
+// the document engine: work country / region / city, the legal entity that employs them,
 // their worker category and contract end date. These choose which jurisdiction's templates apply. HR roles only;
 // every change asks for a reason and is written to the employee's history.
 
@@ -17,6 +18,8 @@ const CATEGORIES = [
   { value: "contractor", label: "Contractor" },
   { value: "casual", label: "Casual worker" },
 ];
+
+const NOTICE_UNITS = [["calendar_days", "Calendar days"], ["business_days", "Working days"], ["weeks", "Weeks"], ["months", "Months"]];
 
 const inputCls = "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30";
 const labelCls = "mb-1 block text-xs font-semibold uppercase tracking-wide text-gray-600";
@@ -76,6 +79,9 @@ export default function EmployeeJurisdictionCard({ employeeId }) {
       employing_entity_id: data?.employing_entity_id ? String(data.employing_entity_id) : "",
       worker_category: data?.worker_category || "",
       contract_end_date: data?.contract_end_date || "",
+      engagement_profile_slug: data?.engagement_profile_slug || "",
+      notice_period_value: data?.notice_period_value ?? "",
+      notice_period_unit: data?.notice_period_unit || "calendar_days",
     });
     setReason("");
     setError(null);
@@ -90,6 +96,8 @@ export default function EmployeeJurisdictionCard({ employeeId }) {
   const save = async (e) => {
     e.preventDefault();
     if (!reason.trim()) { setError("Say why this is changing. It is recorded in the employee's history."); return; }
+    const notice = String(form.notice_period_value).trim();
+    if (notice && !(/^\d+$/.test(notice) && Number(notice) <= 365)) { setError("The notice period must be a whole number from 0 to 365."); return; }
     setSaving(true);
     setError(null);
     try {
@@ -100,6 +108,9 @@ export default function EmployeeJurisdictionCard({ employeeId }) {
         employing_entity_id: form.employing_entity_id ? Number(form.employing_entity_id) : null,
         worker_category: form.worker_category || null,
         contract_end_date: form.contract_end_date || null,
+        engagement_profile_slug: form.engagement_profile_slug || null,
+        notice_period_value: notice ? Number(notice) : null,
+        notice_period_unit: notice ? form.notice_period_unit : null,
         change_reason: reason.trim(),
       };
       const res = await updateEmployeeJurisdiction(employeeId, body);
@@ -118,12 +129,16 @@ export default function EmployeeJurisdictionCard({ employeeId }) {
     return e ? e.legal_name : id ? `Entity #${id}` : null;
   };
   const f = (n) => `${uid}-${n}`;
+  const categories = data?.employee_categories || [];
+  const categoryName = (slug) => (slug ? categories.find((c) => c.slug === slug)?.name || `${slug} (removed)` : null);
+  const notice = data?.effective_notice;
+  const noticeText = notice ? `${notice.label}, from ${notice.source_label}` : null;
 
   return (
     <section aria-labelledby={f("h")} className="overflow-hidden rounded-lg border border-gray-200 bg-white">
       <div className="flex items-center gap-2 border-b border-gray-200 bg-gray-50 px-4 py-3">
         <Globe2 className="h-4 w-4 text-gray-500" aria-hidden="true" />
-        <h3 id={f("h")} className="text-sm font-semibold text-gray-700">Work location & employer (for documents)</h3>
+        <h3 id={f("h")} className="text-sm font-semibold text-gray-700">Employment terms & work location</h3>
         {canEdit && !editing && data && (
           <button type="button" onClick={startEdit} className="ml-auto inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
             <Pencil size={13} aria-hidden="true" /> Edit
@@ -146,7 +161,14 @@ export default function EmployeeJurisdictionCard({ employeeId }) {
                 No work country is recorded, so documents cannot be generated for this person.
               </p>
             )}
+            {(notice?.warnings || []).map((w) => (
+              <p key={w} className="mb-2 flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900">
+                <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" /> {w}
+              </p>
+            ))}
             <dl>
+              <Row label="Employee category" value={categoryName(data?.engagement_profile_slug)} />
+              <Row label="Notice period" value={noticeText} />
               <Row label="Work country" value={data?.work_country_name || data?.work_country} />
               <Row label="Region" value={data?.work_region} />
               <Row label="City" value={data?.work_city} />
@@ -157,6 +179,27 @@ export default function EmployeeJurisdictionCard({ employeeId }) {
           </>
         ) : (
           <form onSubmit={save} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor={f("type")} className={labelCls}>Employee category</label>
+              <select id={f("type")} value={form.engagement_profile_slug} onChange={(e) => set("engagement_profile_slug", e.target.value)} className={inputCls}>
+                <option value="">Not set</option>
+                {form.engagement_profile_slug && !categories.some((c) => c.slug === form.engagement_profile_slug)
+                  && <option value={form.engagement_profile_slug}>{form.engagement_profile_slug} (removed)</option>}
+                {categories.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
+              </select>
+              <p className="mt-1 text-xs text-gray-500">Chooses which company notice rule applies.</p>
+            </div>
+            <div>
+              <label htmlFor={f("notice")} className={labelCls}>Notice period</label>
+              <div className="flex gap-2">
+                <input id={f("notice")} type="number" min={0} max={365} step={1} value={form.notice_period_value} aria-describedby={f("notice-h")}
+                  onChange={(e) => set("notice_period_value", e.target.value)} className={`${inputCls} min-w-0 flex-1`} />
+                <select aria-label="Notice period unit" value={form.notice_period_unit} onChange={(e) => set("notice_period_unit", e.target.value)} className={`${inputCls} min-w-0 flex-1`}>
+                  {NOTICE_UNITS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+              </div>
+              <p id={f("notice-h")} className="mt-1 text-xs text-gray-500">Used first when they leave. Blank uses their accepted offer, then the company rules.</p>
+            </div>
             <div>
               <label htmlFor={f("country")} className={labelCls}>Work country</label>
               <select id={f("country")} value={form.work_country}

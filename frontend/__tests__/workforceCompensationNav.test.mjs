@@ -1,4 +1,5 @@
-/** Compensation and Workforce Planning are gone from the Org Admin sidebar; HR Admin and Manager keep them. */
+/** Compensation and Workforce Planning are gone from the Org Admin sidebar; HR Admin keeps both, a Manager keeps
+ * Workforce Planning only: Compensation shows everyone's pay, which managers may not see. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sections } from "../src/navigation.js";
@@ -15,8 +16,8 @@ const ALL_HREFS = [
   "/zoiko-hr/workforce-planning/succession", "/zoiko-hr/workforce-planning/job-descriptions",
   "/zoiko-hr/workforce-planning/reports",
 ];
-// Managers keep neither HR-only approvals, job descriptions nor workforce reports and their exports (server refuses them).
-const MANAGER_HREFS = ALL_HREFS.filter((h) => !["/zoiko-hr/compensation/approvals", "/zoiko-hr/workforce-planning/job-descriptions",
+// Managers get no pay pages (2026-12-30: the server refuses them), nor job descriptions, nor workforce reports and their exports (server refuses them).
+const MANAGER_HREFS = ALL_HREFS.filter((h) => !h.startsWith("/zoiko-hr/compensation") && !["/zoiko-hr/workforce-planning/job-descriptions",
   "/zoiko-hr/workforce-planning/reports"].includes(h));
 
 const walk = (items) => items.flatMap((i) => [i, ...(i.children ? walk(i.children) : [])]);
@@ -41,9 +42,11 @@ test("org admin: both sections and all their pages are gone from the sidebar and
 
 for (const role of [ROLES.HR_ADMIN, ROLES.MANAGER]) {
   const expected = role === ROLES.MANAGER ? MANAGER_HREFS : ALL_HREFS;
-  test(`${role}: both sections and all their pages stay in the sidebar`, () => {
-    for (const label of ["Compensation", "Workforce Planning"]) assert.ok(labels(role).includes(label), `${label} missing for ${role}`);
+  test(`${role}: the pages this role may open stay in the sidebar`, () => {
+    assert.ok(labels(role).includes("Workforce Planning"), `Workforce Planning missing for ${role}`);
+    assert.equal(labels(role).includes("Compensation"), role !== ROLES.MANAGER, `Compensation for ${role}`);
     const kept = hrefs(role);
+    for (const href of ALL_HREFS.filter((h) => !expected.includes(h))) assert.ok(!kept.includes(href), `${href} still shown to ${role}`);
     for (const href of expected) assert.ok(kept.includes(href), `${href} missing for ${role}`);
   });
 

@@ -1,15 +1,20 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import HRPage from "../../../../components/HRPage";
-import { getEmployeeLifecycle, confirmProbation, promoteEmployee, transferEmployee } from "../../../../service/employee";
+import { getEmployeeLifecycle, confirmProbation } from "../../../../service/employee";
 import { Clock, UserCheck, TrendingUp, AlertCircle, RefreshCw, FileText, Users, Building2, MapPin } from "lucide-react";
 import SubNav from "./EmployeeManagementTabs";
+import { lifecycleDetails } from "../../../../utils/lifecycleDetails";
+import { formatDate } from "../../../../utils/dateTime";
+import { getStoredUser } from "../../../../service/api";
 
 
 
 
 function LifecycleEvent({ event, onAction, actionLabel, actionColor }) {
   const navigate = useNavigate();
+  const details = lifecycleDetails(event.new_value);
+  const canAct = String(getStoredUser()?.role ?? "").toLowerCase() !== "manager";      // HR decides; a manager reads
   const getEventIcon = (eventType) => {
     switch (eventType) {
       case "probation_start": return Clock;
@@ -62,18 +67,22 @@ function LifecycleEvent({ event, onAction, actionLabel, actionColor }) {
             <h3 className="text-sm font-semibold text-gray-900">{formatEventType(event.event_type)}</h3>
             <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium ${event.status === "completed" ? "bg-green-100 text-green-800" : event.status === "pending" ? "bg-yellow-100 text-yellow-800" : "bg-gray-100 text-gray-800"}`}>{event.status}</span>
           </div>
-          <p className="text-xs text-gray-600 mb-2">{event.employee_name} • {event.event_date}</p>
+          <p className="text-xs text-gray-600 mb-2">{[event.employee_name, formatDate(event.event_date)].filter(Boolean).join(" • ")}</p>
           {event.reason && (
             <p className="text-xs text-gray-500 mb-2">Reason: {event.reason}</p>
           )}
-          {event.new_value && (
+          {details.length > 0 && (
             <div className="bg-gray-50 rounded p-2 mb-2">
               <p className="text-xs font-medium text-gray-700 mb-1">Changes:</p>
-              <pre className="text-xs text-gray-600 overflow-x-auto">{JSON.stringify(event.new_value, null, 2)}</pre>
+              <dl className="text-xs text-gray-600 space-y-0.5">
+                {details.map((d) => (
+                  <div key={d.label} className="flex flex-wrap gap-x-1"><dt>{d.label}:</dt><dd className="font-medium text-gray-800 break-words">{d.value}</dd></div>
+                ))}
+              </dl>
             </div>
           )}
           <div className="flex gap-2 mt-3">
-            {event.status === "pending" && (
+            {canAct && event.status === "pending" && (
               <button
                 onClick={() => onAction(event.employee_id || event.id, "approve", event.event_type)}
                 className={`text-xs px-3 py-1 rounded font-medium ${actionColor(event.event_type)} hover:opacity-80 transition-opacity`}
@@ -142,20 +151,11 @@ export default function EmployeeLifecycle() {
       case "probation_start":
         if (!window.confirm("Confirm probation completion for this employee?")) return;
         break;
-      case "promotion": {
-        const newDesignation = prompt("Enter new designation ID:", "");
-        if (!newDesignation || !window.confirm(`Promote employee to designation ID ${newDesignation}?`)) return;
-        await promoteEmployee({ employee_id: eventId, new_designation_id: parseInt(newDesignation, 10), effective_date: today });
-        load();
+      case "promotion":
+      case "transfer":
+        // the new job title, department or manager is chosen by name on the employee's record
+        navigate(`/zoiko-hr/employee-management/employees/${encodeURIComponent(eventId)}`);
         return;
-      }
-      case "transfer": {
-        const newDept = prompt("Enter new department ID:", "");
-        if (!newDept || !window.confirm(`Transfer employee to department ID ${newDept}?`)) return;
-        await transferEmployee({ employee_id: eventId, new_department_id: parseInt(newDept, 10), effective_date: today });
-        load();
-        return;
-      }
     }
 
     try {

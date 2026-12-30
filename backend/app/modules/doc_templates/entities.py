@@ -21,7 +21,8 @@ from app.modules.doc_templates.models import AuthorisedSignatory, EmployerEntity
 
 ENTITY_FIELDS = ("legal_name", "trading_name", "registration_type", "registration_number", "tax_id", "country", "region", "city",
                  "postal_code", "address_lines", "phone", "email", "logo_file")
-JURISDICTION_FIELDS = ("work_country", "work_region", "work_city", "employing_entity_id", "worker_category", "contract_end_date")
+JURISDICTION_FIELDS = ("work_country", "work_region", "work_city", "employing_entity_id", "worker_category", "contract_end_date",
+                       "engagement_profile_slug", "notice_period_value", "notice_period_unit")
 
 
 def _audit(db, actor, action_type, entity_type, entity_id, target_name, changes=None):
@@ -258,8 +259,16 @@ def normalise_region(country: Optional[str], value: Optional[str]) -> Optional[s
     return match
 
 
-def serialize_jurisdiction(emp) -> dict:
-    return {"employee_id": emp.id, **{k: getattr(emp, k) for k in JURISDICTION_FIELDS},
+def serialize_jurisdiction(db, emp) -> dict:
+    """The facts on the record, the employee categories to choose from, and the notice that applies today and why."""
+    from app.modules.hr import onboarding_profiles
+    from app.modules.hr.offboarding import service as offboarding
+    categories = [{"slug": p["slug"], "name": p.get("name") or p["slug"]}
+                  for p in onboarding_profiles.engagement_profiles(db, emp.organization_id) if p.get("slug")]
+    notice = offboarding.notice_for_employee(db, emp)
+    return {"employee_categories": categories,
+            "effective_notice": {k: notice[k] for k in ("label", "source", "source_label", "warnings")},
+            "employee_id": emp.id, **{k: getattr(emp, k) for k in JURISDICTION_FIELDS},
             "work_country_name": regions.country_name(emp.work_country) if emp.work_country else None}
 
 
@@ -295,6 +304,18 @@ def update_jurisdiction(db, actor, emp, data: dict) -> dict:
         clean["worker_category"] = wc
     if "contract_end_date" in data:
         clean["contract_end_date"] = data["contract_end_date"] or None
+    if "engagement_profile_slug" in data:
+        slug = (data["engagement_profile_slug"] or "").strip().lower() or None
+        if slug and slug != emp.engagement_profile_slug:
+            from app.modules.hr import onboarding_profiles
+            if onboarding_profiles.engagement_for(db, emp.organization_id, slug) is None:
+                raise HTTPException(422, "Choose an employee category from the list.")
+        clean["engagement_profile_slug"] = slug
+    if "notice_period_value" in data or "notice_period_unit" in data:
+        value = data.get("notice_period_value", emp.notice_period_value)
+        clean["notice_period_value"] = value
+        clean["notice_period_unit"] = (data.get("notice_period_unit") or emp.notice_period_unit or "calendar_days") \
+            if value is not None else None
     reason = (data.get("change_reason") or "").strip()[:500] or "Jurisdiction facts updated"
     for k, v in clean.items():
         old = getattr(emp, k)
@@ -304,7 +325,7 @@ def update_jurisdiction(db, actor, emp, data: dict) -> dict:
                                    changed_by=actor.id, change_reason=reason))
             setattr(emp, k, v)
     db.commit()
-    return serialize_jurisdiction(emp)
+    return serialize_jurisdiction(db, emp)
 
 
 def jurisdiction_gaps(db, actor) -> dict:

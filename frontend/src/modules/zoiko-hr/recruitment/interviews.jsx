@@ -1,3 +1,4 @@
+import { canChangeRecruitment, canScoreInterview } from "../../../utils/recruitmentAccess";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { fetchAllPages } from "../../../service/fetchAllPages";
 import { AlertCircle, AlertTriangle, Building2, CalendarPlus, Check, Clock, Globe, Link2, Loader2, Mail, Search, StickyNote, CalendarCheck, CalendarClock, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, CircleX,
@@ -971,6 +972,7 @@ function ScheduleInterviewPanel({ editItem, form, setForm, setField, errors, set
 }
 
 export default function Interviews() {
+  const canChange = canChangeRecruitment();   // a manager reads the schedule and scores their own interviews
   const [tab, setTab] = useState("upcoming");
   const [interviews, setInterviews] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1370,10 +1372,10 @@ export default function Interviews() {
         <button type="button" onClick={() => { setMenu(null); setSelectedId(iv.id); }}
           className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50">View</button>
       )}
-      <button type="button" aria-label={`More actions for ${iv.candidate_name || `interview ${iv.id}`}`} aria-haspopup="menu" aria-expanded={menu?.id === iv.id}
+      {canChange && <button type="button" aria-label={`More actions for ${iv.candidate_name || `interview ${iv.id}`}`} aria-haspopup="menu" aria-expanded={menu?.id === iv.id}
         onClick={(ev) => toggleMenu(iv, ev)} className="rounded-lg border border-gray-200 bg-white p-1.5 text-gray-500 hover:bg-gray-50">
         <MoreHorizontal className="h-4 w-4" />
-      </button>
+      </button>}
       {menu?.id === iv.id && <RowMenu iv={iv} />}
     </div>
   );
@@ -1394,10 +1396,10 @@ export default function Interviews() {
         {needsFeedback(selected) && !needsResult(selected) && <StatusPill tone="amber">Feedback pending</StatusPill>}</div>
       <div className="mt-4 flex flex-wrap gap-2">
         {canJoin(selected) && <QuickAction icon={ExternalLink} label="Join" tone="primary" onClick={() => window.open(selected.meeting_link, "_blank", "noopener,noreferrer")} />}
-        <QuickAction icon={Pencil} label="Edit" onClick={() => openEdit(selected)} />
-        {selected.status !== "cancelled" && <QuickAction icon={MessageSquare} label={needsResult(selected) ? "Record result" : "Feedback & result"}
+        {canChange && <QuickAction icon={Pencil} label="Edit" onClick={() => openEdit(selected)} />}
+        {canChange && selected.status !== "cancelled" && <QuickAction icon={MessageSquare} label={needsResult(selected) ? "Record result" : "Feedback & result"}
           tone={needsResult(selected) ? "primary" : undefined} onClick={() => openFeedback(selected)} />}
-        {selected.status !== "cancelled" && selected.candidate_id && <QuickAction icon={ClipboardCheck} label="Scorecard" onClick={() => openScorecard(selected)} />}
+        {canScoreInterview(selected) && selected.status !== "cancelled" && selected.candidate_id && <QuickAction icon={ClipboardCheck} label="Scorecard" onClick={() => openScorecard(selected)} />}
       </div>
       <DetailSection title="Schedule">
         <dl className="space-y-2 text-sm">
@@ -1423,7 +1425,7 @@ export default function Interviews() {
           <ul className="space-y-2">{panelOf(selected).map((n) => <li key={n}><PersonCell name={n} /></li>)}</ul>
         ) : <p className="text-sm text-gray-500">—</p>}
       </DetailSection>
-      {(selected.result || needsResult(selected)) && (
+      {(selected.result || (canChange && needsResult(selected))) && (
         <DetailSection title="Result">
           {selected.result ? (
             <div className="space-y-1 text-sm">
@@ -1449,7 +1451,7 @@ export default function Interviews() {
           Current: <StatusPill tone={STATUS_TONE[selected.status || "scheduled"] || "gray"}>{statusLabel(selected.status || "scheduled")}</StatusPill>
         </p>
         <div className="flex flex-wrap gap-2">
-          {cardActions(selected.status || "scheduled").map((act) => (
+          {(canChange ? cardActions(selected.status || "scheduled") : []).map((act) => (
             <StatusActionButton key={act.status} act={act} busy={statusBusy === act.status} disabled={!!statusBusy}
               onClick={() => changeStatus(selected, act)} />
           ))}
@@ -1457,7 +1459,7 @@ export default function Interviews() {
             <p className="text-xs text-gray-400">{selected.status === "cancelled" ? "This interview was cancelled." : "A completed interview is final."}</p>
           )}
         </div>
-        {cardActions(selected.status || "scheduled").length > 0 && (
+        {canChange && cardActions(selected.status || "scheduled").length > 0 && (
           <ul className="mt-2 space-y-0.5 text-[11px] text-gray-500">
             {cardActions(selected.status || "scheduled").map((act) => (
               <li key={act.status} id={`iv-act-${act.status}`}><span className="font-semibold text-gray-600">{act.text}:</span> {(STATUS_ACTION_LOOK[act.status] || STATUS_ACTION_LOOK.scheduled).hint}</li>
@@ -1465,9 +1467,9 @@ export default function Interviews() {
           </ul>
         )}
       </DetailSection>
-      <div className="mt-6 border-t border-gray-100 pt-4">
+      {canChange && <div className="mt-6 border-t border-gray-100 pt-4">
         <button type="button" onClick={() => handleDelete(selected)} className="inline-flex items-center gap-2 text-sm font-medium text-rose-600 hover:text-rose-700"><Trash2 className="h-4 w-4" />Delete interview</button>
-      </div>
+      </div>}
     </DetailPanel>
   ) : null;
 
@@ -1475,7 +1477,7 @@ export default function Interviews() {
   const kLoading = insights.loading;
   const layout = (body) => (
     <RecruitmentLayout title="Interviews" subtitle="Coordinate interview schedules, interview panels, and feedback completion."
-      actions={<PrimaryButton icon={Plus} onClick={openCreate}>Schedule Interview</PrimaryButton>}>
+      actions={canChange && <PrimaryButton icon={Plus} onClick={openCreate}>Schedule Interview</PrimaryButton>}>
       {body}
     </RecruitmentLayout>
   );
@@ -1546,8 +1548,8 @@ export default function Interviews() {
               </td>
               <td className={`${td} text-right`}>
                 <div className="flex items-center justify-end gap-2">
-                  <button type="button" onClick={() => openFeedback(e)} className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50">Feedback</button>
-                  {e.candidate_id && <button type="button" onClick={() => openScorecard(e)} className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">Scorecard</button>}
+                  {canChange && <button type="button" onClick={() => openFeedback(e)} className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50">Feedback</button>}
+                  {canScoreInterview(e) && e.candidate_id && <button type="button" onClick={() => openScorecard(e)} className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">Scorecard</button>}
                 </div>
               </td>
             </tr>

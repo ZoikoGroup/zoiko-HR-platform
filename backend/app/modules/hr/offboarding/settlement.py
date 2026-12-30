@@ -33,6 +33,9 @@ def leave_balance(db: Session, case: OffboardingCase) -> dict:
     cfg = S.get_settings(db, case.organization_id)
     types = set(cfg["encashable_leave_types"])
     year = (case.last_working_day or date.today()).year
+    from app.modules.hr import leave_policy
+    if year == date.today().year:       # next year's days are not earned yet: they are added when that year starts
+        leave_policy.ensure_balances(db, case.organization_id, [case.employee_id], year, commit=False)
     lines, total = [], 0.0
     for b in db.query(LeaveBalance).filter(LeaveBalance.organization_id == case.organization_id,
                                            LeaveBalance.employee_id == case.employee_id, LeaveBalance.year == year):

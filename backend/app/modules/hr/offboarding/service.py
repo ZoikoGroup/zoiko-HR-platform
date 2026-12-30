@@ -17,7 +17,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException, ZoikoException
-from app.modules.employee.models import Employee, EmployeeStatus
+from app.modules.employee.models import name_like, Employee, EmployeeStatus
 from app.modules.hr.offboarding import settings as S
 from app.modules.hr.offboarding.models import (EXIT_TYPES, NOTICE_HANDLING, OPEN_STATUSES, OffboardingActivity,
                                                OffboardingAssetReturn, OffboardingCase, OffboardingDocument,
@@ -129,22 +129,18 @@ def _add_months(start: date, n: int) -> date:
 
 
 def notice_for_employee(db: Session, emp: Employee, start: Optional[date] = None) -> dict:
-    """The notice the person must give, from the company profile's notice rules (the person's employee type and whether
-    they are still on probation), else the offboarding default. Returns days (calendar), end date and a label."""
+    """The notice the person must give: their employee record, their accepted offer, then the company profile's notice rules
+    (employee category, legal entity, location, probation), else the offboarding default. See hr/notice_terms.py. Returns
+    days (calendar), end date, a label, and where the notice came from (source, source_label, warnings)."""
+    from app.modules.hr import notice_terms as N
     start = start or today()
-    value, unit = None, None
+    found = None
     try:
-        from app.modules.hr import company_profile as CP
-        profile = CP.get_profile(db, emp.organization_id)
-        etype = getattr(emp.employment_type, "value", emp.employment_type)
-        slug = emp.worker_category or etype
-        stages = CP.notice_for(profile, slug)
-        on_probation = etype == "probation"
-        picked = stages.get("during" if on_probation else "after") or stages.get("after") or stages.get("during")
-        if picked:
-            value, unit = int(picked[0]), picked[1]
+        found = N.for_employee(db, emp)
     except Exception:
-        logger.exception("notice rules could not be read (org %s)", emp.organization_id)
+        logger.exception("notice terms could not be read (org %s)", emp.organization_id)
+    found = found or {"value": None, "source": "default", "source_label": "the offboarding default", "warnings": []}
+    value, unit = found["value"], found.get("unit")
     if value is None:
         value, unit = int(S.get_settings(db, emp.organization_id)["default_notice_days"]), "calendar_days"
     if unit == "business_days":
@@ -155,8 +151,8 @@ def notice_for_employee(db: Session, emp: Employee, start: Optional[date] = None
         end = _add_months(start, value)
     else:
         end = start + timedelta(days=value)
-    unit_label = {"calendar_days": "days", "business_days": "working days", "weeks": "weeks", "months": "months"}.get(unit, "days")
-    return {"value": value, "unit": unit, "label": f"{value} {unit_label}", "days": (end - start).days, "end_date": end}
+    return {"value": value, "unit": unit, "label": N.label(value, unit), "days": (end - start).days, "end_date": end,
+            "source": found["source"], "source_label": found["source_label"], "warnings": found["warnings"]}
 
 
 # ── serialisation ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1183,7 +1179,7 @@ def list_cases(db: Session, org_id: int, *, status=None, exit_type=None, departm
         q = q.filter(Employee.department_id == int(department_id))
     if search:
         term = f"%{search.strip()}%"
-        q = q.filter(or_(Employee.first_name.ilike(term), Employee.last_name.ilike(term), Employee.email.ilike(term),
+        q = q.filter(or_(Employee.first_name.ilike(term), name_like(term), Employee.email.ilike(term),
                          Employee.employee_code.ilike(term), OffboardingCase.case_number.ilike(term)))
     if lwd_from:
         q = q.filter(OffboardingCase.last_working_day >= _parse_date(lwd_from, "From"))

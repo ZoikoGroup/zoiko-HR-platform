@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { NavLink } from "react-router-dom";
 import { Calendar, Clock, CheckCircle, XCircle, Search, Trash2, Filter, AlertCircle, FileText } from "lucide-react";
 import HRPage from "../../../components/HRPage";
-import { visibleLeaveTabs } from "../../../utils/leaveTabs";
+import { canChangeLeave, canDecideLeave, visibleLeaveTabs } from "../../../utils/leaveTabs";
 import { getLeaveRequests, reviewLeaveRequest, getLeaveDashboard, getHrEmployees, deleteLeaveRequest, getDepartments } from "../../../service/hrService";
 import { formatDate as formatDateUtil } from "../../../utils/dateTime";
 import { KPI_CARD, KPI_GLOW, KPI_ICON, KPI_LABEL, KPI_VALUE, kpiTheme } from "../../../components/ui/kpiTheme";
@@ -354,7 +354,11 @@ export default function LeaveRequests() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {row.status === "pending" ? (
+                        {row.status === "pending" && !canDecideLeave(row) ? (
+                          <span className="text-xs text-gray-500">Waiting for HR</span>
+                        ) : row.status === "pending" && FAMILY_TYPES.includes(row.leave_type) && !canChangeLeave() ? (
+                          <span className="text-xs text-gray-500">HR confirms this leave</span>
+                        ) : row.status === "pending" ? (
                           <div className="flex items-center justify-end gap-2">
                             {FAMILY_TYPES.includes(row.leave_type) ? (
                               <button onClick={() => setConfirming(row)} disabled={submitting}
@@ -378,10 +382,10 @@ export default function LeaveRequests() {
                             className="p-2 text-gray-500 hover:text-teal-700 hover:bg-teal-50 rounded-lg transition-colors">
                             <FileText className="w-4 h-4" />
                           </button>
-                          <button onClick={() => handleDelete(row.id)}
-                            className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors opacity-0 group-hover:opacity-100">
+                          {canChangeLeave() && <button onClick={() => handleDelete(row.id)} aria-label="Delete this leave request"
+                            className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100">
                             <Trash2 className="w-4 h-4" />
-                          </button>
+                          </button>}
                           </div>
                         )}
                       </td>

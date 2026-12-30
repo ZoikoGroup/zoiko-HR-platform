@@ -1,5 +1,6 @@
 
-import { humanizeValidationError } from "../utils/validationMessage.js";
+import { joinValidationErrors } from "../utils/validationMessage.js";
+import { withSessionNames } from "../utils/sessionUser.js";
 import { queryClient } from "../lib/queryClient.js";
 import { clearCachedLoads } from "../hooks/useCachedLoad";
 
@@ -26,7 +27,7 @@ export function getStoredUser() {
   const raw = localStorage.getItem(USER_KEY);
   if (!raw) return null;
   try {
-    return JSON.parse(raw);
+    return withSessionNames(JSON.parse(raw));
   } catch {
     // a truncated/old session must not break every screen that reads the signed-in person
     localStorage.removeItem(USER_KEY);
@@ -176,7 +177,7 @@ export async function apiRequest(path, { method = "GET", body, headers = {}, aut
         // Handle FastAPI 422 validation errors nicely; the raw list stays on the error so a form can show each one
         // next to its own field.
         extra = { validation: detail };
-        detail = detail.map(humanizeValidationError).join(", ");
+        detail = joinValidationErrors(detail);
       } else if (typeof detail === "object" && detail !== null) {
         // A feature the plan does not include comes back as an object with a ready-to-show message.
         if (detail.entitlement_state) extra = { entitlement: detail };

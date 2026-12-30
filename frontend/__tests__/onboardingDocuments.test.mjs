@@ -122,7 +122,8 @@ async function load(t, over = {}) {
   t.mock.module("../src/service/hrService.js", { exports: svc });
   // the organisation's package: the 10 standard documents, all on
   t.mock.module("../src/service/docsSetupService.js", { exports: {
-    getPackageDocuments: async () => ({ documents: Array.from({ length: 10 }, (_, i) => ({ category: `d${i}`, enabled: true, source: "platform" })) }),
+    getPackageDocuments: async () => ({ documents: ["offer_letter", "job_description", "daily_kpi", "nda", "employment_contract", "exclusivity_affidavit", "self_disclosure", "job_application", "daily_work_report", "velocity_report"]
+      .map((category, i) => ({ category, enabled: i < (globalThis.__switchedOn ?? 10), source: "platform" })) }),
     getRequestCategories: async () => { throw new Error("not needed"); },
   } });
   const { default: Page } = await import(`../src/modules/zoiko-hr/onboarding/documents.jsx?t=${Math.random()}`);
@@ -622,4 +623,17 @@ test("BUG-26 and BUG-24: the latest update is first, and a shared email is point
   assert.match(names[2], /Kiran Kumar/);
   assert.match(names[1], /Same email as Kiran Kumar/);
   assert.doesNotMatch(names[0], /Same email/);
+});
+
+test("a company that switched documents off sees how many of its own documents were sent, not 'of 10'", async (t) => {
+  globalThis.__switchedOn = 6;
+  try {
+    await load(t, { docs: [
+      { id: 5, title: "Job Description", category: "job_description", status: "requested", package_mode: "ACKNOWLEDGE", onboarding_new_hire_id: 7, file_url: "/f/5" },
+    ] });
+    await openEmployee();
+    const panel = document.querySelector('[role="dialog"]').textContent;
+    assert.match(panel, /Onboarding package \(1 of 6 sent\)/);
+    assert.doesNotMatch(panel, /Project Velocity Report/);
+  } finally { delete globalThis.__switchedOn; }
 });

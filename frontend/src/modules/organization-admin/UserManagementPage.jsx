@@ -365,6 +365,8 @@ export function withCurrentRole(options, current) {
   return [...options, { value: current, label: `${ROLE_DISPLAY_LABELS[current] || current} (current)` }];
 }
 
+const USERS_PER_PAGE = 25;
+
 export default function OrgAdminUserManagementPage() {
   const { user } = useAuth();
   const [search, setSearch] = useState("");
@@ -403,6 +405,7 @@ export default function OrgAdminUserManagementPage() {
   const [saving, setSaving] = useState(false);
 
   const [viewModal, setViewModal] = useState(null);
+  const [pageNo, setPageNo] = useState(1);
 
   // Everyone in the organization as one cached query: opening the page again shows the list at once and refreshes it
   // quietly. Any change to people invalidates it (and the HR employee lists and dashboard, which show the same people).
@@ -459,6 +462,10 @@ export default function OrgAdminUserManagementPage() {
     });
   }, [users, search, role, status]);
 
+  const pageCount = Math.max(1, Math.ceil(filtered.length / USERS_PER_PAGE));
+  const page = Math.min(pageNo, pageCount);                      // a filter that leaves fewer pages never shows an empty one
+  const shown = filtered.slice((page - 1) * USERS_PER_PAGE, page * USERS_PER_PAGE);
+
   const toggleSelect = (id) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -467,12 +474,10 @@ export default function OrgAdminUserManagementPage() {
     });
   };
 
+  const allShownSelected = shown.length > 0 && shown.every((u) => selectedIds.has(u.id));
   const toggleSelectAll = () => {
-    if (selectedIds.size === filtered.length) {
-      setSelectedIds(new Set());
-    } else {
-      setSelectedIds(new Set(filtered.map((u) => u.id)));
-    }
+    // only the people on this page: nobody out of sight is ever part of a bulk action
+    setSelectedIds(allShownSelected ? new Set() : new Set(shown.map((u) => u.id)));
   };
 
   const handleBulkDelete = () => {
@@ -1012,13 +1017,13 @@ export default function OrgAdminUserManagementPage() {
         // scrolls sideways on a phone instead of cutting off the CTC / status / actions columns
         overflowX:'auto', position:'relative'
       }}>
-        <table style={{ width:'100%', borderCollapse:'collapse' }}>
+        <table style={{ width:'100%', borderCollapse:'collapse', fontSize:13.5 }}>
           <thead>
             <tr style={{ background:'#F0F4F8' }}>
               <th style={{ width:40, padding:'15px 10px 15px 18px', borderBottom:'1px solid rgba(10,17,40,0.08)' }}>
                 <input
                   type="checkbox"
-                  checked={filtered.length > 0 && selectedIds.size === filtered.length}
+                  checked={allShownSelected}
                   onChange={toggleSelectAll}
                   style={{ accentColor:'#3B82F6', cursor:'pointer', width:15, height:15 }}
                 />
@@ -1026,14 +1031,15 @@ export default function OrgAdminUserManagementPage() {
               {['User','Email','Role','Job Title','CTC','Status','Actions'].map((h) => (
                 <th key={h} style={{
                   textAlign:h==='Actions'?'right':'left', fontSize:10.5, textTransform:'uppercase',
-                  letterSpacing:'0.07em', color:'#475569', fontWeight:700, padding:'15px 18px',
-                  borderBottom:'1px solid rgba(10,17,40,0.08)'
+                  letterSpacing:'0.07em', color:'#475569', fontWeight:700, padding:'15px 10px',
+                  borderBottom:'1px solid rgba(10,17,40,0.08)',
+                  ...(h==='Actions' ? { position:'sticky', right:0, background:'#F0F4F8', zIndex:1 } : {})
                 }}>{h}</th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {filtered.map((u, i) => {
+            {shown.map((u, i) => {
               const g = gradPairs[i % gradPairs.length];
               return (
                 <tr key={u.id} style={{ transition:'background .12s ease' }}
@@ -1048,7 +1054,7 @@ export default function OrgAdminUserManagementPage() {
                       style={{ accentColor:'#3B82F6', cursor:'pointer', width:15, height:15 }}
                     />
                   </td>
-                  <td style={{ padding:'15px 18px', borderBottom:'1px solid rgba(10,17,40,0.08)' }}>
+                  <td style={{ padding:'14px 10px', borderBottom:'1px solid rgba(10,17,40,0.08)' }}>
                     <div style={{ display:'flex', alignItems:'center', gap:12 }}>
                       <div style={{
                         width:38, height:38, borderRadius:11, flexShrink:0,
@@ -1064,13 +1070,13 @@ export default function OrgAdminUserManagementPage() {
                       </div>
                     </div>
                   </td>
-                  <td style={{ padding:'15px 18px', borderBottom:'1px solid rgba(10,17,40,0.08)' }}>
+                  <td style={{ padding:'14px 10px', borderBottom:'1px solid rgba(10,17,40,0.08)' }}>
                     <div style={{ display:'flex', alignItems:'center', gap:8, color:'#475569' }}>
                       <Mail size={14} />
                       {u.email}
                     </div>
                   </td>
-                  <td style={{ padding:'15px 18px', borderBottom:'1px solid rgba(10,17,40,0.08)' }}>
+                  <td style={{ padding:'14px 10px', borderBottom:'1px solid rgba(10,17,40,0.08)' }}>
                     <span style={{
                       display:'inline-flex', alignItems:'center', padding:'5px 12px', borderRadius:100,
                       fontSize:11.5, fontWeight:700, background:'#DBEAFE', color:'#3B82F6'
@@ -1078,11 +1084,11 @@ export default function OrgAdminUserManagementPage() {
                       {u.role}
                     </span>
                   </td>
-                  <td style={{ padding:'15px 18px', borderBottom:'1px solid rgba(10,17,40,0.08)', color:'#475569' }}>{u.title}</td>
-                  <td style={{ padding:'15px 18px', borderBottom:'1px solid rgba(10,17,40,0.08)', color:'#0A1128', fontWeight:600, whiteSpace:'nowrap' }} title={salaryCurrencyCode(u.country) ? `CTC in ${salaryCurrencyCode(u.country)}` : undefined}>
+                  <td style={{ padding:'14px 10px', borderBottom:'1px solid rgba(10,17,40,0.08)', color:'#475569' }}>{u.title}</td>
+                  <td style={{ padding:'14px 10px', borderBottom:'1px solid rgba(10,17,40,0.08)', color:'#0A1128', fontWeight:600, whiteSpace:'nowrap' }} title={salaryCurrencyCode(u.country) ? `CTC in ${salaryCurrencyCode(u.country)}` : undefined}>
                     {u.ctc === "" || u.ctc == null ? <span style={{ color:'#94A3B8', fontWeight:400 }}>—</span> : formatSalary(u.ctc, u.country)}
                   </td>
-                  <td style={{ padding:'15px 18px', borderBottom:'1px solid rgba(10,17,40,0.08)' }}>
+                  <td style={{ padding:'14px 10px', borderBottom:'1px solid rgba(10,17,40,0.08)' }}>
                     <span style={{
                       display:'inline-flex', alignItems:'center', gap:6, padding:'5px 12px', borderRadius:100,
                       fontSize:11.5, fontWeight:700,
@@ -1093,8 +1099,9 @@ export default function OrgAdminUserManagementPage() {
                       {u.status}
                     </span>
                   </td>
-                  <td style={{ padding:'15px 18px', borderBottom:'1px solid rgba(10,17,40,0.08)' }}>
-                    <div style={{ display:'flex', gap:6, justifyContent:'flex-end' }}>
+                  {/* stays in view when the table is wider than the screen */}
+                  <td style={{ padding:'15px 12px', borderBottom:'1px solid rgba(10,17,40,0.08)', position:'sticky', right:0, background:'#fff', boxShadow:'-8px 0 8px -8px rgba(10,17,40,0.12)' }}>
+                    <div style={{ display:'flex', gap:2, justifyContent:'flex-end' }}>
                       {[
                         { icon:Eye, label:'View', cls:'edit', onClick:() => openView(u) },
                         { icon:Pencil, label:'Edit', cls:'edit', onClick:() => openEdit(u) },
@@ -1114,7 +1121,7 @@ export default function OrgAdminUserManagementPage() {
                           title={a.label}
                           aria-label={`${a.label} ${u.name}`}
                           style={{
-                            width:32, height:32, borderRadius:9, display:'flex', alignItems:'center',
+                            width:28, height:28, borderRadius:8, display:'flex', alignItems:'center',
                             justifyContent:'center', cursor:'pointer', color:'#475569',
                             background:'transparent', border:'1px solid transparent',
                             transition:'.13s ease', fontSize:'inherit'
@@ -1152,17 +1159,16 @@ export default function OrgAdminUserManagementPage() {
           display:'flex', alignItems:'center', justifyContent:'space-between', padding:'16px 18px',
           borderTop:'1px solid rgba(10,17,40,0.08)', fontSize:12.5, color:'#475569'
         }}>
-          <div>Showing <b style={{ color:'#0A1128' }}>1–{filtered.length}</b> of <b style={{ color:'#0A1128' }}>{total}</b> users</div>
-          <div style={{ display:'flex', gap:6 }}>
-            {[1,2,3].map((p) => (
-              <div key={p} style={{
-                width:32, height:32, borderRadius:8, border:'1px solid rgba(10,17,40,0.08)',
-                background:p===1?'#3B82F6':'#fff', display:'flex', alignItems:'center',
-                justifyContent:'center', fontSize:12.5, fontWeight:600, cursor:'pointer',
-                color:p===1?'#fff':'#475569'
-              }}>{p}</div>
-            ))}
+          <div>
+            {filtered.length === 0 ? "No users to show" : <>Showing <b style={{ color:'#0A1128' }}>{(page - 1) * USERS_PER_PAGE + 1}–{Math.min(page * USERS_PER_PAGE, filtered.length)}</b> of <b style={{ color:'#0A1128' }}>{filtered.length}</b> {filtered.length === 1 ? "user" : "users"}{filtered.length !== total ? ` (${total} in total)` : ""}</>}
           </div>
+          {pageCount > 1 && (
+            <nav aria-label="Users pages" style={{ display:'flex', gap:6, alignItems:'center' }}>
+              <button type="button" onClick={() => setPageNo(page - 1)} disabled={page === 1} className="h-8 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-40">Previous</button>
+              <span>Page {page} of {pageCount}</span>
+              <button type="button" onClick={() => setPageNo(page + 1)} disabled={page === pageCount} className="h-8 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-40">Next</button>
+            </nav>
+          )}
         </div>
       </div>
 
@@ -1380,7 +1386,7 @@ export default function OrgAdminUserManagementPage() {
             </div>
             <div className="px-5 py-5">
               <p className="mb-4 text-sm text-gray-500">
-                Share this temporary password with the new user securely.
+                We e-mailed them a link to choose their own password. If the e-mail does not arrive, share this temporary password with them securely: it is shown only once.
               </p>
               <div className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
                 <div className="flex items-center justify-between">

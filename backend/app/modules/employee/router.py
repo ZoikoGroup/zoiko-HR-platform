@@ -1259,8 +1259,10 @@ def create_leave(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    if data.employee_id is None or current_user.role == UserRole.EMPLOYEE:
-        data.employee_id = current_user.id          # an employee can only apply for themselves
+    from app.modules.employee.ownership import on_behalf_employee_id
+    if current_user.role == UserRole.EMPLOYEE:
+        data.employee_id = None                       # always for themselves, whatever the form sent
+    data.employee_id = on_behalf_employee_id(current_user, data.employee_id)      # only HR applies for someone else
     hr_service.check_leave_application(db, data, current_user.organization_id)      # dates, reason, clashes and balance
     return hr_service.create_leave_request(db, data, org_id=current_user.organization_id, actor=current_user)
 
@@ -1318,7 +1320,7 @@ def create_travel_expense(
     summary="Employee management dashboard",
     description="Returns employee statistics and analytics."
 )
-def employee_dashboard(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def employee_dashboard(db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
     return service.get_employee_dashboard(db, current_user.organization_id)
 
 # ── EMPLOYEES ────────────────────────────────────────────────────────────────
@@ -1654,7 +1656,24 @@ def get_employee_lifecycle_mgmt(
     current_user=Depends(get_current_user),
     employee_id: Optional[int] = Query(None, description="Filter by employee ID"),
 ):
-    return service.get_employee_lifecycle(db, employee_id, current_user.organization_id)
+    from app.modules.employee import ownership
+    # HR sees every event. A manager sees their direct reports', without pay. Nobody reads their own here: a probation or
+    # exit decision may be recorded before the person has been told.
+    if ownership.is_admin(current_user):
+        return service.get_employee_lifecycle(db, employee_id, current_user.organization_id)
+    if not ownership.is_manager(current_user):
+        raise HTTPException(status_code=403, detail="Employee lifecycle events are kept by HR.")
+    team = ownership.direct_report_ids(db, current_user)
+    events = [e for e in service.get_employee_lifecycle(db, employee_id, current_user.organization_id) if e.employee_id in team]
+    return [_event_without_pay(e) for e in events]
+
+
+def _event_without_pay(event) -> EmployeeLifecycleResponse:
+    out = EmployeeLifecycleResponse.model_validate(event)
+    def clean(values):
+        return {k: v for k, v in values.items() if not any(w in k.lower() for w in ("salary", "pay", "ctc", "compensation", "bonus"))} \
+            if isinstance(values, dict) else values
+    return out.model_copy(update={"new_value": clean(out.new_value), "previous_value": clean(out.previous_value)})
 
 
 @employee_router.post(
@@ -1771,7 +1790,7 @@ def export_employee_reports_mgmt(
 # ═══════════════════════════════════════════════════════════════════════════════
 
 @employee_router.get("/compensation/employee-compensation", response_model=list[EmployeeCompensationResponse], summary="List employee compensation")
-def get_employee_compensations(db: Session = Depends(get_db), current_user=Depends(get_current_user), employee_id: Optional[int] = Query(None)):
+def get_employee_compensations(db: Session = Depends(get_db), current_user=Depends(get_current_admin), employee_id: Optional[int] = Query(None)):
     return service.get_employee_compensations(db, current_user.organization_id, employee_id)
 
 @employee_router.post("/compensation/employee-compensation", response_model=EmployeeCompensationResponse, summary="Assign compensation", dependencies=[Depends(get_current_admin)])
@@ -1792,7 +1811,7 @@ def create_employee_benefit(data: EmployeeBenefitCreate, db: Session = Depends(g
     return service.create_employee_benefit(db, data, current_user.organization_id, actor=current_user)
 
 @employee_router.get("/compensation/employee-benefits", response_model=list[EmployeeBenefitResponse], summary="List employee benefits")
-def get_employee_benefits(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def get_employee_benefits(db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
     return service.get_employee_benefits(db, current_user.organization_id)
 
 @employee_router.delete("/compensation/employee-benefits/{id}", summary="Remove benefit", dependencies=[Depends(get_current_admin)])

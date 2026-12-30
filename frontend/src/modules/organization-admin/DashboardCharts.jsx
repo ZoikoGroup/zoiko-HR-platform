@@ -69,9 +69,7 @@ export default function DashboardCharts({ stats, loading, totalEmployees, depart
   const [timeRange, setTimeRange] = useState("14D");
 
   const rawAttendance = stats?.attendance_trend || [];
-  const attendanceData = timeRange === "7D"
-    ? rawAttendance.slice(-7)
-    : rawAttendance;
+  const attendanceData = rawAttendance.slice(-parseInt(timeRange, 10));      // the server sends the last 30 days
 
   const approvalData = stats?.recent_approvals || [];
   const deptData = stats?.department_headcount || [];
@@ -111,7 +109,7 @@ export default function DashboardCharts({ stats, loading, totalEmployees, depart
 
           <div className="h-[280px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={attendanceData} margin={{ top: 10, right: 10, left: -20, bottom: 5 }}>
+              <AreaChart data={attendanceData} margin={{ top: 10, right: 10, left: 0, bottom: 5 }}>
                 <defs>
                   <linearGradient id="attendanceAreaGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#3B82F6" stopOpacity={0.28} />
@@ -129,7 +127,8 @@ export default function DashboardCharts({ stats, loading, totalEmployees, depart
                   height={30}
                 />
                 <YAxis
-                  domain={[0, totalEmployees ? Math.max(totalEmployees, 25) : 25]}
+                  domain={[0, (max) => Math.max(max, totalEmployees || 0, 4)]}
+                  allowDecimals={false}
                   tick={{ fontSize: 11, fill: "#94A3B8" }}
                   axisLine={false}
                   tickLine={false}
@@ -202,10 +201,6 @@ export default function DashboardCharts({ stats, loading, totalEmployees, depart
             </div>
           </div>
 
-          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <span>Automated SLA verification active</span>
-            <span className="font-semibold text-emerald-600">✓ In compliance</span>
-          </div>
         </div>
       </div>
 
@@ -217,7 +212,7 @@ export default function DashboardCharts({ stats, loading, totalEmployees, depart
               <Building className="w-4 h-4 text-indigo-600" />
               <h3 className="font-['Sora',system-ui,sans-serif] text-base font-bold text-slate-900">Headcount by Department</h3>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">{departments} configured departments · {activeEmployees} active workforce</p>
+            <p className="text-xs text-slate-500 mt-0.5">{departments ?? "—"} {departments === 1 ? "department" : "departments"} · {activeEmployees ?? "—"} active {activeEmployees === 1 ? "person" : "people"}</p>
           </div>
           <button
             type="button"
@@ -267,7 +262,7 @@ export default function DashboardCharts({ stats, loading, totalEmployees, depart
             onClick={() => navigate("/organization-admin/users")}
             className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
           >
-            View all {totalEmployees} employees <ChevronRight className="w-3.5 h-3.5" />
+            View all employees <ChevronRight className="w-3.5 h-3.5" />
           </button>
         </div>
 
@@ -286,7 +281,7 @@ export default function DashboardCharts({ stats, loading, totalEmployees, depart
                 {employeeData.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="px-5 py-8 text-center text-xs text-slate-400">
-                      No recent employees found
+                      No employees added yet
                     </td>
                   </tr>
                 ) : (
@@ -348,13 +343,11 @@ export default function DashboardCharts({ stats, loading, totalEmployees, depart
             <div>
               <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Average Attendance</p>
               <p className="font-['Sora',system-ui,sans-serif] text-2xl font-bold text-slate-900 mt-0.5">
-                {stats?.average_attendance != null ? `${stats.average_attendance}%` : "95.2%"}
+                {stats?.average_attendance != null ? `${stats.average_attendance}%` : "—"}
               </p>
             </div>
           </div>
-          <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
-            ↑ High Rate
-          </span>
+          <span className="text-xs text-slate-500">{stats?.average_attendance != null ? "Of all attendance records" : "No attendance recorded yet"}</span>
         </div>
 
         <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_12px_rgba(10,17,40,0.04)] flex items-center justify-between">
@@ -365,7 +358,7 @@ export default function DashboardCharts({ stats, loading, totalEmployees, depart
             <div>
               <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Open Positions</p>
               <p className="font-['Sora',system-ui,sans-serif] text-2xl font-bold text-slate-900 mt-0.5">
-                {stats?.open_positions != null ? stats.open_positions : "4"}
+                {stats?.open_positions != null ? stats.open_positions : "—"}
               </p>
             </div>
           </div>

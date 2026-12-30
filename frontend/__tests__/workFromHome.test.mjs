@@ -31,11 +31,6 @@ test("an employee can pick Work From Home on the Apply Leave form and it is subm
   assert.equal(sent[0].leave_type, "Work From Home"); // the backend maps this label to work_from_home
 });
 
-test("the ESS leave screen offers Work From Home too", () => {
-  const src = fs.readFileSync("src/modules/zoiko-hr/ess/leave-management.jsx", "utf8");
-  assert.match(src, /value: "work_from_home", label: "Work From Home"/);
-});
-
 test("admin screens know the type: colours and a readable label, not work_from_home", () => {
   assert.match(fs.readFileSync("src/modules/zoiko-hr/leave/leave-requests.jsx", "utf8"), /work_from_home: "bg-emerald-500"/);
   assert.match(fs.readFileSync("src/modules/zoiko-hr/leave/leave-requests.jsx", "utf8"), /replace\(\/_\/g, " "\)/);

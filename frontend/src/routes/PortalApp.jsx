@@ -16,6 +16,7 @@ import { registerRoutes } from "../lib/prefetch";
 import AppLayout, { RouteBoundary } from "../components/AppLayout";
 import { flatRoutes } from "../navigation";
 import { ROLE_ALLOWED_PREFIXES, ROLE_DISALLOWED_PREFIXES, ROLE_DISALLOWED_PATHS } from "../config/roles";
+import { useAuth } from "../context/AuthContext";
 import PlanGate from "../components/PlanGate";
 import ProtectedRoute from "../components/ProtectedRoute";
 import NotFoundPage from "../components/NotFoundPage";
@@ -61,6 +62,7 @@ const ZoikoHROnboardingNewHires = lazyRoute(() => import("../modules/zoiko-hr/on
 const ZoikoHROnboardingPreOnboarding = lazyRoute(() => import("../modules/zoiko-hr/onboarding/pre-onboarding.jsx"));
 const ZoikoHROnboardingDocuments = lazyRoute(() => import("../modules/zoiko-hr/onboarding/documents.jsx"));
 const ZoikoHROnboardingChecklists = lazyRoute(() => import("../modules/zoiko-hr/onboarding/checklists.jsx"));
+const ZoikoHRCompanyProfile = lazyRoute(() => import("../modules/zoiko-hr/company-profile.jsx"));
 const ZoikoHROnboardingSettings = lazyRoute(() => import("../modules/zoiko-hr/onboarding/settings.jsx"));
 const ZoikoHRDocsSetupWizard = lazyRoute(() => import("../modules/zoiko-hr/onboarding/docs-setup/DocsSetupWizard.jsx"));
 const RecruitmentSettings = lazyRoute(() => import("../modules/zoiko-hr/recruitment/settings.jsx"));
@@ -85,11 +87,6 @@ const MyExitDocuments = lazyRoute(() => import("../pages/Peoples/Employees/ESS/M
 const MyOffboardingTasks = lazyRoute(() => import("../pages/Peoples/Employees/ESS/OffboardingTasks.jsx"));
 const ZoikoHRLearning = lazyRoute(() => import("../modules/zoiko-hr/learning/learning.jsx"));
 
-const EssDashboard = lazyRoute(() => import("../modules/zoiko-hr/ess/dashboard.jsx"));
-const EssProfile = lazyRoute(() => import("../modules/zoiko-hr/ess/profile.jsx"));
-const EssLeaveManagement = lazyRoute(() => import("../modules/zoiko-hr/ess/leave-management.jsx"));
-const EssRequests = lazyRoute(() => import("../modules/zoiko-hr/ess/requests.jsx"));
-const EssSettings = lazyRoute(() => import("../modules/zoiko-hr/ess/settings.jsx"));
 
 const TravelDashboard = lazyRoute(() => import("../modules/zoiko-hr/travel/dashboard.jsx"));
 const TravelRequests = lazyRoute(() => import("../modules/zoiko-hr/travel/travel-requests.jsx"));
@@ -206,9 +203,12 @@ const SuperAdminBillingWebhookEventsPage = lazyRoute(() => import("../modules/su
 const SuperAdminBillingReconciliationPage = lazyRoute(() => import("../modules/super-admin/BillingReconciliationPage"));
 const SuperAdminJitSupportAccessPage = lazyRoute(() => import("../modules/super-admin/TempSupportAccessPage"));
 
-const DashboardPage = lazyRoute(() => import("../modules/platform/DashboardPage"));
-const OrganizationsPage = lazyRoute(() => import("../modules/platform/OrganizationsPage"));
-const SubscriptionsPage = lazyRoute(() => import("../modules/platform/SubscriptionsPage"));
+/** "/dashboard" = the signed-in person's own home page. */
+function HomeRedirect() {
+  const { getFirstAccessibleRoute } = useAuth();
+  const home = getFirstAccessibleRoute();
+  return <Navigate to={home === "/dashboard" ? "/login" : home} replace />;
+}
 
 const ZoikoIdPage = lazyRoute(() => import("../modules/shared-layers/ZoikoIdPage"));
 const ZoikoHubPage = lazyRoute(() => import("../modules/shared-layers/ZoikoHubPage"));
@@ -258,9 +258,9 @@ const EmployeeTravelExpenses = lazyRoute(() => import("../pages/Peoples/Employee
 const EmployeeTravelSettings = lazyRoute(() => import("../pages/Peoples/Employees/Travel/Employee_TravelSettings.jsx"));
 
 const routeOverrides = {
-  "/dashboard": <DashboardPage />,
-  "/organizations": <OrganizationsPage />,
-  "/subscriptions": <SubscriptionsPage />,
+  "/dashboard": <HomeRedirect />,
+  "/organizations": <Navigate to="/super-admin/organizations" replace />,
+  "/subscriptions": <Navigate to="/super-admin/billing" replace />,
   "/shared/id": <ZoikoIdPage />,
   "/shared/workflow": <Navigate to="/super-admin/dashboard" replace />,   // Super Admin BUG-24: Zoiko Workflow removed
   "/shared/hub": <ZoikoHubPage />,
@@ -299,6 +299,7 @@ const routeOverrides = {
   // Recruitment → Settings (privacy, retention, offer approval): HR and organisation admins
   "/zoiko-hr/recruitment/settings": <RecruitmentSettings />,
   "/zoiko-hr/recruitment/careers": <CareersPageSettings />,
+  "/zoiko-hr/company-profile": <ZoikoHRCompanyProfile />,
   "/zoiko-hr/onboarding": <ZoikoHROnboardingDashboard />,
   "/zoiko-hr/onboarding/new-hires": <ZoikoHROnboardingNewHires />,
   "/zoiko-hr/onboarding/pre-onboarding": <ZoikoHROnboardingPreOnboarding />,
@@ -346,16 +347,16 @@ const routeOverrides = {
   "/zoiko-hr/compensation/allowances": <ZoikoHRCompAllowances />,
   "/zoiko-hr/compensation/benefits": <ZoikoHRCompBenefits />,
   // ESS (HR admin view)
-  "/zoiko-hr/ess": <EssDashboard />,
-  "/zoiko-hr/ess/profile": <EssProfile />,
-  "/zoiko-hr/ess/leave": <EssLeaveManagement />,
+  "/zoiko-hr/ess": <Navigate to="/employee/ess" replace />,
+  "/zoiko-hr/ess/profile": <Navigate to="/employee/profile" replace />,
+  "/zoiko-hr/ess/leave": <Navigate to="/employee/leaves" replace />,
   // the old ESS attendance page had a pretend clock-in (attendance plan M3): everyone uses My Attendance now
   "/zoiko-hr/ess/attendance": <Navigate to="/employee/ess/attendance" replace />,
   // retired ESS document pages (ZHR-DOCS-ARCH-001 Phase 9): old links land on the employee Documents tabs
   "/zoiko-hr/ess/my-documents": <Navigate to="/employee/documents/my-files" replace />,
   "/zoiko-hr/ess/assigned-documents": <Navigate to="/employee/documents/company" replace />,
-  "/zoiko-hr/ess/requests": <EssRequests />,
-  "/zoiko-hr/ess/settings": <EssSettings />,
+  "/zoiko-hr/ess/requests": <Navigate to="/employee/learning" replace />,
+  "/zoiko-hr/ess/settings": <Navigate to="/employee/profile/settings" replace />,
   // Travel (HR admin view)
   "/zoiko-hr/travel": <TravelDashboard />,
   "/zoiko-hr/travel/requests": <TravelRequests />,

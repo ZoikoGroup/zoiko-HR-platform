@@ -21,9 +21,9 @@ import { Building2, CheckCircle2, ChevronDown, ChevronUp, FileSignature, FileSta
 const STEPS = [
   {
     key: "profile", icon: Building2, title: "Complete your company profile",
-    where: "Zoiko HR › Onboarding › Settings › Company profile",
+    where: "Zoiko HR › Company Profile",
     what: "Add your legal name, registered address, logo, HR contact and the person who signs letters. Every offer letter and onboarding document takes these details from here.",
-    href: "/zoiko-hr/onboarding/settings#company-profile", cta: "Open company profile",
+    href: "/zoiko-hr/company-profile", cta: "Open company profile",
   },
   {
     key: "offer", icon: FileSignature, title: "Set up your own offer letter",

@@ -1304,7 +1304,7 @@ def _current_value(db, organization_id: int, target: str, key: str, cache: dict)
         prof = cache["profile"]
         if key == "probation_notice":
             rule = next((r for r in prof.get("notice_rules") or [] if r.get("employee_type") == CP.NOTICE_RULE_TYPE_ALL
-                         and r.get("applies_when") == "probation" and r.get("active")), None)
+                         and CP.applies_everywhere(r) and r.get("applies_when") == "probation" and r.get("active")), None)
             return {"value": rule["value"], "unit": rule["unit"]} if rule else None
         if key == "employee_notice":
             return {"value": prof.get("notice_period_value"), "unit": prof.get("notice_period_unit")} \
@@ -3141,7 +3141,8 @@ def _apply_settings(db, actor, s, created) -> None:
             if current is None:
                 current = list(CP.get_profile(db, s.organization_id).get("notice_rules") or [])
             v = p.final_value
-            rest = [r for r in current if not (r.get("employee_type") == CP.NOTICE_RULE_TYPE_ALL and r.get("applies_when") == stage)]
+            rest = [r for r in current if not (r.get("employee_type") == CP.NOTICE_RULE_TYPE_ALL and r.get("applies_when") == stage
+                                               and CP.applies_everywhere(r))]
             profile["notice_rules"] = rest + [{"employee_type": CP.NOTICE_RULE_TYPE_ALL, "applies_when": stage,
                                                "value": v["value"], "unit": v["unit"], "active": True}]
         elif p.target_key == "employer_notice":

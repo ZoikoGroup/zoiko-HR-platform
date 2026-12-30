@@ -83,14 +83,6 @@ import {
 
 import { ROLES } from "./config/roles.js";
 
-// Platform core commands
-const platform = {
-  title: "PLATFORM",
-  items: [
-    { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-    { label: "Organizations", href: "/organizations", icon: ShieldCheck, badge: "3" },
-  ],
-};
 
 // ── Super Admin (Organization Owner) — per ZHR-COM-BILL-001 ──────────────────
 // Sidebar sections map to the spec's billing/subscription ownership model.
@@ -168,6 +160,8 @@ const products = {
       badge: "HR",
       children: [
         { label: "Dashboard",          href: "/zoiko-hr",                    icon: LayoutDashboard },
+        // the organisation's own details and notice rules in one place (HR only, like the API)
+        { label: "Company Profile",    href: "/zoiko-hr/company-profile",    icon: Building2, featureKey: "hr.onboarding.core", excludeRoles: [ROLES.MANAGER] },
         { label: "Documents",          icon: FileText, children: [
           { label: "Dashboard",            href: "/zoiko-hr/documents",                    icon: LayoutDashboard },
           { label: "Employee Documents",   href: "/zoiko-hr/documents/employees",           icon: UploadCloud },
@@ -275,13 +269,13 @@ const products = {
           { label: "Allowances",         href: "/zoiko-hr/compensation/allowances",     icon: WalletCards },
           { label: "Benefits",           href: "/zoiko-hr/compensation/benefits",       icon: HeartHandshake },
         ]},
-        { label: "ESS",                icon: LayoutDashboard, excludeRoles: [ROLES.ADMIN], children: [
-          { label: "Dashboard",          href: "/zoiko-hr/ess",                   icon: LayoutDashboard },
-          { label: "Profile",            href: "/zoiko-hr/ess/profile",           icon: UserCircle },
-          { label: "Leave Management",   href: "/zoiko-hr/ess/leave",             icon: Calendar },
+        { label: "ESS",                icon: LayoutDashboard, excludeRoles: [ROLES.ADMIN, ROLES.MANAGER], children: [      // managers have MY WORKSPACE
+          { label: "Dashboard",          href: "/employee/ess",                   icon: LayoutDashboard },
+          { label: "Profile",            href: "/employee/profile",               icon: UserCircle },
+          { label: "My Leave",           href: "/employee/leaves",                icon: Calendar },
           { label: "Attendance",         href: "/employee/ess/attendance",        icon: Clock },
-          { label: "Learning",           href: "/zoiko-hr/ess/requests",          icon: BookOpen },
-          { label: "Settings",           href: "/zoiko-hr/ess/settings",          icon: SlidersHorizontal },
+          { label: "Learning",           href: "/employee/learning",              icon: BookOpen },
+          { label: "Settings",           href: "/employee/profile/settings",         icon: SlidersHorizontal },
         ]},
         // "Employee Documents" (/zoiko-hr/ess/documents/*) removed: confirmed via
         // `grep -n "/zoiko-hr/ess/documents" src/App.jsx` that none of its 5 routes
@@ -496,7 +490,6 @@ export const sections = [
   organizationAdminDashboard,
   organizationAdminTimeRequests,
   hrAdminDashboard,
-  platform,
   products,
   // Employee-only workspace section (filtered to role=employee by useFilteredNavigation)
   employeeWorkspace,

@@ -1105,7 +1105,7 @@ class LeaveCalendarEvent(BaseModel):
     id: int
     employee_id: int
     employee_name: str = ""
-    leave_type: LeaveType
+    leave_type: Optional[LeaveType] = None      # not told for a colleague whose leave the caller may not see
     start_date: date
     end_date: date
     days: int

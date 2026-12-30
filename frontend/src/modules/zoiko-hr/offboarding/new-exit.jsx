@@ -133,7 +133,7 @@ export default function OffboardingNewExit() {
               disabled={exitType === "death_in_service"} />
             <Input label="Last working day" type="date" required value={lwd} min={noticeDate || undefined} error={errors.lwd}
               onChange={(v) => { setLwd(v); setLwdTouched(true); }}
-              hint={notice ? `Notice per company rules: ${notice.label}, ends ${shortDate(notice.end_date)}.` : "Choose the employee to see their notice."} />
+              hint={notice ? [`Notice: ${notice.label}, from ${notice.source_label || "company rules"}. Ends ${shortDate(notice.end_date)}.`, ...(notice.warnings || [])].join(" ") : "Choose the employee to see their notice."} />
             <div className="text-sm text-gray-600 sm:pt-6">
               {handling === "pay_in_lieu" && "The notice they do not work is paid in the settlement."}
               {handling === "garden_leave" && "They stay employed but do not work until the last day."}

@@ -1,6 +1,10 @@
+import { canChangeRecruitment } from "../../../utils/recruitmentAccess";
 import { experienceText } from "../../../utils/candidateDisplay";
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { fetchAllPages } from "../../../service/fetchAllPages";
+import { useAuth } from "../../../context/AuthContext";
+import { offerFromRequisition, overBudget } from "../../../utils/offerFromRequisition";
+import { letterStatusText } from "../../../utils/letterStatus";
 import OnboardingSetupNotice from "../onboarding/OnboardingSetupNotice";
 import { createPortal } from "react-dom";
 import { placeMenu } from "../../../utils/menuPlacement";
@@ -279,6 +283,7 @@ export default function OfferManagement({ mode = "all" }) {
   const orgCurrency = regions?.organization?.currency || "USD";
   const [offerTypes, setOfferTypes] = useState([]);
   useEffect(() => {
+    if (!canChangeRecruitment()) return undefined;           // the offer form is HR's
     let live = true;
     const fetchTypes = hrApi.getOnboardingProfiles;
     if (typeof fetchTypes !== "function") return undefined;
@@ -358,6 +363,7 @@ export default function OfferManagement({ mode = "all" }) {
   const [detailId, setDetailId] = useState(null);
   // Offer letters are set up in Recruitment › Settings ("Your offer letter"); every "set up" link goes there
   const navigate = useNavigate();
+  const isManager = useAuth()?.user?.role === "manager";         // Recruitment Settings is HR's
   const setSetupCountry = useCallback(() => navigate(OFFER_LETTER_SETTINGS), [navigate]);
   const [detailTab, setDetailTab] = useState("overview");
   const [detail, setDetail] = useState({ id: null, loading: false, error: "", doc: null, timeline: [] });
@@ -570,13 +576,18 @@ export default function OfferManagement({ mode = "all" }) {
       };
       const country = cand ? (cand.country || guessCountry(regions, cand.location)) : null;
       if (country) next = setWorkCountry(country, { ...next, pay: { ...next.pay, currencyTouched: false } });
-      return next;
+      const req = cand?.requisition_id ? reqById[String(cand.requisition_id)] : null;
+      return offerFromRequisition(next, req, { today: localToday(), isNew: !editItem });
     });
   };
 
   // dates already saved on the offer being edited may stay as they are (BUG-15)
   const keptDates = { joining_date: editItem?.joining_date ? String(editItem.joining_date).slice(0, 10) : "",
     response_deadline: editItem?.response_deadline ? String(editItem.response_deadline).slice(0, 10) : "" };
+  const budgetNote = (() => {
+    const cand = form.candidate_id ? candById[String(form.candidate_id)] : null;
+    return overBudget(form.pay, cand?.requisition_id ? reqById[String(cand.requisition_id)] : null);
+  })();
   const validateOfferForm = (f) => checkOfferForm(f, { kept: keptDates, letterFields });
   const minDate = (key) => (keptDates[key] && keptDates[key] < localToday() ? keptDates[key] : localToday());
 
@@ -889,6 +900,7 @@ export default function OfferManagement({ mode = "all" }) {
 
   // ── detail panel ───────────────────────────────────────────────────────────────────────────────────────────────────
   const loadDetail = useCallback(async (id) => {
+    if (!canChangeRecruitment()) { setDetail({ id, loading: false, error: "", doc: null, timeline: [] }); return; }   // the letter itself is HR's
     setDetail((prev) => ({ id, loading: true, error: "", doc: prev.id === id ? prev.doc : null, timeline: prev.id === id ? prev.timeline : [] }));
     try {
       const [doc, readiness] = await Promise.all([
@@ -928,8 +940,8 @@ export default function OfferManagement({ mode = "all" }) {
     </NavLink>
   ) : (
     <>
-      <SecondaryButton icon={ShieldCheck} onClick={setSetupCountry} title="Opens the offer letter in Recruitment Settings">Offer letter setup</SecondaryButton>
-      <PrimaryButton icon={Plus} onClick={openCreate}>New Offer</PrimaryButton>
+      {!isManager && <SecondaryButton icon={ShieldCheck} onClick={setSetupCountry} title="Opens the offer letter in Recruitment Settings">Offer letter setup</SecondaryButton>}
+      {!isManager && <PrimaryButton icon={Plus} onClick={openCreate}>New Offer</PrimaryButton>}
     </>
   );
   const TITLE = issuedOnly ? "Offers Issued" : "Offer Management";
@@ -1110,14 +1122,14 @@ export default function OfferManagement({ mode = "all" }) {
                         <td className={`${td} whitespace-nowrap text-right`}>
                           <div className="inline-flex items-center gap-1">
                             {busy && <Loader2 className="h-4 w-4 animate-spin text-gray-400" />}
-                            <button type="button" title="Manage offer letter" onClick={(e) => { e.stopPropagation(); openPreview(o); }}
-                              className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 hover:text-blue-600"><Eye className="h-4 w-4" /></button>
+                            {!isManager && <button type="button" title="Manage offer letter" onClick={(e) => { e.stopPropagation(); openPreview(o); }}
+                              className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 hover:text-blue-600"><Eye className="h-4 w-4" /></button>}
                             <RowMenu label={`Actions for ${o.candidate_name}`} items={[
                               { label: "View details", icon: FileText, onClick: () => openDetail(o) },
-                              { label: "Preview offer", icon: Eye, onClick: () => openPreview(o) },
-                              !CLOSED.includes(o.status) && { label: "Edit", title: "Edit", icon: Edit2, onClick: () => openEdit(o) },
-                              !WITHDRAW_BLOCKED.includes(o.status) && { label: "Request withdrawal", title: "Request offer withdrawal", icon: Undo2, onClick: () => openPreview(o, "withdraw") },
-                              !o.issued_at && o.status !== "accepted" && { label: "Delete", title: "Delete", icon: Trash2, danger: true, disabled: busy, onClick: () => runAction(o, deleteOffer, { confirm: "Delete this offer permanently?", ok: "Offer deleted." }) },
+                              !isManager && { label: "Preview offer", icon: Eye, onClick: () => openPreview(o) },
+                              !isManager && !CLOSED.includes(o.status) && { label: "Edit", title: "Edit", icon: Edit2, onClick: () => openEdit(o) },
+                              !isManager && !WITHDRAW_BLOCKED.includes(o.status) && { label: "Request withdrawal", title: "Request offer withdrawal", icon: Undo2, onClick: () => openPreview(o, "withdraw") },
+                              !isManager && !o.issued_at && o.status !== "accepted" && { label: "Delete", title: "Delete", icon: Trash2, danger: true, disabled: busy, onClick: () => runAction(o, deleteOffer, { confirm: "Delete this offer permanently?", ok: "Offer deleted." }) },
                             ]} />
                           </div>
                         </td>
@@ -1281,6 +1293,7 @@ export default function OfferManagement({ mode = "all" }) {
                 <RemunerationFields regions={regions} value={form.pay} lockedType={lockedType} currencyHint={currencyHint}
                   onChange={(pay) => { setForm((prev) => ({ ...prev, pay })); setOfferErrors(({ salary: _drop, ...rest }) => rest); }} />
                 <OfferFieldError id="offer-pay-error">{offerErrors.salary}</OfferFieldError>
+                {budgetNote && <p role="status" className="mt-1 text-xs font-medium text-amber-700">{budgetNote}</p>}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1380,19 +1393,19 @@ export default function OfferManagement({ mode = "all" }) {
               <div className="space-y-4">
                 {letterState.error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{letterState.error}</div>}
                 {sentNow?.offerId === previewOffer.id && <OfferSentCard sent={sentNow} />}
-                {letterState.loading ? (
+                {letterState.loading || busyId === previewOffer.id ? (
                   <OfferLetterLoading candidateName={previewOffer.candidate_name}
                     title={busyId === previewOffer.id ? "Updating the offer letter" : "Preparing the offer letter"} />
                 ) : letterState.data?.letter ? (
                   <div className="space-y-2">
                     {letterState.data.letter.release_mode === "STARTER_PREVIEW" && (
                       <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
-                        Preview draft for {letterState.data.letter.jurisdiction || previewOffer.work_country}. Use Send to candidate to prepare a sendable copy from the unchanged platform starter and its available clauses.
+                        This is a preview. Choose Send to candidate to make the final letter and email it.
                       </p>
                     )}
                     {letterState.data.letter.release_mode === "OFFER_STARTER" && (
                       <p className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-medium text-blue-900">
-                        Prepared from the unchanged platform offer starter for {previewOffer.work_country}. Sending does not require a separate jurisdiction pack setup.
+                        This letter is ready to send.
                       </p>
                     )}
                     <SandboxedHtmlPreview html={letterState.html} title={`Offer letter for ${previewOffer.candidate_name}`} height="min(65vh, 720px)" />
@@ -1400,7 +1413,7 @@ export default function OfferManagement({ mode = "all" }) {
                 ) : letterState.draftPreview?.html ? (
                   <div className="space-y-2">
                     <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
-                      Draft preview for {letterState.draftPreview.jurisdiction}. Send to candidate prepares a sendable copy from the unchanged platform starter and its available clauses.
+                      This is a preview. Choose Send to candidate to make the final letter and email it.
                     </p>
                     <SandboxedHtmlPreview html={letterState.draftPreview.html} title={`Draft offer letter for ${previewOffer.candidate_name}`} height="min(65vh, 720px)" />
                   </div>
@@ -1418,8 +1431,7 @@ export default function OfferManagement({ mode = "all" }) {
                   <h3 className="font-semibold text-gray-900">Offer status</h3>
                   <div className="mt-3 space-y-2 text-sm text-gray-600">
                     <p>Offer: <strong className="capitalize text-gray-900">{letterState.data?.status || previewOffer.status}</strong></p>
-                    <p>Letter: <strong className="text-gray-900">{letterState.data?.letter?.status?.replace(/_/g, " ") || "Not generated"}</strong></p>
-                    {letterState.data?.template && <p>Template: <span className="font-mono text-gray-900">{letterState.data.template}</span></p>}
+                    <p>Letter: <strong className="text-gray-900">{letterStatusText(letterState.data?.letter?.status) || "Not made yet"}</strong></p>
                     {letterState.data?.approved_at && <p>Approved: {formatDate(letterState.data.approved_at)}</p>}
                     {letterState.data?.issued_at && <p>Issued: {formatDate(letterState.data.issued_at)}</p>}
                     {letterState.data?.decline_reason && <p>Decline reason: {letterState.data.decline_reason}</p>}
@@ -1439,13 +1451,18 @@ export default function OfferManagement({ mode = "all" }) {
                     <LetterReadiness readiness={letterState.readiness} onSetup={setSetupCountry} />
                   </section>
                 )}
-                {letterState.preflight && (
+                {letterState.readiness?.conflicts?.length > 0 && !["ISSUED", "EXECUTED"].includes(letterState.data?.letter?.status) && (
+                  <section role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4">
+                    <h3 className="font-semibold text-amber-900">The letter and the offer do not agree</h3>
+                    <ul className="mt-2 space-y-1.5 text-sm text-amber-900">{letterState.readiness.conflicts.map((c) => <li key={c}>{c}</li>)}</ul>
+                  </section>
+                )}
+                {letterState.preflight && !letterState.readiness?.ready && !letterState.data?.issued_at && (letterState.preflight.selection_blocked || letterState.preflight.preflight?.reasons?.length > 0) && (
                   <section className="rounded-xl border border-gray-200 p-4">
-                    <h3 className="font-semibold text-gray-900">Generation preflight</h3>
+                    <h3 className="font-semibold text-gray-900">Still needed for the letter</h3>
                     {letterState.preflight.selection_blocked && <p className="mt-2 text-sm text-amber-700">{letterState.preflight.selection_blocked}</p>}
                     {letterState.preflight.preflight && (
                       <>
-                        <p className="mt-2 text-sm">Result: <strong>{letterState.preflight.preflight.outcome || "Not ready"}</strong></p>
                         {(letterState.preflight.preflight.reasons || []).length > 0 && (
                           <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-gray-600">{letterState.preflight.preflight.reasons.map((reason) => <li key={reason}>{typeof docApi.reasonText === "function" ? docApi.reasonText(reason) : reason}</li>)}</ul>
                         )}
@@ -1477,7 +1494,7 @@ export default function OfferManagement({ mode = "all" }) {
                     )}
                     {(letterState.data?.status === "approved" || letterState.data?.status === "APPROVED"
                       || letterState.readiness?.steps?.some((step) => step.key === "approval" && step.automatic)) && !letterState.data?.letter && (
-                      <button type="button" onClick={() => manageLetter(() => generateOfferLetter(previewOffer.id), "Offer letter generated.")} disabled={Boolean(busyId)} className="w-full rounded-lg border border-blue-200 px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50">Generate server letter</button>
+                      <button type="button" onClick={() => manageLetter(() => generateOfferLetter(previewOffer.id), "Offer letter generated.")} disabled={Boolean(busyId)} className="w-full rounded-lg border border-blue-200 px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50">Make the letter</button>
                     )}
                     {(letterState.data?.status === "approved"
                       || letterState.readiness?.steps?.some((step) => step.key === "approval" && step.automatic))
@@ -1486,7 +1503,7 @@ export default function OfferManagement({ mode = "all" }) {
                       && !CLOSED.includes(letterState.data?.status || previewOffer.status) && (
                       <button type="button" onClick={() => manageLetter(() => sendOfferLetter(previewOffer.id), "Offer letter sent. A secure signing link was emailed to the candidate.", { sends: true })} disabled={Boolean(busyId) || Boolean(missingToSend(letterState.readiness))}
                         aria-describedby={missingToSend(letterState.readiness) ? "offer-send-blocked" : undefined}
-                        className="w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500">Send to candidate</button>
+                        className="w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500">{busyId === previewOffer.id ? "Working on it…" : "Send to candidate"}</button>
                     )}
                     {missingToSend(letterState.readiness) && !letterState.data?.issued_at && !["ISSUED", "EXECUTED"].includes(letterState.data?.letter?.status)
                       && !CLOSED.includes(letterState.data?.status || previewOffer.status) && (
@@ -1497,8 +1514,8 @@ export default function OfferManagement({ mode = "all" }) {
                       <button type="button" onClick={() => manageLetter(() => resendOfferLetter(previewOffer.id), "A fresh signing link was emailed to the candidate.")} disabled={Boolean(busyId)} className="w-full rounded-lg border border-blue-200 px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50">Resend signing link</button>
                     )}
                     {letterState.data?.letter && !["HUMAN_APPROVED", "ISSUED", "EXECUTED"].includes(letterState.data.letter.status)
-                      && !(letterState.data.letter.status === "RENDERED_DRAFT" && letterState.data.letter.approval_policy === "L1") && (
-                      <p className="text-xs text-amber-700">This document is {letterState.data.letter.status?.replace(/_/g, " ") || "in progress"}. Complete any remaining document approvals in Generated Documents.</p>
+                      && !busyId && !["RENDERED_DRAFT", "CANCELLED", "SUPERSEDED"].includes(letterState.data.letter.status) && (
+                      <p className="text-xs text-amber-700">Letter: {letterStatusText(letterState.data.letter.status) || "in progress"}. Complete any remaining document approvals in Generated Documents.</p>
                     )}
                     {letterState.data?.letter && ["ISSUED", "EXECUTED"].includes(letterState.data.letter.status) && !WITHDRAW_BLOCKED.includes(letterState.data.status) && (
                       <button type="button" onClick={() => setWorkflowForm((prev) => ({ ...prev, mode: "amend" }))} className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Amend issued offer</button>
@@ -1615,7 +1632,7 @@ export function OfferDocumentHistory({ documents }) {
                 <span className="block text-xs text-gray-500">{[doc.created_at && `Created ${madeAt(doc.created_at)}`, doc.document_number].filter(Boolean).join(" · ")}</span>
               </span>
             </span>
-            <span className="text-xs font-medium text-gray-500">{doc.status?.replace(/_/g, " ")}</span>
+            <span className="text-xs font-medium text-gray-500">{letterStatusText(doc.status)}</span>
           </li>
         ))}
       </ul>
@@ -1883,6 +1900,7 @@ function OfferDetail({ offer: o, detail, tab, onTab, onClose, info, departmentNa
   const openedAt = delivery?.opened_at || letter?.viewed_at;
 
   const closed = CLOSED.includes(o.status);
+  const canChange = canChangeRecruitment();
   const autoApproval = Boolean(detail?.readiness?.steps?.some((step) => step.key === "approval" && step.automatic));
   const sendReason = offerSendReason({ issued, closed, closedLabel: STATUS_LABEL[o.status]?.toLowerCase(),
     letterStatus, waived: waived || autoApproval, letter, offerStatus: o.status,
@@ -1958,7 +1976,7 @@ function OfferDetail({ offer: o, detail, tab, onTab, onClose, info, departmentNa
             </div>
           </DetailSection>
 
-          <DetailSection title="Compensation Summary" action={!closed && (
+          <DetailSection title="Compensation Summary" action={canChange && !closed && (
             <button type="button" onClick={issued ? onAmend : onEdit} className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline">
               <Edit2 className="h-3.5 w-3.5" />{issued ? "Amend" : "Edit"}
             </button>
@@ -1989,7 +2007,7 @@ function OfferDetail({ offer: o, detail, tab, onTab, onClose, info, departmentNa
               <LetterReadiness readiness={detail.readiness} onSetup={onSetup} />
             </DetailSection>
           )}
-          <DetailSection title="Approval Checklist" action={<button type="button" onClick={onPreview} className="text-xs font-medium text-blue-600 hover:underline">View workflow</button>}>
+          {canChange && <DetailSection title="Approval Checklist" action={<button type="button" onClick={onPreview} className="text-xs font-medium text-blue-600 hover:underline">View workflow</button>}>
             {mine && detail.loading && !doc ? <p role="status" className="text-xs text-gray-500">Loading approval status…</p> : (
               <ul className="space-y-3">
                 <CheckItem
@@ -2009,7 +2027,7 @@ function OfferDetail({ offer: o, detail, tab, onTab, onClose, info, departmentNa
                 <CheckItem state={issued ? "done" : "pending"} title="Sent to candidate" sub={issued ? formatDate(issuedAt) : "Not sent"} />
               </ul>
             )}
-          </DetailSection>
+          </DetailSection>}
 
           <DetailSection title="Email Delivery Status">
             <div className="grid grid-cols-2 gap-3 rounded-xl bg-violet-50/70 p-3 text-xs">
@@ -2024,7 +2042,7 @@ function OfferDetail({ offer: o, detail, tab, onTab, onClose, info, departmentNa
             </div>
           </DetailSection>
 
-          <DetailSection title="Quick Actions">
+          {canChange && <DetailSection title="Quick Actions">
             <div className="flex flex-wrap gap-2">
               <QuickAction icon={Eye} label="Preview Offer" onClick={onPreview} />
               <QuickAction icon={Edit2} label="Edit" onClick={issued ? onAmend : onEdit} disabled={closed}
@@ -2037,7 +2055,7 @@ function OfferDetail({ offer: o, detail, tab, onTab, onClose, info, departmentNa
                 title={WITHDRAW_BLOCKED.includes(o.status) ? `A ${STATUS_LABEL[o.status]?.toLowerCase()} offer cannot be withdrawn.` : "Request a reviewed withdrawal notice"} />
             </div>
             {sendReason && !closed && <p className="mt-2 text-xs text-gray-500">Send: {sendReason}</p>}
-          </DetailSection>
+          </DetailSection>}
         </div>
       )}
 

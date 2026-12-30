@@ -121,11 +121,13 @@ def candidate_link(db, doc: GeneratedDocument, candidate, raw_token: str, expire
                    *, wait: bool = False) -> bool:
     from app.services import email_service
     url = app_url(f"/sign/{raw_token}")
+    from app.modules.hr.offer_letter_template import LETTER_IDS
     errors = [] if wait else None
     sent = _safe(lambda: email_service.send_candidate_document_sign_email(
         candidate.email, (getattr(candidate, "name", None) or getattr(candidate, "candidate_name", None) or "there").split()[0],
         organization_name, doc.document_number, fmt_day(expires_at), url, fmt_day(doc.due_by), db=db,
-        organization_id=doc.organization_id, wait=wait, error_out=errors, sender=_issuer(db, doc)), doc.id, "candidate link",
+        organization_id=doc.organization_id, wait=wait, error_out=errors, sender=_issuer(db, doc),
+        offer_letter=doc.canonical_id in LETTER_IDS), doc.id, "candidate link",
         attempts=1 if wait else EMAIL_ATTEMPTS)
     doc._delivery_errors = list(errors or [])           # why it failed, for the message HR sees (not stored)
     return sent

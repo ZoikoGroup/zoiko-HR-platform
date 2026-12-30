@@ -153,7 +153,7 @@ export default function HrAdminDashboardPage() {
   const currency = organization?.currency || resolveCurrencyForCountry(organization?.country) || stats?.currency || getCurrentAppCurrency();
   const totalEmployees = stats?.total_employees;
   const activeEmployees = stats?.active_employees;
-  const attendanceTrend = Array.isArray(stats?.attendance_trend) ? stats.attendance_trend : [];
+  const attendanceTrend = Array.isArray(stats?.attendance_trend) ? stats.attendance_trend.slice(-14) : [];
   const departmentData = Array.isArray(stats?.department_headcount) ? stats.department_headcount : [];
   const payrollData = Array.isArray(stats?.payroll_by_department) ? stats.payroll_by_department : [];
   const recentApprovals = Array.isArray(stats?.recent_approvals) ? stats.recent_approvals : [];

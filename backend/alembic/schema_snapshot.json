@@ -1,5 +1,5 @@
 {
- "head": "j5f7b9d1e3a4",
+ "head": "k6a8c0e2d4f5",
  "schema": {
   "allowances": {
    "allowance_type": "VARCHAR(100) NOT NULL",
@@ -1651,6 +1651,7 @@
    "employee_id": "VARCHAR(20)",
    "employing_entity_id": "INTEGER",
    "employment_type": "VARCHAR NOT NULL",
+   "engagement_profile_slug": "VARCHAR(60)",
    "first_name": "VARCHAR(100) NOT NULL",
    "gender": "VARCHAR",
    "hashed_password": "VARCHAR(255) NOT NULL",
@@ -1665,6 +1666,8 @@
    "mfa_last_step": "INTEGER",
    "mfa_secret": "VARCHAR(255)",
    "must_change_password": "BOOLEAN NOT NULL",
+   "notice_period_unit": "VARCHAR(20)",
+   "notice_period_value": "INTEGER",
    "notification_preferences": "JSON",
    "organization_id": "INTEGER",
    "password_changed_at": "DATETIME",

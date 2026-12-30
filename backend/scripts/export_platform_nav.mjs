@@ -106,6 +106,8 @@ const walk = (item, trail, section, role) => {
   if (item.href) {
     const screen = byHref.get(item.href) || { section, path, href: item.href, roles: [] };
     if (role && !screen.roles.includes(role)) screen.roles.push(role);
+    // Two menu entries can open the same page. For a self-service page, describe it as the person's own menu does.
+    if (role && item.href.startsWith("/employee/") && section === "MY WORKSPACE" && screen.section !== section) Object.assign(screen, { section, path });
     byHref.set(item.href, screen);
   }
   for (const child of item.children || []) walk(child, path, section, role);

@@ -2549,11 +2549,13 @@ def send_document_expired_email(email, first_name, document_label, document_numb
 
 def send_candidate_document_sign_email(email, first_name, organization_name, document_number, link_expires_local, action_url,
                                        due_at_local=None, db=None, organization_id=None, wait=False, error_out=None,
-                                       sender=None):
+                                       sender=None, offer_letter=False):
     """A candidate's signing link (offer letters and other candidate documents). `sender` (who issued the document) signs
     it and receives the replies."""
     return send_approval_email(email, "candidate_document_sign.html", {
-        "subject": f"A document from {_subject_safe(organization_name)} is ready for you to sign",
+        "subject": (f"Your offer letter from {_subject_safe(organization_name)}" if offer_letter
+                    else f"A document from {_subject_safe(organization_name)} is ready for you to sign"),
+        "offer_letter": offer_letter,
         "first_name": first_name, "organization_name": organization_name, "document_number": document_number,
         "link_expires_local": link_expires_local, "due_at_local": due_at_local, "action_url": action_url,
         **sender_context(sender),
