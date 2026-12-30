@@ -906,7 +906,8 @@ def notify_completed(db: Session, hire: OnboardingNewHire, employee) -> int:
         for email, name in recipients.items():
             n += bool(send_onboarding_completed(email, name, hire.candidate_name, employee.employee_code, hire.position, org,
                                                 f"{app_base()}/zoiko-hr/employees", _date_display(hire.joining_date),
-                                                db=db, organization_id=hire.organization_id))
+                                                db=db, organization_id=hire.organization_id,
+                                                needs_activation=not employee.is_active))
         return n
     except Exception:
         logger.exception("onboarding completed email failed")

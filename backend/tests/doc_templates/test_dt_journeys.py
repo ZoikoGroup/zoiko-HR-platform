@@ -79,7 +79,6 @@ def test_journey_1_hire_to_confirmation(world, monkeypatch):
             world.client.post(f"/public/onboarding/{ptoken}/forms/HR-ONB-017/submit", json={"values": {
                 "account_holder": "Jordan Journey", "bank_name": "Example Bank", "account_number": "GB29NWBK60161331926819", "routing_code": "601613"},
                 "declaration_accepted": True}).json()]
-    world.put("a_admin", "/hr/onboarding/finance-viewers", json={"employee_ids": [world.u["a_hr2"].id]})
     for s in subs[:2]:
         assert world.post("a_hr", f"/hr/onboarding/forms/{s['id']}/verify").json()["status"] == "VERIFIED"
     assert world.post("a_hr2", f"/hr/onboarding/forms/{subs[2]['id']}/verify").json()["status"] == "VERIFIED"

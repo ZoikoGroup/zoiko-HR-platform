@@ -1,10 +1,10 @@
 """Onboarding ↔ document engine (Prompt 2: HR-ONB-001/003/004/005/007/010/011/015/017/020/022).
 
 * New-starter data is captured as structured form submissions (HR-ONB-001 personal, -003 emergency contacts, -017 bank and
-  payroll), not only file uploads: DRAFT → SUBMITTED (with the declaration) → VERIFIED by HR (bank details: by someone with
-  explicit finance permission) or RETURNED with a reason. Verified values update the employee record through employee_history.
-* Financial values are encrypted at rest, masked (last 4) in every response and document, revealed only to finance-permitted
-  people (audited), never e-mailed, logged or given to the assistant. Payroll receives them only after verification, through
+  payroll), not only file uploads: DRAFT → SUBMITTED (with the declaration) → VERIFIED by HR (an
+  organization or HR admin) or RETURNED with a reason. Verified values update the employee record through employee_history.
+* Financial values are encrypted at rest, masked (last 4) in every response and document, revealed only to organization and HR
+  admins (audited), never e-mailed, logged or given to the assistant. Payroll receives them only after verification, through
   the integration event `onboarding.payroll_details_verified` (ids only).
 * Fields the law may not require (nationality, national/tax identifier, social security number) are hidden unless the
   worker's ACTIVE jurisdiction pack asks for them (`jurisdiction_packs.requirements`): data minimisation fails closed.
@@ -84,7 +84,6 @@ FIELD_INPUTS = {"country": "country", "nationality": "country", "bank_country": 
 # rules checked against the country the hire typed in the form (address) or the hire's work country (bank, tax)
 ADDRESS_COUNTRY_RULES = {"state", "postal_code", "phone"}
 INVALID_FIELDS_MESSAGE = "Fix the highlighted fields."
-FINANCE_VIEWERS_KEY = "payroll.finance_viewer_ids"
 
 
 # ── form definitions ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -260,43 +259,6 @@ def _date_problem(key: str, value: str) -> Optional[str]:
 def _raise_invalid(errors: dict) -> None:
     if errors:
         raise HTTPException(422, {"code": "INVALID_FIELDS", "message": INVALID_FIELDS_MESSAGE, "errors": errors})
-
-
-# ── finance permission ───────────────────────────────────────────────────────────────────────────────────────────────
-
-def finance_viewer_ids(db, organization_id: int) -> set[int]:
-    row = db.query(OrganizationConfig).filter(OrganizationConfig.organization_id == organization_id,
-                                              OrganizationConfig.key == FINANCE_VIEWERS_KEY).first()
-    out = set()
-    for part in (row.value if row else "").split(","):
-        if part.strip().isdigit():
-            out.add(int(part.strip()))
-    return out
-
-
-def is_finance_permitted(db, user) -> bool:
-    return user.id in finance_viewer_ids(db, user.organization_id)
-
-
-def set_finance_viewers(db, actor, employee_ids: list[int]) -> list[int]:
-    access.require_org_admin(actor)
-    from app.modules.employee.models import Employee
-    clean = []
-    for eid in dict.fromkeys(employee_ids):
-        e = db.get(Employee, eid)
-        if e is None or e.organization_id != actor.organization_id:
-            raise HTTPException(400, f"Employee {eid} was not found.")
-        clean.append(eid)
-    row = db.query(OrganizationConfig).filter(OrganizationConfig.organization_id == actor.organization_id,
-                                              OrganizationConfig.key == FINANCE_VIEWERS_KEY).first()
-    if row is None:
-        row = OrganizationConfig(organization_id=actor.organization_id, key=FINANCE_VIEWERS_KEY, category="payroll",
-                                 description="People who may see and verify unmasked bank and payroll details")
-        db.add(row)
-    row.value = ",".join(str(i) for i in clean)
-    db.commit()
-    _audit(db, actor, "payroll.finance_viewers_changed", "OrganizationConfig", row.id, f"{len(clean)} people")
-    return clean
 
 
 def _audit(db, actor, action_type, entity_type, entity_id, target_name):
@@ -581,11 +543,7 @@ def _row_follows(db, actor, sub) -> None:
 
 
 def verify_submission(db, actor, sub: OnboardingFormSubmission) -> OnboardingFormSubmission:
-    if sub.canonical_id != BANK_FORM:
-        access.require_hr(actor)
-    elif not is_finance_permitted(db, actor):
-        raise HTTPException(403, {"code": "FINANCE_PERMISSION_REQUIRED",
-                                  "message": "Bank and payroll details are verified by someone with finance permission."})
+    access.require_hr(actor)
     if sub.status != "SUBMITTED":
         raise HTTPException(409, "Only a submitted form can be verified.")
     country, region = _location_of(db, sub)
@@ -1067,10 +1025,6 @@ class ExceptionBody(BaseModel):
     blocked_action: Optional[str] = Field(None, max_length=300)
 
 
-class FinanceViewers(BaseModel):
-    employee_ids: list[int] = Field(default_factory=list, max_length=50)
-
-
 class ProbationBody(BaseModel):
     start_date: date
     end_date: date
@@ -1094,7 +1048,7 @@ def _hire(db, actor, hire_id) -> OnboardingNewHire:
 @router.get("/new-hires/{hire_id}/forms")
 def hire_forms(hire_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     h = _hire(db, user, hire_id)
-    return {"items": portal_forms(db, h), "finance_permitted": is_finance_permitted(db, user)}
+    return {"items": portal_forms(db, h)}
 
 
 @router.get("/new-hires/{hire_id}/documents-status")
@@ -1121,9 +1075,8 @@ def return_form(sub_id: int, body: ReturnBody, db: Session = Depends(get_db), us
 
 @router.get("/forms/{sub_id}/reveal")
 def reveal(sub_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    access.require_hr(user)
     sub = _sub(db, user, sub_id)
-    if not is_finance_permitted(db, user):
-        raise HTTPException(403, {"code": "FINANCE_PERMISSION_REQUIRED", "message": "Only people with finance permission can see these details."})
     _audit(db, user, "payroll.details_revealed", "OnboardingFormSubmission", sub.id, FORMS.get(sub.canonical_id))
     country, region = _location_of(db, sub)
     return serialize_submission(db, sub, fields_for(db, sub, country, region), reveal=True)
@@ -1131,8 +1084,7 @@ def reveal(sub_id: int, db: Session = Depends(get_db), user=Depends(get_current_
 
 @router.get("/payroll-verifications")
 def payroll_queue(db: Session = Depends(get_db), user=Depends(get_current_user)):
-    if not is_finance_permitted(db, user):
-        raise HTTPException(403, {"code": "FINANCE_PERMISSION_REQUIRED", "message": "Only people with finance permission can verify payroll details."})
+    access.require_hr(user)
     rows = (db.query(OnboardingFormSubmission).filter(OnboardingFormSubmission.organization_id == user.organization_id,
                                                       OnboardingFormSubmission.canonical_id == BANK_FORM,
                                                       OnboardingFormSubmission.status == "SUBMITTED").order_by(OnboardingFormSubmission.id).all())
@@ -1142,32 +1094,6 @@ def payroll_queue(db: Session = Depends(get_db), user=Depends(get_current_user))
         out.append({**serialize_submission(db, s, fields_for(db, s, country, region)),
                     "new_hire_id": s.new_hire_id, "employee_id": s.employee_id})
     return {"items": out, "total": len(out)}
-
-
-def finance_viewers_view(db, user, ids) -> dict:
-    """The viewers with their names (a picker that only lists active people could not show, or untick, someone who left),
-    and whether this user may change them (organisation admins only: HR admins see the list read-only)."""
-    from app.modules.employee.models import Employee
-    ids = sorted(ids)
-    rows = {e.id: e for e in db.query(Employee).filter(Employee.id.in_(ids), Employee.organization_id == user.organization_id).all()} if ids else {}
-    viewers = []
-    for i in ids:
-        e = rows.get(i)
-        name = (" ".join(x for x in (getattr(e, "first_name", None), getattr(e, "last_name", None)) if x)
-                or getattr(e, "email", None) or f"Employee #{i}") if e else f"Employee #{i}"
-        viewers.append({"id": i, "name": name, "active": bool(e and getattr(e, "is_active", True))})
-    return {"employee_ids": ids, "viewers": viewers, "can_edit": access.role_of(user) == "admin"}
-
-
-@router.get("/finance-viewers")
-def get_finance_viewers(db: Session = Depends(get_db), user=Depends(get_current_user)):
-    access.require_hr(user)
-    return finance_viewers_view(db, user, finance_viewer_ids(db, user.organization_id))
-
-
-@router.put("/finance-viewers")
-def put_finance_viewers(body: FinanceViewers, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    return finance_viewers_view(db, user, set_finance_viewers(db, user, body.employee_ids))
 
 
 @router.put("/checklist-items/{item_id}/exception")

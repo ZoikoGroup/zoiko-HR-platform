@@ -50,7 +50,7 @@ export function toBlocks(rows) {
 
 // ── text ⇄ what is shown ────────────────────────────────────────────────────────────────────────────────────────────
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-function toHtml(text, labels) {
+function toHtml(text, labels, hint) {
   let bold = false;
   return String(text || "").split(/(\*\*|<br\s*\/?>|\n|\{\{[^{}]*\}\})/i).map((part) => {
     if (part === "**") { bold = !bold; return ""; }
@@ -58,7 +58,7 @@ function toHtml(text, labels) {
     if (!part) return "";
     const field = /^\{\{\s*([^{}]*?)\s*\}\}$/.exec(part);
     const html = field
-      ? `<span class="zhr-word-field" contenteditable="false" data-field="${esc(field[1])}" title="Filled in for each new hire">${esc(labels?.[field[1]] || field[1])}</span>`
+      ? `<span class="zhr-word-field" contenteditable="false" data-field="${esc(field[1])}" title="${esc(hint)}">${esc(labels?.[field[1]] || field[1])}</span>`
       : esc(part);
     return bold ? `<b>${html}</b>` : html;
   }).join("") + (/(<br\s*\/?>|\n)$/i.test(text || "") ? "<br>" : "");
@@ -136,14 +136,14 @@ function putCaret(el, at = "end") {
   sel.addRange(r);
 }
 
-function Editable({ value, onText, labels, plain, className = "", ...rest }) {
+function Editable({ value, onText, labels, hint, plain, className = "", ...rest }) {
   const ref = useRef(null);
   const shown = useRef(null);
   useLayoutEffect(() => {
     if (shown.current === value) return;              // typed here: the page already shows it
-    ref.current.innerHTML = toHtml(value, labels);
+    ref.current.innerHTML = toHtml(value, labels, hint);
     shown.current = value;
-  }, [value, labels]);
+  }, [value, labels, hint]);
   const read = () => {
     const text = fromDom(ref.current, !plain);
     shown.current = text;
@@ -182,7 +182,7 @@ function Tool({ icon: Icon, label, active, ...rest }) {
 }
 const Line = () => <span className="mx-1 h-5 w-px bg-gray-200" aria-hidden="true" />;
 
-export default function WordEditor({ blocks, fields = [], disabled, onDirty, onSave, ref }) {
+export default function WordEditor({ blocks, fields = [], fieldHint = "Filled in for each new hire", disabled, onDirty, onSave, ref }) {
   const [rows, setRows] = useState(() => toRows(blocks));
   const [at, setAt] = useState({ key: null });        // where the caret is: { key, r, c }
   const [, redraw] = useState(0);
@@ -405,7 +405,7 @@ export default function WordEditor({ blocks, fields = [], disabled, onDirty, onS
                       {r.grid.map((cells, ri) => (
                         <tr key={ri}>{cells.map((c, ci) => (
                           <td key={ci} className={`min-w-[5rem] border border-gray-300 px-2 py-1.5 align-top ${ri === 0 ? "bg-gray-50 font-semibold" : ""}`}>
-                            <Editable value={c} plain labels={labels} data-row={r.key} data-cell={`${ri}-${ci}`} aria-label={`Table row ${ri + 1} column ${ci + 1}`}
+                            <Editable value={c} plain labels={labels} hint={fieldHint} data-row={r.key} data-cell={`${ri}-${ci}`} aria-label={`Table row ${ri + 1} column ${ci + 1}`}
                               onFocus={() => setAt({ key: r.key, r: ri, c: ci })}
                               onText={(text) => swap(r.key, { grid: now.current.find((x) => x.key === r.key).grid.map((row2, a) => (a === ri ? row2.map((x, b) => (b === ci ? text : x)) : row2)) }, null, `${r.key}-${ri}-${ci}`)} />
                           </td>
@@ -420,7 +420,7 @@ export default function WordEditor({ blocks, fields = [], disabled, onDirty, onS
             return (
               <div key={r.key} className={`-mx-2 flex gap-2 rounded px-2 ${list ? "my-1 pl-6" : r.kind === "p" ? "my-2.5" : "mb-2 mt-4"} ${on ? "bg-blue-50/50" : ""}`}>
                 {list && <span className="w-5 shrink-0 select-none text-right leading-relaxed text-gray-700" aria-hidden="true">{r.kind === "number" ? `${count}.` : "•"}</span>}
-                <Editable value={r.text} plain={r.kind[0] === "h"} labels={labels} data-row={r.key} aria-label={`${NAMES[r.kind]}, part ${i + 1}`}
+                <Editable value={r.text} plain={r.kind[0] === "h"} labels={labels} hint={fieldHint} data-row={r.key} aria-label={`${NAMES[r.kind]}, part ${i + 1}`}
                   className={`min-w-0 flex-1 ${CLASS[r.kind]}`} style={{ textAlign: r.align || undefined }}
                   onFocus={() => setAt({ key: r.key })} onText={(text) => swap(r.key, { text }, null, r.key)} />
               </div>

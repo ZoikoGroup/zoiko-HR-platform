@@ -269,7 +269,7 @@ def test_clear_all_details_resets_settings_but_keeps_hires(env):
     row.value = json.dumps({"legal_name": "Old Co"})
     env.db.commit()
 
-    # it also removes finance viewers and checklist templates: an organisation admin's decision, not an HR admin's
+    # it also removes checklist templates: an organisation admin's decision, not an HR admin's
     assert env.c.post("/hr/onboarding/settings/reset").status_code == 403
     from app.modules.employee.models import UserRole
     env.hr.role = UserRole.ADMIN

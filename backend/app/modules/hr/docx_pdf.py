@@ -45,7 +45,7 @@ def _pt(length, default: float = 0.0) -> float:
 
 
 # a font family → its files (regular, bold, italic, bold italic), then metric-compatible stand-ins (same widths)
-_FONT_FILES = {
+FONT_FILES = {
     "calibri": [("calibri.ttf", "calibrib.ttf", "calibrii.ttf", "calibriz.ttf"),
                 ("Carlito-Regular.ttf", "Carlito-Bold.ttf", "Carlito-Italic.ttf", "Carlito-BoldItalic.ttf")],
     "cambria": [("cambria.ttc", "cambriab.ttf", "cambriai.ttf", "cambriaz.ttf"),
@@ -70,7 +70,7 @@ _FONT_DIRS = ("C:/Windows/Fonts", "/usr/share/fonts", "/usr/local/share/fonts", 
 _font_index: Optional[dict] = None
 
 
-def _fonts_on_machine() -> dict:
+def fonts_on_machine() -> dict:
     """lower-case file name → path, for every font file in the usual font folders (looked up once)."""
     global _font_index
     if _font_index is None:
@@ -103,8 +103,8 @@ class _Fonts:
         return f"'{own}', {_family(name)}" if own else _family(name)
 
     def _load(self, key: str) -> Optional[str]:
-        index = _fonts_on_machine()
-        for files in _FONT_FILES.get(key, []):
+        index = fonts_on_machine()
+        for files in FONT_FILES.get(key, []):
             paths = [index.get(f.lower()) for f in files]
             if not paths[0]:
                 continue
@@ -120,7 +120,7 @@ class _Fonts:
         return None
 
 
-def _theme_fonts(doc) -> dict:
+def theme_fonts(doc) -> dict:
     """{"minor": body font, "major": heading font} of the document's theme ({} when it has none)."""
     from docx.opc.constants import RELATIONSHIP_TYPE as RT
     try:
@@ -220,7 +220,7 @@ class _Styles:
     def __init__(self, doc):
         normal = doc.styles["Normal"] if "Normal" in [s.name for s in doc.styles] else None
         f = normal.font if normal is not None else None
-        self.theme = _theme_fonts(doc)
+        self.theme = theme_fonts(doc)
         defaults = doc.styles.element.find(f"{W}docDefaults/{W}rPrDefault/{W}rPr")
         size_default = defaults.find(W + "sz") if defaults is not None else None
         self.size = (_pt(f.size) if f is not None and f.size else
@@ -432,7 +432,15 @@ def _blocks_html(container, part, styles, numbering, compact: bool = False) -> s
 
 # ── the PDF ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 def to_pdf(data: bytes) -> Optional[bytes]:
-    """The Word file drawn as a PDF that keeps its design, or None when it cannot be read."""
+    """The Word file drawn as a PDF that keeps its design, or None when it cannot be read. docx_layout sets it line by line;
+    the HTML drawing below is for text that needs shaping (Hindi, …) and for a file the layout cannot read."""
+    from app.modules.hr import docx_layout
+    try:
+        return docx_layout.to_pdf(data)
+    except docx_layout.Unsupported:
+        pass
+    except Exception:
+        logger.warning("the Word file could not be laid out: drawn the simpler way", exc_info=True)
     try:
         return _to_pdf(data)
     except Exception:

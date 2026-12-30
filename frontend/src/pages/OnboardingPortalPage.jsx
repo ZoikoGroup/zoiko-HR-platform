@@ -283,7 +283,8 @@ function OperationalDocRow({ doc, token, onError }) {
           <p className="text-[11px] text-slate-400">
             {doc.package_mode === "VOLUNTARY"
               ? "Optional and entirely voluntary. Return it to HR only if you wish; it is never added to your personnel file."
-              : doc.package_mode === "INFO" ? "Template you will use after you join" : "Reference document"}
+              : doc.package_mode === "INFO" ? "Template you will use after you join"
+                : !doc.package_mode && doc.uploaded ? "Uploaded by you and approved by HR" : "Reference document"}
           </p>
         </div>
       </div>

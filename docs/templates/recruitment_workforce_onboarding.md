@@ -105,7 +105,7 @@ submitted/verified information, not a second employee signature request.
 | HR-ONB-010 — Code of conduct acknowledgement | Generated when the corresponding code-of-conduct policy is issued to the employee. | Employee; L1, employee acknowledgment. |
 | HR-ONB-011 — Employee handbook acknowledgement | Generated when the corresponding handbook policy is issued to the employee. | Employee; L1, employee acknowledgment. |
 | HR-ONB-015 — Equipment issuance form | Generated when equipment is assigned to an employee. | Employee; L1, employee signature. |
-| HR-ONB-017 — Banking and payroll information submission form | New hire submits the form through the portal; finance-permitted staff verify it. Sensitive values are encrypted and masked unless explicitly revealed to a permitted finance user. Bank details are not copied into `EmployeeProfile`. | HR-internal; L1 document record; finance permission is required for verification and reveal. |
+| HR-ONB-017 — Banking and payroll information submission form | New hire submits the form through the portal; an organization or HR admin verifies it. Sensitive values are encrypted and masked unless explicitly revealed to an organization or HR admin (each reveal is recorded). Bank details are not copied into `EmployeeProfile`. | HR-internal; L1 document record; an organization or HR admin verifies and reveals. |
 | HR-ONB-020 — Probation commencement and review schedule | Generated when HR schedules probation, or when an accepted offer supplies a probation period at onboarding completion. Review tasks are assigned to the reviewer. | Employee; L1, employee acknowledgment. |
 | HR-ONB-022 — Onboarding completion certificate or audit record | Generated with HR-ONB-004 when HR completes onboarding. | HR-internal; L1. |
 

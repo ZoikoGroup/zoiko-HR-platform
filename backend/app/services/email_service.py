@@ -1416,13 +1416,14 @@ def send_offboarding_email(email, recipient_name, heading, intro, rows=None, but
 
 
 def send_onboarding_completed(email, recipient_name, candidate_name, employee_code, position, organization_name,
-                              employees_url, joining_date_display=None, db=None, organization_id=None):
-    """Tell admins and the manager that a new hire finished onboarding and became an employee."""
+                              employees_url, joining_date_display=None, db=None, organization_id=None, needs_activation=False):
+    """Tell admins and the manager that a new hire finished onboarding and became an employee. needs_activation: the
+    account is still pending, so an admin activates it before the employee gets their sign-in details."""
     return send_approval_email(email, "onboarding_completed.html", {
         "subject": f"{_subject_safe(candidate_name)} has finished onboarding | {_subject_safe(organization_name) or 'Zoiko HR'}",
         "recipient_name": recipient_name, "candidate_name": candidate_name, "employee_code": employee_code,
         "position": position, "organization_name": organization_name, "employees_url": employees_url,
-        "joining_date_display": joining_date_display,
+        "joining_date_display": joining_date_display, "needs_activation": needs_activation,
     }, db=db, organization_id=organization_id)
 
 

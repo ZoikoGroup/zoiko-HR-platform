@@ -23,8 +23,6 @@ test("Prompt 2 service calls use the mounted API prefixes and exact request bodi
   await svc.verifyOnboardingForm(9);
   await svc.returnOnboardingForm(9, "Please correct");
   await svc.revealOnboardingForm(9);
-  await svc.getFinanceViewers();
-  await svc.setFinanceViewers([2, 3]);
   await svc.setChecklistException(7, { reason: "Waived", owner_id: 3, due_date: "2026-12-01", blocked_action: null });
   await svc.getMyOnboardingTasks();
   await svc.setMyOnboardingTaskCompleted(8, true);
@@ -36,14 +34,12 @@ test("Prompt 2 service calls use the mounted API prefixes and exact request bodi
     { values: { contact1_name: "Sam" }, declaration_accepted: true }, { auth: false }]);
   assert.deepEqual(calls.slice(3).map((call) => call[1]), [
     "/hr/onboarding/new-hires/42/forms", "/hr/onboarding/forms/9/verify", "/hr/onboarding/forms/9/return",
-    "/hr/onboarding/forms/9/reveal", "/hr/onboarding/finance-viewers",
-    "/hr/onboarding/finance-viewers", "/hr/onboarding/checklist-items/7/exception", "/hr/onboarding/my-tasks",
+    "/hr/onboarding/forms/9/reveal", "/hr/onboarding/checklist-items/7/exception", "/hr/onboarding/my-tasks",
     "/hr/onboarding/my-tasks/8", "/hr/onboarding/probation/11",
   ]);
   assert.deepEqual(calls[5][2], { reason: "Please correct" });
-  assert.deepEqual(calls[8][2], { employee_ids: [2, 3] });
-  assert.deepEqual(calls[9][2], { reason: "Waived", owner_id: 3, due_date: "2026-12-01", blocked_action: null });
-  assert.deepEqual(calls[11][2], { completed: true });
+  assert.deepEqual(calls[7][2], { reason: "Waived", owner_id: 3, due_date: "2026-12-01", blocked_action: null });
+  assert.deepEqual(calls[9][2], { completed: true });
 });
 
 test("portal forms save drafts, submit with declaration, and keep masked values out of follow-up payloads", async (t) => {
@@ -78,7 +74,7 @@ test("portal forms save drafts, submit with declaration, and keep masked values 
   assert.ok(screen.getByRole("status").textContent.includes("submitted"));
 });
 
-test("HR review keeps payroll values masked until explicit reveal and handles finance denial", async (t) => {
+test("HR review keeps payroll values masked until explicit reveal, and can verify them", async (t) => {
   let revealCount = 0;
   let verifyCount = 0;
   t.mock.module("../src/service/onboardingPrompt2Service.js", { exports: {
@@ -86,9 +82,9 @@ test("HR review keeps payroll values masked until explicit reveal and handles fi
       id: 12, canonical_id: "HR-ONB-017", title: "Bank and Payroll Details", status: "SUBMITTED",
       values: { account_number: "•••• 9876" }, masked_keys: ["account_number"],
       fields: [{ key: "account_number", label: "Account number", classification: "FINANCIAL" }],
-    }], finance_permitted: false }),
-    revealOnboardingForm: async () => { revealCount += 1; throw Object.assign(new Error("Only finance viewers"), { status: 403 }); },
-    verifyOnboardingForm: async () => { verifyCount += 1; },
+    }] }),
+    revealOnboardingForm: async () => { revealCount += 1; throw Object.assign(new Error("Not allowed"), { status: 403 }); },
+    verifyOnboardingForm: async () => { verifyCount += 1; return { status: "VERIFIED" }; },
     returnOnboardingForm: async () => ({}),
     getPayrollVerifications: async () => ({ items: [] }),
     errorMessage: (error) => error.message,
@@ -102,8 +98,11 @@ test("HR review keeps payroll values masked until explicit reveal and handles fi
   fireEvent.click(screen.getByRole("button", { name: "Reveal financial details" }));
   await settle();
   assert.equal(revealCount, 1);
-  assert.ok(screen.getByRole("alert").textContent.includes("Only finance viewers"));
+  assert.ok(screen.getByRole("alert").textContent.includes("Not allowed"));
   assert.equal(verifyCount, 0);
+  fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+  await settle();
+  assert.equal(verifyCount, 1);
 });
 
 

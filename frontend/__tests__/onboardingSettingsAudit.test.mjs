@@ -22,10 +22,3 @@ test("Missing details puts a failed save's error under the input it names (L4)",
   assert.deepEqual(gapErrorsFrom({ detail: { errors: { legal_name: "Too long." } } }, inputs), { "profile:legal_name": "Too long." });
   assert.deepEqual(gapErrorsFrom({ message: "Something else went wrong." }, inputs), {});
 });
-
-test("finance viewers show names, people who left included, from either server shape (M2, L2)", async () => {
-  const { viewersFrom } = await import("../src/modules/zoiko-hr/onboarding/FinanceViewersSetting.jsx");
-  assert.deepEqual(viewersFrom({ employee_ids: [3], viewers: [{ id: "3", name: "Dana Director", active: false }] }),
-    [{ id: 3, name: "Dana Director", active: false }]);
-  assert.deepEqual(viewersFrom({ employee_ids: [4] }), [{ id: 4, name: "Employee #4", active: true }]);
-});

@@ -84,8 +84,35 @@ def company_names(text: str) -> list[str]:
         body = re.sub(_SUFFIX + r"\s*$", "", name).strip(" ,")
         if not body or body.lower() in _LEAD or body.lower() in _GENERIC:
             continue
+        if _COMPANY_THINGS.match((text or "")[m.end():]):    # "Confidentiality and Company Policies" is a heading, no company
+            continue
         out.append(name)
     return out
+
+
+_COMPANY_THINGS = re.compile(r"\s+(?:polic(?:y|ies)|propert(?:y|ies)|rules?|regulations?|benefits?|handbook|information|equipment|"
+                             r"assets?|confidential|data|secrets?|records?|standards?|procedures?|guidelines?|holidays?|profile)\b", re.I)
+# words a letterhead's company name often has, and words that say a heading is something else
+_BUSINESS = re.compile(r"\b(technolog(?:y|ies)|services|solutions|systems|consult(?:ing|ancy|ants)|industries|labs?|group|global|"
+                       r"international|enterprises?|holdings?|partners|software|studios?|ventures|bank|associates|org)\b", re.I)
+_NO_COMPANY = re.compile(r"\b(human resources?|department|team|employment|agreement|contract|sample|template|testing|date|dear|page|"
+                         r"compensation|position|details|acceptance)\b", re.I)
+
+
+def _headline_names(lines: list[str], header: set, stop: Optional[int]) -> list[str]:
+    """The company's name as its letterhead shows it without "Ltd" or "Inc." ("NORTHSTAR TECHNOLOGIES", "accenture >"): a
+    short line at the very top that the letter names again further down, or one that reads as a company's."""
+    out = []
+    for i in sorted(header)[:4]:
+        name = re.sub(r"^[^\w]+|[^\w.)]+$", "", lines[i] if i < len(lines) else "").strip()
+        if not 1 <= len(name.split()) <= 5 or len(name) < 3 or _digits(name) or _is_title(name) or _NO_COMPANY.search(name) \
+                or _EMAIL.search(name) or _WEB.search(name) or "," in name or name.endswith(":") or company_names(name):
+            continue
+        again = re.compile(r"(?<![\w@.])" + re.escape(name) + r"(?![\w@])", re.I)
+        named = [t for j, t in enumerate(lines) if j != i and again.search(t) and any(m.group(0)[:1].isupper() for m in again.finditer(t))]
+        if named or (_BUSINESS.search(name) and len(name.split()) >= 2):
+            out.append(name)
+    return out[:1]
 
 
 def _stems(names: list[str], domains: list[str]) -> list[str]:
@@ -96,6 +123,9 @@ def _stems(names: list[str], domains: list[str]) -> list[str]:
         if body and body.lower() not in _GENERIC:
             stems.append(body)
         first = body.split()[0].strip(",.") if body else ""
+        initials = "".join(w[0] for w in body.split() if w[:1].isalpha()).upper()
+        if len(initials) >= 3:                               # "TCS" for "Tata Consultancy Services"
+            stems.append(initials)
         if len(first) >= 3 and first.lower() not in _GENERIC and first.lower() not in _LEAD:
             stems.append(first)
     for d in domains:
@@ -144,9 +174,18 @@ def _address_part(line: str) -> str:
     return text
 
 
+_COUNTRY_END = re.compile(r",\s*(?:India|USA|U\.S\.A\.|United States|UK|United Kingdom|Canada|Australia|Singapore|UAE|United Arab Emirates|"
+                          r"Germany|Ireland|France|Netherlands|Malaysia|New Zealand|South Africa)\.?\s*$", re.I)
+_AMOUNT = re.compile(r"[₹$£€■]|\b(?:INR|Rs|USD|GBP|EUR)\b|\b\d{1,3}(?:,\d{2,3})+\b", re.I)
+
+
 def _looks_like_address(text: str) -> bool:
-    if len(text) < 10 or len(text) > 220:
+    if len(text) < 10 or len(text) > 220 or "__" in text:
         return False
+    if _AMOUNT.search(text) or (text.rstrip().endswith(".") and len(text.split()) > 14):
+        return False                                         # a row of the pay table, or a sentence
+    if "," in text and _COUNTRY_END.search(text) and len(text) <= 80:
+        return True                                          # "Mumbai, Maharashtra, India"
     words = _ADDRESS_WORDS.search(text)
     postal = _POSTAL.search(text)
     return bool((_digits(text) and (words or "," in text)) or (postal and "," in text) or (words and "," in text and len(text.split()) >= 3))
@@ -157,7 +196,8 @@ def detect(lines: list[str], *, taken: set, org_names: Optional[list] = None) ->
     texts already found as the person's details (the recipient's name and address): they are never the company's."""
     from app.modules.hr.offer_letter_template import PLACEHOLDER
     # a template's own spots ("[Company Street Address, City]") are filled where they are: they are no sample's details
-    lines = [_clean(PLACEHOLDER.sub(" ", t or "")) for t in lines]
+    with_spots = {i for i, t in enumerate(lines) if PLACEHOLDER.search(t or "")}
+    lines = [_clean(re.sub(r"<br\s*/?>", " ", PLACEHOLDER.sub(" ", t or ""))) for t in lines]
     found: dict = {}
 
     def add(text: str, field: str, why: str):
@@ -183,6 +223,8 @@ def detect(lines: list[str], *, taken: set, org_names: Optional[list] = None) ->
         for name in company_names(t):
             if name not in names:
                 names.append(name)
+    headline = _headline_names(lines, header, first_date) if not any(n.lower() in t.lower() for n in org_names or [] for t in lines[:4]) else []
+    names += [n for n in headline if not any(n.lower() in x.lower() for x in names)]
     # its contacts: e-mail, website, phone (not the candidate's own, in the recipient block)
     domains: list[str] = []
     for i, t in enumerate(lines):
@@ -212,14 +254,14 @@ def detect(lines: list[str], *, taken: set, org_names: Optional[list] = None) ->
     for i, t in enumerate(lines):
         if in_recipient(t):
             continue
-        if i in zone and len(t.split()) <= 6 and not _digits(t) and not _EMAIL.search(t) and not _WEB.search(t):
+        if i in zone and i not in with_spots and len(t.split()) <= 6 and not _digits(t) and not _EMAIL.search(t) and not _WEB.search(t):
             if any(s.lower() in t.lower().replace(" ", "") or s.lower() in t.lower() for s in stems) and not _is_title(t):
                 add(t, "employer.legal_name" if company_names(t) else "employer.trading_name", "Your sample company's name.")
                 continue
         for s in stems:
             for m in re.finditer(r"(?<![\w@./])" + re.escape(s) + r"(?![\w@])", t, re.I):
                 word = t[m.start(): m.end()]
-                if word[:1].isupper() and word.lower() not in own:
+                if word[:1].isupper() and word.lower() not in own and (not s.isupper() or len(s) > 5 or word.isupper()):
                     add(word, "employer.trading_name", "Your sample company's short name.")
     # its registration number ("CIN …"): the organisation's own, or nothing
     registration = set()
@@ -235,7 +277,7 @@ def detect(lines: list[str], *, taken: set, org_names: Optional[list] = None) ->
     for i in sorted(zone) + [10 ** 6]:
         t = lines[i] if i < len(lines) else ""
         part = _address_part(t) if i < len(lines) and not in_recipient(t) and i not in registration else ""
-        if part and (_looks_like_address(part) or (run and len(part) <= 60 and not _is_title(part)
+        if part and (_looks_like_address(part) or (run and len(part) <= 60 and not _is_title(part) and not _NOT_SIGNER.search(part)
                                                    and (_POSTAL.search(part) or "," in part or len(part.split()) <= 4))):
             if run and i - prev > 1:
                 add(", ".join(run), "employer.registered_address", "Your sample company's address.")
@@ -257,6 +299,8 @@ def detect(lines: list[str], *, taken: set, org_names: Optional[list] = None) ->
         for t in lines[closing + 1: closing + 7]:
             if not t or _NOT_SIGNER.search(t) or set(t) <= set("_-. ") or company_names(t) or _EMAIL.search(t) or _digits(t):
                 continue
+            if any(n.lower() in t.lower() for n in [*names, *(org_names or [])]):
+                continue                                     # the company's own line in the block, not a person
             name, _sep, title = t.partition(", ")
             if signer is None and _PERSON.match(name.strip()) and not _TITLE_WORDS.search(name):
                 signer = name.strip()

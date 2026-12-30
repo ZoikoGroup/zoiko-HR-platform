@@ -1,8 +1,6 @@
 /*
- * Recruitment → Settings (HR and organisation admins): the organisation's own offer letter ("Your offer letter": upload a
- * sample, confirm its details, use it for every offer) and the recruitment privacy settings — privacy contact, candidate
- * data retention, talent-pool opt-in, CV-parsing notice, the confirmation when offer conditions clear, and offer letters
- * without approval. The privacy settings used to open from a "Privacy settings" button on Candidates (QA bug 9).
+ * Recruitment → Settings (HR and organisation admins): the offer letter every offer is made from, how offers are approved,
+ * and candidate privacy (contact, how long data is kept, talent pool, CV reading).
  */
 import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
@@ -20,7 +18,7 @@ export default function RecruitmentSettings() {
   }, [hash]);
   return (
     <RecruitmentLayout title="Recruitment Settings" breadcrumbTitle="Settings"
-      subtitle="Your offer letter, candidate privacy, data retention and how offer letters are approved.">
+      subtitle="Offer letter, offer approval and candidate privacy.">
       <div className="mx-auto max-w-4xl space-y-6">
         <OfferLetterTemplateSettings />
         <RecruitmentPrivacySettings embedded />

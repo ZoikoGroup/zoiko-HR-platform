@@ -238,6 +238,9 @@ _MONEY = re.compile(r"(?:(?:INR|Rs\.?|₹|USD|US\$|\$|GBP|£|EUR|€|AUD|CAD|AED
 _ROLE = re.compile(r"\b(?:role|position|post|designation)\s+of\s+(?:an?\s+|the\s+)?(.{3,90}?)(?=\s*(?:[.;]|,\s|\bat\b|\bwith\b|\bin our\b|$))", re.I)
 _DEAR = re.compile(r"^\s*Dear\s+(?:Mr\.?|Ms\.?|Mrs\.?|Miss|Dr\.?)?\s*([^,:\n]{2,60})[,:]?\s*$", re.I)
 _LABEL_LINE = re.compile(r"^\s*[A-Za-z][\w .'/&()-]{0,40}:\s*$")     # "Candidate Name:" (a label with nothing after it)
+_TO_LINE = re.compile(r"^\s*(?:to|the)\s*[,:]?\s*$", re.I)
+_TO_NAME = re.compile(r"^\s*(?:to|name|candidate(?:'s)? name|employee name)\s*[:\-–]\s*(?=\S)", re.I)
+_HONORIFIC = re.compile(r"^(?:Mr|Ms|Mrs|Miss|Dr)\.?\s+", re.I)
 _ICON_LINE = re.compile(r"^\s*\S{1,2}\s*\|\s+\S")      # an icon read as one or two characters, then "|"
 _CONTACT = re.compile(r"(?:\+?\d[\d\s()-]{7,}\d|[\w.+-]+@[\w-]+\.[\w.]+|\bwww\.[\w.-]+|https?://\S+)")
 
@@ -252,6 +255,7 @@ _LABEL_FIELDS = [
       "employer address", "business address", "head office"), "employer.registered_address"),
     (("hr email", "hr e-mail", "company email", "company e-mail", "your email", "your e-mail", "sender email", "recruiter email",
       "contact email", "hr contact email"), "employer.hr_contact_email"),
+    (("email address", "e-mail address", "email id"), "candidate.email"),          # before "address"
     (("company phone", "your phone", "office phone", "hr phone", "telephone", "phone", "contact number"), "employer.phone"),
     (("your name", "sender name", "sender's name"), "employer.signatory_name"),
     (("your title", "your designation", "your position", "your role", "sender title", "sender's title"), "employer.signatory_title"),
@@ -334,6 +338,10 @@ def _code_field(code: str) -> str:
     return "" if field in ("candidate.full_name", "document.date") or words.endswith(" title") else field
 
 
+_CITY_LINE = (r"(?:city|town|state|province|county|pin(?: ?code)?|zip(?: ?code)?|post(?:al)? ?code|country)"
+              r"(?:\s*[,/&-]\s*(?:and )?(?:city|town|state|province|county|pin(?: ?code)?|zip(?: ?code)?|post(?:al)? ?code|country))+")
+
+
 def field_for_label(label: str, before: str = "") -> str:
     """The detail a placeholder's label asks for ("" when it is not clear: the person chooses)."""
     from app.modules.hr import offer_letter_spots as S
@@ -342,6 +350,14 @@ def field_for_label(label: str, before: str = "") -> str:
     if S.is_code(label):
         return _code_field(str(label).strip())
     low = " ".join(str(label or "").lower().replace("_", " ").split())
+    if re.fullmatch(_CITY_LINE, low):
+        return BLANK                                # "[City, State, PIN Code]" under "[Address]": the address has them already
+    if re.search(r"\b(months?|days?|weeks?)\b", low) and not re.search(r"\bdate\b", low):
+        near = (before or "").lower()[-60:]
+        if re.search(r"\bprobation", near):
+            return "offer.probation_months"        # "The probation period is [six months]"
+        if re.search(r"\bnotice\b", near):
+            return "offer.notice_period_days"
     if "date" in low and re.search(r"\b(by|before|until)\s*$", (before or "").lower()):
         return "offer.response_deadline"            # "… return it by [Date]"
     person = S.person_field(low)
@@ -483,6 +499,31 @@ def _suggest_date(index: int) -> str:
     return "document.date" if index == 0 else "employment.start_date"
 
 
+_LABEL_VALUE = re.compile(r"^\s*([A-Za-z][A-Za-z .'/&-]{2,32}?)\s*:\s+(\S.*)$")
+_IN_WORDS = re.compile(r"\(\s*(?:(?:Indian\s+)?Rupees|INR|US\s+Dollars|Dollars|Pounds|Euros?)\s+[A-Za-z ,-]{3,120}?\s*(?:only)?\s*\)", re.I)
+
+
+def _labelled_recipient(block: list, add) -> list:
+    """The recipient's lines that say what they are ("To: Alex Morgan", "Email: …", "Address: …"), each filled by its own
+    detail; the lines that are left are the name and the address."""
+    left = []
+    for i, t in block:
+        if _TO_NAME.match(t):
+            left.insert(0, (i, _TO_NAME.sub("", t).strip()))
+            continue
+        email = re.search(r"[\w.+-]+@[\w-]+\.[\w.]*\w", t)
+        if email:
+            add(email.group(0), "candidate.email", "The recipient's e-mail address.")
+            continue
+        labelled = re.match(r"^\s*(address|phone|mobile|contact(?: no\.?| number)?)\s*[:\-–]\s*(\S.*)$", t, re.I)
+        if labelled:
+            if labelled.group(1).lower() == "address":
+                add(labelled.group(2), "candidate.postal_address", "The recipient's address lines.")
+            continue
+        left.append((i, t))
+    return left
+
+
 def detect(blocks: list, org_names: list[str], *, keep_design: bool = False) -> list[dict]:
     """What in the sample looks like a detail of one person's offer, with a suggested field. [{id, text, field, why}]"""
     from app.modules.hr import offer_letter_spots as S
@@ -511,9 +552,13 @@ def detect(blocks: list, org_names: list[str], *, keep_design: bool = False) -> 
                 cells = [_clean(str(c or "")) for c in row]
                 for label, value in zip(cells[::2], cells[1::2]) if len(cells) % 2 == 0 else ():
                     field = field_for_label(label) if label and len(label) <= 60 and not S.is_component(label) else ""
+                    amount = bool(_MONEY.fullmatch(value))
+                    if amount and S.for_period(field, "") not in S.PAY:
+                        continue                         # "Other Benefits | ₹26,000"
                     if S.for_period(field, "") in S.PAY and not re.search(r"\d", value):
                         continue                         # "Component | Annual Allocation": a heading, not an amount
-                    if field and 4 <= len(value) <= 80 and re.search(r"[A-Za-z]|\d[/.,-]\d", value) and not _PLACEHOLDER.search(value):
+                    if field and 4 <= len(value) <= 80 and re.search(r"[A-Za-z]|\d[/.,-]\d", value) and not _PLACEHOLDER.search(value) \
+                            and "__" not in value:
                         add(value, S.for_period(field, label), f"The value beside “{label}”.")
     # the person's name, from "Dear …"
     dear_index = None
@@ -521,6 +566,9 @@ def detect(blocks: list, org_names: list[str], *, keep_design: bool = False) -> 
         m = _DEAR.match(t)
         if m and not _PLACEHOLDER.search(m.group(1)):
             name = m.group(1).strip()
+            whole = re.search(r"(?i)\bDear\s+((?:Mr|Ms|Mrs|Miss|Dr)\.?\s+" + re.escape(name) + ")", t)
+            if whole:                                    # "Dear Mr. Kumar": the next person may not be a "Mr."
+                add(whole.group(1), "candidate.full_name", "The name after “Dear”.")
             add(name, "candidate.full_name" if " " in name else "candidate.first_name", "The name after “Dear”.")
             dear_index = i
             break
@@ -533,15 +581,20 @@ def detect(blocks: list, org_names: list[str], *, keep_design: bool = False) -> 
                 continue
             if (dear_index is not None and i >= dear_index) or len(t) > 70 or t.isupper() or t.lower().startswith(("sub", "re:")):
                 break
+            if _TO_LINE.match(t):                        # "To," above the name
+                continue
             block.append((i, t))
         # a template's recipient block holds its own spots and labels ("Candidate Name: [Candidate Full Name]"): those
         # spots fill it, and a label is never the person's name
         if any(_PLACEHOLDER.search(t) or _LABEL_LINE.match(t) for _i, t in block):
             block = []
+        block = _labelled_recipient(block, add)
         if block:
             name_line = block[0][1]
             if len(name_line.split()) <= 6 and not any(ch.isdigit() for ch in name_line):
                 add(name_line, "candidate.full_name", "The first line of the recipient block.")
+                if _HONORIFIC.match(name_line):
+                    add(_HONORIFIC.sub("", name_line), "candidate.full_name", "The first line of the recipient block.")
                 block = block[1:]
             if block:
                 address = ", ".join(t.strip(" ,") for _i, t in block)
@@ -568,10 +621,23 @@ def detect(blocks: list, org_names: list[str], *, keep_design: bool = False) -> 
         if m and not _PLACEHOLDER.search(m.group(1)):
             add(m.group(1), "employment.position_title", "The words after “role of” / “position of”.")
             break
+    # "Department: Technology", "Employment Type: Full-Time": a line that says which detail its value is
+    everything = " ".join(t or "" for t in texts).lower()
+    for t in texts:
+        m = _LABEL_VALUE.match(t or "")
+        if not m or _PLACEHOLDER.search(t) or "__" in t or _MONEY.search(t):
+            continue
+        field = field_for_label(m.group(1))
+        value = m.group(2).strip()
+        if field.startswith("employment.") and field not in S.PAY and 4 <= len(value) <= 60 and not value.endswith(".") \
+                and (" " in value or everything.count(value.lower()) == 1):
+            add(value, field, f"The value after “{m.group(1).strip()}”.")
     # pay
     for t in texts:
         for m in _MONEY.finditer(t):
             add(m.group(0), "employment.pay_summary", "An amount of pay.")
+        for m in _IN_WORDS.finditer(t):
+            add(m.group(0), BLANK, "The amount in words: it would not match the pay of the next offer.")
     # the company's own name
     for name in org_names:
         if any(name.lower() in (t or "").lower() for t in texts):
@@ -771,7 +837,7 @@ def printed_fields(db, organization_id: Optional[int], canonical_id: Optional[st
 
 
 # bumped when the way spots are filled changes: a letter that was made before and not sent yet is made again
-RENDER_VERSION = 7
+RENDER_VERSION = 8
 _SPOTS: dict = {}                        # (original file, its details) -> its spots; the file never changes under its key
 
 
@@ -1161,8 +1227,12 @@ def upload(db, actor, data: bytes, filename: str) -> dict:
     if not any(_clean(t) for t in _texts(blocks)):
         raise HTTPException(422, "No text was found in the file.")
     from app.modules.doc_templates import storage
-    if kind == "pdf" and _nameless_pdf(data):
-        # printed from a browser: its fonts have no names, so values could not be written in the letter's own look
+    if kind == "docx":
+        data = _with_pay_spots(data)
+        blocks = _blocks_from_docx(data)[0]
+    if kind == "pdf" and (_nameless_pdf(data) or _pay_rows(blocks)):
+        # printed from a browser (its fonts have no names, so values could not be written in the letter's own look), or with
+        # a table of the parts of the pay, which a Word file can hold as spots typed on each offer
         word = _converted(data)
         if word:
             return _start_word_draft(db, actor, word, name, source=data)
@@ -1233,11 +1303,75 @@ _WORD_KEYS = ("word", "source_key", "source_kind")       # how the letter became
 WORD_NOTE = "Your PDF was converted to Word so it can be edited and filled in with its own fonts. Check it in the preview."
 
 
+_TOTAL = re.compile(r"\b(total|ctc|cost to company|gross|net|take[- ]home|annual (?:base )?salary|monthly (?:base )?salary|base salary|package)\b", re.I)
+
+
+def _amount_only(text: str) -> bool:
+    return bool(re.fullmatch(r"\s*(?:₹|■|Rs\.?|INR|US\$|USD|[$£€]|GBP|EUR|AED|SGD|AUD|CAD)?\s*\d[\d,]*(?:\.\d+)?(?:\s*/-)?\s*(?:(?:per|/)\s*\w+)?\s*", text or "", re.I)) \
+        and sum(c.isdigit() for c in text) >= 3
+
+
+def _part_rows(rows: list) -> list:
+    """The rows of a pay table that are a part of the pay with its sample amount: [(row number, label)]. [] when the table is
+    not one (no "Basic", "HRA", "Allowance" … in it)."""
+    from app.modules.hr import offer_letter_spots as S
+    out, known = [], 0
+    for n, cells in enumerate(rows):
+        label = _clean(cells[0]) if cells else ""
+        if len(cells) < 2 or not label or not any(_amount_only(c) for c in cells[1:]):
+            continue
+        part = S.is_component(label, 1)
+        if _TOTAL.search(label) and not part:
+            continue
+        known += part
+        out.append((n, label))
+    return out if known else []
+
+
+def _pay_rows(blocks: list) -> bool:
+    return any(_part_rows([[str(c or "") for c in r] for r in [b.get("columns") or [], *(b.get("rows") or [])]])
+               for b in blocks if b.get("type") == "table")
+
+
+def _with_pay_spots(word: bytes) -> bytes:
+    """The Word file with the sample amounts of the parts of the pay ("Basic Salary | ₹2,00,000") as spots typed on each
+    offer: another person's basic salary or allowance is never printed, nor the whole pay in every row."""
+    import docx as _docx
+    from app.modules.hr import offer_letter_overlay as O, offer_letter_spots as S
+    try:
+        doc, changed = _docx.Document(io.BytesIO(word)), False
+        for table in O._tables(doc):
+            grid = [list(row.cells) for row in table.rows]
+            for n, label in _part_rows([[c.text for c in cells] for cells in grid]):
+                amounts = [c for c in grid[n][1:] if _amount_only(c.text)]
+                for k, cell in enumerate(amounts):
+                    p = next((p for p in cell.paragraphs if p.text.strip()), None)
+                    if p is None or not p.runs:
+                        continue
+                    monthly = len(amounts) > 1 and k == 0 and any(re.search(r"month", c.text, re.I) for c in grid[0])
+                    p.runs[0].text = S.component_code(f"{label} monthly" if monthly else label)
+                    for r in p.runs[1:]:
+                        r.text = ""
+                    changed = True
+        if not changed:
+            return word
+        buf = io.BytesIO()
+        doc.save(buf)
+        return buf.getvalue()
+    except Exception:
+        logger.warning("offer letter: its pay table could not be read", exc_info=True)
+        return word
+
+
 def _nameless_pdf(data: bytes) -> bool:
     import fitz
     try:
         with fitz.open("pdf", data) as doc:
-            return any(not (f[3] or "").strip() for page in doc for f in page.get_fonts())
+            if any(not (f[3] or "").strip() for page in doc for f in page.get_fonts()):
+                return True
+            # "■4,50,000": its font had no "₹", so every amount shows a black block. The Word version writes the sign
+            return any("dingbats" in s["font"].lower() and re.match(r"\s*[\d\[]", b) for page in doc for blk in page.get_text("dict")["blocks"]
+                       for ln in blk.get("lines") or [] for s, b in zip(ln["spans"], [x["text"] for x in ln["spans"][1:]] + [""]))
     except Exception:
         return False
 
@@ -1284,6 +1418,7 @@ def _found_in(db, actor, word: bytes, blocks: list) -> list:
 def _start_word_draft(db, actor, word: bytes, name: str, *, source: bytes) -> dict:
     """An uploaded PDF as a draft whose design is its Word version; the PDF itself is kept to go back to."""
     from app.modules.doc_templates import content
+    word = _with_pay_spots(word)
     parts = _word_parts(actor, word)
     state = _load(db, actor.organization_id)
     state["draft"] = {**parts, "id": uuid.uuid4().hex[:12], "name": re.sub(r"\.[A-Za-z0-9]+$", "", name) or "Offer letter",
@@ -1322,10 +1457,85 @@ def draft_document(db, actor) -> dict:
     from app.modules.hr import docx_import
     _state, draft, word = _draft_word(db, actor)
     try:
-        blocks = docx_import.convert(word)["blocks"]
+        blocks = _labelled(docx_import.convert(word)["blocks"], draft, word)[0]
     except Exception:
+        logger.exception("offer letter of org %s: its wording could not be read for the editor", actor.organization_id)
         raise HTTPException(422, "The Word file could not be read. Upload the letter again.")
     return {"blocks": blocks, "version": _version(draft)}
+
+
+_TOKEN = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
+
+
+def _each_text(b: dict, fn) -> dict:
+    """A block with `fn` applied to each of its texts (a table's cells, a list's items)."""
+    b = dict(b)
+    if b.get("type") == "list":
+        b["items"] = [fn(str(x or "")) for x in b.get("items") or []]
+    elif b.get("type") == "table":
+        b["columns"] = [fn(str(c or "")) for c in b.get("columns") or []]
+        b["rows"] = [[fn(str(c or "")) for c in r or []] for r in b.get("rows") or []]
+    elif isinstance(b.get("text"), str):
+        b["text"] = fn(b["text"])
+    return b
+
+
+def _labelled(blocks: list, draft: dict, word: bytes) -> tuple:
+    """The letter for the page editor: every text that is filled in for each offer shown as its {{field}}, which the editor
+    draws as a blue label ("Dear {{candidate.full_name}},"), as in the onboarding documents. With it, by block id, the letter's
+    own words behind those labels in their order: _unlabelled puts them back, so a part nobody edited is left untouched."""
+    from app.modules.hr import offer_letter_overlay as O, offer_letter_spots as S
+    lines = [b.get("text") or "" for b in blocks if b.get("type") in ("paragraph", "heading")]
+    mappings = [m for m in completed_mappings(draft.get("mappings") or [], lines) if m.get("field") in FIELD_KEYS]
+    parts = []
+    for m in sorted(mappings, key=lambda m: len(str(m.get("text") or "")), reverse=True):
+        words = str(m.get("text") or "").split()
+        if not words or _PLACEHOLDER.fullmatch(" ".join(words)):
+            continue
+        body = r"(?:\s|,?<br\s*/?>)+".join(re.escape(w) for w in words)
+        parts.append((re.compile((r"(?<!\w)" if words[0][0].isalnum() else "") + body + (r"(?!\w)" if words[-1][-1].isalnum() else ""), re.I), m["field"]))
+    places: dict = {}                                    # a bracketed spot is told by its place ("[Date]" after "joining on")
+    try:
+        for s in O.docx_spots(word, draft.get("mappings") or [], draft.get("spot_fields") or {}):
+            if s.get("needle") and s.get("field") in FIELD_KEYS | set(S.BASE_FIELD):
+                places.setdefault(s["needle"].lower(), []).append(S.BASE_FIELD.get(s["field"], s["field"]))
+    except Exception:
+        logger.warning("offer letter: its spots could not be read for the editor", exc_info=True)
+    same = {k: v[0] for k, v in places.items() if len(set(v)) == 1}
+    behind: dict = {}
+
+    def show(block: dict) -> dict:
+        own = behind.setdefault(block.get("id"), [])
+
+        def fn(text: str) -> str:
+            found = []
+
+            def keep(field, words):
+                found.append((field, words))
+                return f"\ue010{len(found) - 1}\ue011"
+            text = _PLACEHOLDER.sub(lambda m: keep(same[m.group(0).lower()], m.group(0)) if m.group(0).lower() in same else m.group(0), text)
+            for pattern, field in parts:
+                text = pattern.sub(lambda m, f=field: keep(f, m.group(0)) if m.group(0).count("**") % 2 == 0 else m.group(0), text)
+
+            def token(m):
+                own.append(found[int(m.group(1))])
+                return "{{" + found[int(m.group(1))][0] + "}}"
+            return re.sub("\ue010(\\d+)\ue011", token, text)
+        return _each_text(block, fn)
+    return [show(b) for b in blocks], behind
+
+
+def _unlabelled(edited: list, behind: dict) -> list:
+    """The edited letter with the letter's own words back in place of the labels it was shown with. A label added in the
+    editor stays {{field}}: every letter fills it in."""
+    left = {k: list(v) for k, v in behind.items()}
+
+    def take(pool: list, field: str):
+        at = next((i for i, (f, _w) in enumerate(pool) if f == field), None)
+        return pool.pop(at)[1] if at is not None else None
+    first = [_each_text(b, lambda t, b=b: _TOKEN.sub(lambda m: take(left.get(b.get("id")) or [], m.group(1)) or m.group(0), t)) for b in edited]
+    rest = [x for v in left.values() for x in v]         # a part that was split or moved brings its labels along
+    return [_each_text(b, lambda t: _TOKEN.sub(lambda m: take(rest, m.group(1)) or m.group(0), t)) for b in first]
 
 
 def draft_docx(db, actor) -> tuple:
@@ -1364,7 +1574,8 @@ def save_document(db, actor, blocks, version: Optional[str]) -> dict:
         raise HTTPException(409, "This letter was changed somewhere else. Close the editor and open it again.")
     edited = docs_setup.clean_edited_blocks(blocks)
     try:
-        out = docx_edit.apply(word, docx_import.convert(word)["blocks"], edited)
+        before = docx_import.convert(word)["blocks"]
+        out = docx_edit.apply(word, before, _unlabelled(edited, _labelled(before, draft, word)[1]))
     except Exception:
         logger.exception("offer letter of org %s: the edits could not be written into the Word file", actor.organization_id)
         out = None
@@ -1394,9 +1605,11 @@ def restore_upload(db, actor) -> dict:
 
 def _company_lines(kind: str, data: bytes, source: list) -> list[str]:
     """The sample's lines top to bottom, for finding its company's details (a Word file's header first, footer last)."""
-    body = [b.get("text") or "" for b in source if b.get("type") in ("paragraph", "heading")]
-    for b in source:
-        if b.get("type") == "table":
+    body = []
+    for b in source:                                     # in the letter's own order: a pay table is not its footer
+        if b.get("type") in ("paragraph", "heading"):
+            body.append(b.get("text") or "")
+        elif b.get("type") == "table":
             body += [" ".join(str(c or "") for c in r) for r in [b.get("columns") or [], *(b.get("rows") or [])]]
     if kind != "docx":
         return body

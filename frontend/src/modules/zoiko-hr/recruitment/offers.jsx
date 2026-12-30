@@ -928,7 +928,7 @@ export default function OfferManagement({ mode = "all" }) {
     </NavLink>
   ) : (
     <>
-      <SecondaryButton icon={ShieldCheck} onClick={setSetupCountry} title="Opens Recruitment Settings › Your offer letter">Offer letter setup</SecondaryButton>
+      <SecondaryButton icon={ShieldCheck} onClick={setSetupCountry} title="Opens the offer letter in Recruitment Settings">Offer letter setup</SecondaryButton>
       <PrimaryButton icon={Plus} onClick={openCreate}>New Offer</PrimaryButton>
     </>
   );

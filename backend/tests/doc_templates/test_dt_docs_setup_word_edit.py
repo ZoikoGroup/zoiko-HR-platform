@@ -219,7 +219,9 @@ def test_a_pdf_becomes_an_editable_word_file(branded_pdf):
     d = docx.Document(io.BytesIO(word))
     assert "Acme Industries" in "".join(p.text for p in d.sections[0].header.paragraphs), "the letterhead is the Word header"
     foot = "".join(p.text for p in d.sections[0].footer.paragraphs)
-    assert "12 MG Road" in foot and "Page" not in foot
+    assert "12 MG Road" in foot and "of" in foot
+    fields = [x.text.strip() for x in d.sections[0].footer._element.iter() if x.tag.endswith("}instrText")]
+    assert fields == ["PAGE", "NUMPAGES"], "the page number is one Word counts itself"
     assert "Acme Industries" not in str(blocks) and "Page 1" not in str(blocks)
     assert d.sections[0].header._element.findall(".//{*}anchor"), "its colours stay behind the text"
 

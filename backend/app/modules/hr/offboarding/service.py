@@ -319,7 +319,7 @@ def submit_resignation(db: Session, user: Employee, body: dict) -> OffboardingCa
     for pid in set(approvers):
         _email(db, org, db.get(Employee, pid), heading="A resignation is waiting for your decision",
                intro=f"{name_of(user)} has resigned. Their notice ends on {_fmt(notice['end_date'])}.",
-               rows=[("Employee", name_of(user)), ("Requested last day", _fmt(case.last_working_day))],
+               rows=[("Employee", name_of(user)), ("Requested last day" if case.requested_last_day else "Last day of notice", _fmt(case.last_working_day))],
                button_url_path="/zoiko-hr/offboarding/resignations", button_label="Review resignation")
     return case
 

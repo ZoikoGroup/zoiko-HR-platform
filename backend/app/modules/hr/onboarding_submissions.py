@@ -296,7 +296,7 @@ def render_form_pdf(db, hire: OnboardingNewHire, sub: OnboardingFormSubmission) 
     story.append(Paragraph(escape(f"Declaration confirmed and signed electronically by {hire.candidate_name} on {when}"
                                   f" (declaration {decl.get('version') or OD.DECLARATION_VERSION})."), body))
     if any(a["masked"] for a in answers):
-        story.append(Paragraph("Bank and payroll values are masked; finance-permitted staff can reveal them in Zoiko HR.", small))
+        story.append(Paragraph("Bank and payroll values are masked; an organization or HR admin can reveal them in Zoiko HR.", small))
     buf = io.BytesIO()
     SimpleDocTemplate(buf, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=16 * mm, bottomMargin=16 * mm,
                       title=title).build(story)
@@ -409,7 +409,7 @@ def review(db, actor, doc: OnboardingDocument, decision: str, reason: Optional[s
         if sub is None or sub.organization_id != doc.organization_id:
             raise HTTPException(404, "Submission not found")
         if decision == "approve":
-            OD.verify_submission(db, actor, sub)       # bank details: finance permission (403 otherwise)
+            OD.verify_submission(db, actor, sub)       # organization or HR admin (403 otherwise)
         else:
             OD.return_submission(db, actor, sub, reason)
         db.refresh(doc)
@@ -597,7 +597,7 @@ def sort_for_review(items: list[dict]) -> list[dict]:
 
 def _package_form_answers(db, hire, doc, reveal: bool = False) -> Optional[list[dict]]:
     """The answers of a "Complete and return" form filled online; identity and bank numbers (the job application's PAN,
-    a bank account …) masked unless revealed by someone with finance permission."""
+    a bank account …) masked unless revealed by an organization or HR admin."""
     from app.modules.hr import onboarding_package_forms as FORMS
     if not FORMS.fillable(doc.category):
         return None
@@ -664,13 +664,14 @@ def _evidence(db, hire, doc) -> Optional[dict]:
     return None
 
 
-def can_reveal(db, user) -> bool:
+def can_reveal(user) -> bool:
+    """Organization and HR admins may unmask bank and identity numbers; each reveal is recorded."""
     from app.modules.doc_templates import access
-    from app.modules.hr import onboarding_documents as OD
-    return access.role_of(user) == "admin" or OD.is_finance_permitted(db, user)
+    return access.is_hr(user)
 
 
 def detail(db, user, doc: OnboardingDocument, base_item: dict, *, reveal: bool = False) -> dict:
+    from app.modules.doc_templates import access
     hire = doc.new_hire
     answers = None
     has_financial = False
@@ -678,9 +679,7 @@ def detail(db, user, doc: OnboardingDocument, base_item: dict, *, reveal: bool =
         sub = db.get(OnboardingFormSubmission, doc.form_submission_id)
         if sub is not None:
             if reveal:
-                if not can_reveal(db, user):
-                    raise HTTPException(403, {"code": "FINANCE_PERMISSION_REQUIRED",
-                                              "message": "Only people with finance permission can see these details."})
+                access.require_hr(user)
                 from app.modules.hr import onboarding_documents as OD
                 OD._audit(db, user, "payroll.details_revealed", "OnboardingDocument", doc.id, doc.title)
                 if hire is not None:
@@ -690,9 +689,7 @@ def detail(db, user, doc: OnboardingDocument, base_item: dict, *, reveal: bool =
             from app.modules.hr import onboarding_documents as OD
             has_financial = bool(OD._financial_keys(fields))
     elif reveal:
-        if not can_reveal(db, user):
-            raise HTTPException(403, {"code": "FINANCE_PERMISSION_REQUIRED",
-                                      "message": "Only people with finance permission can see these details."})
+        access.require_hr(user)
     if answers is None and hire is not None and kind_of(doc) == "package" and mode_for(doc) == "COMPLETE":
         answers = _package_form_answers(db, hire, doc, reveal=reveal)
         has_financial = bool(answers) and any(a.get("masked") or (reveal and sensitive_label(a.get("label")))
@@ -712,7 +709,7 @@ def detail(db, user, doc: OnboardingDocument, base_item: dict, *, reveal: bool =
                     "reviewed_by_name": names.get(doc.reviewed_by) if doc.reviewed_by and doc.status != "pending" else None,
                     "rejection_reason": doc.rejection_reason})
     return {"document": base_item, "answers": answers, "evidence": _evidence(db, hire, doc), "history": history,
-            "can_reveal": bool(has_financial and can_reveal(db, user))}
+            "can_reveal": bool(has_financial and can_reveal(user))}
 
 
 # ── the new hire's own documents (G) ─────────────────────────────────────────────────────────────────────────────────

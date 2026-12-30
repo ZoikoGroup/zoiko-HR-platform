@@ -1,14 +1,17 @@
 {% extends "_layouts/base.html" %}
 {% import "_layouts/_components.html" as ui with context %}
 {% set title = candidate_name ~ " has finished onboarding" %}
-{% set preheader = candidate_name ~ " is now an employee, and their sign-in details are on the way to them." %}
+{% set preheader = candidate_name ~ " is now an employee." ~ (" Activate their account to send their sign-in details." if needs_activation else "") %}
 {% set badge = "Onboarding completed" %}
 {% set badge_tone = "success" %}
 {% set footer_reason %}You are receiving this because you are an admin or the manager at {{ organization_name }} on Zoiko HR.{% endset %}
 {% block content %}
 <h1 class="h1 dm-text-strong" style="{{ S.h1 }}">{{ candidate_name }} has finished onboarding</h1>
 {{ ui.greeting(recipient_name) }}
-<p class="t-body dm-text-body" style="{{ S.p }}"><strong class="dm-text-strong" style="{{ S.strong }}">{{ candidate_name }}</strong> has completed onboarding{% if position %} for the {{ position }} role{% endif %} and is now an employee. We've emailed them their sign-in details.</p>
+<p class="t-body dm-text-body" style="{{ S.p }}"><strong class="dm-text-strong" style="{{ S.strong }}">{{ candidate_name }}</strong> has completed onboarding{% if position %} for the {{ position }} role{% endif %} and is now an employee.</p>
+{% if needs_activation %}
+<p class="t-body dm-text-body" style="{{ S.p }}">Their account isn't active yet. When an admin activates it in User Management, we'll email them their sign-in details.</p>
+{% endif %}
 {% call ui.details() %}
 {{ ui.detail_row("Employee code", employee_code, first=True, mono=True) }}
 {{ ui.detail_row("Start date", joining_date_display or "Not set") }}

@@ -1,4 +1,4 @@
-"""Prompt 2 onboarding: structured new-starter forms (encryption, masking, finance permission), checklists with exceptions,
+"""Prompt 2 onboarding: structured new-starter forms (encryption, masking, who may verify), checklists with exceptions,
 manager tasks, probation schedule, equipment form, commencement and completion records."""
 import json
 import logging
@@ -27,15 +27,10 @@ def _hire(world, **kw):
     return h, url.rsplit("/", 1)[1]
 
 
-def _finance(world, who="a_hr2"):
-    r = world.put("a_admin", "/hr/onboarding/finance-viewers", json={"employee_ids": [world.u[who].id]})
-    assert r.status_code == 200, r.text
-
-
 BANK_VALUES = {"account_holder": "Nora Newstarter", "bank_name": "Example Bank", "account_number": BANK, "routing_code": "601613"}
 
 
-def test_bank_details_are_encrypted_masked_and_verified_only_with_finance_permission(world, caplog):
+def test_bank_details_are_encrypted_masked_and_verified_by_hr_or_organization_admin(world, caplog):
     caplog.set_level(logging.DEBUG)
     activate(world.db, "HR-ONB-017")
     h, token = _hire(world)
@@ -55,11 +50,14 @@ def test_bank_details_are_encrypted_masked_and_verified_only_with_finance_permis
     sub_id = r.json()["id"]
     hr_view = world.get("a_hr", f"/hr/onboarding/new-hires/{h.id}/forms").text
     assert BANK not in hr_view and "•••• 6819" in hr_view
-    assert world.get("a_hr", f"/hr/onboarding/forms/{sub_id}/reveal").status_code == 403
-    assert world.post("a_hr", f"/hr/onboarding/forms/{sub_id}/verify").json()["detail"]["code"] == "FINANCE_PERMISSION_REQUIRED"
-    _finance(world)
-    assert world.get("a_hr2", f"/hr/onboarding/forms/{sub_id}/reveal").json()["values"]["account_number"] == BANK
-    r = world.post("a_hr2", f"/hr/onboarding/forms/{sub_id}/verify")
+    for who in ("a_emp", "a_manager"):
+        assert world.get(who, f"/hr/onboarding/forms/{sub_id}/reveal").status_code == 403
+        assert world.post(who, f"/hr/onboarding/forms/{sub_id}/verify").status_code == 403
+        assert world.get(who, "/hr/onboarding/payroll-verifications").status_code == 403
+    for who in ("a_admin", "a_hr"):
+        assert world.get(who, f"/hr/onboarding/forms/{sub_id}/reveal").json()["values"]["account_number"] == BANK
+        assert world.get(who, "/hr/onboarding/payroll-verifications").json()["total"] == 1
+    r = world.post("a_hr", f"/hr/onboarding/forms/{sub_id}/verify")
     assert r.status_code == 200 and r.json()["status"] == "VERIFIED"
     doc = world.db.query(GeneratedDocument).filter_by(canonical_id="HR-ONB-017").one()
     pdf_text = " ".join(renderer.pdf_text(storage.get_store().get(doc.pdf_path)).split())
@@ -194,7 +192,8 @@ def test_bank_change_after_onboarding_notifies_the_employee_and_needs_re_verific
     assert sub.status == "SUBMITTED" and "123456789012" not in str(sub.data) and "123456789012" not in (sub.data_encrypted or "")
     assert "123456789012" not in repr([c for (_, t, c) in world.mail if t == "bank_details_changed.html"])
     queue = world.get("a_hr", "/hr/onboarding/payroll-verifications")
-    assert queue.status_code == 403, "only finance-permitted people see the re-verification queue"
+    assert queue.status_code == 200 and [i["id"] for i in queue.json()["items"]] == [sub.id], "HR sees it in the re-verification queue"
+    assert "123456789012" not in queue.text
 
 
 def test_completion_produces_the_checklist_and_completion_records(world):

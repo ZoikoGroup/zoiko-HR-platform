@@ -197,8 +197,6 @@ def test_requisition_to_employee(world, monkeypatch):
     assert "{{" not in text and "DRAFT – NOT FOR ISSUE" not in text
 
     # ── HR reviews and completes ──
-    # approving a submitted bank-details form goes through the same finance-permission gate as the form itself
-    _ok(world.put("a_admin", "/hr/onboarding/finance-viewers", json={"employee_ids": [world.u["a_admin"].id]}))
     # a list, not a dict by category: the uploaded bank file and the structured bank form are two rows with the same
     # category (an uploaded file is never replaced by the form), and HR approves both
     all_rows = world.db.query(OnboardingDocument).filter_by(onboarding_new_hire_id=hire.id, is_deleted=False).all()
