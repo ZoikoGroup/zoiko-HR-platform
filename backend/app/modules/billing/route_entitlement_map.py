@@ -596,8 +596,6 @@ ROUTE_ENTITLEMENT_MAP: dict[tuple[str, str], str] = {
     **_r("POST", "/hr/onboarding/forms/{sub_id}/return", "hr.onboarding.core"),
     **_r("GET", "/hr/onboarding/forms/{sub_id}/reveal", "hr.onboarding.core"),
     **_r("GET", "/hr/onboarding/payroll-verifications", "hr.onboarding.core"),
-    **_r("GET", "/hr/onboarding/finance-viewers", "hr.onboarding.core"),
-    **_r("PUT", "/hr/onboarding/finance-viewers", "hr.onboarding.core"),
     **_r("PUT", "/hr/onboarding/checklist-items/{item_id}/exception", "hr.onboarding.core"),
     **_r("GET", "/hr/onboarding/my-tasks", "hr.onboarding.core"),
     **_r("PUT", "/hr/onboarding/my-tasks/{item_id}", "hr.onboarding.core"),

@@ -1,6 +1,6 @@
 /*
  * Submitted onboarding forms of one new hire (shown on their record in New Hires): verify, return with a reason, reveal masked
- * financial values (finance permission only).
+ * financial values (each reveal is recorded).
  */
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -32,7 +32,7 @@ function FormStatus({ form }) {
 }
 
 /** The submission itself, its masking, and the verify / return actions — shared by the embedded cards and the detail panel. */
-function FormBody({ form, visible, busy, mayVerify, allowReturn, returning, reason, onReveal, onVerify, onStartReturn, onCancelReturn,
+function FormBody({ form, visible, busy, allowReturn, returning, reason, onReveal, onVerify, onStartReturn, onCancelReturn,
   onReason, onSendBack }) {
   const values = visible?.values || form.values || {};
   const bank = isBank(form);
@@ -72,11 +72,10 @@ function FormBody({ form, visible, busy, mayVerify, allowReturn, returning, reas
       {form.return_reason && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">Previously returned: {form.return_reason}</p>}
       {submitted && (
         <div className="mt-4 flex flex-wrap justify-end gap-2">
-          {!mayVerify && <p className="mr-auto self-center text-xs text-amber-800">Finance permission is required to verify this form.</p>}
           {allowReturn && (
             <SecondaryButton icon={Undo2} disabled={busy} onClick={onStartReturn}>Return for changes</SecondaryButton>
           )}
-          <PrimaryButton icon={CheckCircle2} disabled={!mayVerify || busy} onClick={onVerify}>Verify</PrimaryButton>
+          <PrimaryButton icon={CheckCircle2} disabled={busy} onClick={onVerify}>Verify</PrimaryButton>
         </div>
       )}
       {allowReturn && returning && (
@@ -97,7 +96,6 @@ function FormBody({ form, visible, busy, mayVerify, allowReturn, returning, reas
 
 export default function OnboardingFormsReview({ hireId }) {
   const [forms, setForms] = useState([]);
-  const [financePermitted, setFinancePermitted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -113,7 +111,6 @@ export default function OnboardingFormsReview({ hireId }) {
     try {
       const result = await getNewHireForms(hireId);
       setForms(Array.isArray(result?.items) ? result.items : []);
-      setFinancePermitted(!!result?.finance_permitted);
     } catch (err) {
       setError(errorMessage(err, "Onboarding forms could not be loaded."));
     } finally {
@@ -164,7 +161,6 @@ export default function OnboardingFormsReview({ hireId }) {
     form,
     visible: revealed[form.id],
     busy: busyId === form.id,
-    mayVerify: !isBank(form) || financePermitted,
     allowReturn: true,
     returning: returningId === form.id,
     reason: returnReasons[form.id] || "",

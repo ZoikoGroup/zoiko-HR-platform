@@ -198,16 +198,15 @@ def test_structured_forms_get_a_row_with_a_masked_filled_pdf_and_verify_marks_do
     det = world.get("a_hr", f"/hr/onboarding/documents/{row.id}/detail").json()
     acct = next(a for a in det["answers"] if a["label"].lower().startswith("account number"))
     assert acct["masked"] and acct["value"] == "****6819" and BANK not in str(det)
-    assert det["evidence"]["method"] == "typed declaration" and det["can_reveal"] is False
-    assert world.get("a_hr", f"/hr/onboarding/documents/{row.id}/detail?reveal=1").status_code == 403
-    revealed = world.get("a_admin", f"/hr/onboarding/documents/{row.id}/detail?reveal=1")
+    assert det["evidence"]["method"] == "typed declaration" and det["can_reveal"] is True
+    assert world.get("a_emp", f"/hr/onboarding/documents/{row.id}/detail?reveal=1").status_code == 403
+    revealed = world.get("a_hr", f"/hr/onboarding/documents/{row.id}/detail?reveal=1")
     assert revealed.status_code == 200 and BANK in revealed.text
     assert world.db.query(OnboardingActivity).filter_by(onboarding_new_hire_id=h.id, action="Details revealed").count() == 1
 
-    # bank approval needs finance permission; with it, approving verifies the submission and ticks the item
-    assert world.post("a_hr", f"/hr/onboarding/documents/{row.id}/review", json={"decision": "approve"}).status_code == 403
-    assert world.put("a_admin", "/hr/onboarding/finance-viewers", json={"employee_ids": [world.u["a_hr2"].id]}).status_code == 200
-    r = world.post("a_hr2", f"/hr/onboarding/documents/{row.id}/review", json={"decision": "approve"})
+    # HR approves bank details: that verifies the submission and ticks the item
+    assert world.post("a_emp", f"/hr/onboarding/documents/{row.id}/review", json={"decision": "approve"}).status_code == 403
+    r = world.post("a_hr", f"/hr/onboarding/documents/{row.id}/review", json={"decision": "approve"})
     assert r.status_code == 200 and r.json()["status"] == "approved", r.text
     world.db.expire_all()
     assert world.db.get(OnboardingFormSubmission, row.form_submission_id).status == "VERIFIED"
@@ -447,10 +446,6 @@ def test_the_by_employee_status_update_uses_the_same_review_logic(world):
     assert world.db.get(OnboardingFormSubmission, form.form_submission_id).status == "RETURNED"
     assert world.client.post(f"/public/onboarding/{token}/forms/HR-ONB-017/submit",
                              json={"values": BANK_VALUES, "declaration_accepted": True}).status_code == 200
-    assert world.put("a_hr", f"/hr/onboarding/documents/{form.id}", json={"status": "approved"}).status_code == 403, \
-        "bank details: finance permission"
-    r = world.put("a_admin", "/hr/onboarding/finance-viewers", json={"employee_ids": [world.u["a_admin"].id]})
-    assert r.status_code == 200
     r = world.put("a_admin", f"/hr/onboarding/documents/{form.id}", json={"status": "approved"})
     assert r.status_code == 200 and r.json()["status"] == "approved" and r.json()["version"] == 2, r.text
     world.db.expire_all()

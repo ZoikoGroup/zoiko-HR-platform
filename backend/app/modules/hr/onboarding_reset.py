@@ -33,7 +33,7 @@ CONFIG_KEYS = (
     "onboarding_profiles.config",
     "onboarding_custom_fields.config",
     "onboarding_doc_automation.config",
-    "payroll.finance_viewer_ids",
+    "payroll.finance_viewer_ids",         # no longer used: only cleared
 )
 
 

@@ -5,7 +5,7 @@ H1 a switched-off upload category stayed in "Documents requested": every automat
 H2 a deleted checklist template stayed in "Assign automatically": every automation save failed.
 H3 saving the terms card with every clause as loaded wiped wording saved since in Missing details (frontend sends only
    changes now; the server side of it is covered here: an empty clause still clears, an unsent one is kept).
-M2 clause wording is an organisation admin's; finance viewers report who may change them.
+M2 clause wording is an organisation admin's.
 M3 "Clear all details" is an organisation admin's and is recorded.
 L1 the welcome preview says the real link lifetime.
 L3 categories reorder in one save.
@@ -122,17 +122,6 @@ def test_unsent_clauses_are_kept_and_only_org_admins_are_offered_the_pending_dec
     # clearing one on purpose still clears it
     r = world.put("a_admin", "/hr/onboarding/package/settings", json={"clauses": {key: {"text": ""}}})
     assert next(c for c in r.json()["clauses"] if c["key"] == key)["text"] in ("", None)
-
-
-def test_finance_viewers_come_with_names_and_who_may_change_them(world):
-    emp = world.u["a_emp"]
-    r = world.put("a_admin", "/hr/onboarding/finance-viewers", json={"employee_ids": [emp.id]})
-    assert r.status_code == 200, r.text
-    body = world.get("a_hr", "/hr/onboarding/finance-viewers").json()
-    assert body["employee_ids"] == [emp.id] and body["can_edit"] is False
-    assert body["viewers"][0]["id"] == emp.id and body["viewers"][0]["name"]
-    assert world.get("a_admin", "/hr/onboarding/finance-viewers").json()["can_edit"] is True
-    assert world.put("a_hr", "/hr/onboarding/finance-viewers", json={"employee_ids": []}).status_code == 403
 
 
 # ── M3 ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
