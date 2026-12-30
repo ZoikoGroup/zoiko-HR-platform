@@ -107,8 +107,11 @@ def get_settings_gaps(db: Session = Depends(get_db), user=Depends(get_current_ad
 
 @router.put("/settings-gaps", summary="Save the missing details typed in Settings (validated like each Settings card)")
 def put_settings_gaps(data: dict = Body(...), db: Session = Depends(get_db), user=Depends(get_current_admin)):
+    from app.modules.hr import onboarding_doc_automation as AUTO
     from app.modules.hr import onboarding_settings_gaps as G
-    return G.save(db, user, data)
+    saved = G.save(db, user, data)
+    AUTO.recheck_held(db, user.organization_id)
+    return saved
 
 
 @router.get("/package/starter-sets", summary="Starter sets of platform documents, and the one in use")

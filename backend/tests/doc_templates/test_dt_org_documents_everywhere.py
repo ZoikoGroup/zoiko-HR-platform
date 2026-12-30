@@ -233,6 +233,23 @@ def test_auto_mode_sends_ready_documents_and_holds_the_rest(world):
     assert cat not in _pkg(world, h)["automation"]["held"]
 
 
+def test_saving_the_missing_company_details_checks_held_documents_straight_away(world):
+    _ready(world)
+    _fields(world, [SHIFT])
+    cat, _t = _own_doc(world, "Allowance {{custom.shift_allowance}}.")
+    _only(world, {"daily_kpi"})
+    _trigger(world, [cat])
+    assert world.put("a_admin", "/hr/onboarding/package/automation", json={"mode": "auto"}).status_code == 200
+    h, _ = _start(world)
+    assert cat in _pkg(world, h)["automation"]["held"]
+    world.put("a_admin", f"/hr/onboarding/new-hires/{h.id}/package/inputs", json={"values": {"custom.shift_allowance": "900"}})
+    r = world.put("a_admin", "/hr/onboarding/package/settings", json={})          # no morning check in between
+    assert r.status_code == 200, r.text
+    world.db.expire_all()
+    assert world.db.query(OnboardingDocument).filter_by(onboarding_new_hire_id=h.id, category=cat).count() == 1
+    assert cat not in _pkg(world, h)["automation"]["held"]
+
+
 def test_days_before_start_and_manual_documents(world):
     _ready(world)
     _only(world, {"daily_kpi"})

@@ -180,6 +180,7 @@ test("interview scorecard loads requisition criteria and submits the documented 
 test("offer letter lifecycle uses server approval, generation, preview and send", async (t) => {
   const calls = [];
   const state = { status: "draft", letter: null, approved_at: null, issued_at: null };
+  t.mock.module("../src/context/AuthContext.jsx", { exports: { useAuth: () => ({ user: { role: "hr_admin" } }) } });
   t.mock.module("react-router-dom", { exports: {
     Link: ({ children, to, ...p }) => React.createElement("a", { href: to, ...p }, children),   // the onboarding setup notice
     useLocation: () => ({ pathname: "/", search: "", hash: "", state: null }),   // useDismissible (B15)
@@ -222,12 +223,12 @@ test("offer letter lifecycle uses server approval, generation, preview and send"
   fireEvent.click(screen.getByRole("button", { name: "Confirm approval" }));
   await settle();
   assert.deepEqual(calls.find((call) => call[0] === "approve"), ["approve", 7, null]);
-  fireEvent.click(screen.getByRole("button", { name: "Generate server letter" }));
+  fireEvent.click(screen.getByRole("button", { name: "Make the letter" }));
   await settle();
   assert.deepEqual(calls.find((call) => call[0] === "generate"), ["generate", 7]);
   assert.ok(screen.getByTitle("Offer letter for Ari Applicant").getAttribute("srcdoc").includes("Server-rendered"));
   fireEvent.click(screen.getByRole("button", { name: "Send to candidate" }));
   await settle();
   assert.deepEqual(calls.find((call) => call[0] === "send"), ["send", 7]);
-  assert.ok(screen.getByText("ISSUED", { selector: "strong" }));
+  assert.ok(screen.getByText("Sent", { selector: "strong" }));
 });

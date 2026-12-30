@@ -21,6 +21,7 @@ from app.modules.hr.schemas import (
 from app.core.exceptions import NotFoundException, AlreadyExistsException, BadRequestException, ZoikoException
 from app.core.sanitize import sanitize_input, sanitize_dict
 from app.core.spreadsheet import safe_cell, safe_row
+from app.modules.employee.models import name_like
 from app.modules.employee.ownership import (LEAVING_MESSAGE, WORKING_STATUSES, filter_ids, get_org_employee_or_404,
                                             is_departing, selectable_employee_criteria)
 from app.modules.hr.asset_uniqueness import category_name_conflict, commit_or_conflict, tag_conflict
@@ -127,7 +128,7 @@ def get_assignable_employees(db: Session, organization_id: Optional[int], search
         q = q.filter(*selectable_employee_criteria(db, organization_id))
     if search and search.strip():
         term = f"%{search.strip()}%"
-        q = q.filter(Employee.first_name.ilike(term) | Employee.last_name.ilike(term) | Employee.email.ilike(term)
+        q = q.filter(Employee.first_name.ilike(term) | name_like(term) | Employee.email.ilike(term)
                      | Employee.employee_code.ilike(term) | Employee.employee_id.ilike(term))
     limit = min(max(limit, 1), ASSIGNABLE_EMPLOYEES_MAX)
     rows = q.order_by(func.lower(Employee.first_name), func.lower(Employee.last_name), Employee.id).limit(limit).all()
@@ -297,7 +298,7 @@ def _get_asset_query(db: Session, search, status, category, department, employee
             (Asset.serial_number.ilike(search_term)) |
             (Asset.category.ilike(search_term)) |
             (Employee.first_name.ilike(search_term)) |
-            (Employee.last_name.ilike(search_term))
+            (name_like(search_term))
         )
 
     if status:
@@ -700,7 +701,7 @@ def get_asset_requests(
         term = f"%{search.strip()}%"
         query = query.outerjoin(Employee, AssetRequest.employee_id == Employee.id).filter(
             AssetRequest.employee_name.ilike(term) | AssetRequest.asset_type.ilike(term) | AssetRequest.reason.ilike(term)
-            | Employee.first_name.ilike(term) | Employee.last_name.ilike(term))
+            | Employee.first_name.ilike(term) | name_like(term))
 
     total = query.count()
     requests = query.order_by(AssetRequest.created_at.desc(), AssetRequest.id.desc()).offset((page - 1) * per_page).limit(per_page).all()

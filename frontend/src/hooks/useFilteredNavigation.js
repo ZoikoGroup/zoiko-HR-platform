@@ -22,7 +22,7 @@ const SECTION_EXCLUSIONS = {
   employee: ["SHARED LAYERS", "PRODUCTS"],
 };
 
-function isAllowedPathForRole(pathname, role) {
+export function isAllowedPathForRole(pathname, role) {
   if (!role || !VALID_ROLES.includes(role)) return false;
   const disallowed = ROLE_DISALLOWED_PREFIXES[role] || [];
   if (disallowed.some((prefix) => pathname === prefix || pathname.startsWith(prefix))) return false;

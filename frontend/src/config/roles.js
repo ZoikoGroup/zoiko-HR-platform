@@ -141,18 +141,17 @@ export const ROLE_ALLOWED_PREFIXES = {
     "/hr-admin/assistant-knowledge",
     "/hr-admin/assistant-handoffs",
     // HR Admin BUG-4: billing and the subscription are the organization admin's (and Super Admin's), not HR's
-    "/organization-admin/support-access",
     // documents issued to them and documents waiting for them as an authorised signatory (doc_templates)
     "/employee/documents/company",
     "/employee/documents/policies",
     "/employee/documents/to-action",
     "/employee/documents/signatory-queue",
     // their own attendance: an HR admin punches in and requests corrections too (attendance plan Q9)
-    "/employee/ess/attendance",
-    "/employee/ess/time-requests",
-    // their own exit (My Exit) and clearance tasks assigned to them for other people's exits
-    "/employee/ess/exit",
-    "/employee/ess/offboarding-tasks",
+    "/employee/ess",
+    // their own profile, leave and courses: an HR admin is an employee too (the menu's ESS group)
+    "/employee/profile",
+    "/employee/leaves",
+    "/employee/learning",
     // their own files: an HR admin is also an employee (every Documents tab is shown to them)
     "/employee/documents/my-files",
     "/employee/documents/payslips",
@@ -255,7 +254,15 @@ export const ROLE_DISALLOWED_PREFIXES = {
   // HR-only areas the API refuses a manager: hidden from the menu and the router instead of opening onto errors.
   // (A manager's own onboarding tasks are on their dashboard, not under /zoiko-hr/onboarding.)
   [ROLES.MANAGER]: [
+    "/zoiko-hr/company-profile",
     "/zoiko-hr/onboarding",
+    // the asset register, organization users, and the document library's setup screens: the API answers a manager 403
+    "/zoiko-hr/assets",
+    "/settings/user-management",
+    "/zoiko-hr/documents/clauses",
+    "/zoiko-hr/documents/jurisdiction-packs",
+    "/zoiko-hr/documents/policies",
+    "/zoiko-hr/documents/policy-distributions",
     // Recruitment settings are HR's (the privacy-settings API refuses managers)
     "/zoiko-hr/recruitment/settings",
     // Publishing jobs on the public careers page is HR's (the careers API refuses managers)
@@ -265,10 +272,12 @@ export const ROLE_DISALLOWED_PREFIXES = {
     "/zoiko-hr/workforce-planning/job-descriptions",
     // workforce reports and their exports (one is the succession pipeline) are HR-only on the server
     "/zoiko-hr/workforce-planning/reports",
-    "/zoiko-hr/compensation/approvals",
+    // pay is for HR and organization admins only (the server refuses managers)
+    "/zoiko-hr/compensation",
     "/zoiko-hr/employee-management/reports",
     "/zoiko-hr/learning/reports",
     "/zoiko-hr/leave/policy",
+    "/zoiko-hr/designations/reports",
     "/zoiko-hr/learning/enrollments",
     "/zoiko-hr/learning/certifications",
     "/zoiko-hr/learning/skills",
@@ -286,7 +295,10 @@ export const ROLE_DISALLOWED_PREFIXES = {
 // Exact paths blocked for specific roles, for pages whose path is also the prefix of pages the role may open.
 export const ROLE_DISALLOWED_PATHS = {
   // The admin Documents dashboard; /zoiko-hr/documents/generated stays open to managers.
-  [ROLES.MANAGER]: ["/zoiko-hr/documents"],
+  // The organization-wide people figures (/zoiko-hr/employee-management); the directory itself stays open to managers.
+  // The organization-wide travel figures; a manager works from Travel › Requests and Approvals.
+  [ROLES.MANAGER]: ["/zoiko-hr/documents", "/zoiko-hr/travel", "/zoiko-hr/employee-management"],
+  [ROLES.EMPLOYEE]: ["/settings/user-management"],
 };
 
 export const VALID_ROLES = Object.values(ROLES);

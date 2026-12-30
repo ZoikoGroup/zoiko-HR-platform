@@ -739,6 +739,7 @@ def offer_letter_readiness(db, actor, offer: RecruitmentOffer) -> dict:
     missing_details = offer_letter_missing_details(db, actor, offer, cid)
     return {"offer_id": offer.id, "canonical_id": cid, "ready": all(s["ok"] for s in steps), "steps": steps,
             "missing_details": missing_details,
+            "conflicts": own_letter.fixed_term_conflicts(db, org, cid, offer),
             "work_country": offer.work_country, "auto_setup_available": auto_setup_available,
             "draft_preview_available": draft_preview_available,
             "draft_preview_countries": sorted(DRAFT_PREVIEW_COUNTRIES)}

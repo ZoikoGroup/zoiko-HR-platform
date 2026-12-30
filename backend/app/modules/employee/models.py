@@ -214,6 +214,10 @@ class Employee(Base):
     employing_entity_id = Column(Integer, ForeignKey("employer_entities.id"), nullable=True)
     worker_category     = Column(String(20), nullable=True)           # employee | intern | apprentice | contractor | casual
     contract_end_date   = Column(Date, nullable=True)
+    # The person's own terms, copied from the accepted offer and editable by HR. The notice here wins over the company's rules.
+    engagement_profile_slug = Column(String(60), nullable=True)      # employee category: an engagement profile of the organisation
+    notice_period_value = Column(Integer, nullable=True)
+    notice_period_unit  = Column(String(20), nullable=True)          # calendar_days | business_days | weeks | months
     created_at          = Column(DateTime, server_default=func.now())
     updated_at          = Column(DateTime, onupdate=func.now())
     created_by          = Column(Integer, ForeignKey("employees.id"), nullable=True)
@@ -255,6 +259,13 @@ class Employee(Base):
     def full_name(self) -> str:
         # a missing first or last name must not print as "None" or leave a stray space
         return " ".join(part for part in (self.first_name, self.last_name) if part and str(part).strip()).strip()
+
+
+def name_like(term: str):
+    """Search condition: the last name, or first and last name together ("Kiran Shah"), matches `term` (an ILIKE pattern)."""
+    from sqlalchemy import func, or_
+    whole = func.coalesce(Employee.first_name, "") + " " + func.coalesce(Employee.last_name, "")
+    return or_(Employee.last_name.ilike(term), whole.ilike(term))
 
 
 # ── Phase 2 hot-path indexes (migration a2b3c4d5e6f7) ─────────────────────────

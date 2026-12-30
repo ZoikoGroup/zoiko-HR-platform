@@ -25,7 +25,7 @@ def test_every_page_offered_is_a_real_screen_for_a_real_answer():
 
 @pytest.mark.parametrize("intent,role,route", [
     ("leave_balance", "employee", "/employee/leaves"),
-    ("leave_balance", "hr_admin", "/zoiko-hr/ess/leave"),
+    ("leave_balance", "hr_admin", "/employee/leaves"),
     ("leave_balance", "admin", None),                                  # an admin's menu has no personal leave page
     ("hr_exits", "hr_admin", "/zoiko-hr/offboarding/cases"),
     ("hr_exits", "manager", None),                                     # offboarding is not in a manager's menu

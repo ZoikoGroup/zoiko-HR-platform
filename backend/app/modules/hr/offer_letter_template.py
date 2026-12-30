@@ -235,7 +235,7 @@ _MONTHS = r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Ju
 _DATE = re.compile(rf"\b(?:{_MONTHS}\.? \d{{1,2}}(?:st|nd|rd|th)?,? \d{{4}}|\d{{1,2}}(?:st|nd|rd|th)? {_MONTHS}\.?,? \d{{4}}|\d{{1,2}}[/.-]\d{{1,2}}[/.-]\d{{4}}|\d{{4}}-\d{{2}}-\d{{2}})\b", re.I)
 _MONEY = re.compile(r"(?:(?:INR|Rs\.?|₹|USD|US\$|\$|GBP|£|EUR|€|AUD|CAD|AED|SGD)\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:/-|lakhs?|LPA|k))?"
                     r"(?:\s*(?:per|/|a)\s*(?:month|annum|year|week|day|hour))?)", re.I)
-_ROLE = re.compile(r"\b(?:role|position|post|designation)\s+of\s+(?:an?\s+|the\s+)?(.{3,90}?)(?=\s*(?:[.;]|,\s|\bat\b|\bwith\b|\bin our\b|$))", re.I)
+_ROLE = re.compile(r"\b(?:role|position|post|designation)\s+of\s+(?:an?\s+|the\s+)?(.{3,90}?)(?=\s*(?:[.;]|,\s|\bat\b|\bwith\b|\bin our\b|\bin the\b|\bwithin the\b|$))", re.I)
 _DEAR = re.compile(r"^\s*Dear\s+(?:Mr\.?|Ms\.?|Mrs\.?|Miss|Dr\.?)?\s*([^,:\n]{2,60})[,:]?\s*$", re.I)
 _LABEL_LINE = re.compile(r"^\s*[A-Za-z][\w .'/&()-]{0,40}:\s*$")     # "Candidate Name:" (a label with nothing after it)
 _TO_LINE = re.compile(r"^\s*(?:to|the)\s*[,:]?\s*$", re.I)
@@ -524,6 +524,74 @@ def _labelled_recipient(block: list, add) -> list:
     return left
 
 
+_NAME = r"[A-Z][\w'’-]*\.?(?:\s+[A-Z][\w'’-]*\.?){0,3}"
+# terms written into a sentence, not on a "Label: value" line: (what the sentence is about, the value, its detail, why)
+_SENTENCE_TERMS = (
+    (re.compile(r"\bprobation", re.I), re.compile(r"\b\d{1,2}\s*(?:\([A-Za-z -]{2,20}\)\s*)?months?\b", re.I),
+     "offer.probation_months", "The length of probation."),
+    (re.compile(r"\bnotice\b", re.I), re.compile(r"\b\d{1,3}\s*(?:\([A-Za-z -]{2,20}\)\s*)?(?:calendar\s+|working\s+)?days?\b", re.I),
+     "offer.notice_period_days", "The notice period."),
+)
+_REPORTS_TO = re.compile(rf"\b(?:[Rr]eport(?:ing)?|[Rr]eports)\s+(?:directly\s+)?to\s+(?:(?:Mr|Ms|Mrs|Miss|Dr)\.?\s+)?({_NAME})")
+_WORK_PLACE = re.compile(r"\b(?:(?:work(?:ing)?|job|office)\s+location|place\s+of\s+work|location\s+of\s+work)\s+(?:will\s+be|shall\s+be|is)\s+(?:(?:at|in|our)\s+)*"
+                         r"([A-Z][\w ,&'’/-]{2,60}?)(?=\s*(?:[.;]|\band\b|$))")
+_IN_DEPARTMENT = re.compile(r"\b(?:in|within|of|to)\s+(?:the|our)\s+([A-Z][\w &/-]{1,50}?)\s+(?:[Dd]epartment|[Tt]eam|[Dd]ivision)\b")
+
+
+def _sentence_terms(texts: list, add) -> None:
+    """Probation, notice, manager, place of work and department named inside a sentence. A value is offered only when every
+    place it appears is about that term: "30 days" is the notice period, but not if the letter also says "within 30 days"."""
+    from app.modules.hr import offer_letter_spots as S
+    sentences = [x for t in texts if not _PLACEHOLDER.search(t or "") for x in re.split(r"(?<=[.;!?])\s+", t or "")]
+    everything = "\n".join(t or "" for t in texts)
+
+    def times(value: str) -> int:
+        return len(re.findall(rf"(?<!\w){re.escape(value)}(?!\w)", everything, re.I))
+
+    for about, value_re, field, why in _SENTENCE_TERMS:
+        counted: dict[str, int] = {}
+        for x in sentences:
+            if about.search(x) and sum(1 for a, *_rest in _SENTENCE_TERMS if a.search(x)) == 1:
+                for m in value_re.finditer(x):
+                    counted[m.group(0)] = counted.get(m.group(0), 0) + 1
+        if len(counted) == 1:                            # two different lengths are a rule of their own, not one value
+            value, n = next(iter(counted.items()))
+            if times(value) == n:
+                add(value, field, why)
+    for x in sentences:
+        m = _REPORTS_TO.search(x)
+        if m:
+            name = m.group(1).rstrip(".")
+            title = bool(S._TITLE_WORD.search(name))
+            if (title or " " in name) and len(name) >= 4:
+                add(name, "employment.manager_title" if title else "employment.manager_name", "The person after “report to”.")
+        m = _WORK_PLACE.search(x)
+        if m and times(m.group(1).strip()) == 1:         # a city that is also in an address stays as it is
+            add(m.group(1), "employment.work_location", "The place of work.")
+        m = _IN_DEPARTMENT.search(x)
+        if m and times(m.group(1).strip()) == 1:
+            add(m.group(1), "employment.department", "The department or team named in the letter.")
+
+
+def fixed_term_conflicts(db, organization_id: Optional[int], canonical_id: Optional[str], offer) -> list[str]:
+    """Where the letter in use states a probation or notice period in its own fixed words and the offer says another one:
+    the candidate would sign a letter that contradicts the offer. One sentence per difference."""
+    blocks = blocks_for(db, organization_id, canonical_id)
+    if not blocks:
+        return []
+    fixed: dict[str, str] = {}
+    _sentence_terms(list(_texts(blocks)), lambda text, field, _why: fixed.setdefault(field, text))
+    out = []
+    for field, value, unit, name in (("offer.probation_months", getattr(offer, "probation_months", None), "month", "probation"),
+                                     ("offer.notice_period_days", getattr(offer, "notice_period_days", None), "day", "notice period")):
+        words = fixed.get(field)
+        number = re.match(r"\d+", words or "")
+        if number and value is not None and int(number.group()) != int(value):
+            out.append(f"The letter says {words} for the {name}, but this offer says {int(value)} {unit}{'' if int(value) == 1 else 's'}. "
+                       "Change the offer, or open Recruitment Settings, choose Edit letter and fill that spot from the offer.")
+    return out
+
+
 def detect(blocks: list, org_names: list[str], *, keep_design: bool = False) -> list[dict]:
     """What in the sample looks like a detail of one person's offer, with a suggested field. [{id, text, field, why}]"""
     from app.modules.hr import offer_letter_spots as S
@@ -632,6 +700,7 @@ def detect(blocks: list, org_names: list[str], *, keep_design: bool = False) -> 
         if field.startswith("employment.") and field not in S.PAY and 4 <= len(value) <= 60 and not value.endswith(".") \
                 and (" " in value or everything.count(value.lower()) == 1):
             add(value, field, f"The value after “{m.group(1).strip()}”.")
+    _sentence_terms(texts, add)
     # pay
     for t in texts:
         for m in _MONEY.finditer(t):

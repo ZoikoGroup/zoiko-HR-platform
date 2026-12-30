@@ -22,6 +22,7 @@ from app.modules.integrations.events import emit_event
 logger = logging.getLogger("zoiko.employee.service")
 
 from app.modules.employee.models import (
+    name_like,
     Employee, EmploymentType, EmployeeStatus, UserRole, Gender,
     SecurityActionPurpose, SecurityActionToken,
 )
@@ -261,6 +262,7 @@ def _notify_email_async(sender_name: str, **kwargs) -> None:
 # ═══════════════════════════════════════════════════════════════════════════════
 
 TOKEN_TTL_HOURS = 24            # invitations
+FIRST_PASSWORD_TTL_HOURS = 72   # the "Set your password" link of a new account: people are often added before a weekend
 RESET_TOKEN_TTL_MINUTES = 60    # password-reset links (short-lived)
 RESET_RESEND_COOLDOWN_SECONDS = 60   # at most one reset email per account per minute from the public form
 RESET_RATE_LIMIT_PER_HOUR = 5   # admin-initiated resets per target user
@@ -406,7 +408,7 @@ def _send_email_sync(db: Session, sender_name: str, recipient: str, **kwargs) ->
     return False, reason[:200]
 
 
-def _issue_action_token(db: Session, email: str, organization_id, purpose) -> tuple[str, datetime]:
+def _issue_action_token(db: Session, email: str, organization_id, purpose, ttl_hours: Optional[int] = None) -> tuple[str, datetime]:
     """Create a single-use token row; returns (raw_token, expires_at). Only the
     SHA-256 hash is stored — the raw token is embedded in the emailed link."""
     raw_token = secrets.token_urlsafe(32)
@@ -418,6 +420,8 @@ def _issue_action_token(db: Session, email: str, organization_id, purpose) -> tu
         expires_at = now + timedelta(hours=max(int(_s.EMAIL_VERIFY_TTL_HOURS or 48), 1))
     else:
         expires_at = now + timedelta(hours=TOKEN_TTL_HOURS)
+    if ttl_hours:
+        expires_at = now + timedelta(hours=ttl_hours)
     # A new link supersedes every outstanding one for this account (address + organization) and purpose.
     _revoke_outstanding_tokens(db, email, purpose, organization_id)
     token = SecurityActionToken(
@@ -587,6 +591,41 @@ def begin_email_verification(db: Session, employee: Employee) -> None:
         action_url=_action_link(SecurityActionPurpose.VERIFY_EMAIL, raw_token),
         organization_id=employee.organization_id,
     )
+
+
+def send_first_sign_in_email(db: Session, employee: Employee, temporary_password: str) -> None:
+    """The one e-mail a person gets when an administrator adds (or imports) them with a generated password: a welcome with
+    a single-use "Set your password" link. Using it proves the address is theirs, so no second confirmation e-mail is
+    needed. Without it nobody could sign in unless the administrator passed the temporary password on by hand."""
+    from app.config import settings
+    set_password_url = expires_local = None
+    try:
+        if settings.REQUIRE_EMAIL_VERIFICATION:
+            employee.email_verified = False
+            employee.email_verified_at = None
+        raw_token, expires_at = _issue_action_token(db, employee.email, employee.organization_id,
+                                                    SecurityActionPurpose.INVITE, ttl_hours=FIRST_PASSWORD_TTL_HOURS)
+        db.commit()
+        set_password_url = _action_link(SecurityActionPurpose.INVITE, raw_token)
+        when, zone = _local_event_time(db, employee, expires_at)
+        expires_local = f"{when} {zone}"
+    except Exception:
+        db.rollback()
+        logger.exception("could not create the set-password link for employee %s", employee.id)
+    _notify_email(
+        "send_employee_welcome_email",
+        email=employee.email,
+        employee_name=_full_name(employee),
+        first_name=employee.first_name or _full_name(employee),
+        workspace_name=_org_workspace_name(db, employee.organization_id),
+        temporary_password=temporary_password,
+        organization_id=employee.organization_id,
+        db=db,
+        set_password_url=set_password_url,
+        set_password_expires=expires_local,
+    )
+    if set_password_url is None:
+        begin_email_verification(db, employee)
 
 
 @privacy_ctx.system_function(reason="an e-mailed link: the account its one-time token was issued for")
@@ -1140,13 +1179,14 @@ def register_enterprise(db: Session, data: RegisterRequest) -> dict:
         management_url = (
             f"{settings.FRONTEND_URL.rstrip('/')}/super-admin/organizations/{org.id}"
         )
+        created_local, created_zone = _local_event_time(db, employee)     # the organization's own time, named by its zone
         for sa in super_admins:
             send_new_organization_created(
                 email=sa.email,
                 recipient_first_name=sa.first_name or "there",
                 organization_name=org.name,
-                created_at_local=datetime.utcnow().strftime("%b %d, %Y at %I:%M %p"),
-                timezone=org.timezone or "UTC",
+                created_at_local=created_local,
+                timezone=created_zone,
                 creator_name=_full_name(employee),
                 management_url=management_url,
                 db=db,
@@ -1418,7 +1458,8 @@ def create_organization_user(
         )
 
         if role in (UserRole.ADMIN, UserRole.SUPER_ADMIN):
-            raw_token, expires_at = _issue_action_token(db, employee.email, employee.organization_id, SecurityActionPurpose.INVITE)
+            raw_token, expires_at = _issue_action_token(db, employee.email, employee.organization_id,
+                                                        SecurityActionPurpose.INVITE, ttl_hours=FIRST_PASSWORD_TTL_HOURS)
             db.commit()
             inviter = db.query(Employee).filter(Employee.id == created_by_id).first() if created_by_id else None
             inviter_name = _full_name(inviter) if inviter else ""
@@ -1435,17 +1476,7 @@ def create_organization_user(
                 db=db,
             )
         else:
-            _notify_email(
-                "send_employee_welcome_email",
-                email=employee.email,
-                employee_name=_full_name(employee),
-                first_name=employee.first_name or _full_name(employee),
-                workspace_name=_org_workspace_name(db, employee.organization_id),
-                temporary_password=temp_password,
-                organization_id=employee.organization_id,
-                db=db,
-            )
-            begin_email_verification(db, employee)
+            send_first_sign_in_email(db, employee, temp_password)
 
         return employee, temp_password
     except Exception as exc:
@@ -1475,7 +1506,7 @@ def get_organization_users(
         term = f"%{search}%"
         query = query.filter(
             (Employee.first_name.ilike(term)) |
-            (Employee.last_name.ilike(term)) |
+            (name_like(term)) |
             (Employee.email.ilike(term)) |
             (Employee.employee_id.ilike(term)) |
             (Employee.employee_code.ilike(term))
@@ -1652,11 +1683,12 @@ def activate_organization_user(
 
     if first_activation:
         # The temporary password is never shown to anyone: the welcome e-mail carries a single-use "Set your password" link
-        # (an invitation link, valid TOKEN_TTL_HOURS), so the new employee chooses their own and can sign in straight away.
+        # (an invitation link, valid FIRST_PASSWORD_TTL_HOURS), so the new employee chooses their own and can sign in straight away.
         from app.modules.hr.service import _send_welcome_email
         set_password_url = expires_local = None
         try:
-            raw_token, expires_at = _issue_action_token(db, user.email, user.organization_id, SecurityActionPurpose.INVITE)
+            raw_token, expires_at = _issue_action_token(db, user.email, user.organization_id,
+                                                        SecurityActionPurpose.INVITE, ttl_hours=FIRST_PASSWORD_TTL_HOURS)
             db.commit()
             set_password_url = _action_link(SecurityActionPurpose.INVITE, raw_token)
             when, zone = _local_event_time(db, user, expires_at)
@@ -2012,20 +2044,21 @@ def create_employee(
         on_employee_created(db, employee)
 
         _record_employee_added(db, actor, employee, resolved_org_id)
-        begin_email_verification(db, employee)
         if generated:
+            send_first_sign_in_email(db, employee, initial_password)
             employee.temporary_password = initial_password      # not stored: shown once in the reply to whoever added them
-
-        _notify_email(
-            "send_employee_welcome_email",
-            email=employee.email,
-            employee_name=_full_name(employee),
-            first_name=employee.first_name or _full_name(employee),
-            workspace_name=_org_workspace_name(db, resolved_org_id),
-            temporary_password=initial_password,
-            organization_id=resolved_org_id,
-            db=db,
-        )
+        else:
+            begin_email_verification(db, employee)
+            _notify_email(
+                "send_employee_welcome_email",
+                email=employee.email,
+                employee_name=_full_name(employee),
+                first_name=employee.first_name or _full_name(employee),
+                workspace_name=_org_workspace_name(db, resolved_org_id),
+                temporary_password=initial_password,
+                organization_id=resolved_org_id,
+                db=db,
+            )
 
         return employee
     except Exception as exc:
@@ -2601,6 +2634,7 @@ def import_employees_from_file(
                     "employee_name": f"{payload.get('first_name') or ''} {payload.get('last_name') or ''}".strip(),
                     "first_name": payload.get("first_name") or "",
                     "temporary_password": password,
+                    "password_generated": password_generated,
                 })
         except Exception as e:
             result["failed"] += 1
@@ -2630,6 +2664,9 @@ def import_employees_from_file(
         }
         for item in created_for_email:
             new_person = created_people.get(identity.normalize_email(item["email"]))
+            if new_person is not None and item.get("password_generated"):
+                send_first_sign_in_email(db, new_person, item["temporary_password"])      # one e-mail: "Set your password"
+                continue
             if new_person is not None:
                 begin_email_verification(db, new_person)       # each imported person confirms their own address before signing in
             _notify_email(
@@ -2971,7 +3008,7 @@ def get_all_employees(
         query = query.filter(Employee.status == status)
 
     total = query.count()
-    employees = query.options(*_employee_list_loads()).offset((page - 1) * per_page).limit(per_page).all()
+    employees = query.options(*_employee_list_loads()).order_by(Employee.id).offset((page - 1) * per_page).limit(per_page).all()
 
     return {
         "total":    total,
@@ -3024,7 +3061,7 @@ def get_employees(
         query = query.filter(Employee.employment_type == employment_type)
 
     total = query.count()
-    employees = query.options(*_employee_list_loads()).offset((page - 1) * per_page).limit(per_page).all()
+    employees = query.options(*_employee_list_loads()).order_by(Employee.id).offset((page - 1) * per_page).limit(per_page).all()
 
     return {
         "total":    total,
@@ -4008,7 +4045,7 @@ def get_employee_reports(db: Session, filters: Optional[dict] = None, organizati
             search_term = f"%{filters['search']}%"
             query = query.filter(
                 (Employee.first_name.ilike(search_term)) |
-                (Employee.last_name.ilike(search_term)) |
+                (name_like(search_term)) |
                 (Employee.email.ilike(search_term)) |
                 (Employee.employee_id.ilike(search_term)) |
                 (Employee.employee_code.ilike(search_term))

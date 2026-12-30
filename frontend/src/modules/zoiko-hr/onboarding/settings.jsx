@@ -4,8 +4,9 @@
  * A document that is held back by a missing detail links to the one form that fills it ("…/settings#company-profile",
  * "…#cp-legal_name"): that form alone opens, with a way back. Every other address shows the page itself.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Check, Eye } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { ArrowLeft, Building2, Check, Eye } from "lucide-react";
 import { getCompanyProfile } from "../../../service/hrService";
 import { getDocsSetupStatus } from "../../../service/docsSetupService";
 import MissingDetailsCard from "./MissingDetailsCard";
@@ -20,7 +21,7 @@ import SettingsKpiCards from "./SettingsKpiCards";
 import { DocsSetupHero } from "./settingsDecor";
 import { PrimaryButton, SecondaryButton } from "../recruitment/ui";
 import { Banner } from "./docs-setup/shared";
-import { SETTINGS_SAVED_EVENT, SettingsSaveContext, announceSettingsSaved, useSectionHash } from "./settingsUi";
+import { SETTINGS_SAVED_EVENT, SettingsSaveContext, announceSettingsSaved, useSectionHash, useSettingsSave } from "./settingsUi";
 
 export const DOCS_SETUP_PATH = "/zoiko-hr/onboarding/settings/docs-setup";
 
@@ -46,8 +47,8 @@ export default function OnboardingSettings() {
   const [signatureMsg, setSignatureMsg] = useState(null);
   const [checkKey, setCheckKey] = useState(0);          // bumped after a save: the cards count again
   const [previewing, setPreviewing] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState(null);
+  // a form without its own Save button (the company profile) is saved by the buttons in the header
+  const { ctx: saveCtx, anyDirty, saving, msg, setMsg, save, discard } = useSettingsSave(() => setCheckKey((k) => k + 1));
 
   useEffect(() => {
     let live = true;
@@ -88,45 +89,25 @@ export default function OnboardingSettings() {
       if (el || tries > 40) clearInterval(timer);
     }, 150);
     return () => clearInterval(timer);
-  }, [location.hash, location.key]);
+  }, [location.hash, location.key, setMsg]);
 
-  // a form without its own Save button (the company profile) is saved by the buttons in the header
-  const registry = useRef({});
-  const [dirty, setDirty] = useState({});
-  const saveCtx = useMemo(() => ({
-    register: (id, handlers) => { registry.current[id] = handlers; },
-    unregister: (id) => { delete registry.current[id]; setDirty((m) => ({ ...m, [id]: false })); },
-    report: (id, on) => setDirty((m) => (!!m[id] === on ? m : { ...m, [id]: on })),
-  }), []);
-  const anyDirty = Object.values(dirty).some(Boolean);
-  useEffect(() => {
-    if (!anyDirty) return undefined;
-    const warn = (e) => { e.preventDefault(); e.returnValue = ""; };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [anyDirty]);
-  const save = useCallback(async () => {
-    setSaving(true);
-    setMsg(null);
-    let ok = true;
-    try {
-      for (const section of Object.values(registry.current)) ok = (await section.save()) && ok;
-    } finally {
-      setSaving(false);
-    }
-    setCheckKey((k) => k + 1);
-    setMsg(ok ? { tone: "ok", text: "Saved. It applies to documents created from now on." } : { tone: "error", text: "Not saved. Fix the highlighted fields and save again." });
-  }, []);
   const back = (e) => {
     if (anyDirty && !window.confirm("Leave without saving your changes?")) e.preventDefault();
   };
 
   const actions = form === "company" ? (
     <>
-      <SecondaryButton onClick={() => Object.values(registry.current).forEach((s) => s.discard())} disabled={!anyDirty || saving}>Discard changes</SecondaryButton>
+      <SecondaryButton onClick={discard} disabled={!anyDirty || saving}>Discard changes</SecondaryButton>
       <PrimaryButton icon={Check} onClick={save} disabled={!anyDirty || saving}>{saving ? "Saving…" : "Save changes"}</PrimaryButton>
     </>
-  ) : form ? null : <SecondaryButton icon={Eye} onClick={() => setPreviewing(true)}>Preview documents</SecondaryButton>;
+  ) : form ? null : (
+    <>
+      <Link to="/zoiko-hr/company-profile" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-sm hover:border-slate-300 hover:bg-slate-50">
+        <Building2 className="h-4 w-4" aria-hidden="true" />Company Profile
+      </Link>
+      <SecondaryButton icon={Eye} onClick={() => setPreviewing(true)}>Preview documents</SecondaryButton>
+    </>
+  );
 
   return (
     <OnboardingLayout title="Onboarding Settings" subtitle="Upload your documents and let AI set up your onboarding." actions={actions}>

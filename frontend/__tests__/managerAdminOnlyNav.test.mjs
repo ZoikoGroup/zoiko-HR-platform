@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sections } from "../src/navigation.js";
-import { filterSectionsForRole } from "../src/hooks/useFilteredNavigation.js";
+import { filterSectionsForRole, isAllowedPathForRole } from "../src/hooks/useFilteredNavigation.js";
 import { ROLES, ROLE_DISALLOWED_PREFIXES } from "../src/config/roles.js";
 
 const walk = (items) => items.flatMap((i) => [i, ...(i.children ? walk(i.children) : [])]);
@@ -38,4 +38,14 @@ test("the router also turns a manager away from Learning reports", () => {
   for (const p of ["reports", "enrollments", "certifications", "skills"]) {
     assert.ok(ROLE_DISALLOWED_PREFIXES[ROLES.MANAGER].includes(`/zoiko-hr/learning/${p}`), p);
   }
+});
+
+test("pages the API refuses a manager are closed by URL too, and their working pages stay open", () => {
+  for (const p of ["/zoiko-hr/assets", "/zoiko-hr/assets/reports", "/settings/user-management", "/zoiko-hr/documents/policies", "/zoiko-hr/travel"]) {
+    assert.equal(isAllowedPathForRole(p, ROLES.MANAGER), false, p);
+  }
+  for (const p of ["/zoiko-hr/travel/requests", "/zoiko-hr/documents/generated", "/employee/profile/assets", "/settings/notifications"]) {
+    assert.equal(isAllowedPathForRole(p, ROLES.MANAGER), true, p);
+  }
+  assert.equal(isAllowedPathForRole("/settings/user-management", ROLES.EMPLOYEE), false);
 });

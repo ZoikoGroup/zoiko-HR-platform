@@ -13,7 +13,7 @@ import {
   RadialBarChart, RadialBar, PolarAngleAxis
 } from "recharts";
 
-import { getHrDashboardStats, getHrEmployees, getDepartments, getAttendanceDashboard, getLeaveDashboard, getCompensationDashboard, getPerformanceDashboard } from "../../service/hrService";
+import { getHrDashboardStats, getHrEmployees, getDepartments, getAttendanceDashboard, getLeaveDashboard, getPerformanceDashboard } from "../../service/hrService";
 import { getOrganizationDetails } from "../../service/orgAdminService";
 import { createEmployee, getDesignations } from "../../service/employee";
 import { pick, employeeName, employeeInitials } from "../../utils/fieldAccess";
@@ -232,11 +232,10 @@ export default function HrDashBoard() {
         getDepartments(),
         getAttendanceDashboard(),
         getLeaveDashboard(),
-        getCompensationDashboard(),
         getPerformanceDashboard(),
         getOrganizationDetails().catch(() => null),
       ]);
-      const [hrResult, employeesResult, departmentsResult, attendanceResult, leaveResult, compensationResult, performanceResult, orgResult] = results;
+      const [hrResult, employeesResult, departmentsResult, attendanceResult, leaveResult, performanceResult, orgResult] = results;
       const safeValue = (result, transform = (v) => v) =>
         result.status === "fulfilled" ? transform(result.value) : null;
       return {
@@ -245,7 +244,6 @@ export default function HrDashBoard() {
         departments: safeValue(departmentsResult, extractArray) || [],
         attendance: safeValue(attendanceResult, (v) => v || {}) || {},
         leave: safeValue(leaveResult, (v) => v || {}) || {},
-        compensation: safeValue(compensationResult, (v) => v || {}),
         performance: safeValue(performanceResult, (v) => v || {}),
         org: orgResult?.status === "fulfilled" ? orgResult.value || null : null,
       };
@@ -253,7 +251,7 @@ export default function HrDashBoard() {
   });
   const loading = dashboard.isPending;
   const error = dashboard.isError ? "Failed to load dashboard data." : null;
-  const dashboardData = dashboard.data || { hrDashboard: null, employees: [], departments: [], attendance: {}, leave: {}, compensation: null, performance: null };
+  const dashboardData = dashboard.data || { hrDashboard: null, employees: [], departments: [], attendance: {}, leave: {}, performance: null };
   const org = dashboard.data?.org || null;
   // a person was added: the dashboard and every employee list are out of date
   const fetchData = () => qc.invalidateQueries({ queryKey: keys.hr.all });
@@ -343,7 +341,7 @@ export default function HrDashBoard() {
     }
   };
 
-  const { hrDashboard, departments, employees, attendance, leave, compensation, performance } = dashboardData;
+  const { hrDashboard, departments, employees, attendance, leave, performance } = dashboardData;
 
   const orgName = org?.name || org?.organization_name || "ZoikoOne";
   const orgId = org?.organization_code || org?.org_code || org?.code || "—";
@@ -564,8 +562,8 @@ export default function HrDashBoard() {
                 <div className="absolute inset-0 flex items-center justify-center font-['Sora',system-ui,sans-serif] font-extrabold text-[19px] pointer-events-none">{healthScore != null ? `${healthScore}%` : "—"}</div>
               </div>
               <div>
-                <p className="font-['Sora',system-ui,sans-serif] text-[14.5px] font-bold">Org Health Score</p>
-                <p className="text-[11px] font-semibold tracking-[0.04em]" style={{ color: "rgba(255,255,255,0.6)" }}>Attendance, payroll &amp; compliance combined</p>
+                <p className="font-['Sora',system-ui,sans-serif] text-[14.5px] font-bold">Active Workforce</p>
+                <p className="text-[11px] font-semibold tracking-[0.04em]" style={{ color: "rgba(255,255,255,0.6)" }}>Share of people who are active</p>
               </div>
             </div>
           </div>
@@ -629,19 +627,19 @@ export default function HrDashBoard() {
 
             <div className="rounded-[20px] p-5.5" style={{ background: "#fff", border: `1px solid ${LINE}`, boxShadow: cardShadow }}>
               <div className="mb-2">
-                <h3 className="text-base font-bold" style={{ fontFamily: "'Sora', sans-serif" }}>Compliance Score</h3>
-                <p className="text-xs mt-0.5" style={{ color: INK_SOFT }}>Policy & statutory compliance</p>
+                <h3 className="text-base font-bold" style={{ fontFamily: "'Sora', sans-serif" }}>Documents Approved</h3>
+                <p className="text-xs mt-0.5" style={{ color: INK_SOFT }}>Share of HR documents that are approved</p>
               </div>
               <div className="flex flex-col items-center pt-1.5">
                 <ResponsiveContainer width={220} height={140}>
-                  <RadialBarChart innerRadius="75%" outerRadius="100%" data={[{ name: "Compliance", value: complianceScore ?? 0, fill: EMERALD }]} startAngle={180} endAngle={0} barSize={16}>
+                  <RadialBarChart innerRadius="75%" outerRadius="100%" data={[{ name: "Documents approved", value: complianceScore ?? 0, fill: EMERALD }]} startAngle={180} endAngle={0} barSize={16}>
                     <PolarAngleAxis type="number" domain={[0, 100]} tick={false} />
                     <RadialBar dataKey="value" cornerRadius={8} background={{ fill: "rgba(16,185,129,0.12)" }} />
                   </RadialBarChart>
                 </ResponsiveContainer>
-                <div className="text-3xl font-extrabold -mt-16" style={{ fontFamily: "'Sora', sans-serif" }}>{complianceScore ?? "—"}%</div>
-                <div className="text-xs font-semibold mb-1.5" style={{ color: INK_SOFT }}>Compliant across all departments</div>
-                {complianceScore == null && <div className="text-[10px] mt-1" style={{ color: INK_SOFT }}>Data not yet available</div>}
+                <div className="text-3xl font-extrabold -mt-16" style={{ fontFamily: "'Sora', sans-serif" }}>{complianceScore != null ? `${complianceScore}%` : "—"}</div>
+                <div className="text-xs font-semibold mb-1.5" style={{ color: INK_SOFT }}>Across all departments</div>
+                {complianceScore == null && <div className="text-[10px] mt-1" style={{ color: INK_SOFT }}>No HR documents yet</div>}
               </div>
             </div>
           </div>

@@ -106,10 +106,12 @@ export default function OrgAdminDashboardPage() {
   const planName = subscription?.plan_name || null;
   const badge = subscriptionBadge(subscription?.status);
 
-  const totalEmployees = stats?.total_employees ?? 21;
-  const activeEmployees = stats?.active_employees ?? 20;
-  const departments = stats?.departments ?? 9;
-  const healthScore = totalEmployees > 0 ? Math.round((activeEmployees / totalEmployees) * 100) : 95;
+  // Only figures the server sent are shown; a figure that did not load is a dash, never a made-up number.
+  const totalEmployees = stats?.total_employees ?? null;
+  const activeEmployees = stats?.active_employees ?? null;
+  const departments = stats?.departments ?? null;
+  const activeShare = totalEmployees > 0 ? Math.round(((activeEmployees || 0) / totalEmployees) * 100) : null;
+  const plural = (n, word) => `${Number(n).toLocaleString()} ${word}${Number(n) === 1 ? "" : "s"}`;
 
   const fmt = (val) => {
     if (val === null || val === undefined) return "—";
@@ -126,9 +128,9 @@ export default function OrgAdminDashboardPage() {
         iconColor: "#2563EB",
         topAccent: "linear-gradient(90deg, #3B82F6, #60A5FA)",
         trend: "up",
-        trendLabel: "100%",
+        trendLabel: activeShare === null ? null : `${activeShare}%`,
         path: "/organization-admin/users",
-        sub: `of ${totalEmployees} total headcount`
+        sub: totalEmployees === null ? "Not available" : `of ${totalEmployees} total headcount`
       },
       {
         key: "hr_admins",
@@ -149,10 +151,10 @@ export default function OrgAdminDashboardPage() {
         iconBg: "rgba(99,102,241,0.12)",
         iconColor: "#4F46E5",
         topAccent: "linear-gradient(90deg, #6366F1, #818CF8)",
-        trend: "up",
-        trendLabel: "2 active",
+        trend: "flat",
+        trendLabel: null,
         path: "/zoiko-hr/departments",
-        sub: "Engineering leads headcount"
+        sub: "Configured departments"
       },
       {
         key: "designations",
@@ -176,9 +178,9 @@ export default function OrgAdminDashboardPage() {
         iconColor: "#D97706",
         topAccent: "linear-gradient(90deg, #F59E0B, #FBBF24)",
         trend: "flat",
-        trendLabel: "Clear",
+        trendLabel: stats?.pending_leave_requests === 0 ? "Clear" : null,
         path: "/zoiko-hr/leave",
-        sub: "All time-off accounted for"
+        sub: "Leave requests awaiting a decision"
       },
       {
         key: "pending_approvals",
@@ -188,13 +190,13 @@ export default function OrgAdminDashboardPage() {
         iconColor: "#DC2626",
         topAccent: "linear-gradient(90deg, #EF4444, #F87171)",
         trend: "flat",
-        trendLabel: "Clear",
+        trendLabel: stats?.pending_approvals === 0 ? "Clear" : null,
         path: "/zoiko-hr/documents/approvals",
-        sub: "No blocking requests"
+        sub: "Requests awaiting a decision"
       },
       {
         key: "assets",
-        label: "Assets Assigned",
+        label: "Assets",
         icon: Wrench,
         iconBg: "rgba(139,92,246,0.12)",
         iconColor: "#7C3AED",
@@ -202,7 +204,7 @@ export default function OrgAdminDashboardPage() {
         trend: "flat",
         trendLabel: null,
         path: "/organization-admin/assets",
-        sub: "Hardware & licenses tracked"
+        sub: "Items in the asset register"
       },
     ],
   ];
@@ -293,7 +295,9 @@ export default function OrgAdminDashboardPage() {
             {greeting()}, {displayName}
           </h1>
           <p className="mt-2 text-sm text-slate-300 leading-relaxed max-w-[500px]">
-            Managing <span className="font-semibold text-white">{totalEmployees} employees</span> across <span className="font-semibold text-white">{departments} departments</span>. All operations are running smoothly.
+            {totalEmployees === null || departments === null
+              ? "Your organization's figures could not be loaded. Refresh the page to try again."
+              : <>Managing <span className="font-semibold text-white">{plural(totalEmployees, "employee")}</span> across <span className="font-semibold text-white">{plural(departments, "department")}</span>.</>}
           </p>
           <div className="flex flex-wrap gap-3 mt-6">
             <button
@@ -321,7 +325,7 @@ export default function OrgAdminDashboardPage() {
           </div>
         </div>
 
-        {/* Circular Org Health Score widget */}
+        {/* Share of people who are active */}
         <div className="relative z-[1] hidden md:flex items-center gap-4 bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-4 shadow-inner">
           <div className="relative" style={{ width: 92, height: 92 }}>
             <svg width="92" height="92" viewBox="0 0 92 92" className="drop-shadow-sm">
@@ -337,25 +341,22 @@ export default function OrgAdminDashboardPage() {
                 fill="none"
                 stroke="url(#healthGrad)"
                 strokeWidth="9"
-                strokeDasharray={`${2 * Math.PI * 39 * healthScore / 100} ${2 * Math.PI * 39 * (100 - healthScore) / 100}`}
+                strokeDasharray={`${2 * Math.PI * 39 * (activeShare || 0) / 100} ${2 * Math.PI * 39 * (100 - (activeShare || 0)) / 100}`}
                 strokeLinecap="round"
                 transform="rotate(-90 46 46)"
               />
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center font-['Sora',system-ui,sans-serif] pointer-events-none">
-              <span className="text-[20px] font-extrabold text-white leading-none">{healthScore}%</span>
-              <span className="text-[9px] font-semibold text-blue-200 uppercase tracking-widest mt-0.5">Score</span>
+              <span className="text-[20px] font-extrabold text-white leading-none">{activeShare === null ? "—" : `${activeShare}%`}</span>
+              <span className="text-[9px] font-semibold text-blue-200 uppercase tracking-widest mt-0.5">Active</span>
             </div>
           </div>
           <div>
             <div className="flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              <p className="font-['Sora',system-ui,sans-serif] text-[15px] font-bold text-white">Org Health</p>
+              <p className="font-['Sora',system-ui,sans-serif] text-[15px] font-bold text-white">Active workforce</p>
             </div>
-            <p className="text-xs text-slate-300 font-medium mt-1">Operational &amp; compliance</p>
-            <span className="inline-block mt-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300 bg-emerald-500/20 px-2 py-0.5 rounded-full border border-emerald-400/30">
-              Optimal Condition
-            </span>
+            <p className="text-xs text-slate-300 font-medium mt-1">{activeShare === null ? "Not available" : `${activeEmployees} of ${totalEmployees} people are active`}</p>
           </div>
         </div>
       </div>

@@ -194,6 +194,9 @@ class JurisdictionUpdate(BaseModel):
     employing_entity_id: Optional[int] = None
     worker_category: Optional[str] = Field(None, max_length=20)
     contract_end_date: Optional[date] = None
+    engagement_profile_slug: Optional[str] = Field(None, max_length=60)
+    notice_period_value: Optional[int] = Field(None, ge=0, le=365)
+    notice_period_unit: Optional[Literal["calendar_days", "business_days", "weeks", "months"]] = None
     change_reason: Optional[str] = Field(None, max_length=500)
 
 

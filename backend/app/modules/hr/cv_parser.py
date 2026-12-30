@@ -496,8 +496,15 @@ def _extract_experience_months(text: str) -> Optional[int]:
     history, inside = [], False
     for line in lines:
         heading = _is_section_heading(line)
+        # "Experience: Weaver at Sundar Mills, Jan 2020 - Dec 2025": the heading and the job share one line
+        label, colon, rest = line.partition(":")
+        inline = _is_section_heading(label) if colon and rest.strip() and heading is None else None
         if heading is not None:
             inside = heading
+        elif inline is not None:
+            inside = inline
+            if inside:
+                history.append(rest.strip())
         elif inside:
             history.append(line)
     dated = _dated_months(history)
@@ -633,6 +640,11 @@ def _looks_like_place(line: str) -> bool:
     return True
 
 
+def _contact_parts(lines: list[str]) -> list[str]:
+    """A contact line holds several things ("a@b.com | +91 98450 66666 | Bengaluru"): each part is read on its own."""
+    return [part.strip() for line in lines for part in re.split(r"\s*[|•·▪]\s*|\t+|\s{3,}", line) if part.strip()]
+
+
 def _extract_location(text: str, country_iso: Optional[str] = None) -> Optional[str]:
     for line in _lines(text)[:40]:
         match = _LOCATION_LABELS.match(line)
@@ -645,7 +657,7 @@ def _extract_location(text: str, country_iso: Optional[str] = None) -> Optional[
         from app.core import regions
     except Exception:                                              # pragma: no cover - core module always present
         regions = None
-    for line in _lines(text)[:40]:
+    for line in _contact_parts(_lines(text)[:40]):
         if len(line) > 100 or "@" in line or "http" in line.lower():
             continue
         if _looks_like_section(line) or _title_match(line):
@@ -665,8 +677,10 @@ def _extract_location(text: str, country_iso: Optional[str] = None) -> Optional[
              "kolkata", "noida", "gurgaon", "gurugram", "ahmedabad", "london", "manchester", "dublin",
              "new york", "san francisco", "seattle", "austin", "boston", "chicago", "toronto", "vancouver",
              "singapore", "dubai", "abu dhabi", "sydney", "melbourne", "berlin", "paris", "amsterdam")
-    for line in _lines(text)[:60]:
-        if any(city in line.lower() for city in known) and len(line) <= 100:
+    for line in _contact_parts(_lines(text)[:60]):
+        if "@" in line or "http" in line.lower():
+            continue
+        if any(re.search(rf"\b{city}\b", line.lower()) for city in known) and len(line) <= 100:
             return _clean_title(line)[:120]
     return None
 

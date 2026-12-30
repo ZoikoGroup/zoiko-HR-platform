@@ -2,7 +2,7 @@
  * Shared pieces of the Onboarding Settings page: the section card, and the page-level save registry. Sections that are
  * saved by the page header's "Save changes" / "Discard changes" register themselves with useSettingsSection.
  */
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AuthContext } from "../../../context/AuthContext";
 
 // ── jumping to a section or field of a settings page ────────────────────────────────────────────────────────────────
@@ -82,6 +82,43 @@ export function useSettingsSection(id, { dirty, save, discard, label }) {
   }, [ctx, id]);
   useEffect(() => { ctx?.report(id, !!dirty); }, [ctx, id, dirty]);
   return !!ctx;
+}
+
+/** The page's side of useSettingsSection: one Save / Discard for every section inside <SettingsSaveContext value={ctx}>, a
+ * message after saving, and the browser's warning when leaving with unsaved changes. `onSaved` runs after each save. */
+export function useSettingsSave(onSaved) {
+  const registry = useRef({});
+  const after = useRef(onSaved);
+  after.current = onSaved;
+  const [dirty, setDirty] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const ctx = useMemo(() => ({
+    register: (id, handlers) => { registry.current[id] = handlers; },
+    unregister: (id) => { delete registry.current[id]; setDirty((m) => ({ ...m, [id]: false })); },
+    report: (id, on) => setDirty((m) => (!!m[id] === on ? m : { ...m, [id]: on })),
+  }), []);
+  const anyDirty = Object.values(dirty).some(Boolean);
+  useEffect(() => {
+    if (!anyDirty) return undefined;
+    const warn = (e) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [anyDirty]);
+  const save = useCallback(async () => {
+    setSaving(true);
+    setMsg(null);
+    let ok = true;
+    try {
+      for (const section of Object.values(registry.current)) ok = (await section.save()) && ok;
+    } finally {
+      setSaving(false);
+    }
+    after.current?.();
+    setMsg(ok ? { tone: "ok", text: "Saved. It applies to documents created from now on." } : { tone: "error", text: "Not saved. Fix the highlighted fields and save again." });
+  }, []);
+  const discard = useCallback(() => Object.values(registry.current).forEach((s) => s.discard()), []);
+  return { ctx, anyDirty, saving, msg, setMsg, save, discard };
 }
 
 /** One card on the page: an icon tile, the title and help text, an optional action on the right, then the body. */

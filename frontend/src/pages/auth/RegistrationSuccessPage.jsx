@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { resendVerification } from "../../service/authService";
 import {
   Check,
   ArrowRight,
@@ -31,6 +32,17 @@ export default function RegistrationSuccessPage() {
     : 14;
 
   const [mounted, setMounted] = useState(false);
+  const [resend, setResend] = useState({ busy: false, note: "", error: "" });
+
+  async function sendAgain() {
+    setResend({ busy: true, note: "", error: "" });
+    try {
+      await resendVerification(email);
+      setResend({ busy: false, note: "A new confirmation email is on its way.", error: "" });
+    } catch (err) {
+      setResend({ busy: false, note: "", error: err?.message || "The email could not be sent. Please try again." });
+    }
+  }
 
   useEffect(() => {
     const t = setTimeout(() => setMounted(true), 50);
@@ -101,7 +113,7 @@ export default function RegistrationSuccessPage() {
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-500">
               <span className="font-medium text-slate-700">{orgName}</span>{" "}
-              is ready. You can sign in now using:
+              {emailConfirmed ? "is ready. You can sign in now using:" : "is ready. One last step: open the confirmation email we sent to the address below and click the link. You can sign in after that."}
             </p>
             <p className="mt-0.5 flex items-center justify-center gap-1.5 text-sm font-medium text-slate-700">
               <Mail size={14} className="text-slate-400" />
@@ -134,15 +146,26 @@ export default function RegistrationSuccessPage() {
                 <Mail size={13} />
               </div>
               <span className="text-sm text-slate-700">
-                Account created — ready to sign in
+                {emailConfirmed ? "Account created — ready to sign in" : "Confirm your email address to sign in"}
               </span>
             </div>
           </div>
 
           <p className="mt-6 text-center text-xs leading-relaxed text-slate-400">
             Your {evaluationDays}-day evaluation has started.
-            No credit card required. Sign in with Google or your password to set up your organization.
+            No credit card required.{emailConfirmed ? " Sign in with Google or your password to set up your organization." : ""}
           </p>
+
+          {!emailConfirmed && email && (
+            <div className="mt-4 text-center text-xs text-slate-500">
+              No email? Check your spam folder, or{" "}
+              <button type="button" onClick={sendAgain} disabled={resend.busy} className="font-medium text-[#2563EB] hover:underline disabled:opacity-60">
+                {resend.busy ? "sending…" : "send it again"}
+              </button>.
+              {resend.note && <p role="status" className="mt-1.5 text-emerald-700">{resend.note}</p>}
+              {resend.error && <p role="alert" className="mt-1.5 text-red-600">{resend.error}</p>}
+            </div>
+          )}
 
           <button
             onClick={() => navigate("/login")}
@@ -155,7 +178,7 @@ export default function RegistrationSuccessPage() {
 
         <p className="mt-6 text-center text-xs text-slate-400">
           Wrong email?{" "}
-          <a href="#" className="font-medium text-[#3B82F6] hover:text-[#2563EB]">
+          <a href="/contact" className="font-medium text-[#3B82F6] hover:text-[#2563EB]">
             Contact support
           </a>
         </p>

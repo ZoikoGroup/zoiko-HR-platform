@@ -24,7 +24,7 @@ test("BUG-8: each letter in the history has its version, date and time, and numb
   render(React.createElement(OfferDocumentHistory, { documents: [
     doc(3, "2026-12-28T09:15:00", "RENDERED_DRAFT"), doc(2, "2026-12-28T08:00:00Z", "CANCELLED"), doc(1, "2026-12-27T08:00:00", "CANCELLED")] }));
   const rows = screen.getAllByRole("listitem").map((li) => li.textContent);
-  assert.match(rows[0], /Version 3 \(latest\).*Created 28 Dec 2026, \d{2}:\d{2} [AP]M.*TA-2026-000003.*RENDERED DRAFT/);
+  assert.match(rows[0], /Version 3 \(latest\).*Created 28 Dec 2026, \d{2}:\d{2} [AP]M.*TA-2026-000003.*Draft/);
   assert.match(rows[1], /Version 2Created/);
   assert.match(rows[2], /Version 1Created .*TA-2026-000001/);
   assert.equal(new Set(rows).size, 3);

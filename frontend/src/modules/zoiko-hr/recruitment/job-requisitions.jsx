@@ -1,3 +1,4 @@
+import { canChangeRecruitment } from "../../../utils/recruitmentAccess";
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from "react";
 import { fetchAllPages } from "../../../service/fetchAllPages";
 import { createPortal } from "react-dom";
@@ -1162,6 +1163,7 @@ export default function JobRequisitions() {
   // The ONE list of requisition actions: the row's "..." menu and the detail panel's Quick Actions both render it, so they
   // always offer the same actions, with the same names, in the same order, under the same permission rules.
   const menuItems = (r) => {
+    if (!canChangeRecruitment()) return [];                 // a manager reads requisitions; the actions are HR's
     const can = allowed(r);
     const a = actionsFor(r);
     return [
@@ -1252,7 +1254,7 @@ export default function JobRequisitions() {
     <RecruitmentLayout {...layoutProps}
       actions={<>
         <SecondaryButton icon={Download} onClick={exportCsv}>Export CSV</SecondaryButton>
-        <PrimaryButton icon={Plus} onClick={openCreate}>New Requisition</PrimaryButton>
+        {canChangeRecruitment() && <PrimaryButton icon={Plus} onClick={openCreate}>New Requisition</PrimaryButton>}
       </>}>
       <div className="space-y-6">
         {actionError && (

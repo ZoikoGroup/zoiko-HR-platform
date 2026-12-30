@@ -1,4 +1,5 @@
 import { prefetchAfterLogin } from "../lib/prefetch";
+import { withSessionNames } from "../utils/sessionUser.js";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import {
   login as loginRequest,
@@ -28,7 +29,8 @@ export const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   // Render the shell from the cached user and refresh /auth/me in the
   // background; blocking on it left a blank "Checking your session…" screen.
-  const [user, setUser] = useState(() => isAuthenticated() ? getCachedUser() : null);
+  const [user, setRawUser] = useState(() => isAuthenticated() ? getCachedUser() : null);
+  const setUser = useCallback((next) => setRawUser(withSessionNames(next)), []);
   const [loading, setLoading] = useState(() => isAuthenticated() && !getCachedUser());
   const [error, setError] = useState(null);
 

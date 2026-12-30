@@ -1,4 +1,6 @@
 import { api, API_BASE_URL, getAccessToken } from "./api";
+import { everyPage } from "../utils/everyPage.js";
+import { peopleBothWays } from "../utils/bothSpellings.js";
 
 // ── CORE GENERIC FETCHERS ──────────────────────────────────────────────────
 export async function fetchList(resource) {
@@ -166,12 +168,12 @@ export const getBusinessFormats = () => {
 
 export const getHrEmployees = async (params = {}) => {
   try {
-    return await api.get("/hr/employees", { params });
+    return peopleBothWays(await everyPage(params, (q) => api.get("/hr/employees", { params: q })));
   } catch (e) {
     console.warn("/hr/employees failed, trying fallback:", e.message);
     try {
-      const fallback = await api.get("/hr/employee-management/employees", { params });
-      return fallback;
+      const fallback = await everyPage(params, (q) => api.get("/hr/employee-management/employees", { params: q }));
+      return peopleBothWays(fallback);
     } catch (e2) {
       throw new Error(`${e.message}; fallback also failed: ${e2.message}`);
     }

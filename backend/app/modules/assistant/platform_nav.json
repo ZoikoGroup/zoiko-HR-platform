@@ -10,7 +10,7 @@
    "roles": [
     "admin"
    ],
-   "about": "Live counts across organization staff, leaves, and approvals · View all metrics · Engineering leads headcount · Configured roles & titles · All time-off accounted for · Hardware & licenses tracked · Evaluation Time Remaining · Contact sales to continue · Complete your company profile · Set up your own offer letter · Set up your onboarding documents · Show setup guide · Set up your offer letters and onboarding documents · Set up your documents · Zoiko HR › Onboarding › Settings › Company profile · Add your legal name, registered address, logo, HR contact and the person who signs letters. Every offer letter and onboarding document takes these details from here. · Open company profile"
+   "about": "Live counts across organization staff, leaves, and approvals · View all metrics · Configured roles & titles · Leave requests awaiting a decision · Requests awaiting a decision · Items in the asset register · Your organization's figures could not be loaded. Refresh the page to try again. · Evaluation Time Remaining · Contact sales to continue · Complete your company profile · Set up your own offer letter · Set up your onboarding documents · Show setup guide · Set up your offer letters and onboarding documents · Set up your documents · Zoiko HR › Company Profile"
   },
   {
    "section": "ORGANIZATION ADMIN",
@@ -113,6 +113,19 @@
     "admin"
    ],
    "about": "Directory, headcount and employee exports · Department-wise headcount and cost analysis · Job title distribution and grade mix · Leave utilisation and trends · Daily attendance, overtime and shift efficiency · Pipeline health and open requisitions · Headcount planning and succession insights · Headcount by Department · Employee count per department · Attendance by Department · Attendance records per department · Present vs absent across recent days · Employees mapped per shift · Requests by status · Goals, reviews and appraisals · Cycle volume and outstanding work · Feedback, appraisals and ratings in the current cycle"
+  },
+  {
+   "section": "PRODUCTS",
+   "path": [
+    "Zoiko HR",
+    "Company Profile"
+   ],
+   "href": "/zoiko-hr/company-profile",
+   "roles": [
+    "hr_admin",
+    "admin"
+   ],
+   "about": "Your company's legal details, contacts, signatory and notice period rules. · Name and logo people see in the app and in emails · The registered employers and who signs for them · The employee types your notice rules and offers use · Leave without saving your changes? · Related company settings · Employee Notice Period Rules · All legal entities · Every active rule is limited to one place. Add a rule for all countries and legal entities, so everyone else has a notice period too. · Add notice rule · Ready for documents · Legal & policy defaults · Prefill from organisation record · Printed under the company name in agreements. · Where new hires return documents and send reports."
   },
   {
    "section": "PRODUCTS",
@@ -327,7 +340,6 @@
    ],
    "href": "/zoiko-hr/designations/reports",
    "roles": [
-    "manager",
     "hr_admin",
     "admin"
    ],
@@ -361,7 +373,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Review and manage employee leave requests · Leave request deleted · Refuse leave request · Refusing does not affect any minimum leave entitlement the employee has under the law. · Confirm family leave · Check the dates and pay with the employee. Do not record medical details. · Decision records and letters · Alternative dates you could offer (optional) · Pay summary (as the policy and law provide) · This request has a sickness reason. It is special-category data: only reveal it if you need it. Viewing it is recorded. · Give the reason for refusing. The employee sees it in their decision notice. · Request refused. The employee received a notice with your reason."
+   "about": "Review and manage employee leave requests · Waiting for HR · HR confirms this leave · Leave request deleted · Refuse leave request · Refusing does not affect any minimum leave entitlement the employee has under the law. · Confirm family leave · Check the dates and pay with the employee. Do not record medical details. · Decision records and letters · Alternative dates you could offer (optional) · Pay summary (as the policy and law provide) · This request has a sickness reason. It is special-category data: only reveal it if you need it. Viewing it is recorded. · Give the reason for refusing. The employee sees it in their decision notice."
   },
   {
    "section": "PRODUCTS",
@@ -376,7 +388,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Team leave calendar view · View team leaves and company holidays · Change leave dates · New start date · New end date · Add Company Holiday · Name and date are required · Choose both the start and the end date. · The end date cannot be before the start date. · Choose new dates to move this leave. · The leave could not be moved. · Leave type colour legend · Save new dates"
+   "about": "Team leave calendar view · View team leaves and company holidays · Change leave dates · New start date · New end date · Add Company Holiday · Name and date are required · Choose both the start and the end date. · The end date cannot be before the start date. · Choose new dates to move this leave. · The leave could not be moved. · (click to change the dates) · Leave type colour legend · Save new dates"
   },
   {
    "section": "PRODUCTS",
@@ -776,7 +788,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Upload your documents and let AI set up your onboarding. · Set up with AI · Saved. It applies to documents created from now on. · Not saved. Fix the highlighted fields and save again. · Leave without saving your changes? · Company and legal details · Defaults for every new hire · Printed when a new hire's offer does not say otherwise. · Set elsewhere in Settings · The check runs again after saving. · One per line · Saved. The list below shows what is still missing. · Save missing details · Employee Notice Period Rules · Configure notice periods for different employee types and scenarios. Employee types are your engagement profiles. · Add notice rule · Ready for documents"
+   "about": "Upload your documents and let AI set up your onboarding. · Set up with AI · Leave without saving your changes? · Company and legal details · Defaults for every new hire · Printed when a new hire's offer does not say otherwise. · Set elsewhere in Settings · The check runs again after saving. · One per line · Saved. The list below shows what is still missing. · Save missing details · Employee Notice Period Rules · All legal entities · Every active rule is limited to one place. Add a rule for all countries and legal entities, so everyone else has a notice period too. · Add notice rule · Ready for documents · Legal & policy defaults · Prefill from organisation record"
   },
   {
    "section": "PRODUCTS",
@@ -918,19 +930,6 @@
    "path": [
     "Zoiko HR",
     "Employee Management",
-    "Dashboard"
-   ],
-   "href": "/zoiko-hr/employee-management",
-   "roles": [
-    "manager"
-   ],
-   "about": "Employee Management Dashboard · Employee management overview and analytics · Upcoming Probation End · Dashboard load error: · New Hires This Month · Exits This Month · Recent employee lifecycle events will appear here"
-  },
-  {
-   "section": "PRODUCTS",
-   "path": [
-    "Zoiko HR",
-    "Employee Management",
     "Employees"
    ],
    "href": "/zoiko-hr/employee-management/employees",
@@ -963,7 +962,7 @@
    "roles": [
     "manager"
    ],
-   "about": "Track employee lifecycle events and status changes. · Lifecycle load error: · Confirm probation completion for this employee? · Enter new designation ID: · Enter new department ID:"
+   "about": "Track employee lifecycle events and status changes. · Lifecycle load error: · Confirm probation completion for this employee?"
   },
   {
    "section": "PRODUCTS",
@@ -1087,7 +1086,6 @@
    ],
    "href": "/zoiko-hr/compensation",
    "roles": [
-    "manager",
     "hr_admin"
    ],
    "about": "Overview of compensation, benefits, and costs. · Total Salary Cost"
@@ -1101,7 +1099,6 @@
    ],
    "href": "/zoiko-hr/compensation/salary-structures",
    "roles": [
-    "manager",
     "hr_admin"
    ],
    "about": "Manage salary structure templates. · Amount / formula · Add a component · Amount or formula · Required. A fixed amount, a percentage, or a formula. A component's default amount is only filled in as a suggestion. · Add Salary Structure · Update Salary Structure · The components could not be loaded. · The amount could not be changed. · The component could not be removed. · Every component is already in this structure · Add to structure"
@@ -1115,7 +1112,6 @@
    ],
    "href": "/zoiko-hr/compensation/pay-grades",
    "roles": [
-    "manager",
     "hr_admin"
    ],
    "about": "Define salary bands and grade structures. · Add Pay Grade · Update Pay Grade · Max must be greater than min · Create Pay Grade"
@@ -1129,7 +1125,6 @@
    ],
    "href": "/zoiko-hr/compensation/salary-components",
    "roles": [
-    "manager",
     "hr_admin"
    ],
    "about": "Manage salary components and compensation items. · Set per structure · Add Salary Component · A suggested starting value. The amount that counts is set for this component inside each salary structure. · Update Salary Component · The component could not be created. · The component could not be updated."
@@ -1143,7 +1138,6 @@
    ],
    "href": "/zoiko-hr/compensation/bands",
    "roles": [
-    "manager",
     "hr_admin"
    ],
    "about": "Define compensation band ranges and levels. · Highest Band Max: · Add Compensation Band · Update Compensation Band · Max must be greater than min"
@@ -1157,7 +1151,6 @@
    ],
    "href": "/zoiko-hr/compensation/revisions",
    "roles": [
-    "manager",
     "hr_admin"
    ],
    "about": "Track and manage salary revision history. · Add Salary Revision · Update Salary Revision"
@@ -1184,7 +1177,6 @@
    ],
    "href": "/zoiko-hr/compensation/allowances",
    "roles": [
-    "manager",
     "hr_admin"
    ],
    "about": "Manage employee allowances. · There are no employees in this organization yet. Add an employee first, then you can give them an allowance. · The allowance could not be updated. · The allowance could not be created."
@@ -1198,57 +1190,55 @@
    ],
    "href": "/zoiko-hr/compensation/benefits",
    "roles": [
-    "manager",
     "hr_admin"
    ],
    "about": "Manage employee benefits, enrollments, and coverage."
   },
   {
-   "section": "PRODUCTS",
+   "section": "MY WORKSPACE",
    "path": [
-    "Zoiko HR",
     "ESS",
     "Dashboard"
    ],
-   "href": "/zoiko-hr/ess",
+   "href": "/employee/ess",
    "roles": [
+    "employee",
     "manager",
     "hr_admin"
    ],
-   "about": "Employee Self Service · Overview of your ESS portal · Overview of your employee self-service portal · Request Time Off"
+   "about": "Employee Self Service · Your personal overview for today. · Apply for Leave · Some parts of this page could not be loaded, so a few numbers may be missing. · Leave, travel and expense requests · My Leave Requests · Your latest requests and what was decided · You have not applied for any leave yet. · Your dashboard could not be loaded. · Personal overview for today. Everything you need for your workday. · Open my pending requests · Open the holiday and leave calendar · Apply for time off · Submit a claim · Plan a business trip · Details and bank info · Documents to action · Nothing is waiting for you. · Could not load your documents. · My onboarding tasks"
   },
   {
-   "section": "PRODUCTS",
+   "section": "MY WORKSPACE",
    "path": [
-    "Zoiko HR",
-    "ESS",
-    "Profile"
+    "Profile",
+    "My Profile"
    ],
-   "href": "/zoiko-hr/ess/profile",
+   "href": "/employee/profile",
    "roles": [
+    "employee",
     "manager",
     "hr_admin"
    ],
-   "about": "Employee Self Service · View and manage your personal information · 123 Main St, New York, NY 10001 · Senior Software Engineer"
+   "about": "Visa & Work Permits · Banking & Documents · Date of Birth · Date of Joining · Not confirmed yet · set by HR · Work Permit Expiry · For example AWS Solutions Architect · For example Employee of the Month 2025 · Employee Self Service"
   },
   {
-   "section": "PRODUCTS",
+   "section": "MY WORKSPACE",
    "path": [
-    "Zoiko HR",
-    "ESS",
-    "Leave Management"
+    "Leaves",
+    "My Leave"
    ],
-   "href": "/zoiko-hr/ess/leave",
+   "href": "/employee/leaves",
    "roles": [
+    "employee",
     "manager",
     "hr_admin"
    ],
-   "about": "Employee Self Service · Manage your leave requests and view balance · My Leave Management · Submit new leave requests and track your request history. · Apply for Leave · Work From Home · Start and end dates are required · You haven't submitted any leave requests yet. Click the 'Apply for Leave' button above to get started."
+   "about": "View your leave balances, active requests, and complete history. · Apply for Leave · Your leave allocation has not been initialized yet. Please reach out to your HR administrator to set up your annual leave quota. · Contact HR Department · User not found. Please log in again. · Leave not approved · Leave request question · Leave balance not set up · Open to see the details · (white on the dark page header) or · Why it was not approved · Note from the approver · A decision from your manager or HR · Suggested other dates · Employee Self Service"
   },
   {
-   "section": "PRODUCTS",
+   "section": "MY WORKSPACE",
    "path": [
-    "Zoiko HR",
     "ESS",
     "Attendance"
    ],
@@ -1261,32 +1251,32 @@
    "about": "Punch in and out, see your month and keep your record right. · Your shift could not be loaded. · Today's attendance could not be loaded. · Your month could not be loaded. · Avg daily hours · Net of breaks · Attendance records list · Employee Self Service · Punching in from the browser is turned off for your organization. Ask HR. · Not punched in yet · Punch in and out · General · 09:30 AM – 06:30 PM (next day) · Late · In 09:40 AM · Out 06:00 PM · 7h 20m · Beyond the standard day · Request a correction · Something wrong? Request a correction · This day could not be loaded."
   },
   {
-   "section": "PRODUCTS",
+   "section": "MY WORKSPACE",
    "path": [
-    "Zoiko HR",
-    "ESS",
-    "Learning"
+    "Learning",
+    "Dashboard"
    ],
-   "href": "/zoiko-hr/ess/requests",
+   "href": "/employee/learning",
    "roles": [
+    "employee",
     "manager",
     "hr_admin"
    ],
-   "about": "Employee Self Service · Access learning courses and track progress · Browse courses and track your learning progress · Courses will appear here once they are published."
+   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · Show all courses · You could not be enrolled. Try again. · Pass a course's quizzes on the Assessments tab to move it along. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
   },
   {
-   "section": "PRODUCTS",
+   "section": "MY WORKSPACE",
    "path": [
-    "Zoiko HR",
-    "ESS",
-    "Settings"
+    "Profile",
+    "Security Settings"
    ],
-   "href": "/zoiko-hr/ess/settings",
+   "href": "/employee/profile/settings",
    "roles": [
+    "employee",
     "manager",
     "hr_admin"
    ],
-   "about": "Employee Self Service · Configure your employee self-service preferences · Leave request updates · ESS request updates · Show email address · Show phone number · Show emergency contacts · Allow document downloads · Share payslips with manager · Share certificates with HR · Items Per Page"
+   "about": "Manage your password. · Use your new password the next time you sign in. · At least 8 characters · One uppercase letter · One special character · Enter your current password · Password is too weak · Passwords do not match · Confirm your password · Forgot your current password? Email me a reset link · Create a strong password · Confirm New Password · Re-enter your new password · Confirm new password · Employee Self Service"
   },
   {
    "section": "PRODUCTS",
@@ -1448,19 +1438,6 @@
    "section": "MY WORKSPACE",
    "path": [
     "Profile",
-    "My Profile"
-   ],
-   "href": "/employee/profile",
-   "roles": [
-    "employee",
-    "manager"
-   ],
-   "about": "Visa & Work Permits · Banking & Documents · Date of Birth · Date of Joining · Not confirmed yet · set by HR · Work Permit Expiry · For example AWS Solutions Architect · For example Employee of the Month 2025 · Employee Self Service"
-  },
-  {
-   "section": "MY WORKSPACE",
-   "path": [
-    "Profile",
     "Bank Details"
    ],
    "href": "/employee/profile/bank-details",
@@ -1495,32 +1472,6 @@
     "manager"
    ],
    "about": "Set as primary · Employee Self Service"
-  },
-  {
-   "section": "MY WORKSPACE",
-   "path": [
-    "Profile",
-    "Security Settings"
-   ],
-   "href": "/employee/profile/settings",
-   "roles": [
-    "employee",
-    "manager"
-   ],
-   "about": "Manage your password. · Use your new password the next time you sign in. · At least 8 characters · One uppercase letter · One special character · Enter your current password · Password is too weak · Passwords do not match · Confirm your password · Forgot your current password? Email me a reset link · Create a strong password · Confirm New Password · Re-enter your new password · Confirm new password · Employee Self Service"
-  },
-  {
-   "section": "MY WORKSPACE",
-   "path": [
-    "ESS",
-    "Dashboard"
-   ],
-   "href": "/employee/ess",
-   "roles": [
-    "employee",
-    "manager"
-   ],
-   "about": "Employee Self Service · Your personal overview for today. · Apply for Leave · Some parts of this page could not be loaded, so a few numbers may be missing. · Leave, travel and expense requests · My Leave Requests · Your latest requests and what was decided · You have not applied for any leave yet. · Your dashboard could not be loaded. · Personal overview for today. Everything you need for your workday. · Open my pending requests · Open the holiday and leave calendar · Apply for time off · Submit a claim · Plan a business trip · Details and bank info · Documents to action · Nothing is waiting for you. · Could not load your documents. · My onboarding tasks"
   },
   {
    "section": "MY WORKSPACE",
@@ -1591,19 +1542,6 @@
    "section": "MY WORKSPACE",
    "path": [
     "Learning",
-    "Dashboard"
-   ],
-   "href": "/employee/learning",
-   "roles": [
-    "employee",
-    "manager"
-   ],
-   "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · Show all courses · You could not be enrolled. Try again. · Pass a course's quizzes on the Assessments tab to move it along. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
-  },
-  {
-   "section": "MY WORKSPACE",
-   "path": [
-    "Learning",
     "Courses"
    ],
    "href": "/employee/learning/courses",
@@ -1638,19 +1576,6 @@
     "manager"
    ],
    "about": "Explore your courses, training programs, and quizzes. Learn at your own pace. · Employee Self Service · Some learning details could not be loaded. Refresh to try again. · View all courses · Nothing underway yet. Start a course from the Courses tab. · Show all courses · You could not be enrolled. Try again. · Pass a course's quizzes on the Assessments tab to move it along. · Courses for everyone and for your department will appear here. · You are a participant · Programs you are added to, and those for everyone and your department, will appear here. · Assigned to you"
-  },
-  {
-   "section": "MY WORKSPACE",
-   "path": [
-    "Leaves",
-    "My Leave"
-   ],
-   "href": "/employee/leaves",
-   "roles": [
-    "employee",
-    "manager"
-   ],
-   "about": "View your leave balances, active requests, and complete history. · Apply for Leave · Your leave allocation has not been initialized yet. Please reach out to your HR administrator to set up your annual leave quota. · Contact HR Department · User not found. Please log in again. · Leave not approved · Leave request question · Leave balance not set up · Open to see the details · (white on the dark page header) or · Why it was not approved · Note from the approver · A decision from your manager or HR · Suggested other dates · Employee Self Service"
   },
   {
    "section": "MY WORKSPACE",
@@ -1879,7 +1804,7 @@
    "roles": [
     "admin"
    ],
-   "about": "Compensation & statutory · Pick a country template in the import dialog · Manage organization users, roles, and access permissions from one place. · 20 countries have their own template: identifier columns, address labels, examples and currency follow the country. Each file has a \"How to fill\" sheet. · Share this temporary password with the new user securely. · Generate a new temporary password for · Date of Joining · Date of Birth · Date of joining · Full time (default) · Date of birth · Bank account number · 3 created, 2 updated · Password reset successful. · Activate Employee Account · 0 8px 20px -8px rgba(59,130,246,0.7) · 1px solid #FECACA · 1px solid rgba(10,17,40,0.08)"
+   "about": "Compensation & statutory · Pick a country template in the import dialog · Manage organization users, roles, and access permissions from one place. · 20 countries have their own template: identifier columns, address labels, examples and currency follow the country. Each file has a \"How to fill\" sheet. · We e-mailed them a link to choose their own password. If the e-mail does not arrive, share this temporary password with them securely: it is shown only once. · Generate a new temporary password for · Date of Joining · Date of Birth · Date of joining · Full time (default) · Date of birth · Bank account number · 3 created, 2 updated · Password reset successful. · Activate Employee Account"
   }
  ]
 }

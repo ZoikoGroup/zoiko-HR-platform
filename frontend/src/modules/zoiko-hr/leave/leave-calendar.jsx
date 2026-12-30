@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { NavLink } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Plus, Calendar, Flag, Filter, AlertCircle, Pencil, X } from "lucide-react";
 import HRPage from "../../../components/HRPage";
-import { visibleLeaveTabs } from "../../../utils/leaveTabs";
+import { canChangeLeave, visibleLeaveTabs } from "../../../utils/leaveTabs";
 import { getLeaveCalendar, getLeaveRequests, getHolidays, createHoliday, updateLeaveRequest, getLeaveTypeConfigs } from "../../../service/hrService";
 import {
   LEAVE_TYPE_COLORS, LEAVE_TYPE_FALLBACK_COLORS, LEAVE_TYPE_LABELS,
@@ -135,7 +135,9 @@ export default function LeaveCalendar() {
 
   const day10 = (v) => String(v || "").slice(0, 10);
 
+  const mayMove = canChangeLeave();
   const openEdit = (leave) => {
+    if (!mayMove) return;
     setDayList(null);
     setEditing(leave);
     setEditForm({ start_date: day10(leave.start_date), end_date: day10(leave.end_date) });
@@ -275,12 +277,12 @@ export default function LeaveCalendar() {
               <p className="text-sm text-gray-500 mt-1">View team leaves and company holidays</p>
             </div>
           </div>
-          <button
+          {mayMove && <button
             onClick={() => { setShowHolidayModal(true); setHolidayError(null); }}
             className="flex items-center gap-2 bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-600 hover:to-emerald-600 text-white text-sm font-semibold px-4 py-2.5 rounded-xl transition-all shadow-sm hover:shadow"
           >
             <Plus className="w-4 h-4" /> Add Holiday
-          </button>
+          </button>}
         </div>
 
         {successMsg && (
@@ -363,8 +365,8 @@ export default function LeaveCalendar() {
                         const meta = typeMeta(l.leave_type);
                         return (
                         <button type="button" key={l.id} onClick={() => openEdit(l)}
-                          title={`${l.employee_name || l.employee} - ${meta.label} (click to change the dates)`}
-                          aria-label={`Edit leave of ${l.employee_name || l.employee || "employee"}`}
+                          title={`${l.employee_name || l.employee} - ${meta.label}${mayMove ? " (click to change the dates)" : ""}`}
+                          aria-label={`${mayMove ? "Edit leave" : "Leave"} of ${l.employee_name || l.employee || "employee"}`}
                           data-leave-type={meta.key}
                           style={{ backgroundColor: meta.color }}
                           className="block w-full text-left text-[10px] font-medium leading-tight px-1.5 py-1 rounded text-white truncate shadow-sm hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-blue-400">
@@ -414,9 +416,9 @@ export default function LeaveCalendar() {
                     <p className="text-sm font-semibold text-gray-900 truncate">{l.employee_name || l.employee}</p>
                     <p className="text-xs text-gray-500">{typeMeta(l.leave_type).label} · {day10(l.start_date)} – {day10(l.end_date)}</p>
                   </div>
-                  <button type="button" onClick={() => openEdit(l)} className="shrink-0 inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-900">
+                  {mayMove && <button type="button" onClick={() => openEdit(l)} className="shrink-0 inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-900">
                     <Pencil className="w-3.5 h-3.5" /> Edit
-                  </button>
+                  </button>}
                 </li>
               ))}
             </ul>

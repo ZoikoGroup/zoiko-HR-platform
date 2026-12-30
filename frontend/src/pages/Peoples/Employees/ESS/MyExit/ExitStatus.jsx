@@ -36,7 +36,7 @@ function StatusTab() {
         <div>
           <p id="lwd" className="flex items-center gap-2 text-sm text-slate-500"><CalendarClock size={16} aria-hidden="true" /> Last working day</p>
           <p className="mt-1 text-3xl font-bold text-slate-900">{formatDate(c.last_working_day)}</p>
-          <p className="mt-1 text-sm text-slate-600">{countdown(c.days_left)}{c.notice_handling_label ? ` · ${c.notice_handling_label}` : ""}</p>
+          <p className="mt-1 text-sm text-slate-600">{countdown(c.days_left)}{c.notice_handling_label && c.status !== "submitted" ? ` · ${c.notice_handling_label}` : ""}</p>
         </div>
         <div className="text-right">
           <StatusBadge status={c.display_status} />

@@ -368,11 +368,11 @@ def guide_text() -> str:
 # For each answer read from HR records, the pages that hold the same facts, best first. The first one in the asker's own
 # menu becomes the button; none in their menu, no button. Only routes from this screen map are ever offered.
 _ANSWER_SCREENS = {
-    "leave_balance": ("/employee/leaves", "/zoiko-hr/ess/leave"),
-    "leave_status": ("/employee/leaves/history", "/zoiko-hr/ess/leave"),
+    "leave_balance": ("/employee/leaves",),
+    "leave_status": ("/employee/leaves/history", "/employee/leaves"),
     "attendance_status": ("/employee/ess/attendance",),
     "holidays": ("/zoiko-hr/attendance/holidays", "/employee/leaves/calendar"),
-    "my_profile": ("/employee/profile", "/zoiko-hr/ess/profile"),
+    "my_profile": ("/employee/profile",),
     "my_team": ("/zoiko-hr/employee-management/employees",),
     "department_directory": ("/zoiko-hr/departments/list",),
     "employee_roster": ("/zoiko-hr/employee-management/employees",),

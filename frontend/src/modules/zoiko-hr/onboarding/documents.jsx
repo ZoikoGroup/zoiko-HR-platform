@@ -198,10 +198,12 @@ export default function OnboardingDocuments() {
   const { all: orgCategories } = useRequestCategories();
   // the organisation's package: how many documents a new hire is sent (its own set when it uploaded its templates)
   const [packageCount, setPackageCount] = useState(null);
+  const [switchedOn, setSwitchedOn] = useState(null);              // categories this organization sends; null until known
   const [setupCheck, setSetupCheck] = useState({ loading: true, status: null, error: false });
   useEffect(() => {
     let live = true;
     getPackageDocuments().then((r) => {
+      if (live && r?.documents) setSwitchedOn(new Set(r.documents.filter((d) => d.enabled).map((d) => d.category)));
       if (live) setPackageCount((r?.documents || []).filter((d) => d.enabled && !(d.source === "org_template" && d.warning)).length);
     }).catch(() => {});
     getSetupStatus()
@@ -611,8 +613,11 @@ export default function OnboardingDocuments() {
     : String(d.onboarding_new_hire_id) === String(hireKey)));
   const summaryOf = (docs) => {
     const pkgCats = new Set(PACKAGE_CATEGORIES.map((c) => c.value));
+    const sentCats = new Set(docs.filter((d) => pkgCats.has(d.category) && (!d.kind || isSentToHire(d))).map((d) => d.category));
+    // "of N": the documents this organization uses, plus any sent before it was switched off
     return {
-      packageSent: new Set(docs.filter((d) => pkgCats.has(d.category) && (!d.kind || isSentToHire(d))).map((d) => d.category)).size,
+      packageTotal: PACKAGE_CATEGORIES.filter((c) => !switchedOn || switchedOn.has(c.value) || sentCats.has(c.value)).length,
+      packageSent: sentCats.size,
       toSign: docs.filter((d) => d.requires_signature && d.status === "requested").length,
       toAck: docs.filter((d) => d.package_mode === "ACKNOWLEDGE" && d.status === "requested").length,
       toUpload: docs.filter(isAwaitingUpload).length,
@@ -778,9 +783,9 @@ export default function OnboardingDocuments() {
           )}
           {!isNone && (
             <section>
-              <h3 className="mb-2 text-sm font-semibold text-gray-900">Onboarding package <span className="font-normal text-gray-500">({sum.packageSent} of 10 sent)</span></h3>
+              <h3 className="mb-2 text-sm font-semibold text-gray-900">Onboarding package <span className="font-normal text-gray-500">({sum.packageSent} of {sum.packageTotal} sent)</span></h3>
               <ol className="space-y-2">
-                {PACKAGE_CATEGORIES.map((c) => docRow(pkgDocs[c.value], c.value, c.value))}
+                {PACKAGE_CATEGORIES.filter((c) => !switchedOn || switchedOn.has(c.value) || pkgDocs[c.value]).map((c) => docRow(pkgDocs[c.value], c.value, c.value))}
               </ol>
             </section>
           )}
@@ -868,9 +873,9 @@ export default function OnboardingDocuments() {
                       <td className={`${td} whitespace-nowrap`}>
                         {e.key === "none" ? <span className="text-gray-400">—</span> : (
                           <div className="w-32">
-                            <p className="text-xs font-medium text-gray-700">{sum.packageSent} of 10 sent</p>
+                            <p className="text-xs font-medium text-gray-700">{sum.packageSent} of {sum.packageTotal} sent</p>
                             <div className="mt-1 h-1.5 rounded-full bg-gray-100">
-                              <div className="h-1.5 rounded-full bg-blue-600" style={{ width: `${sum.packageSent * 10}%` }} />
+                              <div className="h-1.5 rounded-full bg-blue-600" style={{ width: `${sum.packageTotal ? Math.round((sum.packageSent / sum.packageTotal) * 100) : 0}%` }} />
                             </div>
                           </div>
                         )}

@@ -1256,20 +1256,12 @@ export default function NewHires() {
 
   const submitCompletion = async (force) => {
     const { record } = completion;
-    const msg = force
-      ? `Complete onboarding for ${record.candidate_name} even though some items are open? Their employee account stays Pending until you activate it in User Management.`
-      : `Complete onboarding for ${record.candidate_name}? Their employee account stays Pending until you activate it in User Management, which emails the login details.`;
-    let reason = "";
-    if (force) {
-      // a forced completion skips open items: the reason is recorded in the activity log
-      const answer = window.prompt(`${msg}\n\nWhy is onboarding being completed with items still open? (recorded in the activity log)`);
-      if (answer === null) return;
-      reason = answer.trim();
-      if (!reason) {
-        setCompletion((c) => c && { ...c, error: "Give a reason to complete onboarding with items still open." });
-        return;
-      }
-    } else if (!window.confirm(msg)) return;
+    // a forced completion skips open items: the reason is recorded in the activity log
+    const reason = force ? (completion.reason || "").trim() : "";
+    if (force && !reason) {
+      setCompletion((c) => c && { ...c, error: "Give a reason to complete onboarding with items still open." });
+      return;
+    }
     setCompletion((c) => ({ ...c, submitting: true, error: null }));
     try {
       await updateOnboardingRecord(record.id, force ? { status: "completed", force_complete: true, force_reason: reason } : { status: "completed" });
@@ -1617,7 +1609,7 @@ export default function NewHires() {
             ))}
           </>}>
           <p className="break-words text-sm text-gray-600">
-            Completing creates the employee account for <span className="font-medium">{completion.record.candidate_name}</span> and emails the login details to {completion.record.email}.
+            Completing creates the employee account for <span className="font-medium">{completion.record.candidate_name}</span>. It stays Pending until you activate it in User Management, which emails the login details to {completion.record.email}.
           </p>
           {completion.error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-2 text-sm text-red-600">{completion.error}</div>}
           {completion.loading ? <p role="status" className="text-sm text-gray-400">Checking progress...</p> : progress && (
@@ -1633,6 +1625,14 @@ export default function NewHires() {
                 </div>
               ) : <p className="text-sm text-emerald-700">Everything required is done.</p>}
             </>
+          )}
+          {!completion.loading && (progress?.blockers?.length > 0 || !progress) && (
+            <div>
+              <label htmlFor="completion-reason" className="mb-1 block text-xs font-medium text-gray-600">Why complete it with items still open? (kept in the activity log)</label>
+              <textarea id="completion-reason" rows={2} maxLength={500} value={completion.reason || ""} disabled={completion.submitting}
+                onChange={(e) => { const v = e.target.value; setCompletion((c) => c && { ...c, reason: v, error: null }); }}
+                className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" />
+            </div>
           )}
         </Dialog>
       )}

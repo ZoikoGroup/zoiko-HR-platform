@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { ArrowRight, FileStack, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { getSetupStatus } from "../../../service/onboardingSetupService";
+import { getStoredUser } from "../../../service/api";
 
 export const ONBOARDING_SETTINGS_PATH = "/zoiko-hr/onboarding/settings";
 const DISMISS_KEY = "zhr.onboardingSetupNotice.dismissed";
@@ -27,6 +28,7 @@ export default function OnboardingSetupNotice({ className = "" }) {
   });
 
   useEffect(() => {
+    if (getStoredUser()?.role === "manager") return undefined;   // managers cannot open Onboarding Settings
     let live = true;
     getSetupStatus().then((s) => live && setStatus(s)).catch(() => {});
     return () => { live = false; };

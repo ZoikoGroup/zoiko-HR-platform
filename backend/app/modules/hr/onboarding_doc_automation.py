@@ -309,6 +309,20 @@ def run_daily(db, today: Optional[date] = None) -> int:
     return done
 
 
+def recheck_held(db, organization_id: int) -> None:
+    """The company's missing details were just saved: documents held for them are checked again now, not tomorrow morning."""
+    from app.modules.hr import onboarding_flow
+    try:
+        for hire in db.query(OnboardingNewHire).filter(OnboardingNewHire.organization_id == organization_id,
+                                                       OnboardingNewHire.is_deleted == False,  # noqa: E712
+                                                       OnboardingNewHire.status.in_(onboarding_flow.ACTIVE_STATUSES)).all():
+            if _pkg(hire).get("auto_held"):
+                dispatch(db, hire, RETRY)
+    except Exception:
+        db.rollback()
+        logger.exception("held documents could not be checked again for organization %s", organization_id)
+
+
 def daily_job() -> None:
     from app.database import SessionLocal
     db = SessionLocal()

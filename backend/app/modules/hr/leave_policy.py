@@ -535,6 +535,42 @@ def _refresh_balances(db, org: int, codes: list[str], setting) -> int:
     return n
 
 
+def ensure_balances(db, org: int, employee_ids=None, year: Optional[int] = None, commit: bool = True) -> int:
+    """Give working employees the balances the leave policy promises for that year, where one is missing: someone hired
+    after the policy was applied, and everyone in a new year. Existing balances are never changed. Returns how many were
+    created. An organisation with no leave types set up gets none, and its approvers decide, as before.
+    commit=False leaves saving to the caller (it is in the middle of something else)."""
+    from sqlalchemy.exc import IntegrityError
+    from app.modules.employee.models import Employee
+    from app.modules.employee.ownership import WORKING_STATUSES
+    from app.modules.hr.models import LeaveBalance, LeaveTypeConfig
+    year = year or date.today().year
+    days = {c.code: c.default_days_per_year for c in db.query(LeaveTypeConfig).filter(
+        LeaveTypeConfig.organization_id == org, LeaveTypeConfig.is_active.is_(True), LeaveTypeConfig.default_days_per_year > 0)
+        if c.code in leave_codes()}
+    if not days:
+        return 0
+    people = db.query(Employee.id).filter(Employee.organization_id == org, Employee.status.in_(list(WORKING_STATUSES)))
+    have = db.query(LeaveBalance.employee_id, LeaveBalance.leave_type).filter(LeaveBalance.organization_id == org,
+                                                                             LeaveBalance.year == year)
+    if employee_ids is not None:
+        people = people.filter(Employee.id.in_(list(employee_ids)))
+        have = have.filter(LeaveBalance.employee_id.in_(list(employee_ids)))
+    known = {(e, getattr(t, "value", t)) for e, t in have}
+    missing = [(e, code) for (e,) in people for code in days if (e, code) not in known]
+    if not missing:
+        return 0
+    try:
+        with db.begin_nested():
+            db.add_all([LeaveBalance(employee_id=e, organization_id=org, leave_type=code, total_days=days[code], used_days=0,
+                                     pending_days=0, year=year) for e, code in missing])
+    except IntegrityError:              # another request created them at the same moment: they are there now
+        return 0
+    if commit:
+        db.commit()
+    return len(missing)
+
+
 # ── the rules at work (called by the leave service) ──────────────────────────────────────────────────────────────────
 
 def _setting(db, org_id: int):

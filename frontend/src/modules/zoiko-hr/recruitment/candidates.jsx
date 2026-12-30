@@ -1,3 +1,4 @@
+import { canChangeRecruitment } from "../../../utils/recruitmentAccess";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { fetchAllPages } from "../../../service/fetchAllPages";
 import { NavLink, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -130,6 +131,7 @@ function Field({ id, label, required, hint, error, badge, extra, hideLabel, chil
 }
 
 export default function Candidates() {
+  const canChange = canChangeRecruitment();
   const { id } = useParams();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -900,7 +902,7 @@ export default function Candidates() {
             {candidate.onboarding_new_hire_id && (
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-green-50 border border-green-200 rounded-lg">
                 <span className="text-sm text-green-700 font-medium">✓ Onboarding started for this candidate</span>
-                <NavLink to="/zoiko-hr/onboarding/new-hires" className="text-sm text-green-700 underline hover:text-green-900">View in Onboarding →</NavLink>
+                {canChange && <NavLink to="/zoiko-hr/onboarding/new-hires" className="text-sm text-green-700 underline hover:text-green-900">View in Onboarding →</NavLink>}
               </div>
             )}
             <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
@@ -931,10 +933,10 @@ export default function Candidates() {
               <div className="mt-4 text-sm"><p className="text-xs text-gray-400 mb-1">Notes</p><p className="text-gray-700 whitespace-pre-wrap break-words">{candidate.notes}</p></div>
             ) : null}
             <div className="mt-6">
-              <h3 className="text-sm font-semibold text-gray-900 mb-3">Status Update</h3>
+              <h3 className="text-sm font-semibold text-gray-900 mb-3">{canChange ? "Status Update" : "Status"}</h3>
               <div className="flex flex-wrap gap-2">
                 <span className="px-3 py-1.5 rounded-lg text-xs font-medium bg-blue-600 text-white">{candidateBadge(candidate).label}</span>
-                {(NEXT_STAGES[candidate.status] || []).map((st) => (
+                {(canChange ? NEXT_STAGES[candidate.status] || [] : []).map((st) => (
                   <button key={st} onClick={() => handleStatusUpdate(candidate.id, st)} title={EMAILED_STAGES[st] || ""}
                     className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${st === "rejected" ? "bg-red-50 text-red-700 hover:bg-red-100" : st === "hired" ? "bg-green-50 text-green-700 hover:bg-green-100" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>
                     → {STAGE_LABEL[st]}
@@ -942,7 +944,7 @@ export default function Candidates() {
                 ))}
               </div>
               {candidate.status === "hired" && <p className="mt-2 text-xs text-gray-400">Hired{candidate.hired_at ? ` on ${formatDate(candidate.hired_at)}` : ""}. Onboarding has started; the stage can no longer change.</p>}
-              <p className="mt-2 text-xs text-gray-400">Moving to Screening or Rejected emails the candidate. Scheduling an interview moves them to Interview; sending an offer moves them to Offer.</p>
+              {canChange && <p className="mt-2 text-xs text-gray-400">Moving to Screening or Rejected emails the candidate. Scheduling an interview moves them to Interview; sending an offer moves them to Offer.</p>}
             </div>
             <div className="mt-5 rounded-xl border border-gray-200 bg-gray-50 p-4" data-testid="candidate-resume">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -959,9 +961,9 @@ export default function Candidates() {
                       <button type="button" onClick={() => openResume(true)} disabled={!!resumeBusy} className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50">{resumeBusy === "download" ? "Downloading…" : "Download"}</button>
                     </>
                   )}
-                  <button type="button" onClick={() => resumeInputRef.current?.click()} disabled={!!resumeBusy} className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+                  {canChange && <button type="button" onClick={() => resumeInputRef.current?.click()} disabled={!!resumeBusy} className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50">
                     {resumeBusy === "upload" ? "Uploading…" : candidate.resume_file_name ? "Replace CV" : "Upload CV"}
-                  </button>
+                  </button>}
                   <input ref={resumeInputRef} type="file" accept=".pdf,.doc,.docx,.rtf,.odt,.txt" className="hidden" aria-label="Upload CV file" onChange={(e) => uploadResume(e.target.files?.[0])} />
                 </div>
               </div>
@@ -969,8 +971,8 @@ export default function Candidates() {
             </div>
             <CareersApplications candidateId={candidate.id} />
             <div className="flex flex-wrap gap-2 mt-4">
-              <button onClick={() => openEdit(candidate)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-600 border border-blue-200 rounded-lg hover:bg-blue-50"><Edit2 className="w-3.5 h-3.5" /> Edit</button>
-              <button onClick={() => handleDelete(candidate.id)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-red-600 border border-red-200 rounded-lg hover:bg-red-50"><Trash2 className="w-3.5 h-3.5" /> Delete</button>
+              {canChange && <button onClick={() => openEdit(candidate)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-600 border border-blue-200 rounded-lg hover:bg-blue-50"><Edit2 className="w-3.5 h-3.5" /> Edit</button>}
+              {canChange && <button onClick={() => handleDelete(candidate.id)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-red-600 border border-red-200 rounded-lg hover:bg-red-50"><Trash2 className="w-3.5 h-3.5" /> Delete</button>}
             </div>
           </div>
           <DocumentPreviewModal preview={resumePreview} onClose={closeResumePreview}
@@ -1003,6 +1005,7 @@ export default function Candidates() {
     <RecruitmentLayout title="Candidates" subtitle="Review, screen, and move applicants through every hiring stage."
       actions={<>
         <SecondaryButton icon={FileText} onClick={exportCsv}>Export CSV</SecondaryButton>
+        {canChange && <>
         <input ref={cvFileInputRef} type="file" accept=".pdf,.docx,.doc,.rtf,.odt,.txt" onChange={handleImportCV} className="hidden" id="cv-import-input" />
         <label htmlFor="cv-import-input"
           className={`inline-flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 ${cvParsing ? "pointer-events-none opacity-50" : ""}`}>
@@ -1010,6 +1013,7 @@ export default function Candidates() {
           {cvParsing ? "Parsing CV..." : "Import CV"}
         </label>
         <PrimaryButton icon={Plus} onClick={openCreate}>Add Candidate</PrimaryButton>
+        </>}
       </>}>
       <div className="space-y-6">
         {notice ? (
@@ -1087,7 +1091,7 @@ export default function Candidates() {
           <table className="min-w-full text-left">
             <thead className="bg-gray-50/60 text-xs uppercase tracking-wide text-gray-500">
               <tr>
-                <th className="px-2 py-3 font-medium">
+                <th className={canChange ? "px-2 py-3 font-medium" : "hidden"}>
                   <input type="checkbox" aria-label="Select candidates on this page" checked={pageFullySelected} disabled={!eligiblePageIds.length}
                     onChange={(e) => setSelectedCandidateIds((prev) => e.target.checked
                       ? [...new Set([...prev, ...eligiblePageIds])]
@@ -1105,7 +1109,7 @@ export default function Candidates() {
             <tbody>
               {paged.map((c) => (
                 <tr key={c.id} className="cursor-pointer border-t border-gray-100 text-sm hover:bg-blue-50/40" onClick={() => navigate(`/zoiko-hr/recruitment/candidates/${c.id}`)}>
-                  <td className="px-2 py-3" onClick={(e) => e.stopPropagation()}>
+                  <td className={canChange ? "px-2 py-3" : "hidden"} onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" aria-label={`Select ${c.name} for bulk rejection`} disabled={c.status === "hired" || c.status === "rejected"} checked={selectedCandidateIds.includes(c.id)} onChange={() => toggleSelected(c.id)} />
                   </td>
                   <td className="px-2 py-3 sm:px-3">
@@ -1140,8 +1144,8 @@ export default function Candidates() {
                       <button type="button" title="View details" aria-label={`View details of ${c.name}`} onClick={(e) => { e.stopPropagation(); navigate(`/zoiko-hr/recruitment/candidates/${c.id}`); }} className="p-1.5 text-gray-400 hover:text-blue-600">
                         <Eye className="h-4 w-4" />
                       </button>
-                      <button type="button" title="Edit candidate" aria-label={`Edit ${c.name}`} onClick={(e) => { e.stopPropagation(); openEdit(c); }} className="p-1.5 text-gray-400 hover:text-blue-600"><Edit2 className="w-4 h-4" /></button>
-                      <button type="button" title="Delete candidate" aria-label={`Delete ${c.name}`} onClick={(e) => { e.stopPropagation(); handleDelete(c.id); }} className="p-1.5 text-gray-400 hover:text-red-600"><Trash2 className="w-4 h-4" /></button>
+                      {canChange && <button type="button" title="Edit candidate" aria-label={`Edit ${c.name}`} onClick={(e) => { e.stopPropagation(); openEdit(c); }} className="p-1.5 text-gray-400 hover:text-blue-600"><Edit2 className="w-4 h-4" /></button>}
+                      {canChange && <button type="button" title="Delete candidate" aria-label={`Delete ${c.name}`} onClick={(e) => { e.stopPropagation(); handleDelete(c.id); }} className="p-1.5 text-gray-400 hover:text-red-600"><Trash2 className="w-4 h-4" /></button>}
                     </div>
                   </td>
                 </tr>

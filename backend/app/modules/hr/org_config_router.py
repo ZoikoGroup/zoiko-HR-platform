@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.core.dependencies import get_current_user, get_current_org_admin
+from app.core.dependencies import get_current_admin, get_current_org_admin
 from app.core.entitlements import require_entitlement
 from app.modules.hr import org_config_service
 from app.modules.hr.schemas import (
@@ -33,7 +33,7 @@ org_config_router = APIRouter(prefix="/hr/config", tags=["Organization Config"])
 def list_configs(
     category: Optional[str] = Query(None, description="Filter by category"),
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_admin),
 ):
     if current_user.organization_id is None:
         return []
@@ -43,7 +43,7 @@ def list_configs(
 @org_config_router.get("/defaults", summary="List default config values")
 def list_defaults(
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_admin),
 ):
     return {"defaults": org_config_service.DEFAULTS}
 
@@ -52,7 +52,7 @@ def list_defaults(
 def get_config(
     key: str,
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_admin),
 ):
     if current_user.organization_id is None:
         return {"key": key, "value": org_config_service.DEFAULTS.get(key, ""), "source": "default"}

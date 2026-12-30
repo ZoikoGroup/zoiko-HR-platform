@@ -66,6 +66,9 @@ def _employer_signs_first(db, doc) -> bool:
 
 # ── candidate links (security_action_tokens, purpose document_sign) ─────────────────────────────────────────────────
 
+MAX_LINK_DAYS = 90
+
+
 def _token_hash(raw: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
@@ -79,6 +82,9 @@ def issue_candidate_token(db, doc: GeneratedDocument) -> tuple[str, datetime]:
     revoke_candidate_tokens(db, doc)
     raw = secrets.token_urlsafe(32)
     expires = datetime.utcnow() + timedelta(days=settings.DOC_SIGN_LINK_TTL_DAYS)
+    if doc.due_by:        # "please sign by 20 January": the link works through that whole day (signing still needs the e-mailed code)
+        last = min(doc.due_by.replace(tzinfo=None) + timedelta(days=1), datetime.utcnow() + timedelta(days=MAX_LINK_DAYS))
+        expires = max(expires, last)
     db.add(SecurityActionToken(email=doc.recipient_email, organization_id=doc.organization_id,
                                purpose=SecurityActionPurpose.DOCUMENT_SIGN, token_hash=_token_hash(raw), expires_at=expires,
                                reference=_reference(doc)))

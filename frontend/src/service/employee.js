@@ -5,6 +5,8 @@
 // Shared HR functions are re-exported from hrService.js to avoid duplication.
 
 import { api, API_BASE_URL, getAccessToken } from "./api";
+import { everyPage } from "../utils/everyPage.js";
+import { peopleBothWays } from "../utils/bothSpellings.js";
 
 // Re-export shared functions from hrService to eliminate duplication
 export {
@@ -42,7 +44,8 @@ export {
 
 export const getEmployeeDashboard = () => api.get("/hr/employee-management/dashboard");
 
-export const getEmployees = (params = {}, opts) => api.get("/hr/employee-management/employees", { params, ...opts });
+export const getEmployees = (params = {}, opts) =>
+  everyPage(params, (q) => api.get("/hr/employee-management/employees", { params: q, ...opts })).then(peopleBothWays);
 export const getEmployeeById = (id) => api.get(`/hr/employee-management/employees/${id}`);
 
 export const createEmployee = (payload) => api.post("/hr/employee-management/employees", payload);
