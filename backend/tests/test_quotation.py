@@ -124,6 +124,50 @@ class TestCreateQuotation:
         assert proposal_calls[0]["email"] == "admin@acme.test"
         assert "15.00" in proposal_calls[0]["amount_display"] or "1,500" not in proposal_calls[0]["amount_display"]
 
+    def test_each_new_organization_gets_its_own_number_while_acting_as_that_organization(self, db, sent_emails):
+        from app.core.privacy import tenant_scope
+        tenant_scope.install()                       # the application does this at start-up
+        # registration acts as the new organization, whose own view holds no quotations: every one of them got Q-...-00001
+        from app.core.privacy import context as privacy_ctx
+        first, _plan = _make_org_and_plan(db)
+        second = Organization(id=2, name="Second Co", status="ACTIVE", timezone="UTC")
+        db.add(second)
+        db.commit()
+        numbers = []
+        for org in (first, second):
+            with privacy_ctx.tenant_context(org.id):
+                q = quotation_service.create_and_send_quotation(
+                    db, organization=org, plan_code="advanced", billing_cycle="monthly",
+                    recipient_email="admin@acme.test", recipient_name="Jane Admin",
+                )
+                assert q is not None
+                numbers.append(q.quote_number[-5:])
+        assert numbers == ["00001", "00002"]
+
+    def _taken_number(self, db, monkeypatch, answers):
+        org, _plan = _make_org_and_plan(db)
+        db.add(BillingQuotation(
+            organization_id=org.id, quote_number="Q-TAKEN", plan_code=PlanCode.ADVANCED, amount_cents=1,
+            recipient_email="x@acme.test", valid_until=datetime.utcnow() + timedelta(days=1),
+        ))
+        db.commit()
+        answers = iter(answers)
+        monkeypatch.setattr(quotation_service, "_generate_quote_number", lambda _db: next(answers))
+        return org, quotation_service.create_and_send_quotation(
+            db, organization=org, plan_code="advanced", billing_cycle="monthly",
+            recipient_email="admin@acme.test", recipient_name="Jane Admin",
+        )
+
+    def test_a_number_taken_at_the_same_moment_is_tried_again(self, db, sent_emails, monkeypatch):
+        _org, q = self._taken_number(db, monkeypatch, ["Q-TAKEN", "Q-FREE"])
+        assert q is not None and q.quote_number == "Q-FREE"
+
+    def test_a_failed_quotation_leaves_the_session_usable(self, db, sent_emails, monkeypatch):
+        org, q = self._taken_number(db, monkeypatch, ["Q-TAKEN"] * 50)
+        assert q is None
+        assert org.name == "Acme Inc."                       # registration reads the organization after this step
+        assert db.query(BillingQuotation).count() == 1
+
     def test_annual_cycle_uses_annual_price(self, db, sent_emails):
         org, plan = _make_org_and_plan(db)
         quotation = quotation_service.create_and_send_quotation(
