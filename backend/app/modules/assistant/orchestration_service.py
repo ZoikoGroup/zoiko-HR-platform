@@ -1405,7 +1405,8 @@ PLATFORM_GUIDE_PROMPT = BASE_SYSTEM_PROMPT.split("[GROUNDING]")[0] + """[PLATFOR
   Center", "Wellness Hub"), start by saying plainly that Zoiko HR doesn't have a screen called that, in those words.
   Never say the named screen "is accessed through", "is part of" or "is the same as" another screen, and never
   describe where it might be outside Zoiko HR. Then, only if a real screen in the catalog does that job, name it by
-  its full path as the place to go instead.
+  its full path as the place to go instead. If none does that job, stop there: never offer a loosely related screen
+  (attendance or documents are not a "Wellness Hub").
 - <current_page>, when present, is the screen the user has open. If the question is about "this page", "this
   screen" or "here", answer about that screen: name it by its full path, say what it is for and what they can do
   there, using only its page text. Otherwise it is just a hint about context: answer the question they asked.

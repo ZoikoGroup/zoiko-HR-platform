@@ -167,17 +167,19 @@ TASKS = (
              "Press **Send to HR**. The plan starts once HR approves it."],
             "While it's active you can use **Add review notes** after each meeting. HR records the final outcome."),
         "hr_admin": _t(
-            "You approve and close improvement plans:",
+            "You can start, approve and close improvement plans:",
             ["Open {%s} and choose the **Improvement plans** tab." % PROB,
-             "Press **Approve (HR)** on a plan waiting for approval, or **Return** it with a reason.",
+             "To start one, choose the person, fill in the form and press **Save draft**, then **Send to HR**.",
+             "To decide one, press **Approve (HR)** on a plan waiting for approval, or **Return** it with a reason.",
              "At the end, record the outcome there."],
-            "The approver can't be the person's manager or the one who created the plan."),
+            "The approver can't be the person's manager or the one who created the plan, so someone else in HR approves a plan you start."),
         "admin": _t(
-            "You can approve and close improvement plans:",
+            "You can start, approve and close improvement plans:",
             ["Open {%s} and choose the **Improvement plans** tab." % PROB,
-             "Press **Approve (HR)** on a plan waiting for approval, or **Return** it with a reason.",
+             "To start one, choose the person, fill in the form and press **Save draft**, then **Send to HR**.",
+             "To decide one, press **Approve (HR)** on a plan waiting for approval, or **Return** it with a reason.",
              "At the end, record the outcome there."],
-            "The approver can't be the person's manager or the one who created the plan."),
+            "The approver can't be the person's manager or the one who created the plan, so someone else in HR approves a plan you start."),
     }},
     {"key": "appraisal", "match": r"\b(?:appraisals?|performance\s+reviews?|review\s+cycles?|self[- ]assessments?)\b", "roles": {
         "employee": _t("Your appraisals are in {%s}. When one is waiting for you, fill it in and press "
@@ -764,7 +766,7 @@ def role_brief(role: str | None) -> str:
 _ASKS_HOW = re.compile(
     r"^\s*(?:please\s+)?(?:add|create)\s+(?:an?\s+)?(?:new\s+)?(?:user|log-?in|account)s?\b|\bwants?\s+to\b|"
     r"\bwhere\b|\bhow\s+(?:do|can|should|would|could|to)\b|\b(?:what|which)\s+(?:page|screen|menu|steps?)\b"
-    r"|\b(?:can|could|may|am)\s+(?:i|we)\b|\b(?:want|need|needs|would\s+like|have|['’]d\s+like)\s+to\b|\b(?:wanna|gotta|trying\s+to)\b|\bneeds?\s+(?:an?|some|new)\b|\bcan\s+(?:u|you)\b|\bhow\s*\??$|\bwho\s+(?:do|can|should)\s+(?:i|we)\b|\bis\s+there\s+(?:a|an|any)\b"
+    r"|\b(?:can|could|may|am)\s+(?:i|we)\b|\b(?:want|need|needs|would\s+like|have|['’]d\s+like)\s+to\b|\b(?:wanna|gotta|trying\s+to)\b|\bneeds?\s+(?:an?|some|new)\b|\bcan\s+(?:u|you)\b|\bhow\s*\??$|\bwhat\s+(?:now|next)\b|\bnow\s+what\b|\bwho\s+(?:do|can|should)\s+(?:i|we)\b|\bis\s+there\s+(?:a|an|any)\b"
     r"|\bwhat\s+(?:can|should|do)\s+i\s+do\b|^\s*(?:open|show\s+me|take\s+me\s+to|find)\b", re.I)
 _RULE = re.compile(r"\bpolic(?:y|ies)\b|\bhow\s+(?:many|much|long|often)\b|\bentitle\w*|\beligib\w*|\blaw(?:s|ful)?\b|\blegal\w*|\bcriteria\b"
                    r"|\bduring\s+(?:my\s+|the\s+)?probation\b|\bwhile\s+on\s+probation\b|\bon\s+probation\b|\breports?\b.{0,20}\bharass", re.I)

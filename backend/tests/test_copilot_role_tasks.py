@@ -84,7 +84,7 @@ QUESTIONS = {
     "transfer": ["one of my people wants to move to the finance team", "How do I transfer an employee to another department?", "Move someone to a different team, how?"],
     "salary_change": ["How do I give someone a raise?", "Where do I do a salary increase?"],
     "probation": ["Where do I confirm someone's probation?", "How do I extend probation?"],
-    "improvement_plan": ["How do I start a performance improvement plan?"],
+    "improvement_plan": ["how do i start an improvement plan", "How do I start a performance improvement plan?"],
     "appraisal": ["Where are appraisals?", "How do I start a review cycle?"],
     "end_employment": ["how do i let someone go", "How do I terminate an employee?", "How do I offboard an employee?"],
     "hiring": ["How do I create a job requisition?", "Where do I post a vacancy?"],
@@ -111,7 +111,7 @@ QUESTIONS = {
     "team_payslips": ["where can i downlod payslips for my team"],
     "headcount_report": ["i need a headcount report for the board by tommorow, can i export it", "Where do I export a headcount report?"],
     "offers": ["Where do I create an offer?", "Where do I find offer letters?"],
-    "resignation": ["One of my team just told me he is resigning. what should i do now", "My team member wants to quit, what do I do?"],
+    "resignation": ["one of my team is resigning, what now", "One of my team just told me he is resigning. what should i do now", "My team member wants to quit, what do I do?"],
     "equipment": ["new joiner needs a laptop, who do i ask", "How do I assign a laptop to an employee?"],
     "company_policies": ["where r the company policies", "i want to upload our new remote work policy so everyone can read it"],
     "add_holiday": ["add diwali as a holiday", "How do I add a holiday?"],
@@ -241,3 +241,9 @@ def test_unusual_wording_still_gives_the_model_every_fact_for_the_role():
 
 def test_people_who_quit_is_the_exit_report_not_the_headcount():
     assert orch.classify_intent("can i see how many people quit this year") == "hr_exits"
+
+
+def test_hr_is_told_how_to_start_an_improvement_plan_not_only_how_to_approve_one():
+    for role in ("hr_admin", "admin"):
+        text = rt.render(rt.entry_for("how do i start an improvement plan", role))
+        assert "Save draft" in text and "Approve (HR)" in text
