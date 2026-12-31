@@ -150,7 +150,7 @@ def test_hr_admins_and_organization_admins_get_the_reports_with_the_screen(world
 def test_managers_and_employees_are_told_it_is_for_hr_and_see_no_figures(world, who, question):
     db, p = world
     intent, text, routes = ask(db, p[who], question)
-    assert text == tool_registry.HR_REPORT_REFUSAL
+    assert text.split(" For your team's attendance")[0] == tool_registry.HR_REPORT_REFUSAL      # a manager is also told where theirs is
     assert routes == []
 
 

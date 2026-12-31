@@ -19,7 +19,12 @@ class SuccessResponse(BaseModel):
 # ── Conversations ─────────────────────────────────────────────────────────────
 
 class ConversationCreate(BaseModel):
-    title: Optional[str] = None
+    title: Optional[str] = Field(None, max_length=200)
+
+    @field_validator("title")
+    @classmethod
+    def _no_null_bytes(cls, v):                # PostgreSQL text can't hold them: a server error, not a title
+        return v.replace("\x00", "") if v else v
 
 
 class ConversationResponse(BaseModel):
@@ -40,6 +45,11 @@ class ConversationListResponse(BaseModel):
 
 class ConversationRename(BaseModel):
     title: str = Field(..., min_length=1, max_length=200)
+
+    @field_validator("title")
+    @classmethod
+    def _no_null_bytes(cls, v):
+        return v.replace("\x00", "")
 
 
 # ── Turns ─────────────────────────────────────────────────────────────────────

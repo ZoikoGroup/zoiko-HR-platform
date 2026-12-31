@@ -46,6 +46,7 @@ ALLOWED_SYSTEM_MODULES = (
     "app.modules.support_access.scheduler",
     "app.modules.assistant.drafting.jobs",
     "app.modules.assistant.agent.schedules",          # scheduled reminders: visits each organization with a schedule on
+    "app.modules.assistant.adapters.zoiko_hr.daily_brief",  # daily work notification: visits each organization once a day
     "app.modules.support_login",
     "app.modules.sales_leads.demo",
     # knowledge eligibility: the tenant's own sources PLUS platform-wide and public ones, filtered explicitly in the query

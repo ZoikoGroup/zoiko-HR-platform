@@ -4,6 +4,8 @@ import {
   listTurns, createTurn, streamTurn, getCapabilities, getTeamScope, uploadAttachment,
 } from "../../../service/assistantService";
 
+const INTERRUPTED = { status: "failed", error_message: "This answer was interrupted. Please ask again." };
+
 /**
  * Shared engine behind every assistant surface (WF-01 docked panel, WF-02
  * full workspace, WF-03 mobile) so they present the same conversation state
@@ -35,19 +37,44 @@ export function useAssistantConversation(active = true) {
     }
   }, []);
 
+  // The answer as it is written, then the finished turn.
+  const followStream = useCallback((turnId) => {
+    setStreamingTurnId(turnId);
+    setStreamingText("");
+    const stop = streamTurn(turnId, (eventName, data) => {
+      // Real per-token deltas from the backend are incremental chunks,
+      // not the whole text so far — must accumulate, not replace, or
+      // the UI only ever shows the single latest chunk.
+      if (eventName === "text.delta") setStreamingText((prev) => prev + data.delta);
+      if (eventName === "turn.completed" || eventName === "error") {
+        setStreamingTurnId(null);
+        setTurns((prev) => prev.map((t) => (t.id === turnId ? { ...t, ...(data.id ? data : {}) } : t)));
+        stop();
+      }
+    });
+    stopStreamRef.current = stop;
+  }, []);
+
   const openConversation = useCallback(async (id) => {
     setLoadingConversation(true);
     setDegradedMessage(null);
     try {
       const res = await listTurns(id);
       setConversationId(id);
-      setTurns(res.items || []);
+      // The page was closed while an answer was being written: the newest one continues, an older one says so instead of
+      // "responding…" for ever.
+      const items = res.items || [];
+      const unfinished = (t) => !t.completed_at && t.status !== "failed";
+      const last = items[items.length - 1];
+      const resume = last && unfinished(last) && last.status === "generating" ? last.id : null;
+      setTurns(items.map((t) => (unfinished(t) && t.id !== resume ? { ...t, ...INTERRUPTED } : t)));
+      if (resume) followStream(resume);
     } catch (e) {
       setDegradedMessage(e.message || "Could not open that conversation.");
     } finally {
       setLoadingConversation(false);
     }
-  }, []);
+  }, [followStream]);
 
   const startNewConversation = useCallback(async () => {
     setLoadingConversation(true);
@@ -150,20 +177,7 @@ export function useAssistantConversation(active = true) {
       refreshConversations();
 
       if (turn.answer_text || turn.status === "generating") {
-        setStreamingTurnId(turn.id);
-        setStreamingText("");
-        const stop = streamTurn(turn.id, (eventName, data) => {
-          // Real per-token deltas from the backend are incremental chunks,
-          // not the whole text so far — must accumulate, not replace, or
-          // the UI only ever shows the single latest chunk.
-          if (eventName === "text.delta") setStreamingText((prev) => prev + data.delta);
-          if (eventName === "turn.completed" || eventName === "error") {
-            setStreamingTurnId(null);
-            setTurns((prev) => prev.map((t) => (t.id === turn.id ? { ...t, ...(data.id ? data : {}) } : t)));
-            stop();
-          }
-        });
-        stopStreamRef.current = stop;
+        followStream(turn.id);
       }
     } catch (e) {
       // A server fault (5xx, or no response) is never shown as-is: its text may carry internal details.
@@ -172,7 +186,7 @@ export function useAssistantConversation(active = true) {
     } finally {
       setSending(false);
     }
-  }, [conversationId, sending, scope, pendingAttachment, refreshConversations]);
+  }, [conversationId, sending, scope, pendingAttachment, refreshConversations, followStream]);
 
   useEffect(() => () => { stopStreamRef.current?.(); }, []);
 

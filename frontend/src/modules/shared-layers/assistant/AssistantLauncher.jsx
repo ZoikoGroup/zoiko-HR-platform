@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { ChevronLeft, Minus, X } from "lucide-react";
 import zoikoWaveGlyph from "../../../assets/zoikohr-wave-glyph.svg";
 import { useAuth } from "../../../context/AuthContext";
@@ -78,6 +78,26 @@ function DockedAssistant() {
   // fire on every page load, only when the user actually opens it.
   const [engineActive, setEngineActive] = useState(false);
   const engine = useAssistantConversation(engineActive);
+
+  // "Your work today" notification: its link opens the chat and asks for the full list. Only this one fixed question, never
+  // text from the address, so a link can't put words in someone's chat. The marker is removed so a refresh doesn't ask again.
+  const navigate = useNavigate();
+  const [askToday, setAskToday] = useState(false);
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get("copilot") !== "today") return;
+    params.delete("copilot");
+    const rest = params.toString();
+    navigate({ pathname: location.pathname, search: rest ? `?${rest}` : "" }, { replace: true });
+    setMinimised(false);
+    setOpen(true);
+    setAskToday(true);
+  }, [location.pathname, location.search, navigate]);
+  useEffect(() => {
+    if (!askToday || !engine.conversationId || engine.loadingConversation || engine.sending) return;
+    setAskToday(false);
+    engine.send("What needs my attention today?");
+  }, [askToday, engine]);
 
   useEffect(() => {
     if (open) {

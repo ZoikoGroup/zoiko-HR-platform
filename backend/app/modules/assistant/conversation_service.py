@@ -77,7 +77,7 @@ def delete_conversation(db: Session, organization_id: int, employee_id: int, con
 
 # Intents answered from the database or fixed text, never the model (M1-10: not limited by the daily token budget).
 _NO_MODEL_INTENTS = frozenset({
-    "leave_balance", "leave_status", "attendance_status", "my_profile", "holidays", "handoff_request",
+    "leave_balance", "leave_status", "attendance_status", "my_profile", "holidays", "handoff_request", "cancel_leave",
     "org_headcount", "employee_roster", "department_directory", "book_leave",
     "document_refused", "document_actions", "template_explain", "next_actions", "person_status",
     "agent_plan",                        # M6: the plan is built by code from the record, never by the model
@@ -139,11 +139,18 @@ def create_and_process_turn(db: Session, conversation: ChatConversation, employe
     if orchestration_service.apply_hard_block_if_needed(db, turn, employee):
         return turn
 
+    # "casual", "yes, submit it", "cancel that": the answer to what Mira just asked about an open request or plan
+    if attachment_id is None:
+        continued = action_service.continue_open_action(db, turn, employee)
+        if continued is not None:
+            return continued
+
     # M1-10: the organization's daily model-token budget. Checked after the safety blocks (their fixed answers need no
     # model and must always be given), and only for questions that could reach the model: a greeting, a leave balance
     # or a holiday list is answered from the database and keeps working when the allowance is used up.
     from app.modules.assistant import analytics_service
-    needs_model = attachment_id is not None or not _answered_without_model(orchestration_service.classify_intent(text))
+    needs_model = attachment_id is not None or not (
+        _answered_without_model(orchestration_service.classify_intent(text)) or orchestration_service.has_fixed_answer(text, employee))
     if needs_model and analytics_service.budget_status(db, conversation.organization_id)["exhausted"]:
         return orchestration_service.answer_daily_cap(db, turn)
 
@@ -151,7 +158,7 @@ def create_and_process_turn(db: Session, conversation: ChatConversation, employe
         from app.modules.assistant import attachment_service
         # Scoped to this conversation — an attachment from another
         # conversation (even the same employee's) is not addressable here.
-        attachment = attachment_service.get_attachment(db, conversation.organization_id, attachment_id)
+        attachment = attachment_service.get_attachment(db, conversation.organization_id, attachment_id, employee.id)
         if attachment.conversation_id != conversation.id:
             raise NotFoundException("Attachment", attachment_id)
         return orchestration_service.answer_attachment_qa(db, turn, employee, attachment)

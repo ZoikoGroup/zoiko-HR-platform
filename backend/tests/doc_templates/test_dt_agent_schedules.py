@@ -43,8 +43,8 @@ def _on(world, who="a_hr", goal="send_reminders", hour=9, weekdays_only=True):
 
 def test_every_schedulable_task_is_listed_and_off_until_turned_on(agent):
     listed = schedules.listing(agent.db, 1)
-    assert [s["goal_id"] for s in listed["schedules"]] == ["send_reminders", "escalate_delays", "chase_approvals"]
-    assert not any(s["is_enabled"] for s in listed["schedules"])
+    assert [s["goal_id"] for s in listed["schedules"]] == ["daily_work_brief", "send_reminders", "escalate_delays", "chase_approvals"]
+    assert [s["goal_id"] for s in listed["schedules"] if s["is_enabled"]] == ["daily_work_brief"]     # it only tells people about their own work
     assert listed["timezone"] == "UTC"
 
 

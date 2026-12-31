@@ -84,7 +84,8 @@ def listing(db: Session, organization_id: int) -> dict:
                     "last_run_on": r.last_run_on.isoformat() if r and r.last_run_on else None,
                     "last_plan_id": r.last_plan_id if r else None,
                     "last_outcome": r.last_outcome if r else None})
-    return {"timezone": tz, "schedules": out}
+    from app.modules.assistant.adapters.zoiko_hr import daily_brief
+    return {"timezone": tz, "schedules": [daily_brief.listing(db, organization_id)] + out}
 
 
 def update(db: Session, actor, goal_id: str, *, is_enabled: bool, run_hour: int, weekdays_only: bool) -> dict:
@@ -93,10 +94,13 @@ def update(db: Session, actor, goal_id: str, *, is_enabled: bool, run_hour: int,
     from app.modules.assistant import audit_service
     from app.modules.assistant.agent import policy
     from app.modules.assistant.models import ChatAgentSchedule
-    if goal_id not in SCHEDULABLE:
+    from app.modules.assistant.adapters.zoiko_hr import daily_brief
+    if goal_id not in (*SCHEDULABLE, daily_brief.GOAL_ID):
         raise ScheduleError(404, "GOAL_NOT_SCHEDULABLE", "That task can't be scheduled.")
     if not 0 <= int(run_hour) <= 23:
         raise ScheduleError(422, "VALIDATION_FAILED", "Choose an hour from 0 to 23.")
+    if goal_id == daily_brief.GOAL_ID:          # each person's own open work: no plan is run, so no agent permission needed
+        return daily_brief.update(db, actor, is_enabled=is_enabled, run_hour=run_hour, weekdays_only=weekdays_only)
     org = actor.organization_id
     if is_enabled:
         code = policy.denial(db, org, actor)
@@ -191,7 +195,8 @@ def run_due_job(session_factory=None, now: Optional[dt.datetime] = None) -> Opti
     db = session_factory()
     try:
         ran = 0
-        rows = db.query(ChatAgentSchedule).filter(ChatAgentSchedule.is_enabled.is_(True)).all()
+        rows = db.query(ChatAgentSchedule).filter(ChatAgentSchedule.is_enabled.is_(True),
+                                                   ChatAgentSchedule.goal_id.in_(SCHEDULABLE)).all()
         for org in sorted({r.organization_id for r in rows}):
             try:
                 with privacy_ctx.tenant_context(org, None):

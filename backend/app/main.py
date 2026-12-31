@@ -422,6 +422,11 @@ if _QUERY_STATS:
 # log lines and error event. The 500 handler reads the id from the request scope (ServerErrorMiddleware is outside both).
 app.add_middleware(_observability.RequestIdMiddleware)
 
+# Browser protections on every API reply: no content sniffing, no framing, no address leaked to other sites, HTTPS only
+# (browsers ignore the last one over plain http, so local development is unaffected). A route's own header wins.
+from app.core.security_headers import SecurityHeadersMiddleware  # noqa: E402
+app.add_middleware(SecurityHeadersMiddleware)
+
 # Employee BUG-7: CORS must be the OUTERMOST layer. Starlette runs the middleware added last first, so when CORS was added
 # early, a reply produced by an outer layer (a plan refusal from EntitlementMiddleware, the privacy boundary, a 429 from
 # the rate limiter) carried no Access-Control-Allow-Origin header: the browser hid it and the page showed "Failed to

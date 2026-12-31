@@ -111,19 +111,21 @@ def looks_like_follow_up(text: str) -> bool:
     return len(text.split()) <= _SHORT_WORDS or bool(_FOLLOW_UP_RE.search(text))
 
 
-_REWRITE_PROMPT = """You rewrite the user's latest message into one standalone question for searching an HR policy
-knowledge base. Use the conversation only to resolve what the message refers to (e.g. "what about part-timers?"
+_REWRITE_PROMPT = """You rewrite the user's latest message into one standalone question for an HR assistant that
+answers from HR policies, HR records (people, joiners, leavers, leave, attendance) and a guide to the HR software. Use the conversation only to resolve what the message refers to (e.g. "what about part-timers?"
 after a question about annual leave becomes "What is the annual leave policy for part-time employees?").
+"and last month?" after "who joined this month" becomes "Who joined last month?"; "list them with their roles" after a
+headcount becomes "List all employees with their roles"; "her" or "the most recent one" becomes that person's full name.
 Rules: keep the user's meaning and language; do not answer it; do not add facts, names or numbers that are not in
 the conversation; if it is already standalone, return it unchanged. Output only the question, on one line."""
 
 
-def standalone_query(question: str, history: list[dict]) -> str:
+def standalone_query(question: str, history: list[dict], always: bool = False) -> str:
     """Self-contained version of `question` for retrieval and routing. Returns
     `question` unchanged when there is no history or it doesn't read as a
     follow-up; falls back to prefixing the previous question if the fast
     model fails or returns something unusable."""
-    if not history or not looks_like_follow_up(question):
+    if not history or not (always or looks_like_follow_up(question)):
         return question
     conversation = "\n".join(f"User: {h['question']}\nAssistant: {h['answer']}" for h in history[-2:])
     messages = [

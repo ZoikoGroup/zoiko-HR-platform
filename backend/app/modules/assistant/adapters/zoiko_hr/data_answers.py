@@ -52,6 +52,7 @@ def leave_balance(db: Session, organization_id: int, asker_id: int, subject, que
     lines = [
         f"{leave_type.replace('_', ' ').title()}: {b['total_days'] - b['used_days'] - b['pending_days']} day(s) remaining "
         f"({b['used_days']} used, {b['pending_days']} pending, {b['total_days']} total for {b['year']})"
+        + ("" if b["year"] == datetime.date.today().year else f" [{'next year' if b['year'] > datetime.date.today().year else 'an earlier year'}]")
         for leave_type, b in (chosen or balances).items()
     ]
     whose = "your" if is_self else f"{subject.full_name}'s"
@@ -66,12 +67,59 @@ def leave_balance(db: Session, organization_id: int, asker_id: int, subject, que
     return DataAnswer(f"{lead[0].upper()}{lead[1:]}\n" + "\n".join(lines), True, f"leave_balances:employee_id={subject.id}")
 
 
-def attendance_status(db: Session, organization_id: int, asker_id: int, subject) -> DataAnswer:
+def _attendance_period(question: str, today: datetime.date):
+    """(first day, last day, label) when the question names a period, else None (the latest record)."""
+    q = (question or "").lower()
+    monday = today - datetime.timedelta(days=today.weekday())
+    first = today.replace(day=1)
+    if re.search(r"\bthis\s+week\b", q):
+        return monday, today, "this week"
+    if re.search(r"\blast\s+week\b", q):
+        return monday - datetime.timedelta(days=7), monday - datetime.timedelta(days=1), "last week"
+    if re.search(r"\bthis\s+month\b", q):
+        return first, today, "this month"
+    if re.search(r"\blast\s+month\b", q):
+        end = first - datetime.timedelta(days=1)
+        return end.replace(day=1), end, "last month"
+    if re.search(r"\byesterday\b", q):
+        day = today - datetime.timedelta(days=1)
+        return day, day, "yesterday"
+    if re.search(r"\btoday\b", q):
+        return today, today, "today"
+    return None
+
+
+def _as_date(value) -> datetime.date:
+    return value if isinstance(value, datetime.date) else datetime.date.fromisoformat(str(value)[:10])
+
+
+def _attendance_in(records, period, whose: str, ref: str) -> DataAnswer:
+    start, end, label = period
+    rows = sorted((r for r in records if start <= _as_date(r["date"]) <= end), key=lambda r: str(r["date"]))
+    span = f"{start.day} {start:%b}" + (f" to {end.day} {end:%b %Y}" if end != start else f" {start:%Y}")
+    if not rows:
+        return DataAnswer(f"There are no attendance records for {whose} for {label} ({span}).", True, ref)
+    counts: dict[str, int] = {}
+    for r in rows:
+        kind = str(r["status"]).replace("_", " ")
+        counts[kind] = counts.get(kind, 0) + 1
+    summary = ", ".join(f"{k}: {n} day{'s' if n != 1 else ''}" for k, n in sorted(counts.items(), key=lambda kv: -kv[1]))
+    text = f"Attendance for {whose} {label} ({span}): {summary}."
+    if len(rows) <= 7:
+        text += "\n" + "\n".join(f"- {_as_date(r['date']):%a %d %b}: {str(r['status']).replace('_', ' ')}"
+                                 + (f", in {r['check_in']}" if r["check_in"] else "") + (f", out {r['check_out']}" if r["check_out"] else "") for r in rows)
+    return DataAnswer(text, True, ref)
+
+
+def attendance_status(db: Session, organization_id: int, asker_id: int, subject, question: str = "") -> DataAnswer:
     is_self = subject.id == asker_id
     records = attendance_service.get_all_attendance_records(db, organization_id=organization_id, employee_id=subject.id)
     if not records:
         who = "for you" if is_self else f"for {subject.full_name}"
         return DataAnswer(f"No attendance records were found {who} yet.", False)
+    period = _attendance_period(question, datetime.date.today())
+    if period:
+        return _attendance_in(records, period, "you" if is_self else subject.full_name, f"attendance_records:employee_id={subject.id}")
     latest = records[0]
     whose = "Your" if is_self else f"{subject.full_name}'s"
     answer = (
@@ -119,7 +167,8 @@ def my_profile(db: Session, organization_id: int, asker_id: int, subject, questi
     manager = db.get(Employee, subject.reporting_manager_id) if subject.reporting_manager_id else None
     if _BIRTHDAY_Q.search(question or ""):
         return _own_birthday(subject, is_self)
-    if _MANAGER_Q.search(question or ""):
+    several = re.search(r"\b(?:join\w*|department|designation|title|role|code|id|email|employment)\b", question or "", re.I)
+    if _MANAGER_Q.search(question or "") and not several:
         whose = "Your" if is_self else f"{subject.full_name}'s"
         if manager is not None:
             return DataAnswer(f"{whose} reporting manager is {manager.full_name}.", True, f"employees:id={subject.id}")
