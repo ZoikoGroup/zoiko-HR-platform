@@ -59,7 +59,17 @@ def test_view_only_pages_really_refuse_managers():
 
     def needs_admin(dependant):
         return any(d.call is get_current_admin or needs_admin(d) for d in dependant.dependencies)
-    guarded = {f"{m} {r.path}" for r in app.routes if hasattr(r, "dependant") and needs_admin(r.dependant) for m in r.methods}
+
+    def walk(routes, prefix=""):
+        # newer FastAPI keeps an included router as a nested object instead of copying its routes into the app
+        for r in routes:
+            inner = getattr(r, "original_router", None)
+            if inner is not None:
+                yield from walk(inner.routes, prefix + (getattr(getattr(r, "include_context", None), "prefix", "") or ""))
+            elif hasattr(r, "dependant"):
+                yield prefix + r.path, r
+    guarded = {f"{m} {path}" for path, r in walk(app.routes) if needs_admin(r.dependant) for m in r.methods}
+    assert guarded, "no admin-only route found: the walk above no longer matches FastAPI's route objects"
     for href, (_, endpoint) in rt.VIEW_ONLY.items():
         assert "manager" in SCREENS[href]["roles"], href
         assert endpoint in guarded, f"{endpoint} no longer needs an admin: managers may be able to do this now"
