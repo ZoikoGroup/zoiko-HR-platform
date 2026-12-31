@@ -27,8 +27,8 @@ class ZoikoHrAdapter:
     def work_items(self, db, user, page_route=None):
         return _work_items.collect(db, user, page_route)
 
-    def person_status(self, db, user, name):
-        return _person_status.lookup(db, user, name)
+    def person_status(self, db, user, name, question=""):
+        return _person_status.lookup(db, user, name, question=question)
 
     def find_new_hire(self, db, organization_id, name):
         return _agent_onboarding.find(db, organization_id, name)

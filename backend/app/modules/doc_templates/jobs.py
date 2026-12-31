@@ -264,3 +264,9 @@ def register(scheduler) -> None:
         register_agent_schedules(scheduler)
     except Exception:
         logger.exception("Copilot agent schedules could not be registered")
+    # Copilot: once a day, each person's own open work as one in-app notification.
+    try:
+        from app.modules.assistant.adapters.zoiko_hr.daily_brief import register as register_daily_brief
+        register_daily_brief(scheduler)
+    except Exception:
+        logger.exception("Copilot daily work notifications could not be registered")

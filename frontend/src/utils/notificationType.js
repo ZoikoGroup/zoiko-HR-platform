@@ -17,6 +17,7 @@ const TYPES = {
   performance: { icon: TrendingUp, label: "Performance" },
   approval: { icon: ShieldCheck, label: "Approvals" },
   asset: { icon: Package, label: "Assets" },
+  reminder: { icon: ClipboardList, label: "Your work" },
   info: { icon: Info, label: "Information" },
 };
 

@@ -51,7 +51,7 @@ def get_attachment(
     current_user=Depends(get_current_user),
     organization_id: int = Depends(get_organization_id),
 ):
-    attachment = attachment_service.get_attachment(db, organization_id, attachment_id)
+    attachment = attachment_service.get_attachment(db, organization_id, attachment_id, current_user.id)
     return _serialize(db, attachment)
 
 

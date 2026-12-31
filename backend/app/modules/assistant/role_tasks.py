@@ -1162,7 +1162,7 @@ def asks(text: str) -> bool:
     found = tasks_in(text)
     if not found or (_RULE.search(text) and not all(t.get("policy") for t in found)):
         return False
-    return (any(t.get("order") for t in found) or bool(_ASKS_HOW.search(text))
+    return (any(t.get("order") for t in found) or bool(_ASKS_HOW.search(text) or _ASKS_HOW_ELSEWHERE.search(text))
             or bool(_BARE.match(text) and len(text.split()) <= 2))
 
 
@@ -1182,9 +1182,15 @@ def fits_fixed_steps(text: str) -> bool:
     return len((text or "").split()) <= 30 and (not _ASKS_WHO.search(text or "") or any(t.get("who") for t in tasks_in(text)))
 
 
+_ABOUT_ANOTHER = re.compile(r"\b(?:he|she|they|him|her|them|his|their|someone|my\s+(?:team|people|staff|reports?|reportees?|employees?))\b", re.I)
+_FIRST_PERSON = re.compile(r"\b(?:myself|for\s+me|my\s+own|(?:do|can|could|would|should|will|am)\s+i\s+(?:get|be|resign|quit|ask|request))\b", re.I)
+
+
 def _view_role(text: str, role: str) -> str:
     """A manager asking about their OWN promotion or pay gets the self-service answer (their menu has those pages)."""
     if role != "manager" or any(t.get("self") for t in tasks_in(text)):      # `self`: already answers for the asker's own case
+        return role
+    if _ABOUT_ANOTHER.search(text or "") and not _FIRST_PERSON.search(text or ""):      # "how would she get a transfer": theirs, not the asker's
         return role
     return "employee" if _OWN.search(text or "") else role
 

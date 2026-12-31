@@ -59,7 +59,7 @@ def answer(db: Session, organization_id: int, intent: str, question: str = "",
     return {"hr_headcount_by_department": lambda: headcount_by_department(db, organization_id),
             "hr_joiners": lambda: joiners(db, organization_id, question, today),
             "hr_exits": lambda: exits(db, organization_id, question, today),
-            "hr_leave_taken": lambda: leave_taken(db, organization_id, today),
+            "hr_leave_taken": lambda: _this_month_only(leave_taken(db, organization_id, today), question),
             "hr_attendance_week": lambda: attendance_week(db, organization_id, today)}[intent]()
 
 
@@ -139,6 +139,18 @@ def headcount_by_department(db: Session, organization_id: int) -> DataAnswer:
                       True, f"employees:organization_id={organization_id}")
 
 
+_OTHER_PERIOD = re.compile(r"\b(?:last|previous|past|next)\s+(?:\w+\s+)?(?:months?|quarters?|years?|weeks?)\b|\bthis\s+(?:year|quarter|week)\b|\bytd\b|\bso\s+far\s+this\s+year\b"
+                           r"|\b(?:in|for|during)\s+(?:20\d\d|january|february|march|april|may|june|july|august|september|october|november|december)\b", re.I)
+
+
+def _this_month_only(answer: DataAnswer, question: str) -> DataAnswer:
+    """The report covers this month (the approved plan). Asked for another period, say so before the figures."""
+    if _OTHER_PERIOD.search(question or ""):
+        answer.text = ("I can only report this month's leave here, not the period you asked for. For other periods, open "
+                       "**Zoiko HR → Leave → Reports**.\n\n" + answer.text)
+    return answer
+
+
 def joiners(db: Session, organization_id: int, question: str, today: datetime.date) -> DataAnswer:
     """The joining report: new hires (not cancelled) joining this month, or next month when asked."""
     from app.modules.hr.models import OnboardingNewHire as H
@@ -164,6 +176,10 @@ def exits(db: Session, organization_id: int, question: str, today: datetime.date
     from app.modules.hr.offboarding.models import OffboardingCase as C
     ref = f"offboarding_cases:organization_id={organization_id}"
     if re.search(r"\b(why|reasons?|causes?|exit\s+interviews?)\b", question or "", re.I):
+        if re.search(r"\bwho\b", question or "", re.I):                     # "who is leaving and why": the names, and what isn't shown
+            listed = exits(db, organization_id, "who is leaving this month", today)
+            listed.text += "\nExit reasons are not reported in the Copilot. HR can see each case under Offboarding → Exit Cases."
+            return listed
         return DataAnswer("Exit reasons and exit interview answers are not reported in the Copilot. HR can see each case "
                           "under Offboarding → Exit Cases.", True, ref)
     leaving = ("approved", "exited", "closed")

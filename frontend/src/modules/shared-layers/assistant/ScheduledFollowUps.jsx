@@ -49,7 +49,8 @@ export default function ScheduledFollowUps() {
       <p className="mb-4 text-xs text-slate-500">
         The Copilot runs these by itself once a day, at the hour you choose ({data.timezone}). Each run is a workflow plan
         run as the person who turned it on, and is skipped while “Allow the Copilot to run confirmed workflow steps” is off
-        or actions are disabled. The same item is reminded at most once a day and escalated at most once a week.
+        or actions are disabled. The same item is reminded at most once a day and escalated at most once a week. “Tell each
+        person about their open work” only sends people a notification about their own work, so it needs neither.
       </p>
       <ul className="space-y-3">
         {data.schedules.map((s) => (
