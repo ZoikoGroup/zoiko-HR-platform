@@ -187,6 +187,28 @@ the plan. Nothing is sent until you confirm it.
 approvals **every day at a set time**, without anyone asking (see 2.2a). Each scheduled run is the same plan as above,
 with the same limits, and it is listed with your other plans.
 
+### 1.4a Answers for each role
+
+The Copilot knows who is asking and answers for that role. "Where do I find promotions?" gives:
+
+| Role | Answer |
+|---|---|
+| Employee | My Performance: self-assessment and goals, and that there is no promotion request form yet |
+| Manager | Recommend it in the person's appraisal (Performance → Reviews & Appraisals), with the outcome Promotion |
+| HR admin | Review the recommendation, then change the job title and pay on the employee's record |
+| Organization admin | Review the recommendation, then change the job title and pay in User Management |
+
+- The same applies to transfers, pay changes, probation, improvement plans, appraisals, exits, hiring, interviews, training, warnings, payroll,
+  shifts, employee records, demotions, logins and passwords, blocking access, giving someone the Manager role, overtime, billing, payslips,
+  headcount reports, offers, resignations, equipment, company policies, holidays, leave approval, who is on leave,
+  contract end dates, new offices and changing someone's manager.
+- Everyday wording works too: "bump her up to senior" is a promotion, "block her login asap" is about stopping access.
+- If a feature has no screen yet, the Copilot says so and shows what is available now.
+- Managers are told when a page is view-only for them. HR admins and organization admins are never told to contact HR.
+
+**For developers:** the steps are in `backend/app/modules/assistant/role_tasks.py`. When a screen, button or permission behind
+one of them changes, `tests/test_copilot_role_tasks.py` fails until the text is updated.
+
 ### 1.5 Voice
 
 - **Speech input:** your recording is turned into text by the speech service and then discarded. No audio is stored.

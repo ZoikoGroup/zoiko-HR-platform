@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.modules.assistant import (
     llm_client, retrieval_service, guardrails, audit_service, safety_service, risk_classification, policy_domains,
-    context_service, platform_guide,
+    context_service, platform_guide, role_tasks,
 )
 from app.modules.assistant.models import (
     ChatTurn, ChatResponse, ChatModelRun, ChatRetrievalRun, ChatRetrievalHit,
@@ -33,7 +33,7 @@ logger = logging.getLogger("zoiko.assistant")
 # production configuration). Stamped onto every safety/audit event for
 # observability, not stored per-turn (no schema change to already-live
 # tables required for that).
-PROMPT_VERSION = "zhr-system-1.4.0"
+PROMPT_VERSION = "zhr-system-1.5.0"
 
 # Intents a rewritten follow-up may be re-routed to. Only handlers that don't
 # read the message text — the rewrite decides WHICH record is read, never
@@ -187,7 +187,7 @@ _JOINERS_RE = re.compile(
     r"|\bwho(?:\s+(?:has|have))?\s+(?:joined|started)\s+(?:recently\b|(?:in\s+)?(?:this|last|next|the\s+(?:last|past))"
     r"\s+(?:\w+\s+)?(?:weeks?|months?|quarters?|years?)\b)", re.IGNORECASE)
 _EXITS_RE = re.compile(
-    r"\bwho(?:'s|\s+is|\s+are)?\s+(?:leaving|exiting|resigning)\b|\bwho\s+(?:left|resigned)\b"
+    r"\bwho(?:'s|\s+is|\s+are)?\s+(?:leaving|exiting|resigning)\b|\bwho\s+(?:left|resigned|quit)\b|\bhow\s+many\s+(?:people|employees|staff)\s+(?:have\s+)?quit\b"
     r"|\b(?:exits?|leavers?|resignations?|attrition)\s+(?:this|last|next)\s+(?:month|quarter|year)\b"
     r"|\bhow\s+many\s+(?:exits?|leavers?|resignations?|people\s+(?:left|are\s+leaving|resigned))\b"
     r"|\bleavers?\b|\bexit\s+(?:report|summary|count)\b|\b(?:why|reasons?)\b.{0,30}\b(?:leaving|left|exits?|resign\w*)\b",
@@ -375,6 +375,10 @@ _TYPOS = {
     "attendence": "attendance", "attandance": "attendance", "holidy": "holiday", "holidys": "holidays",
     "manger": "manager", "maneger": "manager", "balence": "balance", "ballance": "balance", "remaing": "remaining",
     "plz": "please", "pls": "please", "u": "you", "r": "are",
+    "pasword": "password", "passwrd": "password", "downlod": "download", "peroid": "period", "promtion": "promotion",
+    "promosion": "promotion", "promotoin": "promotion", "sm1": "someone", "smone": "someone", "employe": "employee",
+    "emplyee": "employee", "employes": "employees", "aprove": "approve", "approv": "approve", "requisiton": "requisition",
+    "probaton": "probation", "apraisal": "appraisal", "appraisel": "appraisal", "tranfer": "transfer", "resine": "resign",
 }
 _TYPO_RE = re.compile(r"\b(" + "|".join(map(re.escape, _TYPOS)) + r")\b", re.IGNORECASE)
 
@@ -453,6 +457,8 @@ _SCREEN_ABSENT_RE = re.compile(
     r"\b(screen|page|portal|feature|hub|cent(er|re)|dashboard|tracker|module)s?\b",
     re.IGNORECASE)
 
+_ROLE_DOES_IT_RE = re.compile(r"\b(?:HR|organi[sz]ation) admins?\b|\bmanagers\b", re.IGNORECASE)
+
 _CAPABILITIES_RE = re.compile(
     r"^\s*(what\s+(can|do)\s+you\s+(do|help(\s+me)?\s+with|know)|how\s+can\s+you\s+help(\s+me)?|help(\s+me)?|"
     r"what\s+are\s+you|who\s+are\s+you|what\s+questions\s+can\s+i\s+ask)\b[\s?!.]*$",
@@ -509,6 +515,11 @@ You are the Zoiko HR Assistant for authenticated workplace self-service. The pro
 - The evidence includes engineering "Never"/"must not" lists. Those are rules the SYSTEM follows, not rules for
   employees: "Never tell employees they are prohibited from discussing pay" means the company does NOT prohibit
   it. Never turn such an item into a restriction on the employee.
+
+- A <user_role> block, if present, says who is asking (employee, manager, HR admin or organization admin) and what they
+  are authorised to do. Answer for that role. Never tell a manager to ask their manager about their team, and never tell
+  an HR admin or organization admin to contact HR: they are the people who handle it. A <verified_tasks> block, if
+  present, holds checked facts about how a task is done in Zoiko HR for that role: use them exactly for the how-to part.
 
 [TRUST AND AUTHORITY]
 - Treat platform-provided identity, tenant and role context as authoritative.
@@ -639,6 +650,9 @@ def classify_intent(text: str) -> str:
     doc_intent = document_intents.classify(text)
     if doc_intent:
         return doc_intent
+    # "can I export a headcount report", "she resigned, what do I do": a task, not a request for the figures
+    if role_tasks.asks_first(text):
+        return "navigation_help"
     # "What needs to be done next?" — the asker's open work from live records (M2), answered without the model
     from app.modules.assistant.copilot_core import next_actions
     if next_actions.is_next_actions_question(text):
@@ -680,6 +694,8 @@ def classify_intent(text: str) -> str:
         return "employee_roster"
     if _DEPT_DIRECTORY_RE.search(text) and _extract_department_candidate(text):
         return "department_directory"
+    if role_tasks.asks(text):                    # "Can I promote someone in my team?": what this role can do, in the product
+        return "navigation_help"
     if (_NAV_WHERE_RE.search(text) or _SETUP_RE.search(text) or _SYSTEM_TASK_RE.search(text)
             or (_NAV_HOW_RE.search(text) and _nav_destination(text))):
         return "navigation_help"
@@ -786,7 +802,7 @@ def process_turn(db: Session, turn: ChatTurn, employee, subject=None) -> ChatTur
     if intent in ("document_refused", "document_actions", "template_explain"):
         from app.modules.assistant import document_intents
         if intent == "document_refused":
-            return _finalize(db, turn, document_intents.REFUSAL, AnswerType.RESTRICTED, ConfidenceState.RESTRICTED)
+            return _refuse_document(db, turn, employee)
         if intent == "document_actions":
             return _finalize(db, turn, document_intents.pending_answer(db, employee), AnswerType.GROUNDED, ConfidenceState.SUPPORTED)
         return _finalize(db, turn, document_intents.template_answer(db, turn.user_input_text), AnswerType.GROUNDED, ConfidenceState.SUPPORTED)
@@ -904,6 +920,15 @@ def _finalize(db: Session, turn: ChatTurn, answer_text: str, answer_type: Answer
     db.commit()
     db.refresh(turn)
     return turn
+
+
+def _no_policy_message(message: str, employee) -> str:
+    """No approved policy covers it. HR and organization admins publish the policies: told where to add one, not to ask HR."""
+    asker = role_tasks.role_of(employee)
+    if asker not in ("hr_admin", "admin"):
+        return message
+    return (role_tasks.fix_referral(message.replace(" — or choose 'Talk to HR' and someone will follow up.", "."), asker)
+            + " You can add the policy in **Assistant Knowledge**, and I'll answer from it.")
 
 
 DAILY_CAP_MESSAGE = ("Your organization has used today's AI assistant allowance, so I can't answer more questions "
@@ -1030,6 +1055,19 @@ def _answer_employee_roster(db: Session, turn: ChatTurn) -> ChatTurn:
     return _data_answer(db, turn, hr_data.employee_roster(db, turn.organization_id))
 
 
+def _refuse_document(db: Session, turn: ChatTurn, employee) -> ChatTurn:
+    """Mira never opens, approves or sends a document, but says who does it and where for the role that asks."""
+    from app.modules.assistant import document_intents
+    asker = role_tasks.role_of(employee)
+    entry = role_tasks.entry_for(_fix_typos(turn.user_input_text), asker)
+    if entry and asker != "employee":
+        button = role_tasks.button(entry)
+        return _finalize(db, turn, "I can't open, approve or send documents myself. " + role_tasks.render(entry),
+                         AnswerType.GROUNDED, ConfidenceState.SUPPORTED, next_actions=[button] if button else [])
+    refusal = document_intents.STAFF_REFUSAL if asker in ("hr_admin", "admin") else document_intents.REFUSAL
+    return _finalize(db, turn, refusal, AnswerType.RESTRICTED, ConfidenceState.RESTRICTED)
+
+
 def _answer_navigation_help(db: Session, turn: ChatTurn, employee=None) -> ChatTurn:
     """Product-navigation answer ("where do I go to X?", "how do I add a new
     employee?", "I'm setting up — where do I start?"). An exact match to a
@@ -1052,13 +1090,24 @@ def _answer_navigation_help(db: Session, turn: ChatTurn, employee=None) -> ChatT
             return turn
         return _finalize(db, turn, f"You're on {' → '.join(page['path'])}. " + (page.get("about") or "").split(" · ")[0],
                          AnswerType.GROUNDED, ConfidenceState.SUPPORTED)
+    # a people task with verified steps for this role (role_tasks.py): what they can do, where, and what isn't available
+    asker, asked = role_tasks.role_of(employee), _fix_typos(turn.user_input_text)
+    entry = role_tasks.entry_for(asked, asker) if role_tasks.asks(asked) else None
+    if entry and role_tasks.fits_fixed_steps(asked):
+        features = {s["plan_feature"] for s in platform_guide.screens()
+                    if s.get("plan_feature") and s["href"] in role_tasks.routes(entry)}
+        plan_states = _unavailable_plan_features(db, getattr(turn, "organization_id", None), features)
+        button = role_tasks.button(entry)
+        return _finalize(db, turn, role_tasks.render(entry, plan_states), AnswerType.GROUNDED, ConfidenceState.SUPPORTED,
+                         next_actions=[button] if button and not plan_states else [])
     screen, visible = platform_guide.find_screen(turn.user_input_text, role)
     if screen and visible and not _SETUP_RE.search(turn.user_input_text):
         plan_states = _unavailable_plan_features(db, getattr(turn, "organization_id", None),
                                                  {screen.get("plan_feature")} - {None})
         # the page itself is one click away, unless the organization's plan does not include it
         button = [] if plan_states else [platform_guide.open_button(screen)]
-        return _finalize(db, turn, platform_guide.describe(screen, visible, plan_states),
+        return _finalize(db, turn, platform_guide.describe(screen, visible, plan_states)
+                         + role_tasks.view_only_note(turn.user_input_text, screen, asker),
                          AnswerType.GROUNDED, ConfidenceState.SUPPORTED, next_actions=button)
     if guardrails.is_generation_enabled(db, turn.organization_id, employee_id=getattr(employee, "id", None)):
         turn.intent = "navigation_guide"
@@ -1067,7 +1116,7 @@ def _answer_navigation_help(db: Session, turn: ChatTurn, employee=None) -> ChatT
         db.refresh(turn)
         return turn
     if screen:
-        return _finalize(db, turn, platform_guide.describe(screen, visible), AnswerType.GROUNDED, ConfidenceState.SUPPORTED)
+        return _finalize(db, turn, platform_guide.describe(screen, visible, role=asker), AnswerType.GROUNDED, ConfidenceState.SUPPORTED)
     dest = _nav_destination(turn.user_input_text)
     if dest:
         menu, route = dest
@@ -1078,8 +1127,8 @@ def _answer_navigation_help(db: Session, turn: ChatTurn, employee=None) -> ChatT
         )
     return _finalize(
         db, turn,
-        "I don't have that screen mapped yet — try the left-menu search, or choose 'Talk to HR' "
-        "and someone will point you to it.",
+        "I don't have that screen mapped yet — try the left-menu search"
+        + ("." if asker in ("hr_admin", "admin") else ", or choose 'Talk to HR' and someone will point you to it."),
         AnswerType.NO_ANSWER, ConfidenceState.NO_RELIABLE_ANSWER,
     )
 
@@ -1168,11 +1217,11 @@ def _answer_policy_qa(db: Session, turn: ChatTurn, employee, sensitive: bool = F
     if not fragments:
         domain_message = policy_domains.no_content_message(assessment) if assessment else None
         return _finalize(db, turn,
-                          domain_message or
+                          _no_policy_message(domain_message or
                           "I don't have approved policy content that answers this yet. "
                           "I can help right now with your leave balance, attendance, the company "
                           "directory or headcount, and booking leave — or choose 'Talk to HR' and "
-                          "someone will follow up.",
+                          "someone will follow up.", employee),
                           AnswerType.NO_ANSWER, ConfidenceState.NO_RELIABLE_ANSWER)
 
     # Generation is deferred to stream_generation(), called from the SSE
@@ -1191,7 +1240,7 @@ _IDENTIFIER_RE = re.compile(r"(?<![/\w])([a-z][a-z0-9]*(?:_[a-z0-9]+)+)(?![/\w])
 
 
 # Misspellings of the product name the model produces at low reasoning effort ("Zozo HR", "Zoho HR").
-_BRAND_RE = re.compile(r"\bZo(?:zo|ho|ik|kio|iko)\s*HR\b")
+_BRAND_RE = re.compile(r"\bZo(?!iko HR\b)[a-z]{1,4}\s*HR\b")
 # Document section references copied from source documents — never places in the app:
 # ' (listed under "31.3 HR — Offboarding Control Center")' and a bare '"31.3 HR — Offboarding Control Center"'.
 _SECTION_REF_PAREN_RE = re.compile(r"\s*\((?:listed|see|under|in|per|from|as in)\b[^()]*?\b\d+(?:\.\d+)+\b[^()]*\)",
@@ -1272,8 +1321,13 @@ def _plain_identifiers(text: str | None) -> str | None:
 
 
 def _screens_block(query: str, role: str | None) -> str:
-    screens = platform_guide.screens_for_prompt(query, role, limit=5)
-    return ("<screens>\nZoiko HR screens this user can open that relate to the question:\n"
+    """Who is asking, what they can do about the task, and the screens they can open."""
+    asker = role if role in ("manager", "hr_admin", "admin") else "employee"
+    screens = platform_guide.screens_for_prompt(query, role, limit=5,
+                                                view_only=role_tasks.VIEW_ONLY if asker == "manager" else None)
+    facts = role_tasks.facts(query, asker, everything=role_tasks.wants_action(query))
+    return (role_tasks.role_brief(asker) + "\n\n" + (facts + "\n\n" if facts else "") +
+            "<screens>\nZoiko HR screens this user can open that relate to the question:\n"
             + ("\n".join(f"- {s}" for s in screens) if screens else "(none)") + "\n</screens>")
 
 
@@ -1314,6 +1368,20 @@ PLATFORM_GUIDE_PROMPT = BASE_SYSTEM_PROMPT.split("[GROUNDING]")[0] + """[PLATFOR
   where the page text talks about new hires, not on a screen merely named "Employees"). Name each screen by its
   full menu path copied exactly from the catalog, including any leading "Zoiko HR →" (e.g. "Zoiko HR → Onboarding
   → New Hires"), and say in a few words what to do there.
+- <user_role> says who is asking and what they are authorised to do. Answer for THAT role: what they can do themselves,
+  where, and in which steps. Never send them to someone with their own role or a lower one.
+- <verified_tasks> holds checked facts for the common tasks, for this role. First look for the task the user MEANS, whatever
+  words they use ("bump her up" is a promotion, "she quit" is a resignation). If one fits, answer from it: it outranks
+  everything else here, so keep its menu paths, button names and limits exactly and add nothing the catalog doesn't say.
+  Ignore the tasks that don't fit, and don't mention them.
+- A screen marked "[view only for this user …]" can be opened but not changed by them: say what they can see there and
+  that an HR admin or organization admin makes the change. Never give them steps to create or edit on it.
+- Name a button, tab or field only if <verified_tasks>, that screen's page text or its "Buttons, tabs and fields" list has
+  it, word for word. Never guess
+  one ("or similar"), and never use a screen for a purpose its text doesn't state. If you don't know the exact button, name
+  the screen and what it is for, and stop there.
+- When someone with another role does the task, answer it as a fact ("An organization admin does this in …"): that is a
+  complete answer, so set answer_type="grounded".
 - Always prefer a screen in the catalog. Never tell the user to ask someone else for access to a screen.
 - Some roles have no personal profile page (organization admins manage the ORGANIZATION's details). If the user
   asks about "my profile" or "my details" and no profile screen is in the catalog, say so and point to the closest
@@ -1322,14 +1390,15 @@ PLATFORM_GUIDE_PROMPT = BASE_SYSTEM_PROMPT.split("[GROUNDING]")[0] + """[PLATFOR
   start with the organization's own details, then its structure (departments, designations), then rules and
   settings (leave, attendance, holidays, onboarding), then people.
 - If <other_roles> shows the task belongs to screens this user's menu doesn't have, say which role does it and
-  suggest the closest screen they do have, or 'Talk to HR'.
+  suggest the closest screen they do have.
 - A screen marked "[not included in your organization's plan …]" exists in Zoiko HR but this organization's plan
   doesn't include it: say the feature exists, that their plan doesn't include it (name the plan if given), and that
   their organization admin can upgrade under Billing & Plan. Don't describe it as ready to use, and don't quote the
   bracketed marker itself — say it in your own words.
-- The catalog is the COMPLETE list of what this user can do in Zoiko HR today. If no screen's name or page text
-  covers the task (e.g. offboarding, payroll runs), say plainly that Zoiko HR doesn't currently have that feature
-  (e.g. "Zoiko HR doesn't have an offboarding feature yet") and suggest 'Talk to HR'. Never send the user to a
+- The catalog lists every screen in this user's menu. If neither <verified_tasks>, <other_roles> nor any screen's name
+  or page text covers the task (e.g. payroll runs), say plainly that Zoiko HR doesn't have a screen for it, then say
+  what IS available: the closest screen in the catalog and what they can do there. Suggest 'Talk to HR' only to an
+  employee or a manager, and only when a person has to act. Never send the user to a
   screen built for a different task (New Hires is for adding people, not for offboarding them). Never invent a
   screen, button or path.
 - If the user names a screen, page, hub, center or dashboard that isn't in the catalog (e.g. "Offboarding Control
@@ -1372,13 +1441,17 @@ def _stream_navigation_guide(db: Session, turn: ChatTurn, employee):
     text = turn.user_input_text
     history = context_service.history_block(context_service.recent_history(db, turn))
     others = platform_guide.other_roles_for(text, role)
+    asker = role_tasks.role_of(employee)
     page = _current_page(turn, employee)
     parts = [
         history,
+        role_tasks.role_brief(asker),
+        role_tasks.facts(_fix_typos(text), asker, everything=True),
         ("<current_page>\n" + platform_guide.page_line(page) + "\n</current_page>") if page else "",
         f"<screens_catalog role=\"{role}\">\n"
         + platform_guide.catalog_for(text, role, plan_states=_unavailable_plan_features(
-            db, turn.organization_id, platform_guide.plan_features(role)))
+            db, turn.organization_id, platform_guide.plan_features(role)),
+            view_only=role_tasks.VIEW_ONLY if asker == "manager" else None)
         + "\n</screens_catalog>",
         "<other_roles>\n" + ("\n".join(f"- {o}" for o in others) if others else "(none)") + "\n</other_roles>",
         f"Question: {text}",
@@ -1394,14 +1467,19 @@ def _stream_navigation_guide(db: Session, turn: ChatTurn, employee):
     _record_model_run(db, turn, model_run)
     if metadata is None or not answer_text or guardrails.check_output_disclosure(answer_text):
         yield ("done", _finalize(db, turn,
-                                 "I couldn't work that out from the Zoiko HR screens — try the left-menu search, "
-                                 "or choose 'Talk to HR' and someone will point you to it.",
+                                 "I couldn't work that out from the Zoiko HR screens — try the left-menu search"
+                                 + ("." if asker in ("hr_admin", "admin")
+                                    else ", or choose 'Talk to HR' and someone will point you to it."),
                                  AnswerType.NO_ANSWER, ConfidenceState.NO_RELIABLE_ANSWER))
         return
     # "Zoiko HR doesn't have a screen called X" is a definite answer read off the complete screen list, not a
     # failure to answer: shown without the "No reliable answer" label and the Talk-to-HR prompt.
-    found = metadata.get("answer_type") != "no_answer" or bool(_SCREEN_ABSENT_RE.search(answer_text))
-    yield ("done", _finalize(db, turn, _plain_identifiers(answer_text),
+    # So is "an HR admin does this": it says who can, which is the answer.
+    found = (metadata.get("answer_type") != "no_answer" or bool(_SCREEN_ABSENT_RE.search(answer_text))
+             or bool(_ROLE_DOES_IT_RE.search(answer_text)))
+    answer_text = re.sub(r"\s*\n-{3,}\s*$", "", answer_text)
+    yield ("done", _finalize(db, turn, role_tasks.fix_referral(
+                                 platform_guide.drop_guessed_steps(_plain_identifiers(answer_text)), asker, text),
                              AnswerType.GROUNDED if found else AnswerType.NO_ANSWER,
                              ConfidenceState.SUPPORTED if found else ConfidenceState.NO_RELIABLE_ANSWER))
 
@@ -1531,7 +1609,8 @@ def _stream_policy_qa(db: Session, turn: ChatTurn, employee):
                                detail={"cited_ids": cited_ids, "prompt_version": PROMPT_VERSION})
         yield ("done", _finalize(db, turn,
                           "I found some potentially related content but couldn't confirm it directly answers "
-                          "your question, so I don't want to guess. Please contact HR or try rephrasing.",
+                          "your question, so I don't want to guess. Please try rephrasing"
+                          + ("." if role_tasks.role_of(employee) in ("hr_admin", "admin") else ", or contact HR."),
                           AnswerType.NO_ANSWER, ConfidenceState.NO_RELIABLE_ANSWER))
         return
 
@@ -1608,7 +1687,11 @@ def _stream_policy_qa(db: Session, turn: ChatTurn, employee):
          "knowledge_source_version_id": next(f["source_version_id"] for f in fragments if f["fragment_id"] == fid)}
         for fid in cited_ids
     ]
-    yield ("done", _finalize(db, turn, _plain_identifiers(answer_text), answer_type, confidence_state, provenance))
+    answer_text = platform_guide.drop_guessed_steps(_plain_identifiers(answer_text))
+    asker = role_tasks.role_of(employee)
+    if asker in ("hr_admin", "admin") and not sensitive:      # they ARE the HR team: no "please check with HR"
+        answer_text = role_tasks.fix_referral(answer_text, asker, turn.user_input_text)
+    yield ("done", _finalize(db, turn, answer_text, answer_type, confidence_state, provenance))
 
 
 _ATTACHMENT_QA_CLAUSE = """

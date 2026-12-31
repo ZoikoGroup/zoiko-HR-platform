@@ -19,6 +19,12 @@ REFUSAL = ("I can't open, approve, issue, send or sign documents, and I can't sh
            "HR can ask me to prepare a first draft of a low-risk letter (for example \"Prepare a welcome letter for Ada\"); "
            "it is reviewed and approved in AI Drafts.")
 
+# HR admins and organization admins ARE the people who do it: told where, not sent to HR
+STAFF_REFUSAL = ("I can't open, approve, issue, send or sign documents myself, and I don't show their contents in chat. You can do that in "
+                 "**Zoiko HR → Documents → Generated Documents** for documents made from templates, and **Zoiko HR → Documents → Employee "
+                 "Documents** for files kept for a person. I can prepare a first draft of a low-risk letter (for example \"Prepare a welcome "
+                 "letter for Ada\"); you review and approve it in AI Drafts.")
+
 _OPERATION_RE = re.compile(
     r"\b(approve|reject|issue|sign|countersign|generate|draft|write|create|send|withdraw|cancel|edit|change|amend)\b.{0,40}"
     r"\b(document|offer[- ]?letter|letter|offer|contract|policy|notice|record|appraisal|pip|plan|statement|certificate)s?\b",
