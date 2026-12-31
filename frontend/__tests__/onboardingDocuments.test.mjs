@@ -322,23 +322,20 @@ test("the offer package panel shows readiness, takes missing data, and sends onl
   assert.ok(toasts.some((x) => /1 document\(s\) sent to Ann Lee/.test(x)), "a toast confirms the send");
 });
 
-test("Edit / Fill missing gaps opens the whole-document editor and saves wording and gaps together", async (t) => {
+test("Edit opens the document as a page to type on and saves wording and gaps together", async (t) => {
   const calls = await load(t);
   fireEvent.click(screen.getByRole("button", { name: "Send 10 Onboarding Docs" }));
   await settle();
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   await settle();
-  fireEvent.click(screen.getByRole("button", { name: /Edit \/ Fill missing gaps for Offer Letter/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^(Edit|Read) Offer Letter/ }));
   await settle();
   const dialog = screen.getByRole("dialog", { name: "Edit Offer Letter" });
-  assert.match(dialog.textContent, /Document wording/);
   assert.match(dialog.textContent, /A standard paragraph about/);
   assert.ok(document.getElementById("pkg-edit-gap-employment.base_pay"), "the missing value is editable here too");
-  fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
-  await settle();
-  const textarea = [...dialog.querySelectorAll("textarea")].find((n) => n.value.includes("standard paragraph"));
-  assert.ok(textarea, "the block's text can be changed");
-  fireEvent.change(textarea, { target: { value: "A revised paragraph about {{worker.full_name}}." } });
+  const paragraph = within(dialog).getByLabelText("Normal text, part 1");
+  paragraph.textContent = "A revised paragraph.";
+  fireEvent.input(paragraph);
   fireEvent.change(document.getElementById("pkg-edit-gap-employment.base_pay"), { target: { value: "GBP 45,000" } });
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await settle();
@@ -358,9 +355,10 @@ test("the live preview in the editor uses unsaved wording and gap values", async
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await settle();
-    fireEvent.click(screen.getByRole("button", { name: /Edit \/ Fill missing gaps for Offer Letter/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Edit|Read) Offer Letter/ }));
     await settle();
     fireEvent.change(document.getElementById("pkg-edit-gap-employment.base_pay"), { target: { value: "GBP 47,000" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
     await act(async () => { await new Promise((r) => setTimeout(r, 900)); });
     assert.ok(calls.preview?.length, "the editor asked for a preview");
     assert.equal(calls.preview.at(-1).values["employment.base_pay"], "GBP 47,000", "without saving first");
@@ -379,7 +377,7 @@ test("a sent document opens in the editor read-only", async (t) => {
   await settle();
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   await settle();
-  fireEvent.click(screen.getByRole("button", { name: /Edit \/ Fill missing gaps for Daily Work Report/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^(Edit|Read) Daily Work Report/ }));
   await settle();
   assert.match(screen.getByRole("dialog", { name: "Edit Daily Work Report (DWR)" }).textContent, /already been sent/);
   assert.equal(screen.queryByRole("button", { name: "Save changes" }), null);

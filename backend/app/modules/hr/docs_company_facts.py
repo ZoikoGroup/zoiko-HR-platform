@@ -215,6 +215,20 @@ def is_company_site(url: str, label: str = "") -> bool:
     return not _NOT_THE_SITE.search(re.sub(r"[./:-]", " ", url)) and not _NOT_THE_SITE.search(label)
 
 
+# the company details that are a name or a title; a field guide's "what to enter here" is never one
+NAME_KEYS = {"legal_name", "short_name", "signatory_name", "signatory_title"}
+_SMALL_WORDS = {"a", "an", "and", "at", "by", "for", "in", "of", "on", "the", "to", "de", "la", "van", "von", "und", "et", "t/a", "dba"}
+
+
+def is_description(text: str) -> bool:
+    """Wording that explains a field ("Exact registered company name used in contracts.") instead of giving its value."""
+    words = re.findall(r"[A-Za-z][A-Za-z'’/-]*", text or "")
+    small = [w for w in words if w[0].islower() and w.lower() not in _SMALL_WORDS]
+    if len(small) == len(words):
+        return False                                            # a name typed in small letters
+    return len(small) >= 3 or "name" in small
+
+
 def _duration(text: str) -> Optional[dict]:
     m = _DURATION.search(text)
     return {"value": int(m.group(1)), "unit": _UNITS[m.group(2).lower().rstrip("s")]} if m else None
@@ -314,7 +328,8 @@ def company_items(chunks: list) -> list:
             if _PERSONAL.search(label) and not _COMPANY.search(label):
                 continue
             quote = value if value in ch["text"] else ch["text"]
-            out += [(t, k, v, ch, quote) for t, k, v in _read(label, value, not a_person)]
+            out += [(t, k, v, ch, quote) for t, k, v in _read(label, value, not a_person)
+                    if not (k in NAME_KEYS and is_description(str(v)))]
     return out
 
 
@@ -335,6 +350,8 @@ def keep_company_facts(items: list, file_chunks: dict) -> list:
 
     kept = []
     for it in items:
+        if it["target"] == "company_profile" and it["target_key"] in NAME_KEYS and is_description(str(it["value"])):
+            continue
         ch = chunks.get((it.get("source") or {}).get("chunk_id"))
         if it["target"] == "company_profile" and ch is not None:
             if it["target_key"] in PERSONAL_KEYS and about_a_person(it, ch["text"]):

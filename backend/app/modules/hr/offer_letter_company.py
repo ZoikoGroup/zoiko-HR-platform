@@ -256,7 +256,8 @@ def detect(lines: list[str], *, taken: set, org_names: Optional[list] = None) ->
             continue
         if i in zone and i not in with_spots and len(t.split()) <= 6 and not _digits(t) and not _EMAIL.search(t) and not _WEB.search(t):
             if any(s.lower() in t.lower().replace(" ", "") or s.lower() in t.lower() for s in stems) and not _is_title(t):
-                add(t, "employer.legal_name" if company_names(t) else "employer.trading_name", "Your sample company's name.")
+                name = re.sub(r"^\s*For\s+(?:and on behalf of\s+)?(?=\S)", "", t)       # "For Acme Ltd,": the sign-off keeps its "For"
+                add(name, "employer.legal_name" if company_names(name) else "employer.trading_name", "Your sample company's name.")
                 continue
         for s in stems:
             for m in re.finditer(r"(?<![\w@./])" + re.escape(s) + r"(?![\w@])", t, re.I):

@@ -26,6 +26,7 @@ takes the format of the placeholder it replaces.
 """
 from __future__ import annotations
 
+import atexit
 import hashlib
 import io
 import json
@@ -35,6 +36,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 from typing import Callable, Optional
 
 from app.modules.doc_templates import storage
@@ -241,28 +243,83 @@ def available() -> bool:
     return soffice_path() is not None
 
 
+# LibreOffice sets up a user profile on its first start, which takes longer than the conversion itself. Each worker keeps its
+# profiles and uses them again; one profile serves one conversion at a time, so there are as many as run side by side.
+MAX_CONVERSIONS = 2
+_slots = threading.BoundedSemaphore(MAX_CONVERSIONS)
+_profiles: list = []                 # profiles not in use now
+_profiles_lock = threading.Lock()
+
+
+def _take_profile() -> tuple[str, bool]:
+    """(profile directory, has it been used before)."""
+    with _profiles_lock:
+        while _profiles:
+            path = _profiles.pop()
+            if os.path.isdir(path):
+                return path, True
+    path = tempfile.mkdtemp(prefix="zhr-lo-profile-")
+    atexit.register(shutil.rmtree, path, ignore_errors=True)
+    return path, False
+
+
+def _convert(exe: str, src: str, out_dir: str, profile: str) -> Optional[str]:
+    """None when the PDF was made, else why not ("timeout" / "failed")."""
+    url = "file:///" + profile.replace("\\", "/").lstrip("/")
+    try:
+        subprocess.run([exe, f"-env:UserInstallation={url}", "--headless", "--norestore", "--convert-to", "pdf",
+                        "--outdir", out_dir, src], check=True, timeout=TIMEOUT, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return "timeout"
+    except (subprocess.SubprocessError, OSError):
+        return "failed"
+    return None if os.path.exists(os.path.join(out_dir, "document.pdf")) else "failed"
+
+
 def to_pdf(data: bytes) -> Optional[bytes]:
     """The .docx converted to PDF by LibreOffice, or None (not installed, timed out, failed)."""
     exe = soffice_path()
     if exe is None:
         return None
-    with tempfile.TemporaryDirectory(prefix="zhr-docx-") as tmp:
+    with _slots, tempfile.TemporaryDirectory(prefix="zhr-docx-") as tmp:
         src = os.path.join(tmp, "document.docx")
         with open(src, "wb") as fh:
             fh.write(data)
-        profile = "file:///" + os.path.join(tmp, "profile").replace("\\", "/").lstrip("/")
+        for _attempt in range(2):
+            profile, used = _take_profile()
+            problem = _convert(exe, src, tmp, profile)
+            if problem is None:
+                with _profiles_lock:
+                    _profiles.append(profile)
+                with open(os.path.join(tmp, "document.pdf"), "rb") as fh:
+                    return fh.read()
+            shutil.rmtree(profile, ignore_errors=True)     # never used again: it may be damaged or still locked
+            if problem == "timeout" or not used:
+                break                                      # a new profile did not help either
+        logger.error("LibreOffice conversion failed (%s)", problem)
+        return None
+
+
+def warm_up() -> None:
+    """Get LibreOffice ready in the background when somebody opens a document they will preview: the first preview is quick too."""
+    if soffice_path() is None or _profiles or not _warming.acquire(blocking=False):
+        return
+
+    def run():
         try:
-            subprocess.run([exe, f"-env:UserInstallation={profile}", "--headless", "--norestore", "--convert-to", "pdf",
-                            "--outdir", tmp, src], check=True, timeout=TIMEOUT, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL)
-        except (subprocess.SubprocessError, OSError):
-            logger.exception("LibreOffice conversion failed")
-            return None
-        out = os.path.join(tmp, "document.pdf")
-        if not os.path.exists(out):
-            return None
-        with open(out, "rb") as fh:
-            return fh.read()
+            import docx
+            buf = io.BytesIO()
+            docx.Document().save(buf)
+            to_pdf(buf.getvalue())
+        except Exception:
+            logger.warning("LibreOffice could not be prepared", exc_info=True)
+        finally:
+            _warming.release()
+    threading.Thread(target=run, name="libreoffice-warm-up", daemon=True).start()
+
+
+_warming = threading.Lock()
 
 
 # ── issuing ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -375,17 +432,47 @@ def _draw(kind: str, data: bytes, master: dict, token_value, field_value, title:
     return out
 
 
+def _written_for_hire(db, ctx, kind: str, data: bytes, master: dict) -> Optional[bytes]:
+    """The uploaded file (as Word) with this hire's own wording and filled boxes written into it; None when it cannot be placed."""
+    from app.modules.doc_templates import package_blocks as PB
+    from app.modules.doc_templates.models import TemplateVariant
+    from app.modules.hr import onboarding_clause_text as CT
+    src = ctx.source or {}
+    v = db.get(TemplateVariant, src.get("design_variant_id") or src.get("variant_id"))
+    stored = v.content or []
+    if src.get("kind") == "hire_edit":                     # its clauses were shown, and edited, as ordinary text
+        stored = CT.as_text(stored, ctx.clauses or {})[0]
+    before = PB.to_template(PB.to_package(stored))
+    if len(before) == len(stored):
+        before = [{**b, "id": s["id"]} if s.get("id") else b for b, s in zip(before, stored)]
+    if kind == "pdf":
+        from app.modules.hr import pdf_to_docx
+        data = pdf_to_docx.word_of(data)
+    return apply_block_edits(data, before, PB.to_template(ctx.content or []), master.get("replacements")) if data else None
+
+
 def render_design(db, ctx, title: str = "Document") -> Optional[dict]:
     """{"pdf", "docx"?} of a document drawn on the organisation's own uploaded design (Word or PDF), or None (no such
-    design, or it cannot be drawn: the block renderer is used)."""
+    design, or it cannot be drawn: the block renderer is used). One hire's edits and the boxes filled in for them are written
+    into the file first, so their copy keeps the design too."""
     try:
-        found = design_of(db, ctx.source)
+        src = ctx.source or {}
+        edited = src.get("kind") == "hire_edit" and src.get("design_variant_id")
+        found = design_of(db, {"kind": "variant", "variant_id": src["design_variant_id"]} if edited else src)
         if found is None:
             return None
         kind, m = found
+        data = storage.get_store().get(m["key"])
+        if edited or src.get("autofill"):
+            written = _written_for_hire(db, ctx, kind, data, m)
+            if written is None:
+                logger.warning("the wording for this hire could not be written into the design of variant %s", src.get("design_variant_id")
+                               or src.get("variant_id"))
+                return None                                # the standard layout shows every detail
+            kind, data = "docx", written
         token_value, field_value = _design_values(ctx)
         name = str(token_value("company.short_name") or token_value("company.legal_name") or "")
-        return _draw(kind, storage.get_store().get(m["key"]), m, token_value, field_value, title,
+        return _draw(kind, data, m, token_value, field_value, title,
                      logo=getattr(ctx, "logo_png", None), org_name=name)
     except Exception:
         logger.exception("the organisation's design could not be used for %s", (ctx.source or {}).get("canonical_id"))
