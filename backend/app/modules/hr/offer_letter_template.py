@@ -22,7 +22,7 @@ import os
 import re
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import Callable, Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
@@ -100,12 +100,46 @@ def active_template(db, organization_id: Optional[int]) -> Optional[dict]:
     return active if isinstance(active, dict) and active.get("blocks") else None
 
 
-def blocks_for(db, organization_id: Optional[int], canonical_id: Optional[str]) -> Optional[list]:
-    """The organisation's own offer letter blocks for this letter type, or None (the standard letter is used)."""
+def offer_of(db, organization_id: Optional[int], source_ref: Optional[str]):
+    """The offer a letter is made for ("recruitment_offer:12"), or None."""
+    kind, _, rid = str(source_ref or "").partition(":")
+    if kind != "recruitment_offer" or not rid.isdigit():
+        return None
+    from app.modules.hr.models import RecruitmentOffer
+    offer = db.get(RecruitmentOffer, int(rid))
+    return offer if offer is not None and offer.organization_id == organization_id else None
+
+
+def edit_of(offer) -> dict:
+    """What was changed on this offer's letter only: {document, signature_key, signatory_name, signatory_title}."""
+    edit = getattr(offer, "letter_edit", None) if offer is not None else None
+    return edit if isinstance(edit, dict) else {}
+
+
+def template_for(db, organization_id: Optional[int], offer=None) -> Optional[dict]:
+    """The letter in use for this offer: the organisation's, or this offer's own edited copy of it. Its checksum also covers
+    the signature and signatory chosen for the offer, so an unsent letter is made again when any of them changes."""
+    active = active_template(db, organization_id)
+    edit = edit_of(offer)
+    if not active or not edit:
+        return active
+    t = {**active, **(edit.get("document") or {})}
+    signer = {k: edit[k] for k in SIGNER_KEYS if edit.get(k)}
+    if signer:
+        t["checksum"] = hashlib.sha256(json.dumps([t.get("checksum"), signer], sort_keys=True).encode()).hexdigest()
+    return t
+
+
+SIGNER_KEYS = ("signature_key", "signatory_name", "signatory_title")
+
+
+def blocks_for(db, organization_id: Optional[int], canonical_id: Optional[str], offer=None) -> Optional[list]:
+    """The organisation's own offer letter blocks for this letter type (as edited on `offer`), or None (the standard letter
+    is used)."""
     if canonical_id not in LETTER_IDS:
         return None
     try:
-        active = active_template(db, organization_id)
+        active = template_for(db, organization_id, offer)
     except Exception:
         logger.warning("offer letter template of org %s could not be read", organization_id, exc_info=True)
         return None
@@ -576,7 +610,7 @@ def _sentence_terms(texts: list, add) -> None:
 def fixed_term_conflicts(db, organization_id: Optional[int], canonical_id: Optional[str], offer) -> list[str]:
     """Where the letter in use states a probation or notice period in its own fixed words and the offer says another one:
     the candidate would sign a letter that contradicts the offer. One sentence per difference."""
-    blocks = blocks_for(db, organization_id, canonical_id)
+    blocks = blocks_for(db, organization_id, canonical_id, offer)
     if not blocks:
         return []
     fixed: dict[str, str] = {}
@@ -883,15 +917,15 @@ def _original(t: dict, key: str = "original_key") -> Optional[bytes]:
         return None
 
 
-def printed_fields(db, organization_id: Optional[int], canonical_id: Optional[str]) -> Optional[list]:
+def printed_fields(db, organization_id: Optional[int], canonical_id: Optional[str], offer=None) -> Optional[list]:
     """Every detail the organisation's letter prints, in order (None: its letter is not in use for this type). The {{tokens}}
     of its wording plus, for a letter kept as designed, each detail mapped onto the page (an address spread over several
     lines included), so the send check sees every value the letter will show."""
-    blocks = blocks_for(db, organization_id, canonical_id)
+    blocks = blocks_for(db, organization_id, canonical_id, offer)
     if blocks is None:
         return None
     out = list(tokens_in(blocks))
-    active = active_template(db, organization_id)
+    active = template_for(db, organization_id, offer)
     if keeps_design(active):
         texts = list(_texts(active.get("blocks") or [])) + (
             [b["text"] for b in _visual_lines(active["layout"])] if active.get("layout") else [])
@@ -906,7 +940,7 @@ def printed_fields(db, organization_id: Optional[int], canonical_id: Optional[st
 
 
 # bumped when the way spots are filled changes: a letter that was made before and not sent yet is made again
-RENDER_VERSION = 8
+RENDER_VERSION = 9
 _SPOTS: dict = {}                        # (original file, its details) -> its spots; the file never changes under its key
 
 
@@ -984,7 +1018,7 @@ def open_spots(db, organization_id: Optional[int], canonical_id: Optional[str], 
     if canonical_id not in LETTER_IDS:
         return []
     from app.modules.hr import offer_letter_spots as S
-    spots = letter_spots(active_template(db, organization_id))
+    spots = letter_spots(template_for(db, organization_id, offer))
     typed = with_pattern(offer_values(offer), spots, getattr(offer, "work_pattern", None))
     out = open_in(spots, typed)
     duties = _duties(db, offer) if any(S.is_duty(s["own"]) for s in out) else []
@@ -1071,6 +1105,16 @@ def needs_employer_signature(t: Optional[dict]) -> bool:
     return S.has_employer_spot(lines, t.get("mappings") or [])
 
 
+def has_signing_place(t: Optional[dict]) -> bool:
+    """Is there a place in this letter where an uploaded signature is printed (also "For <company>," above the signer's name)?"""
+    if not keeps_design(t):
+        return False
+    from app.modules.hr import offer_letter_signing as S
+    lines = list(_texts(t.get("blocks") or [])) + ([b["text"] for b in _visual_lines(t["layout"])] if t.get("layout") else [])
+    mappings = [*(t.get("mappings") or []), {"text": "{{employer.signatory_name}}", "field": "employer.signatory_name"}]
+    return S.has_employer_spot(lines, mappings, for_company=True)
+
+
 def _filler(value_of, typed: dict):
     """What a detail's key is filled with: the offer's value, the words typed on it, or the words fixed in Settings."""
     from app.modules.hr import offer_letter_spots as S
@@ -1088,11 +1132,11 @@ def _filler(value_of, typed: dict):
     return fill
 
 
-def _must_fill(db, organization_id: Optional[int], canonical_id: Optional[str]) -> set:
+def _must_fill(db, organization_id: Optional[int], canonical_id: Optional[str], offer=None) -> set:
     """The details the letter prints that it is never sent without (recruitment_documents.offer_letter_missing_details)."""
     from app.modules.doc_templates import fields
     from app.modules.hr.recruitment_documents import OFFER_COMPANY_OPTIONAL, OFFER_SYSTEM_FIELDS
-    return {k for k in printed_fields(db, organization_id, canonical_id) or []
+    return {k for k in printed_fields(db, organization_id, canonical_id, offer) or []
             if k in fields.REGISTRY and fields.REGISTRY[k].type not in ("signature", "image")
             and k not in OFFER_SYSTEM_FIELDS and k not in OFFER_COMPANY_OPTIONAL}
 
@@ -1139,7 +1183,8 @@ def _render_kept(t: dict, value_of, title: str, logo: Optional[bytes] = None,
     from app.modules.hr import offer_letter_signing as S
     try:
         pdf, _info = S.prepare(made[0], signer_name=value_of("employer.signatory_name") or "",
-                               employer_signature=employer_signature, candidate_name=value_of("candidate.full_name") or "")
+                               employer_signature=employer_signature, candidate_name=value_of("candidate.full_name") or "",
+                               employer_date=str(value_of("document.date") or ""))
     except Exception:
         logger.warning("offer letter: the signing spots could not be prepared", exc_info=True)
         return made
@@ -1188,22 +1233,37 @@ def _render_kept_design(t: dict, value_of, title: str, logo: Optional[bytes] = N
                     marks=marks)
 
 
-def render_active(db, organization_id: Optional[int], canonical_id: Optional[str], value_of, title: str = "Offer letter"):
+def signature_for(db, organization_id: Optional[int], offer=None) -> Optional[bytes]:
+    """The signature printed for the company: the one uploaded for this offer, else the Company Profile's."""
+    from app.modules.hr import onboarding_package
+    own = _original(edit_of(offer), "signature_key")
+    return own or onboarding_package.signature_bytes(db, organization_id)
+
+
+def signature_mark(db, organization_id: Optional[int], offer=None) -> str:
+    """Which company signature a letter made now carries ("" when none is printed). A letter made with another one, or with
+    none, is out of date until it is sent."""
+    if not has_signing_place(template_for(db, organization_id, offer)):
+        return ""
+    data = signature_for(db, organization_id, offer)
+    return hashlib.sha256(data).hexdigest()[:16] if data else ""
+
+
+def render_active(db, organization_id: Optional[int], canonical_id: Optional[str], value_of, title: str = "Offer letter", offer=None):
     """(PDF, HTML) of this offer letter on the organisation's own page (picture / PDF template), or None (not set up, or a
-    Word template, which is drawn from its wording)."""
+    Word template, which is drawn from its wording). With `offer`, as edited and signed for that offer."""
     if canonical_id not in LETTER_IDS:
         return None
-    active = active_template(db, organization_id)
+    active = template_for(db, organization_id, offer)
     if not active:
         return None
     from app.modules.hr import offer_letter_company as C
-    from app.modules.hr import onboarding_package
     try:
-        signature = onboarding_package.signature_bytes(db, organization_id)
+        signature = signature_for(db, organization_id, offer)
     except Exception:
         signature = None
     return _render_kept(active, value_of, title, logo=C.org_logo(db, organization_id), employer_signature=signature,
-                        must_fill=_must_fill(db, organization_id, canonical_id))
+                        must_fill=_must_fill(db, organization_id, canonical_id, offer))
 
 
 # ── the screens ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1549,10 +1609,11 @@ def _each_text(b: dict, fn) -> dict:
     return b
 
 
-def _labelled(blocks: list, draft: dict, word: bytes) -> tuple:
+def _labelled(blocks: list, draft: dict, word: bytes, also: Optional[Callable] = None) -> tuple:
     """The letter for the page editor: every text that is filled in for each offer shown as its {{field}}, which the editor
     draws as a blue label ("Dear {{candidate.full_name}},"), as in the onboarding documents. With it, by block id, the letter's
-    own words behind those labels in their order: _unlabelled puts them back, so a part nobody edited is left untouched."""
+    own words behind those labels in their order: _unlabelled puts them back, so a part nobody edited is left untouched.
+    `also(field)`: more spots to show as labels (an offer's letter: the ones already filled in on the offer)."""
     from app.modules.hr import offer_letter_overlay as O, offer_letter_spots as S
     lines = [b.get("text") or "" for b in blocks if b.get("type") in ("paragraph", "heading")]
     mappings = [m for m in completed_mappings(draft.get("mappings") or [], lines) if m.get("field") in FIELD_KEYS]
@@ -1566,7 +1627,7 @@ def _labelled(blocks: list, draft: dict, word: bytes) -> tuple:
     places: dict = {}                                    # a bracketed spot is told by its place ("[Date]" after "joining on")
     try:
         for s in O.docx_spots(word, draft.get("mappings") or [], draft.get("spot_fields") or {}):
-            if s.get("needle") and s.get("field") in FIELD_KEYS | set(S.BASE_FIELD):
+            if s.get("needle") and (s.get("field") in FIELD_KEYS | set(S.BASE_FIELD) or (also is not None and s.get("field") and also(s["field"]))):
                 places.setdefault(s["needle"].lower(), []).append(S.BASE_FIELD.get(s["field"], s["field"]))
     except Exception:
         logger.warning("offer letter: its spots could not be read for the editor", exc_info=True)

@@ -13,7 +13,7 @@ from sqlalchemy import (
     Column, Integer, String, Numeric, Boolean, Date, DateTime,
     Text, Enum, ForeignKey, Float, JSON, Time, UniqueConstraint, Index, LargeBinary,
 )
-from sqlalchemy.orm import Session, relationship
+from sqlalchemy.orm import Session, deferred, relationship
 from sqlalchemy.sql import func, text
 
 from app.database import Base
@@ -1502,6 +1502,9 @@ class RecruitmentOffer(Base):
     benefits_summary    = Column(Text, nullable=True)
     components          = Column(JSON, nullable=True)            # [{label, amount, frequency}]
     letter_values       = Column(JSON, nullable=True)            # {spot key: text}: fill-ins of the organisation's own letter
+    # this offer's own letter: {document: its edited copy of the company's letter, signature_key, signatory_name, signatory_title}.
+    # Loaded only when the letter is worked on: it holds a whole document (offer_letter_edit.py)
+    letter_edit         = deferred(Column(JSON, nullable=True))
     learning_objectives = Column(JSON, nullable=True)            # internships
     mentor_id           = Column(Integer, ForeignKey("employees.id"), nullable=True)
     academic_institution = Column(String(200), nullable=True)

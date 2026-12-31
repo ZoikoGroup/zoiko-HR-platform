@@ -350,7 +350,26 @@ def _write_cell(tc, markup: str) -> None:
         n = paragraph_text(p).strip().count("\n") + 1
         spans.append(lines[k:k + n])
         k += n
-    spans[-1] += lines[k:]
+    more = lines[k:]
+    # new lines go into the empty lines the cell keeps under its text (the room left for an answer), in their own format
+    room = [p for p in paras[paras.index(filled[-1]) + 1:]] if paragraph_text(filled[-1]).strip() else []
+    if more and room:
+        for p, line in zip(room, more):
+            write_text(p, line.replace("**", ""))
+        more = more[len(room):]
+        if more:
+            write_text(room[-1], "\n".join([lines[k + len(room) - 1], *more]).replace("**", ""))
+    elif more and paragraph_text(filled[-1]).strip():
+        last = filled[-1]
+        for line in more:                                              # an answer is not bold like the label above it
+            fresh = _bare_copy(last)
+            last.addnext(fresh)
+            write_text(fresh, line.replace("**", ""))
+            for r in text_runs(fresh):
+                _set_bold(r, False)
+            last = fresh
+    else:
+        spans[-1] += more
     for p, part in zip(filled, spans):
         text = "\n".join(part).replace("**", "")
         if not part and p is not filled[0]:

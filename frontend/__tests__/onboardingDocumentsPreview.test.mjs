@@ -81,10 +81,11 @@ test("Fill in closes the preview and opens the field (BUG-34); Edit changes the 
   assert.match(editor.textContent, /Used for every new hire from now on/);
   assert.match(editor.textContent, /no wording for them yet: Remedies/);
   assert.equal(screen.queryByRole("tab", { name: /clause/i }), null);
-  assert.equal(screen.queryByRole("button", { name: /Delete .* block 2/ }), null, "the signature part stays");
-  assert.ok(screen.getByRole("button", { name: /Delete .* block 1/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
-  fireEvent.change(screen.getByLabelText("Text"), { target: { value: "Our wording." } });
+  assert.match(editor.textContent, /New hires sign here, so this part stays as it is/);
+  assert.equal(screen.getByLabelText("Signer 1 party, part 2").getAttribute("contenteditable"), "false", "the signature part stays");
+  const paragraph = screen.getByLabelText("Normal text, part 1");
+  paragraph.textContent = "Our wording.";
+  fireEvent.input(paragraph);
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save for all new hires" })); });
   await settle();
   assert.equal(saves.length, 1);

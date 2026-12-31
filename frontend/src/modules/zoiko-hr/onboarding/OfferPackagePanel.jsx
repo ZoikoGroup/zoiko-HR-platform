@@ -9,7 +9,7 @@
 import { sendPortalInvite } from "../../../utils/portalInvite";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, CheckCircle2, Download, Eye, FileSignature, Hourglass, Info, Loader2, Pencil, Send, ShieldAlert, UserRound, Zap } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, Eye, FileSignature, FileText, Hourglass, Info, Loader2, Pencil, Send, ShieldAlert, UserRound, Zap } from "lucide-react";
 import { PrimaryButton, SecondaryButton, StatusPill } from "../recruitment/ui";
 import OfferPackageV2Section from "./OfferPackageV2Section";
 import PackageDocumentEditor from "./PackageDocumentEditor";
@@ -514,16 +514,16 @@ export default function OfferPackagePanel({ hireId, onSent, onError, footer: Foo
                     )}
                   </ul>
                 )}
-                <div className="mt-2 flex items-center justify-between gap-2">
-                  <p className="text-xs text-gray-400">Signs: {d.signers}</p>
-                  <span className="flex items-center gap-1">
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-gray-500">Signs: {d.signers}</p>
+                  <span className="ml-auto flex flex-wrap items-center gap-1">
                     <button type="button" onClick={() => setEditing(d)} disabled={previewing === d.category}
-                      title={d.editable ? "Edit the whole document, including any missing details or wording" : "Sent documents are read-only"}
-                      aria-label={`Edit / Fill missing gaps for ${d.title}`}
-                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-blue-600 hover:bg-blue-50 disabled:opacity-50">
-                      <Pencil className="h-3.5 w-3.5" />Edit / Fill missing gaps{d.edited ? " · edited" : ""}
+                      title={d.editable ? "Open the document as a page: type on it, fill in what is missing and preview it" : "Sent documents are read-only"}
+                      aria-label={`${d.editable ? "Edit" : "Read"} ${d.title}`}
+                      className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50">
+                      {d.editable ? <><Pencil className="h-3.5 w-3.5" />Edit</> : <><FileText className="h-3.5 w-3.5" />Read</>}{d.edited ? " · edited" : ""}
                     </button>
-                    <button type="button" onClick={() => preview(d.category)} disabled={previewing === d.category}
+                    <button type="button" onClick={() => (d.editable && !d.filled_online ? setEditing({ ...d, view: "preview" }) : preview(d.category))} disabled={previewing === d.category}
                       className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-blue-600 hover:bg-blue-50 disabled:opacity-50">
                       {previewing === d.category ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Eye className="h-3.5 w-3.5" />}{d.filled_online ? "View filled form" : "Preview"}
                     </button>
@@ -555,7 +555,7 @@ export default function OfferPackagePanel({ hireId, onSent, onError, footer: Foo
         </PrimaryButton>
       </Footer>
       {editing && (
-        <PackageDocumentEditor hireId={hireId} category={editing.category} title={editing.title}
+        <PackageDocumentEditor hireId={hireId} category={editing.category} title={editing.title} view={editing.view}
           onClose={() => setEditing(null)}
           onSaved={(updated, message) => { setPkg(updated); showToast("success", message); }}
           onError={(message) => showToast("error", message)} />

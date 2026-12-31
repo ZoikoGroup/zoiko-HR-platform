@@ -609,6 +609,7 @@ def save_profile(db, actor, data: dict, *, partial_keys: Optional[set] = None) -
     # Settings › Missing details keeps reporting values that were just cleared (CI runs Redis; local runs do not).
     from app.core.cache_middleware import invalidate_org_reads
     invalidate_org_reads(organization_id, "/hr/onboarding")
+    invalidate_org_reads(organization_id, "/hr/recruitment")         # offer letters print these details
     return profile
 
 
