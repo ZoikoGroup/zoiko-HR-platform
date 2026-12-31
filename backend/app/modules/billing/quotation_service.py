@@ -27,14 +27,17 @@ import secrets
 from datetime import datetime, timedelta
 from typing import Optional
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestException, NotFoundException
+from app.core.privacy import context as privacy_ctx
 from app.modules.billing.models import BillingPlan, BillingQuotation, BillingCycle, PlanCode, QuotationStatus
 
 logger = logging.getLogger("zoiko.billing.quotation")
 
 QUOTE_VALIDITY_DAYS = 14
+QUOTE_NUMBER_ATTEMPTS = 5
 
 
 def _token_hash(raw_token: str) -> str:
@@ -62,12 +65,15 @@ def _generate_quote_number(db: Session) -> str:
     simple count+retry loop is sufficient (no dedicated sequence table)."""
     year = datetime.utcnow().year
     prefix = f"Q-{year}-"
-    seq = db.query(BillingQuotation).filter(BillingQuotation.quote_number.like(f"{prefix}%")).count() + 1
-    while True:
-        candidate = f"{prefix}{seq:05d}"
-        if not db.query(BillingQuotation).filter(BillingQuotation.quote_number == candidate).first():
-            return candidate
-        seq += 1
+    # Numbers are unique across the platform, but by now registration acts as the new organization, whose own view holds
+    # no quotations: counted there, every organization would get number 1.
+    with privacy_ctx.system_context(reason="quotation: quote numbers are unique across organizations"):
+        seq = db.query(BillingQuotation).filter(BillingQuotation.quote_number.like(f"{prefix}%")).count() + 1
+        while True:
+            candidate = f"{prefix}{seq:05d}"
+            if not db.query(BillingQuotation).filter(BillingQuotation.quote_number == candidate).first():
+                return candidate
+            seq += 1
 
 
 def _quote_amount_cents(db: Session, plan_code: str, billing_cycle: str) -> tuple[int, BillingPlan]:
@@ -98,20 +104,27 @@ def create_and_send_quotation(
         amount_cents, plan = _quote_amount_cents(db, plan_code, billing_cycle)
 
         valid_until = datetime.utcnow() + timedelta(days=QUOTE_VALIDITY_DAYS)
-        quotation = BillingQuotation(
-            organization_id=organization.id,
-            quote_number=_generate_quote_number(db),
-            plan_code=PlanCode(plan_code),
-            billing_cycle=BillingCycle(billing_cycle),
-            currency=plan.currency or "USD",
-            amount_cents=amount_cents,
-            recipient_email=recipient_email,
-            recipient_name=recipient_name,
-            status=QuotationStatus.PENDING,
-            valid_until=valid_until,
-        )
-        db.add(quotation)
-        db.flush()
+        for attempt in range(1, QUOTE_NUMBER_ATTEMPTS + 1):
+            quotation = BillingQuotation(
+                organization_id=organization.id,
+                quote_number=_generate_quote_number(db),
+                plan_code=PlanCode(plan_code),
+                billing_cycle=BillingCycle(billing_cycle),
+                currency=plan.currency or "USD",
+                amount_cents=amount_cents,
+                recipient_email=recipient_email,
+                recipient_name=recipient_name,
+                status=QuotationStatus.PENDING,
+                valid_until=valid_until,
+            )
+            db.add(quotation)
+            try:
+                db.flush()
+                break
+            except IntegrityError:            # another sign-up took the same number at the same moment
+                db.rollback()
+                if attempt == QUOTE_NUMBER_ATTEMPTS:
+                    raise
 
         raw_token = secrets.token_urlsafe(32)
         quotation.decision_token_hash = _token_hash(raw_token)
@@ -134,6 +147,7 @@ def create_and_send_quotation(
         )
         return quotation
     except Exception as e:
+        db.rollback()                         # the caller goes on using this session: a failed insert must not leave it broken
         logger.warning("[quotation] Failed to create/send quotation for org %s: %s", organization.id, e)
         return None
 
