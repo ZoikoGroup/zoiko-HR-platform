@@ -231,6 +231,14 @@ def _offer_src(ctx):
     return s if s is not None and type(s).__name__ == "RecruitmentOffer" else None
 
 
+def _letter_signatory(ctx, key):
+    """The signatory chosen for this offer's letter only (Offer documents › Signature), on the offer letter itself."""
+    from app.modules.hr import offer_letter_template as own_letter
+    if ctx.canonical_id not in own_letter.LETTER_IDS:
+        return None
+    return own_letter.edit_of(_offer_src(ctx)).get(key) or None
+
+
 def _department(ctx):
     o = _offer_src(ctx)
     if o is not None and o.department_id:
@@ -354,10 +362,10 @@ register("employer.registration_number", "Employer registration number", "text",
          lambda c: (_attr(c.entity, "registration_number") or _profile_value(c, "cin")
                     or _profile_value(c, "other_registration_number")), "00000000")
 register("employer.signatory_name", "Authorised signatory name", "text", L.PERSONAL_BASIC,
-         lambda c: _full_name(_signatory_employee(c)) if c.signatory is not None else _profile_value(c, "signatory_name"),
+         lambda c: _letter_signatory(c, "signatory_name") or _full_name(_signatory_employee(c)) or _profile_value(c, "signatory_name"),
          "Sam Signatory")
 register("employer.signatory_title", "Authorised signatory title", "text", L.PERSONAL_BASIC,
-         lambda c: _attr(c.signatory, "signatory_title") if c.signatory is not None else _profile_value(c, "signatory_title"),
+         lambda c: _letter_signatory(c, "signatory_title") or _attr(c.signatory, "signatory_title") or _profile_value(c, "signatory_title"),
          "Head of People")
 register("employer.hr_contact_name", "HR contact name", "text", L.PERSONAL_BASIC, lambda c: _full_name(c.requester), "Harper Contact")
 register("employer.hr_contact_email", "HR contact e-mail", "text", L.PERSONAL_BASIC,

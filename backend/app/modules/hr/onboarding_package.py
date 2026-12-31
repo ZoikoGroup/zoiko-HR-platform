@@ -596,9 +596,12 @@ def _clean_edit_content(content) -> list:
 
 
 def _write_edit(db, hire, category: str, content: list, actor) -> None:
+    from app.modules.doc_templates import package_blocks as PB
+    from app.modules.hr import onboarding_autofill as AF
+    blank = [AF.plain(x) for x in _autofilled(db, hire, PB.to_package(content))[2]]
     details = dict(hire.profile_details or {})
     edits = dict(details.get(DOCUMENT_EDITS_KEY) or {})
-    edits[category] = {"content": content, "checksum": _content_checksum(content),
+    edits[category] = {"content": content, "checksum": _content_checksum(content), "blank": blank,
                        "updated_at": datetime.utcnow().isoformat(), "updated_by": getattr(actor, "id", None)}
     details[DOCUMENT_EDITS_KEY] = edits
     hire.profile_details = details
@@ -632,6 +635,9 @@ def document_edit_view(db, hire, category: str) -> dict:
         return {
             "category": category, "title": d["title"], "template_id": d["template_id"],
             "state": state, "editable": state in EDITABLE_STATES,
+            # boxes of the organisation's own form nobody has filled in yet ("Preferred name"): HR types them on the page
+            "empty_boxes": _autofilled(db, hire, renderer_blocks or [])[2] if state in EDITABLE_STATES
+            and (_source or {}).get("kind") in ("variant", "hire_edit") else [],
             "edited": edit is not None, "edited_at": edit.get("updated_at") if edit else None,
             "content": json.loads(json.dumps(content)),
             "standard_content": json.loads(json.dumps(standard)),
@@ -1496,13 +1502,47 @@ def _content_for(db, hire, category: str, fresh: bool) -> tuple:
         if src:
             content = ORG.content_for_source(db, category, src)
             if content is not None and (not _has_draft_edit(db, hire, category)):
-                return content, src
+                return (_autofilled(db, hire, content)[0] if src.get("autofill") else content), src
     edit = _edit_for(hire, category)
     content = _edit_content(hire, category)
     if content is not None:
-        return PB.to_package(content), {"kind": "hire_edit", "edited_at": edit.get("updated_at"),
-                                        "content_checksum": edit.get("checksum") or _content_checksum(content)}
-    return ORG.resolve(db, hire, category)
+        # a box that was still empty when HR saved is filled once the detail is known; what HR typed or cleared stays
+        blocks = PB.to_package(content)
+        if edit.get("blank"):
+            blocks = _autofilled(db, hire, blocks, only=set(edit["blank"]))[0]
+        return blocks, {"kind": "hire_edit", "edited_at": edit.get("updated_at"),
+                        "content_checksum": edit.get("checksum") or _content_checksum(content),
+                        "design_variant_id": _design_variant_id(db, hire, category)}
+    blocks, source = ORG.resolve(db, hire, category)
+    if source.get("kind") == "variant":                    # the organisation's own form: its boxes hold this hire's details
+        filled, changed, _empty = _autofilled(db, hire, blocks)
+        if changed:
+            return filled, {**source, "autofill": True}
+    return blocks, source
+
+
+def _autofilled(db, hire, blocks: list, only: Optional[set] = None) -> tuple:
+    """(renderer blocks, was anything filled in, labels still empty) of an organisation's own form for this hire."""
+    from app.modules.doc_templates import package_blocks as PB
+    from app.modules.hr import onboarding_autofill as AF
+    try:
+        before = PB.to_template(blocks or [])
+        answer = _cached(db, ("autofill", hire.id),
+                         lambda: AF.values_for(db, hire, _values_for(db, hire, _config_for(db, hire.organization_id))))
+        after, empty = AF.fill(before, answer, only)
+        return (PB.to_package(after), True, empty) if after != before else (blocks, False, empty)
+    except Exception:
+        logger.exception("the form of new hire %s could not be filled in automatically", hire.id)
+        return blocks, False, []
+
+
+def _design_variant_id(db, hire, category: str) -> Optional[int]:
+    """The organisation's version whose uploaded design this hire's edited copy is printed on."""
+    from app.modules.hr import onboarding_package_org as ORG
+    try:
+        return ORG.resolve(db, hire, category)[1].get("variant_id")
+    except HTTPException:                                  # no released version any more: the standard layout
+        return None
 
 
 def document_pdf(db, category: str, ctx) -> bytes:
@@ -1541,7 +1581,8 @@ def render_context(db, hire, category: str, *, cfg: Optional[dict] = None, final
     meta = doc_meta(db, hire, category)
     if edit_content is not None:
         from app.modules.doc_templates import package_blocks as PB
-        content, source = PB.to_package(edit_content), {"kind": "hire_edit", "content_checksum": _content_checksum(edit_content)}
+        content, source = PB.to_package(edit_content), {"kind": "hire_edit", "content_checksum": _content_checksum(edit_content),
+                                                       "design_variant_id": _design_variant_id(db, hire, category)}
     else:
         content, source = _content_for(db, hire, category, fresh)
     values = _values_for(db, hire, cfg, secure_link=secure_link, contract_id=contract_id)
@@ -2092,13 +2133,15 @@ def _issue_one(db, hire, d: dict, cfg: dict, actor, secure_link: str, row: Optio
     word_key = None
     if word is not None:
         pdf = word["pdf"]
-        word_key = store.put(hire.organization_id, f"onb-{hire.id}-{_slug(cat)}-{secrets.token_hex(4)}.docx", word["docx"])
+        word_key = store.put(hire.organization_id, f"onb-{hire.id}-{_slug(cat)}-{secrets.token_hex(4)}.docx",
+                             word["docx"]) if word.get("docx") else None          # a PDF design has no Word file
     source = dict(ctx.source or {})
     if source.get("kind") == "hire_edit":
         # Freeze the exact wording used for this issued copy: later edits or a reset never rewrite a sent document.
         edit = _edit_for(hire, cat)
         if edit is not None and isinstance(edit.get("content"), list):
-            source["content"] = json.loads(json.dumps(edit["content"]))
+            from app.modules.doc_templates import package_blocks as PB
+            source["content"] = json.loads(json.dumps(PB.to_template(ctx.content or [])))
     key = store.put(hire.organization_id, f"onb-{hire.id}-{_slug(cat)}-{secrets.token_hex(4)}.pdf", pdf)
     _store_files(hire, cat, key)
     gen_id = None
@@ -2942,4 +2985,9 @@ def document_docx(db, hire, category: str) -> tuple:
     elif row is not None and package_file_key(hire, category) and not draft_edit:
         state = "issued"
     ctx = render_context(db, hire, category, final=state != "draft")
+    if state == "draft":                                 # the organisation's own Word file, filled in for this hire
+        from app.modules.hr import onboarding_docx_master as DM
+        own = (DM.render_design(db, ctx, title=(getattr(ctx, "meta", None) or {}).get("title") or "Document") or {}).get("docx")
+        if own:
+            return own, package_filename(hire, category, "docx", state)
     return D.render_docx(category, ctx), package_filename(hire, category, "docx", state)

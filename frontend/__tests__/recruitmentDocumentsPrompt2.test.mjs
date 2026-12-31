@@ -14,7 +14,7 @@ test("recruitment document service uses the mounted router prefix and backend pa
     calls.push([method, ...args]);
     return Promise.resolve({});
   }]));
-  t.mock.module("../src/service/api.js", { exports: { api } });
+  t.mock.module("../src/service/api.js", { exports: { api, API_BASE_URL: "", getAccessToken: () => null, refreshSession: async () => null } });
   const service = await import(`../src/service/recruitmentDocumentsService.js?t=${Math.random()}`);
 
   await service.getOfferDocument(7);

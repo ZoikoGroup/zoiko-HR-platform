@@ -32,6 +32,7 @@ import { previewGeneratedDocument, downloadGeneratedDocument } from "../../../se
 import * as docApi from "../../../service/docTemplatesService";
 import SandboxedHtmlPreview from "../../../components/documents/SandboxedHtmlPreview";
 import OfferLetterLoading from "./OfferLetterLoading";
+import { OfferLetterEditBar, OfferLetterPage, OfferLetterSignature } from "./OfferLetterEditor";
 import { formatDate as formatDateUtil, formatDateTime } from "../../../utils/dateTime";
 import { withEmployerDetails, employerDetailsReport } from "./employerDetails";
 import { validateOfferForm as checkOfferForm, OFFER_TERM_FIELDS, localToday, blockKeys, pasteOnly, PERCENT_BLOCKED, PERCENT_PASTE, serverFieldErrors } from "./recruitmentRules";
@@ -796,7 +797,27 @@ export default function OfferManagement({ mode = "all" }) {
     }
   };
 
+  // this offer's letter edited in the window, and its signature
+  const [letterEditing, setLetterEditing] = useState(false);
+  const letterTyped = useRef(false);
+  const noteTyped = useCallback((v) => { letterTyped.current = v; }, []);
+  const [signerFocus, setSignerFocus] = useState(null);
+  const letterEdited = async (res, how) => {
+    setLetterEditing(false);
+    setNotice(res?.needs_approval ? "Saved. The letter’s wording changed, so the offer needs approval again before it is sent."
+      : how === "reset" ? "Your company’s letter is used for this offer again." : "Saved. The letter below shows your changes.");
+    await refreshLetter(previewOffer?.id);
+  };
+  const letterSigned = async (_card, how) => {
+    setNotice(how === "reset" ? "The Company Profile’s signature and signatory are used again." : "Saved. The letter now shows this signature and signatory.");
+    await refreshLetter(previewOffer?.id);
+  };
+
   const closePreview = () => {
+    if (letterTyped.current && !window.confirm("Leave without saving your changes to the letter?")) return;
+    letterTyped.current = false;
+    setLetterEditing(false);
+    setSignerFocus(null);
     setShowPreview(false);
     setPreviewOffer(null);
     setWorkflowForm((prev) => ({ ...prev, mode: "" }));
@@ -806,6 +827,7 @@ export default function OfferManagement({ mode = "all" }) {
   const fillLetterDetail = (item) => {
     const offer = previewOffer;
     if (!offer) return;
+    if (item.action === "letter_signer") { setSignerFocus({ key: item.key.split(".")[1] }); return; }
     if (item.action === "setup_offer_letters") { closePreview(); setSetupCountry(); return; }
     if (item.action !== "edit_offer") return;
     closePreview();
@@ -1381,7 +1403,7 @@ export default function OfferManagement({ mode = "all" }) {
       {/* The document engine owns rendering, approval, issue, and PDF download. */}
       {showPreview && previewOffer && (
         <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/60 p-4 sm:p-6">
-          <div role="dialog" aria-modal="true" aria-label={`Offer documents for ${previewOffer.candidate_name}`} className="flex max-h-[95vh] w-full max-w-5xl flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl">
+          <div role="dialog" aria-modal="true" aria-label={`Offer documents for ${previewOffer.candidate_name}`} className="flex max-h-[95vh] w-full max-w-6xl flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl">
             <div className="flex items-center justify-between gap-4 border-b border-slate-200 px-5 py-4">
               <div>
                 <h2 className="text-lg font-semibold text-slate-900">Offer documents · {previewOffer.candidate_name}</h2>
@@ -1396,8 +1418,12 @@ export default function OfferManagement({ mode = "all" }) {
                 {letterState.loading || busyId === previewOffer.id ? (
                   <OfferLetterLoading candidateName={previewOffer.candidate_name}
                     title={busyId === previewOffer.id ? "Updating the offer letter" : "Preparing the offer letter"} />
+                ) : letterEditing ? (
+                  <OfferLetterPage key={previewOffer.id} offerId={previewOffer.id} onDone={letterEdited} onClose={() => setLetterEditing(false)} onDirty={noteTyped}
+                    approved={letterState.data?.status === "approved" && Boolean(letterState.readiness?.steps?.some((s) => s.key === "approval" && s.detail === "Approved."))} />
                 ) : letterState.data?.letter ? (
                   <div className="space-y-2">
+                    <OfferLetterEditBar edit={letterState.data.letter_edit} onEdit={() => setLetterEditing(true)} />
                     {letterState.data.letter.release_mode === "STARTER_PREVIEW" && (
                       <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
                         This is a preview. Choose Send to candidate to make the final letter and email it.
@@ -1412,6 +1438,7 @@ export default function OfferManagement({ mode = "all" }) {
                   </div>
                 ) : letterState.draftPreview?.html ? (
                   <div className="space-y-2">
+                    <OfferLetterEditBar edit={letterState.data?.letter_edit} onEdit={() => setLetterEditing(true)} />
                     <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
                       This is a preview. Choose Send to candidate to make the final letter and email it.
                     </p>
@@ -1442,8 +1469,11 @@ export default function OfferManagement({ mode = "all" }) {
                     </button>
                   )}
                 </section>
-                {letterState.readiness?.missing_details?.length > 0 && !["ISSUED", "EXECUTED"].includes(letterState.data?.letter?.status) && (
-                  <LetterMissingDetails items={letterState.readiness.missing_details} onFill={fillLetterDetail} onSaveValues={saveLetterValues} />
+                {!letterEditing && letterState.readiness?.missing_details?.length > 0 && !["ISSUED", "EXECUTED"].includes(letterState.data?.letter?.status) && (
+                  <LetterMissingDetails items={signerHere(letterState.readiness.missing_details, letterState.data?.letter_edit?.can_sign)} onFill={fillLetterDetail} onSaveValues={saveLetterValues} />
+                )}
+                {letterState.data?.letter_edit?.can_sign && !letterEditing && (
+                  <OfferLetterSignature key={previewOffer.id} offerId={previewOffer.id} focusKey={signerFocus} onSaved={letterSigned} />
                 )}
                 {letterState.readiness && !letterState.data?.letter && (
                   <section className="rounded-xl border border-gray-200 p-4">
@@ -1483,7 +1513,7 @@ export default function OfferManagement({ mode = "all" }) {
                     </ul>
                   </section>
                 )}
-                {!letterState.loading && letterState.data && (
+                {!letterState.loading && letterState.data && !letterEditing && (
                   <section className="space-y-2 rounded-xl border border-gray-200 p-4">
                     <h3 className="font-semibold text-gray-900">Actions</h3>
                     {!letterState.data?.approved_at && !letterState.data?.issued_at && letterState.data?.status !== "approved"
@@ -1598,6 +1628,12 @@ export function EmployerFillMessage({ result, onClose }) {
 }
 
 /** Why the letter cannot be sent yet ("" when nothing it needs is missing): the details listed under "Required before sending". */
+/** The signatory and signature are filled in on the card in this window, by the people who may sign. */
+const SIGNER_DETAILS = ["employer.signature", "employer.signatory_name", "employer.signatory_title"];
+export function signerHere(items, canSign) {
+  return canSign ? items.map((i) => (SIGNER_DETAILS.includes(i.key) ? { ...i, action: "letter_signer", where: "Company signature, below" } : i)) : items;
+}
+
 export function missingToSend(readiness) {
   const required = (readiness?.missing_details || []).filter((d) => d.level === "required");
   if (!required.length) return "";

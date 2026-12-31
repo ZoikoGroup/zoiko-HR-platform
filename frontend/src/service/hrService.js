@@ -299,7 +299,7 @@ export const getBulkPackageJob = (jobId) => api.get(`/hr/onboarding/package/jobs
 export const downloadBulkPackageZip = (jobId) => fetchDocumentFile(`/hr/onboarding/package/jobs/${jobId}/download.zip`, "onboarding-packages.zip");
 export const getHirePackagePreview = (newHireId, category) =>
   fetchDocumentFile(`/hr/onboarding/new-hires/${newHireId}/package/${category}/preview.pdf`, `${category}-preview.pdf`);
-// Per-hire document editing (the "Edit / Fill missing gaps" button in the package panel).
+// Per-hire document editing (the "Edit" button in the package panel).
 const editPath = (newHireId, category) =>
   `/hr/onboarding/new-hires/${newHireId}/package/${encodeURIComponent(category)}/edit`;
 export const getHirePackageDocumentEdit = (newHireId, category) => api.get(editPath(newHireId, category));

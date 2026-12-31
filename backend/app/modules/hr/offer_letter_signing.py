@@ -196,7 +196,7 @@ def find_spots(pdf: bytes, signer_name: str = "") -> dict:
                 for i, (rect, text) in enumerate(lines):
                     if not _same(text, signer_name) or i == 0:
                         continue
-                    closing = next(((r, t) for r, t in reversed(lines[max(0, i - 3): i]) if _CLOSING.match(t)), None)
+                    closing = next(((r, t) for r, t in reversed(lines[max(0, i - 3): i]) if _CLOSING.match(t) or _for_company(t)), None)
                     if closing is None:
                         continue
                     gap_top = closing[0].y1 + 1
@@ -220,6 +220,12 @@ def find_spots(pdf: bytes, signer_name: str = "") -> dict:
 
 _FOR = re.compile(r"^\s*for\s+(?:and on behalf of\s+)?\S.{1,90}?:?\s*$", re.I)
 _ACCEPTANCE = re.compile(r"^\s*(?:(?:candidate|employee)(?:['’]s)?\s+)?(?:acceptance|accepted(?:\s+(?:by|and agreed))?)\s*:?\s*$", re.I)
+
+
+def _for_company(text: str) -> bool:
+    """"For Kestrel Cloud Systems Pvt. Ltd.," above the signer's name (never the middle of a sentence)."""
+    t = " ".join(str(text or "").split())
+    return t.startswith("For ") and bool(_FOR.match(t)) and len(t.split()) <= 12
 
 
 def _heads(text: str) -> Optional[str]:
@@ -266,9 +272,9 @@ def _under_headings(page, page_no: int, spots: dict) -> None:
         spots[party] = (page_no, head.x0 + 2, bottom, max(free, 12.0), day)
 
 
-def has_employer_spot(lines: list[str], mappings: list[dict]) -> bool:
+def has_employer_spot(lines: list[str], mappings: list[dict], for_company: bool = False) -> bool:
     """From an uploaded letter's text: does it have a block where the company signs (an authorised signatory line, or a
-    closing followed by the signatory's name)?"""
+    closing followed by the signatory's name; with `for_company` "For Acme Ltd," above the name counts as well)?"""
     clean = [" ".join(str(t or "").split()) for t in lines]
     for i, t in enumerate(clean):
         if is_signing_line(t) and _EMPLOYER.search(" ".join(clean[max(0, i - 3): i + 1])) \
@@ -278,7 +284,7 @@ def has_employer_spot(lines: list[str], mappings: list[dict]) -> bool:
         return True
     signer = {(m.get("text") or "").strip().casefold() for m in mappings or [] if m.get("field") == "employer.signatory_name"}
     for i, t in enumerate(clean):
-        if t.casefold() in signer and any(_CLOSING.match(x) for x in clean[max(0, i - 3): i]):
+        if t.casefold() in signer and any(_CLOSING.match(x) or (for_company and _for_company(x)) for x in clean[max(0, i - 3): i]):
             return True
     return False
 

@@ -39,3 +39,11 @@ test("BUG-3 and BUG-9: the box is named, shows what is already filled and gives 
   assert.equal(box.placeholder, "Example: Monday to Friday, 9 AM to 6 PM");
   assert.match(screen.getByTestId("offer-letter-spot-fields").textContent, /Working hours: 40 hours, \[Working Days and Timings\]/);
 });
+
+test("missing signatory details are filled in on the card, only by people who may sign", async () => {
+  const { signerHere } = await load();
+  const items = [{ key: "employer.signatory_name", href: "/x", action: null }, { key: "offer.salary", action: "edit_offer" }];
+  assert.equal(signerHere(items, true)[0].action, "letter_signer");
+  assert.equal(signerHere(items, true)[1].action, "edit_offer");
+  assert.deepEqual(signerHere(items, false), items);
+});

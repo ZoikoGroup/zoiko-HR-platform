@@ -375,17 +375,47 @@ def _draw(kind: str, data: bytes, master: dict, token_value, field_value, title:
     return out
 
 
+def _written_for_hire(db, ctx, kind: str, data: bytes, master: dict) -> Optional[bytes]:
+    """The uploaded file (as Word) with this hire's own wording and filled boxes written into it; None when it cannot be placed."""
+    from app.modules.doc_templates import package_blocks as PB
+    from app.modules.doc_templates.models import TemplateVariant
+    from app.modules.hr import onboarding_clause_text as CT
+    src = ctx.source or {}
+    v = db.get(TemplateVariant, src.get("design_variant_id") or src.get("variant_id"))
+    stored = v.content or []
+    if src.get("kind") == "hire_edit":                     # its clauses were shown, and edited, as ordinary text
+        stored = CT.as_text(stored, ctx.clauses or {})[0]
+    before = PB.to_template(PB.to_package(stored))
+    if len(before) == len(stored):
+        before = [{**b, "id": s["id"]} if s.get("id") else b for b, s in zip(before, stored)]
+    if kind == "pdf":
+        from app.modules.hr import pdf_to_docx
+        data = pdf_to_docx.word_of(data)
+    return apply_block_edits(data, before, PB.to_template(ctx.content or []), master.get("replacements")) if data else None
+
+
 def render_design(db, ctx, title: str = "Document") -> Optional[dict]:
     """{"pdf", "docx"?} of a document drawn on the organisation's own uploaded design (Word or PDF), or None (no such
-    design, or it cannot be drawn: the block renderer is used)."""
+    design, or it cannot be drawn: the block renderer is used). One hire's edits and the boxes filled in for them are written
+    into the file first, so their copy keeps the design too."""
     try:
-        found = design_of(db, ctx.source)
+        src = ctx.source or {}
+        edited = src.get("kind") == "hire_edit" and src.get("design_variant_id")
+        found = design_of(db, {"kind": "variant", "variant_id": src["design_variant_id"]} if edited else src)
         if found is None:
             return None
         kind, m = found
+        data = storage.get_store().get(m["key"])
+        if edited or src.get("autofill"):
+            written = _written_for_hire(db, ctx, kind, data, m)
+            if written is None:
+                logger.warning("the wording for this hire could not be written into the design of variant %s", src.get("design_variant_id")
+                               or src.get("variant_id"))
+                return None                                # the standard layout shows every detail
+            kind, data = "docx", written
         token_value, field_value = _design_values(ctx)
         name = str(token_value("company.short_name") or token_value("company.legal_name") or "")
-        return _draw(kind, storage.get_store().get(m["key"]), m, token_value, field_value, title,
+        return _draw(kind, data, m, token_value, field_value, title,
                      logo=getattr(ctx, "logo_png", None), org_name=name)
     except Exception:
         logger.exception("the organisation's design could not be used for %s", (ctx.source or {}).get("canonical_id"))
