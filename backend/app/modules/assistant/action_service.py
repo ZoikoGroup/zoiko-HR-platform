@@ -30,6 +30,10 @@ from app.modules.assistant.models import (
 from app.modules.assistant.adapters.base import ActionRefused
 from app.modules.assistant.adapters.zoiko_hr import ADAPTER
 
+LEAVE_FOR_OTHERS = ("I can only start a leave request for you, not for someone else. The person applies themselves in **Leaves → Apply "
+                    "Leave**, or by asking me from their own login. Zoiko HR has no screen for adding leave for another person yet.")
+
+
 def start_book_leave_workflow(db: Session, turn: ChatTurn, employee) -> ChatTurn:
     """Turn-processing entry point for the book_leave intent: creates a
     ChatWorkflow draft (best-effort field extraction from the turn text) and
@@ -41,6 +45,11 @@ def start_book_leave_workflow(db: Session, turn: ChatTurn, employee) -> ChatTurn
     question naming exactly what's missing (AI Guardrail spec, Section 21:
     "do not guess consequence-bearing intent"), while still creating the
     draft so the user can also just fill the field in directly."""
+    from app.modules.assistant.adapters.zoiko_hr.actions import leave_is_for_someone_else
+    if leave_is_for_someone_else(db, turn.organization_id, employee.id, turn.user_input_text):
+        from app.modules.assistant import orchestration_service
+        return orchestration_service._finalize(db, turn, LEAVE_FOR_OTHERS, AnswerType.GROUNDED, ConfidenceState.SUPPORTED)
+
     spec = ADAPTER.actions["book_leave"]
     fields, missing = spec.draft(turn.user_input_text)
 

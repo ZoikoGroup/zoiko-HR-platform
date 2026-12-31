@@ -43,6 +43,9 @@ _PERSON_RES = [re.compile(p, re.IGNORECASE) for p in (
     rf"^\s*(?:how\s+is|how's|where\s+is|where\s+are\s+we\s+with)\s+{_NAME}'s\s+(?:onboarding|offboarding|exit|clearance|joining)\b.*$",
     rf"^\s*{_NAME}'s\s+(?:onboarding|offboarding|exit|clearance)(?:\s+(?:status|progress|case))?\s*\??\s*$",
     rf"^\s*what\s+does\s+{_NAME}\s+still\s+(?:need|have)\s+to\s+do\s*\??\s*$",
+    rf"^\s*(?:what\s+is|what['’]?s)?\s*{_NAME}['’]s\s+(?:current\s+)?(?:onboarding\s+|offboarding\s+|exit\s+)?(?:status|progress)\s*\??\s*$",
+    rf"^\s*(?:is|has)\s+{_NAME}(?:['’]s)?\s+(?:onboarding|offboarding|exit|clearance)\s+(?:been\s+)?(?:complete[d]?|done|finished|over)\s*\??\s*$",
+    rf"^\s*(?:which|what)\s+(?:documents|items|tasks)\s+(?:are\s+)?(?:pending|missing|left|outstanding|open)\s+(?:for|from|with)\s+{_NAME}\s*\??\s*$",
     rf"^\s*is\s+{_NAME}\s+ready\s+to\s+(?:join|start|leave)\s*\??\s*$",
 )]
 _NOT_A_NAME = frozenset("me my i you your this that the it us we our today tomorrow everyone everybody anyone someone team "

@@ -116,6 +116,21 @@ def _extract_reason(text: str) -> str | None:
     return reason[:500] or None
 
 
+_FOR_OTHERS = re.compile(r"\bon\s+behalf\s+of\b|\bfor\s+(?:someone|somebody|him|her|them|an?\s+(?:employee|colleague|team\s+member)|my\s+(?:team|colleague|employee|reportee))\b", re.I)
+
+
+def leave_is_for_someone_else(db: Session, organization_id: int, asker_id: int, text: str) -> bool:
+    """"Book a leave for Kiran": a form would book it for the asker. A name counts only if a colleague has it as their
+    first name, so "for Diwali" or "for a trip" stays a normal booking."""
+    from sqlalchemy import func
+    from app.modules.hr.models import Employee
+    if _FOR_OTHERS.search(text or ""):
+        return True
+    words = {w.lower() for w in re.findall(r"\bfor\s+([A-Za-z]{2,40})\b", text or "")}
+    return bool(words) and db.query(Employee.id).filter(
+        Employee.organization_id == organization_id, Employee.id != asker_id, func.lower(Employee.first_name).in_(words)).first() is not None
+
+
 def draft_book_leave(text: str) -> tuple[dict, list[str]]:
     """Best-effort fields from the user's words; a material field that is not there is never guessed, it is asked for."""
     leave_type = _extract_leave_type(text)
