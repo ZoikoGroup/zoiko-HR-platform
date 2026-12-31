@@ -276,6 +276,10 @@ const IN_PROGRESS_KEYS = ["draft", "ready", "sent", "awaiting", "countered"];
 
 export const OFFER_LETTER_SETTINGS = "/zoiko-hr/recruitment/settings#own-offer-letter";
 
+// what the letter still needs; a company's own letter takes its details from the Company Profile, not from a legal entity
+const letterReasons = ({ preflight, readiness }) => (preflight?.preflight?.reasons || [])
+  .filter((r) => !(String(r).startsWith("NO_EMPLOYER_ENTITY") && readiness?.steps?.some((s) => s.key === "entity" && s.ok)));
+
 export default function OfferManagement({ mode = "all" }) {
   const issuedOnly = mode === "issued";
   const regions = useRegions();
@@ -1487,14 +1491,14 @@ export default function OfferManagement({ mode = "all" }) {
                     <ul className="mt-2 space-y-1.5 text-sm text-amber-900">{letterState.readiness.conflicts.map((c) => <li key={c}>{c}</li>)}</ul>
                   </section>
                 )}
-                {letterState.preflight && !letterState.readiness?.ready && !letterState.data?.issued_at && (letterState.preflight.selection_blocked || letterState.preflight.preflight?.reasons?.length > 0) && (
+                {letterState.preflight && !letterState.readiness?.ready && !letterState.data?.issued_at && (letterState.preflight.selection_blocked || letterReasons(letterState).length > 0) && (
                   <section className="rounded-xl border border-gray-200 p-4">
                     <h3 className="font-semibold text-gray-900">Still needed for the letter</h3>
                     {letterState.preflight.selection_blocked && <p className="mt-2 text-sm text-amber-700">{letterState.preflight.selection_blocked}</p>}
                     {letterState.preflight.preflight && (
                       <>
-                        {(letterState.preflight.preflight.reasons || []).length > 0 && (
-                          <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-gray-600">{letterState.preflight.preflight.reasons.map((reason) => <li key={reason}>{typeof docApi.reasonText === "function" ? docApi.reasonText(reason) : reason}</li>)}</ul>
+                        {letterReasons(letterState).length > 0 && (
+                          <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-gray-600">{letterReasons(letterState).map((reason) => <li key={reason}>{typeof docApi.reasonText === "function" ? docApi.reasonText(reason) : reason}</li>)}</ul>
                         )}
                       </>
                     )}
@@ -1517,11 +1521,15 @@ export default function OfferManagement({ mode = "all" }) {
                   <section className="space-y-2 rounded-xl border border-gray-200 p-4">
                     <h3 className="font-semibold text-gray-900">Actions</h3>
                     {!letterState.data?.approved_at && !letterState.data?.issued_at && letterState.data?.status !== "approved"
-                      && !CLOSED.includes(letterState.data?.status || previewOffer.status) && (
+                      && !CLOSED.includes(letterState.data?.status || previewOffer.status) && (letterState.data?.needs_other_approver ? (
+                      <p data-testid="offer-needs-other-approver" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                        You prepared this offer, so another admin or HR admin must approve it. They sign in, open this offer and choose Approve offer. After that you can send it.
+                      </p>
+                    ) : (
                       <button type="button" onClick={() => setWorkflowForm((prev) => ({ ...prev, mode: "approve" }))} className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700">
                         <ShieldCheck className="h-4 w-4" /> Approve offer
                       </button>
-                    )}
+                    ))}
                     {(letterState.data?.status === "approved" || letterState.data?.status === "APPROVED"
                       || letterState.readiness?.steps?.some((step) => step.key === "approval" && step.automatic)) && !letterState.data?.letter && (
                       <button type="button" onClick={() => manageLetter(() => generateOfferLetter(previewOffer.id), "Offer letter generated.")} disabled={Boolean(busyId)} className="w-full rounded-lg border border-blue-200 px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50">Make the letter</button>

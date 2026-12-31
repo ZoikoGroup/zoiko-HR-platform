@@ -103,3 +103,22 @@ def test_a_plain_text_page_is_left_as_paragraphs():
     ("Form 16.pdf", "Form 16"), ("Code_of_Conduct_Template.docx", "Code of Conduct")])
 def test_a_documents_title_leaves_out_the_files_number(name, title):
     assert DS.document_title(name, []) == title
+
+
+GUIDE = [("Field", "What to enter"),
+         ("Legal company name", "Exact registered company / employer name used in contracts, payroll and statutory records."),
+         ("Trading name", "Trading or commonly used organisation name, if different from the legal entity."),
+         ("Authorized Signatory Title", "Job title of the person who signs letters")]
+
+
+def test_a_field_guides_explanations_are_never_company_details():
+    assert F.company_items(chunks(GUIDE)) == []
+    ch = {"id": "f1-c1", "file_id": 1, "text": " | ".join(GUIDE[1])}
+    item = {"target": "company_profile", "target_key": "legal_name", "value": GUIDE[1][1], "source": {"file_id": 1, "chunk_id": "f1-c1"}}
+    assert F.keep_company_facts([item], {1: [ch]}) == [], "not when the AI read it either"
+
+
+@pytest.mark.parametrize("name", ["Kestrel Cloud Systems Pvt. Ltd.", "The Bank of New York and Trust Company", "acme cloud systems pvt ltd",
+                                  "Zoiko Industries Private Limited", "Marks & Spencer", "eBay India", "Head of People & Culture"])
+def test_real_names_and_titles_are_kept(name):
+    assert not F.is_description(name)

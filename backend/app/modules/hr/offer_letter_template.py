@@ -940,7 +940,7 @@ def printed_fields(db, organization_id: Optional[int], canonical_id: Optional[st
 
 
 # bumped when the way spots are filled changes: a letter that was made before and not sent yet is made again
-RENDER_VERSION = 8
+RENDER_VERSION = 9
 _SPOTS: dict = {}                        # (original file, its details) -> its spots; the file never changes under its key
 
 
@@ -1183,7 +1183,8 @@ def _render_kept(t: dict, value_of, title: str, logo: Optional[bytes] = None,
     from app.modules.hr import offer_letter_signing as S
     try:
         pdf, _info = S.prepare(made[0], signer_name=value_of("employer.signatory_name") or "",
-                               employer_signature=employer_signature, candidate_name=value_of("candidate.full_name") or "")
+                               employer_signature=employer_signature, candidate_name=value_of("candidate.full_name") or "",
+                               employer_date=str(value_of("document.date") or ""))
     except Exception:
         logger.warning("offer letter: the signing spots could not be prepared", exc_info=True)
         return made

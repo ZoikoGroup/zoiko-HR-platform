@@ -179,7 +179,7 @@ test("interview scorecard loads requisition criteria and submits the documented 
 
 test("offer letter lifecycle uses server approval, generation, preview and send", async (t) => {
   const calls = [];
-  const state = { status: "draft", letter: null, approved_at: null, issued_at: null };
+  const state = { status: "draft", letter: null, approved_at: null, issued_at: null, own: true };
   t.mock.module("../src/context/AuthContext.jsx", { exports: { useAuth: () => ({ user: { role: "hr_admin" } }) } });
   t.mock.module("react-router-dom", { exports: {
     Link: ({ children, to, ...p }) => React.createElement("a", { href: to, ...p }, children),   // the onboarding setup notice
@@ -202,7 +202,7 @@ test("offer letter lifecycle uses server approval, generation, preview and send"
     getCandidates: async () => ({ items: [] }), createOffer: async () => ({}), updateOffer: async () => ({}), deleteOffer: async () => ({}),
   } });
   t.mock.module("../src/service/recruitmentDocumentsService.js", { exports: {
-    getOfferDocument: async (id) => { calls.push(["document", id]); return { offer_id: id, status: state.status, approved_at: state.approved_at, issued_at: state.issued_at, letter: state.letter, documents: state.letter ? [state.letter] : [] }; },
+    getOfferDocument: async (id) => { calls.push(["document", id]); return { offer_id: id, needs_other_approver: state.own, status: state.status, approved_at: state.approved_at, issued_at: state.issued_at, letter: state.letter, documents: state.letter ? [state.letter] : [] }; },
     getOfferLetterPreflight: async (id) => { calls.push(["preflight", id]); return { canonical_id: "HR-HIR-011", approved: state.status === "approved", preflight: { outcome: "ALLOW", reasons: [] } }; },
     approveOfferDocument: async (id, comment) => { calls.push(["approve", id, comment]); state.status = "approved"; state.approved_at = "2026-10-21T10:00:00Z"; return {}; },
     generateOfferLetter: async (id) => { calls.push(["generate", id]); state.letter = { id: 88, canonical_id: "HR-HIR-011", status: "HUMAN_APPROVED", title: "Offer Letter" }; return {}; },
@@ -217,6 +217,13 @@ test("offer letter lifecycle uses server approval, generation, preview and send"
   const { default: Offers } = await import(`../src/modules/zoiko-hr/recruitment/offers.jsx?t=${Math.random()}`);
   render(React.createElement(MemoryRouter, null, React.createElement(Offers)));
   await settle();
+  fireEvent.click(screen.getByTitle("Manage offer letter"));
+  await settle();
+  // the person who prepared it is told who approves it, instead of getting a button that is refused
+  assert.match(screen.getByTestId("offer-needs-other-approver").textContent, /another admin or HR admin must approve it/);
+  assert.equal(screen.queryByRole("button", { name: "Approve offer" }), null);
+  fireEvent.click(screen.getByRole("button", { name: /^Close/ }));
+  state.own = false;
   fireEvent.click(screen.getByTitle("Manage offer letter"));
   await settle();
   fireEvent.click(screen.getByRole("button", { name: "Approve offer" }));

@@ -1849,8 +1849,10 @@ def offer_document(offer_id: int, db: Session = Depends(get_db), user=Depends(ge
     # Persist legacy-link repair so subsequent issue/signing actions and refreshed pages use this same letter.
     if offer.document_id != previous_document_id:
         db.commit()
-    from app.modules.hr import offer_letter_edit
+    from app.modules.hr import offer_letter_edit, onboarding_docx_master
+    onboarding_docx_master.warm_up()                       # editing or signing the letter makes it again
     return {**view, "letter_edit": offer_letter_edit.summary(db, user, offer),
+            "needs_other_approver": bool(offer.created_by and offer.created_by == user.id),        # approve_offer refuses them
             **documents_for_source(db, user.organization_id, _ref("recruitment_offer", offer.id))}
 
 

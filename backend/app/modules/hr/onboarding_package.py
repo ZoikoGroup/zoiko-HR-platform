@@ -611,6 +611,8 @@ def _write_edit(db, hire, category: str, content: list, actor) -> None:
 
 def document_edit_view(db, hire, category: str) -> dict:
     """Everything the per-hire block editor needs: current wording, the standard wording, gaps and field/clause keys."""
+    from app.modules.hr import onboarding_docx_master
+    onboarding_docx_master.warm_up()                       # the preview is one click away
     _known(db, hire, category)
     from app.modules.doc_templates import blocks as B
     from app.modules.doc_templates import package_blocks as PB

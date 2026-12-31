@@ -7,7 +7,7 @@ An offer letter drawn on the organisation's design (offer_letter_template._rende
   A letter without such a line gets a short "Accepted and agreed" block under its last line of text (on a new page only
   when the page is full), so the candidate's signature is always on the letter itself, in one place;
 * the employer's signature spot: the signer's block (the space between "Sincerely," and the signatory's name) or an
-  "Authorised signatory" line. When the letter has one, the authorised signatory's signature (Onboarding Settings ›
+  "Authorised signatory" / "Authorized representative" line, its caption beside it or under it. When the letter has one, the authorised signatory's signature (Onboarding Settings ›
   Offer package) is printed there before the letter is sent: an offer letter with a signing block for the company is
   never sent unsigned by the company.
 
@@ -42,6 +42,28 @@ _BLANK_NAME = re.compile(r"^\s*(?:(?:full|candidate|employee|print(?:ed)?)(?:['�
                          r"\s*[:\-–]?[\s_.…]*$", re.I)
 DATE_W = 105.0                  # points: "28 September 2026" as it is stamped
 CLEAR_H = 26.0                  # points: a signature lower than this is hard to read
+
+
+_COMPANY = r"(?:authori[sz]ed|company|employer|organi[sz]ation|management|hr|human\s+resources)(?:['’]s)?"
+# a caption that names who signs for the company: "Authorized representative", "Employer signature", "Authorised by", "For the Company"
+_COMPANY_CAPTION = re.compile(
+    rf"^(?:(?:for\s+)?(?:the\s+)?{_COMPANY}(?:\s+{_COMPANY})?\s+(?:representative|signatory|signature|officer|official|person)"
+    rf"|(?:signature|signed)\s+(?:of|by|for)\s+(?:the\s+)?{_COMPANY}(?:\s+(?:representative|signatory|officer|person))?"
+    rf"|authori[sz]ed\s+by|for\s+(?:and\s+on\s+behalf\s+of\s+)?the\s+(?:company|employer|organi[sz]ation))"
+    rf"(?:\s*(?:and|&|/|,|with)\s*(?:signature|stamp|seal|name|title|designation|date))*$", re.I)
+_CANDIDATE_CAPTION = re.compile(
+    r"^(?:(?:the\s+)?(?:candidate|employee|new\s+hire|intern|applicant)(?:['’]s)?\s+(?:signature|sign)"
+    r"|(?:signature|signed)\s+(?:of|by)\s+(?:the\s+)?(?:candidate|employee|new\s+hire|intern|applicant))$", re.I)
+
+
+def _caption(text: str) -> str:
+    """A caption without its line and the "Date" printed next to it: "Authorized representative   Date" → "Authorized representative"."""
+    t = " ".join(re.sub(r"[_.…]{3,}", " ", str(text or "")).split()).rstrip(" :*")
+    return re.sub(r"\s+date\s*:?$", "", t, flags=re.I).rstrip(" :*")
+
+
+def is_company_caption(text: str) -> bool:
+    return bool(_COMPANY_CAPTION.match(_caption(text)))
 
 
 def _lines(page) -> list:
@@ -126,8 +148,8 @@ def _blank_name(page, lines: list, i: int) -> Optional[tuple]:
 
 
 def _write_name(page, spot: tuple, name: str) -> float:
-    """The candidate's name on their "Name:" line, printed before the letter is sent (they confirm it by signing). Returns where it
-    ends."""
+    """The candidate's name on their "Name:" line, printed before the letter is sent (they confirm it by signing), or the date beside
+    the company's signature. Returns where it ends."""
     import fitz
     x, y, size = spot
     room = page.rect.x1 - 30 - x
@@ -149,17 +171,20 @@ def find_spots(pdf: bytes, signer_name: str = "") -> dict:
     The employer's space is a fitz.Rect where its signature is drawn; the candidate's is the start of their line."""
     import fitz
     doc = fitz.open("pdf", pdf)
-    spots: dict = {"candidate": None, "employer": None, "name": None, "beside": False}
+    spots: dict = {"candidate": None, "employer": None, "name": None, "beside": False, "employer_date": None}
     try:
+        for page_no, page in enumerate(doc):
+            _over_captions(page, page_no, spots, signer_name)
         for page_no, page in enumerate(doc):
             lines = _lines(page)
             for i, (rect, text) in enumerate(lines):
-                if not is_signing_line(text):
+                company = is_company_caption(text)
+                if not company and not is_signing_line(text):
                     continue
-                party = _party(lines, i)
+                party = "employer" if company else _party(lines, i)
                 if spots[party] is not None:
                     continue
-                label = _SIGN.search(text)
+                label = _SIGN.search(text) or re.search(r"\w+$", _caption(text))
                 clip = fitz.Rect(page.rect.x0, rect.y0 - 1, page.rect.x1, rect.y1 + 1)
                 hits = page.search_for(label.group(0), clip=clip)
                 label_end = max((r.x1 for r in hits), default=rect.x0)
@@ -167,10 +192,6 @@ def find_spots(pdf: bytes, signer_name: str = "") -> dict:
                 x = min(blanks) if blanks else label_end + 6
                 above = [r.y1 for r, _t in lines if r.y1 <= rect.y0 + 0.5 and r.x1 > x and r.x0 < x + SIGN_BOX_W]
                 free = rect.y0 - (max(above) if above else rect.y0 - 60) + (rect.y1 - rect.y0) * 0.75
-                if party == "employer":
-                    top = rect.y1 - min(max(free, 14.0), SIGN_BOX_H)
-                    spots["employer"] = (page_no, fitz.Rect(x, top, x + SIGN_BOX_W, rect.y1 - 1))
-                    continue
                 date_spot = None
                 for rect2, text2 in lines[i: i + 3]:
                     if rect2 is not rect and _SIGN.search(text2):
@@ -181,7 +202,14 @@ def find_spots(pdf: bytes, signer_name: str = "") -> dict:
                         if ds:
                             dblank = [r.x0 for r in page.search_for("___", clip=clip2) if r.x0 >= ds[0].x1 - 1]
                             date_spot = (page_no, min(dblank) if dblank else ds[0].x1 + 6, rect2.y1)
+                            if party == "employer" and re.search(r"\d", text2[_DATE.search(text2).end():]):
+                                date_spot = None           # it already has one
                             break
+                if party == "employer":
+                    top = rect.y1 - min(max(free, 14.0), SIGN_BOX_H)
+                    spots["employer"] = (page_no, fitz.Rect(x, top, x + SIGN_BOX_W, rect.y1 - 1))
+                    spots["employer_date"] = date_spot and (*date_spot[:2], date_spot[2] - (rect.y1 - rect.y0) * 0.24)
+                    continue
                 blank_right = max([r.x1 for r in page.search_for("_", clip=clip) if r.x0 >= label_end - 1] + [x + 60])
                 beside = _room_beside(page, lines, rect, blank_right, free)
                 spots["beside"] = bool(beside)
@@ -236,6 +264,63 @@ def _heads(text: str) -> Optional[str]:
     return "employer" if t.endswith(":") and _FOR.match(t) and len(t.split()) <= 12 else None
 
 
+def _rules(page) -> list:
+    """The lines to write on of a page, as fitz.Rects: drawn ones (not the borders of a table) and rows of underscores."""
+    import fitz
+    drawn, upright = [], []
+    for d in page.get_drawings():
+        for it in d["items"]:
+            r = it[1] if it[0] == "re" else fitz.Rect(it[1], it[2]).normalize() if it[0] == "l" else None
+            if r is None:
+                continue
+            if r.y1 - r.y0 <= 2 and 60 <= r.x1 - r.x0 <= page.rect.width * 0.55:
+                drawn.append(fitz.Rect(r))
+            elif r.x1 - r.x0 <= 2 and r.y1 - r.y0 > 6:
+                upright.append(r)
+            elif it[0] == "re":                            # a box: its sides are borders
+                upright += [fitz.Rect(r.x0, r.y0, r.x0, r.y1), fitz.Rect(r.x1, r.y0, r.x1, r.y1)]
+    drawn = [r for r in drawn if not any(u.y0 - 2 <= r.y0 <= u.y1 + 2 and min(abs(u.x0 - r.x0), abs(u.x0 - r.x1)) < 3 for u in upright)]
+    typed = [fitz.Rect(w[0], w[3] - 1, w[2], w[3]) for w in page.get_text("words") if re.fullmatch(r"_{8,}", w[4])]
+    return sorted(drawn + typed, key=lambda r: (round(r.y0), r.x0))
+
+
+def _over_captions(page, page_no: int, spots: dict, signer_name: str = "") -> None:
+    """Signing lines with their caption under them, often a date line beside them:
+
+        ____________________      ____________________
+        Authorized representative Date
+    """
+    import fitz
+    words = [(fitz.Rect(w[:4]), w[4]) for w in page.get_text("words") if not re.fullmatch(r"[_.…]+", w[4])]
+    found = []
+    for rule in _rules(page):
+        if any(r.y0 < rule.y0 < r.y1 + 2 and rule.x0 - 30 < r.x1 <= rule.x0 + 3 for r, _t in words):
+            continue                                       # "Name: ______": the line belongs to the words before it
+        under = [(r, t) for r, t in words if -3 <= r.y0 - rule.y1 <= 20 and rule.x0 - 6 <= (r.x0 + r.x1) / 2 <= rule.x1 + 6]
+        if not under:
+            continue
+        top = min(r.y0 for r, _t in under)
+        text = " ".join(t for r, t in sorted(under, key=lambda x: x[0].x0) if r.y0 - top < 4)
+        above = [r.y1 for r, _t in words if r.y1 <= rule.y0 + 1 and r.x1 > rule.x0 and r.x0 < rule.x0 + SIGN_BOX_W]
+        found.append((rule, text, rule.y0 - (max(above) if above else max(rule.y0 - 60, 0))))
+    for rule, text, free in found:
+        party = "employer" if is_company_caption(text) or (signer_name and _same(text, signer_name)) else \
+            "candidate" if _CANDIDATE_CAPTION.match(_caption(text)) else None
+        if party is None or spots[party] is not None or free < 10:
+            continue
+        day = next((r for r, t, _f in found if abs(r.y0 - rule.y0) < 6 and r.x0 > rule.x0 and re.fullmatch(r"(?i)date(?: signed)?:?", t.strip())
+                    and not any(r.x0 - 2 < w.x0 < r.x1 and -14 < w.y1 - r.y0 < 4 for w, _t in words)), None)        # not dated yet
+        if party == "employer":                            # a little over the line, as people sign: larger where lines stand close
+            spots[party] = (page_no, fitz.Rect(rule.x0 + 2, rule.y0 - min(free - 1, SIGN_BOX_H), rule.x0 + 2 + SIGN_BOX_W, rule.y0 + 3))
+            spots["employer_date"] = (page_no, day.x0 + 2, day.y0 - 2) if day is not None else None
+            continue
+        spots[party] = (page_no, rule.x0 + 2, rule.y0, free, (page_no, day.x0 + 2, day.y0) if day is not None else None)
+        lines = _lines(page)
+        at = next((i for i, (r, t) in enumerate(lines) if r.y0 >= rule.y0 - 3 and _SIGN.search(t)), None)
+        name = _blank_name(page, lines, at) if at is not None else None
+        spots["name"] = (page_no, *name) if name else None
+
+
 def _under_headings(page, page_no: int, spots: dict) -> None:
     """Signing blocks no word calls a signature, often side by side: a heading, a line (or room) to sign, the name below."""
     import fitz
@@ -276,6 +361,8 @@ def has_employer_spot(lines: list[str], mappings: list[dict], for_company: bool 
     """From an uploaded letter's text: does it have a block where the company signs (an authorised signatory line, or a
     closing followed by the signatory's name; with `for_company` "For Acme Ltd," above the name counts as well)?"""
     clean = [" ".join(str(t or "").split()) for t in lines]
+    if any(is_company_caption(part) for t in lines for part in re.split(r"<br\s*/?>|[\n\t|]|\s{3,}", str(t or ""))):
+        return True
     for i, t in enumerate(clean):
         if is_signing_line(t) and _EMPLOYER.search(" ".join(clean[max(0, i - 3): i + 1])) \
                 and not _PERSON.search(" ".join(clean[max(0, i - 1): i + 1])):
@@ -331,10 +418,10 @@ def _add_acceptance(doc, candidate_name: str) -> tuple:
 
 
 def prepare(pdf: bytes, *, signer_name: str = "", employer_signature: Optional[bytes] = None,
-            candidate_name: str = "") -> tuple[bytes, dict]:
+            candidate_name: str = "", employer_date: str = "") -> tuple[bytes, dict]:
     """(PDF ready for signing, {"employer_spot", "employer_signed", "candidate_spot": "letter" | "added"}).
 
-    The employer's signature is drawn on its spot when given; the candidate's spot (the letter's own line, else an added
+    The employer's signature is drawn on its spot when given, with `employer_date` (the letter's date) on the date line beside it; the candidate's spot (the letter's own line, else an added
     acceptance block) gets the signing marks renderer.stamp_signatures uses."""
     import fitz
     from pypdf import PdfReader, PdfWriter
@@ -352,6 +439,9 @@ def prepare(pdf: bytes, *, signer_name: str = "", employer_signature: Optional[b
                 if rect is not None:
                     doc[page_no].insert_image(rect, stream=employer_signature, keep_proportion=True, overlay=True)
                     info["employer_signed"] = True
+                    if spots["employer_date"] is not None and (employer_date or "").strip():
+                        d_page, x, y = spots["employer_date"]
+                        _write_name(doc[d_page], (x, y, 9.5), employer_date.strip())
         cand = spots["candidate"]
         if cand is None:
             cand = _add_acceptance(doc, candidate_name)
