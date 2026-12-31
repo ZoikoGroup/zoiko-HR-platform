@@ -102,7 +102,9 @@ _LEAVE_BALANCE_RE = re.compile(
     # the same leave_type vocabulary attendance_service.get_leave_balance()
     # already returns (sick/casual/annual/earned/etc., see _answer_leave_balance).
     r"|\b(sick|casual|annual|vacation|personal|earned|paid|maternity|paternity|bereavement|comp(?:-?\s?off)?|unpaid)\b"
-    r".{0,15}\bdays?\b",
+    r".{0,15}\bdays?\b"
+    # Telugu and Hindi script: "how many leaves do I have"
+    r"|ఎన్ని\s*సెలవు|సెలవు.{0,15}(?:ఎన్ని|మిగిలి)|कितनी\s*छुट्टि|छुट्टि.{0,15}(?:कितनी|बाकी|बची)",
     re.IGNORECASE,
 )
 # Policy questions about the RULE governing a leave type ("how many days do
@@ -168,10 +170,15 @@ _DEPT_DIRECTORY_RE = re.compile(
     r"\bwho(?:'s| is| are)\s+(?:in|on|from|part\s+of|a\s+part\s+of)\b"
     r"|\bwho\s+works?\s+(?:in|on|for|at)\b"
     r"|\bmembers?\s+of\b|\blist\s+employees?\s+in\b|\bpeople\s+in\b"
+    r"|^\s*how\s+many\s+(?:people|employees|staff)\s+(?:are\s+|work\s+)(?:there\s+)?in\b"
     r"|\blist\s+(?:of\s+)?(?:employees?|people|staff|members?|managers?|team)\b"
     r"|\bshow\s+me\s+the\s+(?:list\s+of\s+)?(?:employees?|people|staff|members?|managers?|team)\b",
     re.IGNORECASE,
 )
+_HEADCOUNT_IN_ONE_DEPT_RE = re.compile(
+    r"^\s*how\s+many\s+(?:people|employees|staff)\s+(?:are\s+|work\s+)(?:there\s+)?in\s+"
+    r"(?!(?:the\s+)?(?:my|our|this|total|all|each|every|company|organi[sz]ation|org|zoiko|office|here|whole|entire|probation|onboarding|training)\b)"
+    r"[a-z][\w&/ -]{1,40}?\s*\??\s*$", re.IGNORECASE)
 # M7.2 HR reports (docs/privacy/m7_offboarding_reports_plan.md, Part B): figures the report screens already show, for HR
 # admins and organization admins. Only questions about the organization: "my leave", "am I late" stay personal.
 _HEADCOUNT_BY_DEPT_RE = re.compile(
@@ -249,6 +256,7 @@ _DEPT_LIST_RE = re.compile(
 _DEPT_CANDIDATE_STRIP_RES = [
     re.compile(r"^who(?:'s|\s+is|\s+are|\s+works?)\s*(?:(?:in|on|from|of|part of)\s+)?(?:the\s+)?", re.IGNORECASE),
     re.compile(r"^members?\s+of\s+(?:the\s+)?", re.IGNORECASE),
+    re.compile(r"^how\s+many\s+(?:people|employees|staff)\s+(?:are\s+|work\s+)?(?:there\s+)?in\s+(?:the\s+)?", re.IGNORECASE),
     re.compile(r"^list\s+employees?\s+in\s+(?:the\s+)?", re.IGNORECASE),
     re.compile(r"^people\s+in\s+(?:the\s+)?", re.IGNORECASE),
     re.compile(r"^show\s+me\s+(?:the\s+)?", re.IGNORECASE),
@@ -271,6 +279,7 @@ _ROSTER_RE = re.compile(
     r"|\bnames?\s+of\s+(all\s+)?(the\s+)?(employees?|staff|people)\b"
     r"|\blist\s+all\s+(the\s+)?(employees?|staff|people|members?)\b"
     r"|\blist\s+everyone\b"
+    r"|^\s*(?:please\s+)?(?:list|show)\s+(?:the\s+|our\s+)?(?:employees|staff)\W*$"
     r"|\b(show|give|tell)\s+me\s+all\s+(the\s+)?(employees?|staff|people)\b"
     r"|\beveryone\s+(in|at)\s+the\s+(company|organization|org)\b"
     r"|\bwho\s+works\s+(here|with us)\b"
@@ -461,7 +470,7 @@ _ROLE_DOES_IT_RE = re.compile(r"\b(?:HR|organi[sz]ation) admins?\b|\bmanagers\b"
 
 _CAPABILITIES_RE = re.compile(
     r"^\s*(what\s+(can|do)\s+you\s+(do|help(\s+me)?\s+with|know)|how\s+can\s+you\s+help(\s+me)?|help(\s+me)?|"
-    r"what\s+are\s+you|who\s+are\s+you|what\s+questions\s+can\s+i\s+ask)\b[\s?!.]*$",
+    r"what\s+are\s+you|who\s+are\s+you|(?:what\s+is|what'?s|who\s+is)\s+(?:this\s+|the\s+|a\s+)?(?:zoiko\s+)?(?:hr\s+)?(?:ai\s+)?(?:copilot|assistant|chat\s?bot|mira)|what\s+questions\s+can\s+i\s+ask)\b[\s?!.]*$",
     re.IGNORECASE,
 )
 
@@ -646,13 +655,13 @@ def classify_intent(text: str) -> str:
     if draft_intents.is_draft_request(text):
         return "draft_request"
     # generated documents: Mira lists your own pending ones and explains templates; it never reads, approves or issues them
+    # "can I export a headcount report", "she resigned, what do I do": a task, not a request for the figures or for a document
+    if role_tasks.asks_first(text):
+        return "navigation_help"
     from app.modules.assistant import document_intents
     doc_intent = document_intents.classify(text)
     if doc_intent:
         return doc_intent
-    # "can I export a headcount report", "she resigned, what do I do": a task, not a request for the figures
-    if role_tasks.asks_first(text):
-        return "navigation_help"
     # "What needs to be done next?" — the asker's open work from live records (M2), answered without the model
     from app.modules.assistant.copilot_core import next_actions
     if next_actions.is_next_actions_question(text):
@@ -688,6 +697,8 @@ def classify_intent(text: str) -> str:
         return "my_team"
     if _DEPT_LIST_RE.search(text):
         return "department_directory"
+    if _HEADCOUNT_IN_ONE_DEPT_RE.search(text):           # "how many people are in marketing": that department, not everyone
+        return "department_directory"
     if _HEADCOUNT_RE.search(text):
         return "org_headcount"
     if _ROSTER_RE.search(text):
@@ -700,6 +711,8 @@ def classify_intent(text: str) -> str:
             or (_NAV_HOW_RE.search(text) and _nav_destination(text))):
         return "navigation_help"
     if _PROCESS_RE.search(text) and _MODULE_RE.search(text) and not re.search(r"\bpolic(y|ies)\b", text, re.IGNORECASE):
+        return "navigation_help"
+    if role_tasks.asks_in_another_language(text):
         return "navigation_help"
     return "policy_qa"
 
@@ -728,9 +741,17 @@ def _restricted_category(text: str) -> tuple[str, str] | None:
     return policy_domains.decision_block(text)
 
 
+# for the people who DO decide: where, instead of "your approver decides"
+RECORD_CHANGE_STAFF = ("I can't approve, reject, delete or change records, so every change has a named owner. You can do it on the record's own "
+                       "screen: leave in **Zoiko HR → Leave → Leave Requests**, overtime and attendance corrections in **Zoiko HR → Attendance → "
+                       "Attendance Approvals**. I can explain the steps for either.")
+
+
 def _finalize_restricted(db: Session, turn: ChatTurn, employee, category: str, safe_message: str) -> ChatTurn:
     turn.status = TurnStatus.CLASSIFYING
     turn.intent = f"restricted:{category}"
+    if category == "record_change" and role_tasks.role_of(employee) != "employee":
+        safe_message = RECORD_CHANGE_STAFF
     db.flush()
     safety_service.record(db, turn.organization_id, f"restricted_category:{category}",
                            turn_id=turn.id, employee_id=employee.id)
@@ -1205,6 +1226,14 @@ def _answer_policy_qa(db: Session, turn: ChatTurn, employee, sensitive: bool = F
     if not kb_confident and recent_attachment:
         return answer_attachment_qa(db, turn, employee, recent_attachment)
 
+    if not fragments and not (sensitive or professional) and role_tasks.is_product_task(query):
+        # "how do I …" with no policy behind it is about the product: the real screens, never general guesses about them
+        turn.intent = "navigation_guide"
+        turn.status = TurnStatus.GENERATING
+        db.commit()
+        db.refresh(turn)
+        return turn
+
     if not fragments and settings.ASSISTANT_GENERAL_GUIDANCE:
         # No approved content: the streaming step answers with labelled
         # general HR guidance (the persisted retrieval run with no hits tells
@@ -1241,6 +1270,7 @@ _IDENTIFIER_RE = re.compile(r"(?<![/\w])([a-z][a-z0-9]*(?:_[a-z0-9]+)+)(?![/\w])
 
 # Misspellings of the product name the model produces at low reasoning effort ("Zozo HR", "Zoho HR").
 _BRAND_RE = re.compile(r"\bZo(?!iko HR\b)[a-z]{1,4}\s*HR\b")
+_VENDOR_RE = re.compile(r"\bZo(?:zo|ho|iko|kio|ik)\s+support\b")
 # Document section references copied from source documents — never places in the app:
 # ' (listed under "31.3 HR — Offboarding Control Center")' and a bare '"31.3 HR — Offboarding Control Center"'.
 _SECTION_REF_PAREN_RE = re.compile(r"\s*\((?:listed|see|under|in|per|from|as in)\b[^()]*?\b\d+(?:\.\d+)+\b[^()]*\)",
@@ -1311,7 +1341,7 @@ def _plain_identifiers(text: str | None) -> str | None:
     if not text:
         return text
     text = _IDENTIFIER_RE.sub(lambda m: m.group(1).replace("_", " "), text)
-    text = _BRAND_RE.sub("Zoiko HR", text)
+    text = _VENDOR_RE.sub("Zoiko support", _BRAND_RE.sub("Zoiko HR", text))
     text = _SECTION_REF_PAREN_RE.sub("", text)
     text = _strip_section_headings(text)
     text = _CITATION_MARK_RE.sub("", text)
@@ -1405,7 +1435,8 @@ PLATFORM_GUIDE_PROMPT = BASE_SYSTEM_PROMPT.split("[GROUNDING]")[0] + """[PLATFOR
   Center", "Wellness Hub"), start by saying plainly that Zoiko HR doesn't have a screen called that, in those words.
   Never say the named screen "is accessed through", "is part of" or "is the same as" another screen, and never
   describe where it might be outside Zoiko HR. Then, only if a real screen in the catalog does that job, name it by
-  its full path as the place to go instead.
+  its full path as the place to go instead. If none does that job, stop there: never offer a loosely related screen
+  (attendance or documents are not a "Wellness Hub").
 - <current_page>, when present, is the screen the user has open. If the question is about "this page", "this
   screen" or "here", answer about that screen: name it by its full path, say what it is for and what they can do
   there, using only its page text. Otherwise it is just a hint about context: answer the question they asked.

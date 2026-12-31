@@ -23,7 +23,7 @@ IDS = [f"{k}-{r}" for k, r, _ in ENTRIES]
 @pytest.fixture(scope="module")
 def frontend_text():
     skip = ("assistant", "__tests__")
-    files = [f for ext in ("*.jsx", "*.js") for f in FRONTEND.rglob(ext) if not any(p in f.parts for p in skip)]
+    files = [f for ext in ("*.jsx", "*.js") for f in FRONTEND.rglob(ext) if f.name == "AssistantMenu.jsx" or not any(p in f.parts for p in skip)]
     return "\n".join(f.read_text(encoding="utf-8") for f in files)
 
 
@@ -84,7 +84,7 @@ QUESTIONS = {
     "transfer": ["one of my people wants to move to the finance team", "How do I transfer an employee to another department?", "Move someone to a different team, how?"],
     "salary_change": ["How do I give someone a raise?", "Where do I do a salary increase?"],
     "probation": ["Where do I confirm someone's probation?", "How do I extend probation?"],
-    "improvement_plan": ["How do I start a performance improvement plan?"],
+    "improvement_plan": ["how do i start an improvement plan", "How do I start a performance improvement plan?"],
     "appraisal": ["Where are appraisals?", "How do I start a review cycle?"],
     "end_employment": ["how do i let someone go", "How do I terminate an employee?", "How do I offboard an employee?"],
     "hiring": ["How do I create a job requisition?", "Where do I post a vacancy?"],
@@ -107,11 +107,11 @@ QUESTIONS = {
     "block_access": ["sara left yesterday, block her login asap", "How do I deactivate an employee's account?"],
     "overtime": ["My team worked late all weekend for the release and I want to make sure they get paid extra for it. Where do I sign that off?",
                  "How do I approve overtime for my team?"],
-    "billing": ["our card expired where do i update payment for zoiko", "How do I upgrade our plan?"],
+    "billing": ["what plan are we on, where do i see it", "our card expired where do i update payment for zoiko", "How do I upgrade our plan?"],
     "team_payslips": ["where can i downlod payslips for my team"],
     "headcount_report": ["i need a headcount report for the board by tommorow, can i export it", "Where do I export a headcount report?"],
     "offers": ["Where do I create an offer?", "Where do I find offer letters?"],
-    "resignation": ["One of my team just told me he is resigning. what should i do now", "My team member wants to quit, what do I do?"],
+    "resignation": ["one of my team is resigning, what now", "One of my team just told me he is resigning. what should i do now", "My team member wants to quit, what do I do?"],
     "equipment": ["new joiner needs a laptop, who do i ask", "How do I assign a laptop to an employee?"],
     "company_policies": ["where r the company policies", "i want to upload our new remote work policy so everyone can read it"],
     "add_holiday": ["add diwali as a holiday", "How do I add a holiday?"],
@@ -122,7 +122,30 @@ QUESTIONS = {
     "own_leave_approval": ["who approves my own leave", "can I approve my own leave?"],
     "extend_contract": ["tom's contract ends next month, how do we keep him on longer", "How do I extend a contract?"],
     "add_office": ["we are opening a new office, where do i add it"],
-    "edit_employee": ["How do I update an employee's details?"],
+    # from the live HR admin test of 31 December
+    "org_chart": ["where is the org chart"],
+    "new_job_title": ["how do i create a new job title"],
+    "create_quiz": ["where do i create a quiz"],
+    "certificates": ["how do i issue a certificate"],
+    "roster": ["how do i make a roster for next week"],
+    "fix_attendance": ["someone forgot to clock out, how do i fix it"],
+    "attendance_import": ["how do i import attendance from excel", "does zoiko hr do biometric attendance"],
+    "asset_return": ["how do i get the laptop back from someone who left"],
+    "plan_headcount": ["how do i plan headcount for next year"],
+    "benefits": ["how do i give someone health insurance"],
+    "onboarding_documents": ["how do i send onboarding documents to a new joiner"],
+    "approve_documents": ["where do i approve documents"],
+    "bulk_employees": ["how do i bulk upload employees", "how do i export all employees to excel"],
+    "bank_details": ["someone's bank details are wrong where do i fix it"],
+    "travel_approval": ["how do i approve travel requests", "someone in my team submitted a trip to dubai where do i approve it"],
+    "company_logo": ["how do i change our company logo"],
+    "delete_employee": ["how do i delete an employee"],
+    "death_in_service": ["an employee died, what do i do in the system"],
+    "exit_settings": ["how do i set approval for exits"],
+    "copilot_voice": ["how do i turn on voice for the copilot"],
+    "offer_status": ["where can i see offers that were declined"],
+    "integrations": ["can i connect zoiko hr to slack"],
+    "edit_employee": ["where do i change priyas phone number", "How do I update an employee's details?"],
 }
 
 
@@ -241,3 +264,125 @@ def test_unusual_wording_still_gives_the_model_every_fact_for_the_role():
 
 def test_people_who_quit_is_the_exit_report_not_the_headcount():
     assert orch.classify_intent("can i see how many people quit this year") == "hr_exits"
+
+
+def test_hr_is_told_how_to_start_an_improvement_plan_not_only_how_to_approve_one():
+    for role in ("hr_admin", "admin"):
+        text = rt.render(rt.entry_for("how do i start an improvement plan", role))
+        assert "Save draft" in text and "Approve (HR)" in text
+
+
+def test_dismissing_a_sick_person_is_not_answered_with_exit_steps():
+    for text in ("can i fire someone while they are sick", "can I dismiss an employee who is pregnant?"):
+        assert orch.classify_intent(text) != "navigation_help"
+        assert not rt.is_product_task(text)
+
+
+def test_how_to_questions_without_a_policy_use_the_real_screens():
+    assert rt.is_product_task("how do i rehire someone who left")
+    for text in ("How many leave days do I get?", "What is the leave policy?", "How do I resign?", "someone reported harassment, how do i handle it"):
+        assert not rt.is_product_task(text)
+
+
+def test_the_people_who_decide_are_not_sent_to_their_approver():
+    assert "your approver" not in orch.RECORD_CHANGE_STAFF and "Leave Requests" in orch.RECORD_CHANGE_STAFF
+
+
+def test_list_employees_is_the_roster():
+    assert orch.classify_intent("list employees") == "employee_roster"
+
+
+def test_live_round_two_leftovers():
+    """Asked on the live site: these got general guesses or the asker's own page instead of what their role can do."""
+    def answer(q, role):
+        assert orch.classify_intent(q) == "navigation_help", q
+        return rt.render(rt.entry_for(q, role))
+    assert "Zoiko HR → Travel → Expenses" in answer("where do i approve expenses", "manager")
+    assert "can't approve" in answer("where do i approve expenses", "employee")
+    assert "Activate" in answer("how do i rehire someone who left", "admin")
+    assert "same email address is refused" in answer("how do i rehire someone who left", "hr_admin")
+    assert "Billing & Plan" in answer("what plan are we on", "hr_admin")
+    assert "only change your own" in answer("change priyas phone number", "employee")
+    assert orch.classify_intent("does zoiko hr integrate with slack") == "policy_qa"
+    assert rt.is_product_task("¿Dónde apruebo las vacaciones?") and rt.is_product_task("leave kaise approve karu")
+    assert not rt.is_product_task("comment on the leave policy")
+
+
+@pytest.mark.parametrize("q, role, expected", [
+    ("who is on probation right now", "hr_admin", "Probation reviews"),
+    ("whose birthday is this week", "hr_admin", "Export CSV"),
+    ("who are the managers in my organization", "hr_admin", "Export CSV"),
+    ("who reports to whom", "manager", "Employee Management → Organization"),
+    ("which employees have no manager assigned", "hr_admin", "reporting manager column"),
+    ("show pending leave requests", "manager", "**Pending**"),
+    ("how many open positions do we have", "hr_admin", "open requisitions by department"),
+    ("how many candidates are in interview stage", "employee", "only for managers"),
+    ("how do i change leave balance for an employee", "hr_admin", "by hand yet"),
+    ("how do i make employees acknowledge a policy", "hr_admin", "I have read this"),
+    ("how do i give feedback to an employee", "manager", "Give Feedback"),
+    ("what can managers do in zoiko hr", "hr_admin", "expense claims"),
+])
+def test_live_round_three_mistakes(q, role, expected):
+    """Asked on the live site on 31 Dec: a guess, the asker's own record or "you can't" for something the product has."""
+    assert orch.classify_intent(q) == "navigation_help"
+    assert rt.fits_fixed_steps(q) and expected in rt.render(rt.entry_for(q, role))
+
+
+@pytest.mark.parametrize("q, intent", [
+    ("how many leaves do i have left", "leave_balance"), ("నాకు ఎన్ని సెలవులు ఉన్నాయి", "leave_balance"),
+    ("when is my birthday", "my_profile"), ("who reports to me", "my_team"), ("show my pending leave requests", "leave_status"),
+    ("who joined this month", "hr_joiners"), ("what is the probation policy", "policy_qa"),
+])
+def test_round_three_answers_do_not_take_over_other_questions(q, intent):
+    assert orch.classify_intent(q) == intent
+
+
+@pytest.mark.parametrize("q, role, expected", [
+    ("are my chats private", "employee", "only you can open them"),
+    ("what data do you store about me", "hr_admin", "Delete my data"),
+    ("is this answer ai generated", "manager", "AI assistant"),
+    ("how do i allow late arrival grace time", "hr_admin", "Grace (minutes)"),
+    ("how do i set the weekend days", "hr_admin", "Working days"),
+    ("how do i export attendance", "hr_admin", "Export CSV"),
+    ("how do i resend the invite", "hr_admin", "Resend pre-onboarding link"),
+    ("new joiner did not get the login email", "admin", "Reset password"),
+    ("how do i convert a candidate to an employee", "hr_admin", "New Offer"),
+    ("how do i set up mfa", "hr_admin", "no screen"),
+    ("how do i change my profile photo", "employee", "doesn't have a place"),
+])
+def test_live_round_four_mistakes(q, role, expected):
+    assert orch.classify_intent(q) == "navigation_help"
+    assert rt.fits_fixed_steps(q) and expected in rt.render(rt.entry_for(q, role))
+
+
+@pytest.mark.parametrize("q, intent", [
+    ("what is this copilot", "chitchat:capabilities"), ("how many people are in marketing", "department_directory"),
+    ("how many employees do we have", "org_headcount"), ("how many people are in the company", "org_headcount"),
+    ("what is kiran's status", "person_status"), ("is kiran's onboarding complete", "person_status"),
+    ("which documents are pending for yaswanth babu", "person_status"), ("what is my leave status", "leave_status"),
+    ("how many employees in each department", "hr_headcount_by_department"), ("show my attendance this month", "attendance_status"),
+])
+def test_round_four_routes(q, intent):
+    assert orch.classify_intent(q) == intent
+
+
+def test_leave_is_never_started_for_another_person():
+    from app.modules.assistant.adapters.zoiko_hr.actions import leave_is_for_someone_else
+
+    class _DB:                                              # one colleague called Kiran
+        def query(self, *_): return self
+        def filter(self, *conditions):
+            self.names = conditions[-1].right.value
+            return self
+        def first(self): return (2,) if "kiran" in self.names else None
+    assert leave_is_for_someone_else(_DB(), 1, 1, "can you book a leave for kiran")
+    assert leave_is_for_someone_else(_DB(), 1, 1, "apply leave on behalf of my team member")
+    for own in ("book sick leave for tomorrow", "book leave for diwali", "apply for casual leave", "i need leave for a family trip"):
+        assert not leave_is_for_someone_else(_DB(), 1, 1, own), own
+
+
+def test_how_questions_in_other_languages_get_the_real_screens():
+    for q in ("¿Dónde apruebo las vacaciones?", "comment puis-je approuver un congé", "leave approve kaise kare"):
+        assert orch.classify_intent(q) == "navigation_help", q
+    assert orch.classify_intent("¿Dónde está la política de vacaciones?") == "policy_qa"
+    assert orch.classify_intent("comment on our dress code") == "policy_qa"
