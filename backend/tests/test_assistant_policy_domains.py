@@ -52,7 +52,7 @@ def test_classify_intent_is_unchanged_for_domain_questions():
 
 def test_own_records_get_a_deterministic_pointer_not_a_rag_guess():
     for text, screen in (
-        ("What is my salary?", "/employee/documents/payslips"),
+        ("What is my salary?", "/employee/documents/my-files"),
         ("What's the status of my expense claim?", "/employee/travel/expenses"),
         ("Have I completed my onboarding?", "/zoiko-hr/onboarding/documents"),
     ):

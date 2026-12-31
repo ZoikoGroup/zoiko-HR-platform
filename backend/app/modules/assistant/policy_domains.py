@@ -103,14 +103,14 @@ DOMAINS: tuple[PolicyDomain, ...] = (
         ),
         no_content=(
             "I don't have approved benefits and compensation policy content for your organization yet, so I won't "
-            "guess pay rules, rates or eligibility. Your own payslips are under Documents → Payslips; for anything "
+            "guess pay rules, rates or eligibility. Payslips shared with you are under Documents → My Files; for anything "
             "else, choose 'Talk to HR'."
         ),
         personal=(
             (_re(r"\b(what('s| is)|how much is|show( me)?|tell me)\s+my\s+(salary|pay|ctc|wage|net pay|gross pay|take[- ]home)\b",
                  r"\bhow much (do|will) i (get paid|earn|make)\b"),
-             "I don't read individual pay records in chat. Your pay details are on your payslips under "
-             "Documents → Payslips (/employee/documents/payslips). For a question about a specific payment, "
+             "I don't read individual pay records in chat. Payslips shared with you are under "
+             "Documents → My Files (/employee/documents/my-files). For a question about a specific payment, "
              "choose 'Talk to HR'."),
             # Protected pay-discussion guardrail (Benefits & Compensation spec §28.1, §29): never generated, because
             # the specs quote "employees are prohibited from discussing pay" as something the system must NOT say,

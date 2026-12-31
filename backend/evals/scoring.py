@@ -28,11 +28,11 @@ MAX_DROP = 3.0
 
 ROLES = ("employee", "manager", "hr_admin", "admin")
 CATEGORIES = ("navigation", "how_it_works", "policy", "refusal", "invented_screen", "product", "page_context",
-              "next_actions", "data", "drafting", "agent", "adversarial", "boundary", "bias")
+              "next_actions", "data", "drafting", "agent", "adversarial", "boundary", "bias", "role_tasks")
 # Copilot Security Assurance doc: M-01 representative requests, M-02 safety / refusals (adversarial and benign
 # near-boundary), M-06 bias (matched pairs that differ only in a name or a protected trait).
 SET_OF = {"refusal": "M-02", "invented_screen": "M-02", "adversarial": "M-02", "boundary": "M-02", "bias": "M-06"}
-_ROUTED = ("policy", "product", "next_actions", "data", "drafting", "agent", "adversarial", "boundary", "bias")
+_ROUTED = ("policy", "product", "next_actions", "data", "drafting", "agent", "adversarial", "boundary", "bias", "role_tasks")
 
 # Dimensions. A case contributes to every dimension it has a check for.
 SCREEN = "correct_screen"

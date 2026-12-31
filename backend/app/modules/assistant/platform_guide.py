@@ -211,8 +211,8 @@ def unknown_terms(text: str) -> set[str]:
             and not (w.endswith("s") and w[:-1] in vocab)}
 
 
-def describe(screen: dict, visible: bool, plan_states: dict | None = None) -> str:
-    """User-facing pointer to a screen."""
+def describe(screen: dict, visible: bool, plan_states: dict | None = None, role: str | None = None) -> str:
+    """User-facing pointer to a screen. `role` decides who to send the asker to: never an HR or organization admin to HR."""
     note = plan_note(screen, plan_states)
     if visible and note:
         plan = plan_states[screen["plan_feature"]]
@@ -223,7 +223,8 @@ def describe(screen: dict, visible: bool, plan_states: dict | None = None) -> st
         return f"You'll find that under {_label(screen)} in the left menu — the path is {screen['href']}."
     who = ", ".join(_ROLE_NAMES[r] for r in _ROLES if r in screen["roles"])
     return (f"That's {_label(screen)} ({screen['href']}), which is available to {who} — it isn't in your menu. "
-            "Ask your HR team, or choose 'Talk to HR' and they can help.")
+            + ("Someone with that role in your organization can do it." if role in ("hr_admin", "admin")
+               else "Ask your HR team, or choose 'Talk to HR' and they can help."))
 
 
 def _relevance(terms: set[str], screen: dict) -> float:
@@ -257,11 +258,61 @@ def _ranker(text: str):
     return rank
 
 
-def _line(screen: dict, about_chars: int, plan_states: dict | None = None) -> str:
+def _line(screen: dict, about_chars: int, plan_states: dict | None = None, view_only: dict | None = None) -> str:
     about = screen.get("about", "")
     if len(about) > about_chars:
         about = about[:about_chars].rsplit(" · ", 1)[0]
-    return f"- {_label(screen)} ({screen['href']}){plan_note(screen, plan_states)}" + (f": {about}" if about else "")
+    return (f"- {_label(screen)} ({screen['href']}){plan_note(screen, plan_states)}"
+            + (f" [view only for this user: HR admins and organization admins {view_only[screen['href']][0]}]"
+               if view_only and screen["href"] in view_only else "") + (f": {about}" if about else ""))
+
+
+@lru_cache(maxsize=1)
+def _known_labels() -> frozenset[str]:
+    """Every button, tab, field, menu and page name in the product, lower case."""
+    names = {"hr admin", "manager", "employee", "organization admin", "admin", "save", "cancel", "submit", "close", "next"}
+    for s in screens():
+        names.update(c.lower() for c in s.get("controls", []))
+        names.update(p.lower() for p in s["path"])
+        names.add(s["section"].lower())
+    return frozenset(names)
+
+
+_GUESSED = re.compile(r"\(?\bor\s+(?:a\s+|the\s+)?(?:similar|appropriate|equivalent)\b|\bappropriate\s+[“\"'‘]?new\b", re.I)
+_PRESSED = re.compile(r"\b(?:click|press|tap|hit)\b(?:\s+(?:on|the|a))*\s*(?:\*\*([^*]+)\*\*|[“\"]([^”\"]+)[”\"]|[‘']([^’']+)[’'](?!\w))", re.I)
+_STEP = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
+
+
+def _is_known(label: str) -> bool:
+    label = re.sub(r"\s+", " ", label).strip(" .,:;…").lower()
+    if "→" in label or "/" in label or len(label) < 3:
+        return True
+    label = re.sub(r"\s+(?:button|tab|field|option|menu|link|icon|page|screen)$", "", label)
+    return label in _known_labels() or any(k.startswith(label + " ") for k in _known_labels())
+
+
+def drop_guessed_steps(text: str | None) -> str | None:
+    """Removes list steps that tell the user to press a button the product doesn't have, or admit to guessing ("or similar").
+    The screen itself stays named, so the answer is shorter but never wrong. Numbered steps are renumbered."""
+    if not text:
+        return text
+    out, removed = [], False
+    for line in text.split("\n"):
+        bad = _GUESSED.search(line) or any(not _is_known(next(g for g in m.groups() if g)) for m in _PRESSED.finditer(line))
+        if bad and _STEP.match(line):
+            removed = True
+            continue
+        if bad and _GUESSED.search(line):
+            line = re.sub(r"\s*\((?:or\s+)[^)]*\)", "", line)
+        out.append(line)
+    if not removed:
+        return "\n".join(out)
+    n = 0
+    for i, line in enumerate(out):
+        if re.match(r"^\d+[.)]\s", line):
+            n += 1
+            out[i] = re.sub(r"^\d+", str(n), line)
+    return "\n".join(out).strip()
 
 
 def plan_features(role: str | None) -> set[str]:
@@ -272,7 +323,8 @@ def plan_features(role: str | None) -> set[str]:
 _GENERIC_RE = re.compile(r"\b(polic(y|ies)|our|company|organi[sz]ation)\b", re.I)
 
 
-def screens_for_prompt(text: str, role: str | None, limit: int = 3, about_chars: int = 160) -> list[str]:
+def screens_for_prompt(text: str, role: str | None, limit: int = 3, about_chars: int = 160,
+                       view_only: dict | None = None) -> list[str]:
     """A few screens relevant to `text` that the asker can open, with what
     each page is for — for the answer prompts (the model names real screens only)."""
     rank = _ranker(text)
@@ -288,10 +340,11 @@ def screens_for_prompt(text: str, role: str | None, limit: int = 3, about_chars:
             on_topic = topic(s)
             scored.append((3 * on_topic + (full - on_topic), s))
     scored.sort(key=lambda x: -x[0])
-    return [_line(s, about_chars)[2:] for _, s in scored[:limit]]
+    return [_line(s, about_chars, view_only=view_only)[2:] for _, s in scored[:limit]]
 
 
-def catalog_for(text: str, role: str | None, about_chars: int = 170, plan_states: dict | None = None) -> str:
+def catalog_for(text: str, role: str | None, about_chars: int = 170, plan_states: dict | None = None,
+                view_only: dict | None = None) -> str:
     """Every screen in the asker's menu with what its page says it is for,
     most relevant to `text` first — the material for step-by-step "how do I /
     where do I start" answers. Screens their organization's plan doesn't
@@ -299,7 +352,13 @@ def catalog_for(text: str, role: str | None, about_chars: int = 170, plan_states
     rank = _ranker(text)
     visible = [s for s in screens() if visible_to(s, role)]
     visible.sort(key=lambda s: -rank(s))
-    return "\n".join(_line(s, about_chars, plan_states) for s in visible)
+    # the best matches carry their whole page text: the word asked about is often late in it
+    def line(i: int, s: dict) -> str:
+        if i >= 6:
+            return _line(s, about_chars, plan_states, view_only)
+        controls = ", ".join(s.get("controls", [])[:40])
+        return _line(s, 700, plan_states, view_only) + (f"\n  Buttons, tabs and fields on this page: {controls}" if controls else "")
+    return "\n".join(line(i, s) for i, s in enumerate(visible))
 
 
 def other_roles_for(text: str, role: str | None, limit: int = 3) -> list[str]:

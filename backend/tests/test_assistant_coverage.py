@@ -133,7 +133,7 @@ def test_payslip_question_no_longer_points_at_a_menu_screen():
 
 def test_every_answer_gets_role_aware_screens():
     block = orch._screens_block("Does Zoiko HR have a learning module?", "admin")
-    assert "Learning" in block and block.startswith("<screens>")
+    assert "Learning" in block and "<screens>" in block and block.startswith("<user_role>")
 
 
 def test_prompt_screens_are_only_ones_the_user_can_open():
@@ -304,8 +304,8 @@ def test_existing_features_still_get_instant_answers(question, href):
 
 def test_guide_says_when_a_feature_doesnt_exist():
     p = orch.PLATFORM_GUIDE_PROMPT
-    assert "COMPLETE list of what this user can do" in p
-    assert "doesn't currently have that feature" in p
+    assert "lists every screen in this user's menu" in p and "say what IS available" in " ".join(p.split())
+    assert "doesn't have a screen for it" in p
     assert "does not prove Zoiko HR has a feature" in orch.BASE_SYSTEM_PROMPT
 
 
