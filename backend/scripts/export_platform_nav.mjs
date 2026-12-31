@@ -75,6 +75,36 @@ const localImports = (file, code) =>
     .map((m) => withExt(resolve(dirname(file), m[1])))
     .filter((f) => f && !/components[\\/](ui|common|shared)[\\/]|utils|hooks|service|api|context|config/i.test(f));
 
+// ── the buttons, tabs and fields a page has ──────────────────────────────────
+// So the assistant names real controls ("press Launch a cycle") and never guesses one ("click New probation review (or similar)").
+const CONTROL = [
+  /([A-Z][^<>{}=;]{1,45}?)\s*<\/(?:button|PrimaryButton|SecondaryButton|label|option|Tab)>/g,         // <button …><Plus /> Add User</button>
+  /<label\b[^>]*>\s*([A-Z][^<>{}=;]{1,45}?)\s*</g,                                                    // <label>New salary<input …
+  /\blabel\s*[:=]\s*\{?\s*["']([A-Z][^"'{}<>]{1,45})["']/g,                                           // label="…", label: "…"
+  /\[\s*["'][a-z_]+["']\s*,\s*["']([A-Z][^"'{}<>]{1,45})["']\s*\]/g,                                   // tabs: ["pips", "Improvement plans"]
+  /[?:]\s*["']([A-Z][^"'{}<>]{1,45})["']\s*\}\s*<\/(?:button|PrimaryButton|SecondaryButton)>/g,         // {busy ? "…" : "Finalise and share"}</button>
+];
+const MAX_CONTROLS = 60;
+function controlsFor(href) {
+  const name = routeComponent[href];
+  const file = name && withExt(componentFile[name] || "");
+  if (!file) return [];
+  const out = [];
+  const seen = new Set();
+  const visit = (f, depth) => {
+    if (seen.has(f) || seen.size > 12) return;
+    seen.add(f);
+    const code = readFileSync(f, "utf-8");
+    for (const re of CONTROL) for (const m of code.matchAll(re)) {
+      const t = m[1].replace(/\s+/g, " ").replace(/&amp;/g, "&").replace(/[\s*…:]+$/, "").trim();
+      if (t.length > 1 && t.split(" ").length <= 6 && !/^(Cancel|Close|Dismiss|Retry|Try again|Next|Prev|Previous|Loading.*)$/i.test(t) && !out.includes(t)) out.push(t);
+    }
+    if (depth < 2) for (const child of localImports(f, code).filter((c) => !/HRPage|Layout|SubNav|Breadcrumb/.test(c))) visit(child, depth + 1);
+  };
+  visit(file, 0);
+  return out.slice(0, MAX_CONTROLS);
+}
+
 const MAX_ABOUT = 700;
 function aboutFor(href) {
   const name = routeComponent[href];
@@ -114,7 +144,7 @@ const walk = (item, trail, section, role) => {
 };
 for (const section of sections) for (const item of section.items) walk(item, [], section.title, null);
 for (const role of ROLES) {
-  for (const section of filterSectionsForRole(sections, role)) {
+  for (const section of filterSectionsForRole(sections, role, ["hr"])) {
     for (const item of section.items) walk(item, [], section.title, role);
   }
 }
@@ -122,9 +152,14 @@ for (const role of ROLES) {
 const screens = [...byHref.values()].filter((s) => s.roles.length).map((s) => ({
   ...s,
   about: aboutFor(s.href),
+  controls: controlsFor(s.href),
   // plan feature the screen needs (PlanGate); the assistant checks it against the asker's organization at answer time
   ...(routePlanFeature[s.href] ? { plan_feature: routePlanFeature[s.href] } : {}),
 }));
+// words most pages share (paging, module tabs) say nothing about one page
+const uses = {};
+for (const s of screens) for (const c of s.controls) uses[c] = (uses[c] || 0) + 1;
+for (const s of screens) s.controls = s.controls.filter((c) => uses[c] <= 45);
 writeFileSync(outFile, JSON.stringify({ generated_from: "frontend/src/navigation.js + routes/PortalApp.jsx page copy", screens }, null, 1) + "\n");
 const described = screens.filter((s) => s.about).length;
 console.log(`${screens.length} screens (${described} with page text) visible to ${ROLES.join("/")} -> ${outFile}`);
