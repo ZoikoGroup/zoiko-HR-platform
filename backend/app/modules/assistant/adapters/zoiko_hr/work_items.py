@@ -28,6 +28,7 @@ from app.modules.assistant.adapters.base import WorkItem, WorkSection
 
 MAX_ITEMS = 5
 PROBATION_WINDOW_DAYS = 14
+GOAL_WINDOW_DAYS = 3
 
 
 def _role(user) -> str:
@@ -390,6 +391,27 @@ def mine(db: Session, user, today: dt.date) -> Optional[WorkSection]:
             items.append(WorkItem(f"{n} document{'s' if n != 1 else ''} waiting for you to sign or acknowledge"
                                   + (f" ({_screen('/employee/documents/to-action', _role(user))})"
                                      if _screen('/employee/documents/to-action', _role(user)) else "")))
+    except Exception:                                   # noqa: BLE001
+        pass
+    soon = today + dt.timedelta(days=GOAL_WINDOW_DAYS)
+    try:
+        from app.modules.hr.models import GoalStatus, PerformanceGoal as Goal
+        for g in (db.query(Goal).filter(Goal.organization_id == user.organization_id, Goal.employee_id == user.id,
+                                        Goal.status != GoalStatus.COMPLETED, Goal.due_date.isnot(None), Goal.due_date <= soon)
+                  .order_by(Goal.due_date).limit(MAX_ITEMS)):
+            late = g.due_date < today
+            items.append(WorkItem(f"Goal “{g.title}” — " + (f"overdue since {_day(g.due_date)}" if late else f"due {_day(g.due_date)}"),
+                                  due=g.due_date.isoformat(), overdue=late))
+    except Exception:                                   # noqa: BLE001
+        pass
+    try:
+        from app.modules.hr.models import AppraisalStatus, Appraisal as A, PerformanceCycle as Cy
+        for (name,) in (db.query(Cy.name).join(A, A.cycle_id == Cy.id)
+                        .filter(A.organization_id == user.organization_id, A.employee_id == user.id, Cy.status == "active",
+                                A.status == AppraisalStatus.DRAFT, A.self_submitted_at.is_(None), A.finalised_at.is_(None))):
+            items.append(WorkItem(f"Self-assessment to write for the {name} review"
+                                  + (f" ({_screen('/employee/performance', _role(user))})"
+                                     if _screen('/employee/performance', _role(user)) else "")))
     except Exception:                                   # noqa: BLE001
         pass
     # always present: even with nothing to do, the answer can say what was checked for this person

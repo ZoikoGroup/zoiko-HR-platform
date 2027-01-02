@@ -135,7 +135,7 @@ TASKS = (
             ["Open {%s} and press **Edit** on the person." % ORG_USERS, "Change **Basic salary** and **CTC**, then save."],
             "That form has no approval step. Salary revisions with an approval and a letter are prepared by an HR admin. Increases and bonuses recommended in appraisals are in {%s}." % REV),
     }},
-    {"key": "probation", "match": r"\bprobation(?:s|ary)?\b", "roles": {
+    {"key": "probation", "match": r"\bprobation(?:s|ary)?\b", "not": r"\b(?:who|which\s+(?:employees|people|staff)|list)\b.{0,40}\bon\s+probation\b", "roles": {
         "employee": _t("Your probation reviews are in {%s}, under **Probation reviews**. You can add your comments there." % MY_PERF),
         "manager": _t(
             "You review your team's probation and recommend the outcome:",
@@ -167,17 +167,19 @@ TASKS = (
              "Press **Send to HR**. The plan starts once HR approves it."],
             "While it's active you can use **Add review notes** after each meeting. HR records the final outcome."),
         "hr_admin": _t(
-            "You approve and close improvement plans:",
+            "You can start, approve and close improvement plans:",
             ["Open {%s} and choose the **Improvement plans** tab." % PROB,
-             "Press **Approve (HR)** on a plan waiting for approval, or **Return** it with a reason.",
+             "To start one, choose the person, fill in the form and press **Save draft**, then **Send to HR**.",
+             "To decide one, press **Approve (HR)** on a plan waiting for approval, or **Return** it with a reason.",
              "At the end, record the outcome there."],
-            "The approver can't be the person's manager or the one who created the plan."),
+            "The approver can't be the person's manager or the one who created the plan, so someone else in HR approves a plan you start."),
         "admin": _t(
-            "You can approve and close improvement plans:",
+            "You can start, approve and close improvement plans:",
             ["Open {%s} and choose the **Improvement plans** tab." % PROB,
-             "Press **Approve (HR)** on a plan waiting for approval, or **Return** it with a reason.",
+             "To start one, choose the person, fill in the form and press **Save draft**, then **Send to HR**.",
+             "To decide one, press **Approve (HR)** on a plan waiting for approval, or **Return** it with a reason.",
              "At the end, record the outcome there."],
-            "The approver can't be the person's manager or the one who created the plan."),
+            "The approver can't be the person's manager or the one who created the plan, so someone else in HR approves a plan you start."),
     }},
     {"key": "appraisal", "match": r"\b(?:appraisals?|performance\s+reviews?|review\s+cycles?|self[- ]assessments?)\b", "roles": {
         "employee": _t("Your appraisals are in {%s}. When one is waiting for you, fill it in and press "
@@ -201,7 +203,7 @@ TASKS = (
     }},
     {"key": "end_employment", "match": r"\blet(?:ting)?\s+(?!me\b|us\b|you\b)\w+\s+(?:\w+\s+)?go\b|\bpart\s+ways\b|\bget\s+rid\s+of\s+(?:him|her|them|an?\s+employee|someone)\b|\b(?:(?:terminat|dismiss|fir(?:e|ing)\b|sack|off-?board|lay\s*off|exit)\w*\b.{0,40}\b(?:employees?|someone|person|staff|"
                                        r"member|people|worker|colleague|report)|terminations?|dismissals?)\b",
-     "not": r"\b(?:interviews?|clearance|checklists?|documents?|letters?|unfair|my\s+exit)\b", "roles": {
+     "not": r"\b(?:interviews?|clearance|checklists?|documents?|letters?|unfair|my\s+exit|approv\w*|sick|ill|pregnan\w*|maternity|disab\w*|on\s+leave|injur\w*|complain\w*)\b", "roles": {
         "manager": _t(
             "Managers can't start an exit in Zoiko HR; an HR admin or organization admin does that.", [],
             "What you can do: record the concerns first. Start an improvement plan in {%s}, or submit a probation review there if the "
@@ -294,8 +296,10 @@ TASKS = (
             "The records payroll depends on are kept here: pay in {%s}, and attendance corrections and overtime in "
             "{/zoiko-hr/attendance/approvals}." % ORG_USERS),
     }},
-    {"key": "edit_employee", "match": r"\b(?:edit|update|change|correct)\b.{0,30}\b(?:employee(?:'?s)?|team\s+member(?:'?s)?|staff|someone(?:'?s)?)\b"
+    {"key": "edit_employee", "order": True, "match": r"\b(?:edit|update|change|correct|fix)\b\s+(?!my\b|our\b|the\s+company)[\w'’]+(?:\s+[\w'’]+)?\s+(?:phone(?:\s+number)?|mobile(?:\s+number)?|address|surname|last\s+name|"
+                                      r"date\s+of\s+birth)\b|\b(?:edit|update|change|correct)\b.{0,30}\b(?:employee(?:'?s)?|team\s+member(?:'?s)?|staff|someone(?:'?s)?)\b"
                                       r".{0,20}\b(?:records?|details?|profiles?|data|information|designations?|job\s+titles?|titles?)\b", "roles": {
+        "employee": _t("You can only change your own details, in My Profile. An HR admin or organization admin changes someone else's record."),
         "manager": _t(
             "Managers can view their team's records in {%s}, but an HR admin or organization admin makes the changes. Each person can "
             "also update their own details in My Profile." % TEAM),
@@ -350,7 +354,7 @@ TASKS = (
              "For everyone without a shift: change **Required hours a day** on the **Work policy** tab."]),
     }},
     {"key": "system_access", "match": r"\b(?:give|grant|get|provide|set\s*up|create|add)\b.{0,40}\b(?:access|log-?in|account|new\s+user|users?)\b",
-     "not": r"\b(?:knowledge|bank|document|file|support\s+access|payroll)\b", "roles": {
+     "not": r"\b(?:knowledge|bank|document|file|support\s+access|payroll)\b|\b(?:not|never|didn['’]?t|hasn['’]?t)\s+(?:get|got|receiv\w+)\b", "roles": {
         "manager": _t("Managers can't create logins. An HR admin or organization admin adds the person; give them the name, work email, job "
                       "title and start date. You'll then see the person in {%s} once they report to you." % TEAM),
         "hr_admin": _t(
@@ -379,7 +383,7 @@ TASKS = (
              "Press **Apply to leave set-up**."],
             "Nothing changes for employees until you apply it. There's no form to add one leave type by hand yet."),
     }},
-    {"key": "lateness", "match": r"\b(?:always|often|frequently|keeps?|repeatedly|constantly)\b.{0,25}\b(?:late|absent|missing)\b|\blate\s+(?:comers?|coming|arrivals?)\b",
+    {"key": "lateness", "match": r"\b(?:always|often|frequently|keeps?|repeatedly|constantly)\b.{0,25}\b(?:late|absent|missing)\b|\blate\s+(?:comers?|coming|arrivals?)\b", "not": r"\bgrace\b",
      "roles": {
         "manager": _t(
             "You can deal with repeated lateness in your team like this:",
@@ -509,9 +513,10 @@ TASKS = (
              "Open {%s} and press **Approve** on each overtime request." % OT_QUEUE],
             "Zoiko HR records the approved overtime but doesn't pay it; pay follows your payroll process and overtime policy."),
     }},
-    {"key": "billing", "first": True,
+    {"key": "billing", "first": True, "order": True,
      "match": r"\b(?:our|the|credit|debit|company|payment)\s+card\b|\bcard\b.{0,20}\b(?:expired|declined|details)\b|\bpayment\s+(?:methods?|details|failed)\b"
-              r"|\b(?:upgrade|downgrade|change|renew|cancel)\b.{0,25}\b(?:zoiko\s+hr\s+)?(?:plan|subscription)\b|\bupdate\s+(?:the\s+|our\s+)?payment\b",
+              r"|\b(?:upgrade|downgrade|change|renew|cancel)\b.{0,25}\b(?:zoiko\s+hr\s+)?(?:plan|subscription)\b|\bupdate\s+(?:the\s+|our\s+)?payment\b"
+              r"|\b(?:what|which)\s+(?:plan|subscription)\s+(?:are\s+we|do\s+we|am\s+i)\b|\bour\s+(?:current\s+)?subscription\b",
      "not": r"\b(?:id|identity|leave|improvement|succession|workforce|training|benefits?|travel|bank)\b", "roles": {
         "employee": _t("Your organization's plan and payments are managed by an organization admin, in Billing & Plan."),
         "manager": _t("Only an organization admin can manage the plan and payments, in Billing & Plan. Let them know what needs changing, for example "
@@ -549,7 +554,7 @@ TASKS = (
                     "Excel." % DEPT_REPORT),
     }},
     {"key": "offers", "match": r"\b(?:send|sends|sending|issue|create|make|prepare|draft|write|generate|resend|approve|withdraw|share|find|where)\b.{0,40}\b(?:job\s+)?offers?(?:\s+letters?)?\b",
-     "not": r"\boffers?\s+(?:training|benefits|insurance)\b", "roles": {
+     "not": r"\boffers?\s+(?:training|benefits|insurance)\b|\b(?:declined|rejected|accepted\s+offers?|expired|withdrawn)\b", "roles": {
         "employee": _t("An offer shared with you is in {/employee/documents/my-files}. Anything waiting for your signature is in "
                        "{/employee/documents/to-action}."),
         "manager": _t("Managers can view offers in {%s}, but an HR admin or organization admin creates, approves and sends them. Tell them the "
@@ -595,7 +600,7 @@ TASKS = (
     }},
     {"key": "equipment", "first": True,
      "match": r"\b(?:needs?|gets?|gives?|assign|issue|allocate|order|request|hand\s+out|provide)\b.{0,40}\b(?:laptops?|computers?|monitors?|(?:mobile\s+)?phones?|equipment|assets?|keyboard|headset)\b",
-     "not": r"\b(?:phone\s+number|return|recover\w*|my\s+phone)\b", "roles": {
+     "not": r"\b(?:phone\s+numbers?|return|recover\w*|my\s+phone|back)\b", "roles": {
         "employee": _t("Each person asks for their own equipment: open {%s} and press **Request Asset**. For someone who hasn't started yet, HR "
                        "arranges it." % MY_ASSETS),
         "manager": _t(
@@ -697,10 +702,368 @@ TASKS = (
         "employee": _t("You can't change a reporting manager yourself; an HR admin does it. Your current manager is shown in {/employee/profile}."),
         "manager": _t("Managers can't change who someone reports to; an HR admin does it on the employee's record. Give them the person's name, the new "
                       "manager and the start date."),
-        "hr_admin": _t("You change it on the employee's record:", [_EDIT_EMPLOYEE_HR, "Choose the new **Reporting manager**, then save."],
-                       "Both that list and the **Reporting manager** choices show only people with the Employee role, so a new manager may not be offered there."),
-        "admin": _t("An HR admin changes the reporting manager, on the employee's record under View employees. Your **User Management** form doesn't "
-                    "have that field yet. Give them the person's name and the new manager."),
+        "hr_admin": _t("You change it on the chart:", ["Open {/zoiko-hr/organization} and press the pencil on the person's card.", "Choose the new manager under **Reports to**, then save."],
+                       "New approvals and reviews then go to the new manager."),
+        "admin": _t("You change it on the chart:", ["Open {/zoiko-hr/organization} and press the pencil on the person's card.", "Choose the new manager under **Reports to**, then save."],
+                       "New approvals and reviews then go to the new manager."),
+    }},
+    # ── from the live HR admin test: questions that were answered with the asker's own record, a bare count, or "no screen" ──
+    {"key": "org_chart", "order": True, "match": r"\borg(?:ani[sz]ation(?:al)?)?\s*(?:chart|structure|hierarchy)\b|\breporting\s+(?:structure|hierarchy|tree)\b",
+     "not": r"\bpolic", "roles": {
+        "employee": _t("There's no organization chart in your menu. Your own department and manager are shown in {/employee/profile}."),
+        "manager": _t("Open {/zoiko-hr/organization}. It shows who reports to whom, and the departments, teams and positions."),
+        "hr_admin": _t("Open {/zoiko-hr/organization}. It shows who reports to whom, and you can add or edit departments, teams, positions and managers there."),
+        "admin": _t("Open {/zoiko-hr/organization}. It shows who reports to whom, and you can add or edit departments, teams, positions and managers there."),
+    }},
+    {"key": "new_job_title", "match": r"\b(?:create|add|new|set\s*up)\b.{0,20}\b(?:job\s+titles?|designations?)\b", "roles": {
+        "manager": _t("Managers can see job titles in {/zoiko-hr/designations/list}, but an HR admin or organization admin adds them."),
+        "hr_admin": _t("Job titles are called designations. Open {/zoiko-hr/designations/list} and press **Add designation**, then fill it in and save."),
+        "admin": _t("Job titles are called designations. Open {/zoiko-hr/designations/list} and press **Add designation**, then fill it in and save."),
+    }},
+    {"key": "create_quiz", "match": r"\b(?:create|add|make|set\s*up|new)\b.{0,20}\b(?:quiz(?:zes)?|assessments?|tests?)\b", "not": r"\bself[- ]assess", "roles": {
+        "manager": _t("Managers can see quizzes in {/zoiko-hr/learning/assessments}, but an HR admin creates them."),
+        "hr_admin": _t("Quizzes are called assessments. Open {/zoiko-hr/learning/assessments} and press **Add Assessment**."),
+        "admin": _t("Quizzes are called assessments, and an HR admin creates them under Learning → Assessments in their own menu. You can manage the courses "
+                    "in {/zoiko-hr/learning/courses}."),
+    }},
+    {"key": "certificates", "first": True, "match": r"\b(?:issue|add|create|give|record|award)\b.{0,25}\b(?:certificates?|certifications?)\b",
+     "not": r"\b(?:experience|service|relieving|employment|verification|birth|marriage|medical)\b", "roles": {
+        "manager": _t("An HR admin adds training certifications. Give them the person's name and the course."),
+        "hr_admin": _t("For a training certification, open {/zoiko-hr/learning/certifications} and press **Add Certification**. For an experience or "
+                       "employment letter, ask me \"Where do I create an experience letter?\"."),
+        "admin": _t("An HR admin adds training certifications, under Learning → Certifications in their own menu. For an experience or employment letter, ask me "
+                    "\"Where do I create an experience letter?\"."),
+    }},
+    {"key": "roster", "match": r"\b(?:make|publish|plan|prepare|build|do)\b.{0,20}\b(?:rosters?|rota|shift\s+(?:plan|schedule))\b", "roles": {
+        "manager": _t("Open {/zoiko-hr/attendance/shifts} and choose the **Roster & notices** tab. You can publish a roster for your team there, and change "
+                      "someone's shifts for given dates."),
+        "hr_admin": _t("Open {/zoiko-hr/attendance/shifts} and choose the **Roster & notices** tab. You can publish a roster there, and change someone's "
+                       "shifts for given dates. The shifts themselves are on the **Shifts** tab."),
+        "admin": _t("Open {/zoiko-hr/attendance/shifts} and choose the **Roster & notices** tab. You can publish a roster there, and change someone's "
+                    "shifts for given dates. The shifts themselves are on the **Shifts** tab."),
+    }},
+    {"key": "fix_attendance", "first": True,
+     "match": r"\b(?:forgot|forgotten|missed|didn['’]?t)\b.{0,20}\b(?:clock|punch|check)(?:ed|ing)?[- ]?(?:in|out)\b|\b(?:fix|correct|edit|change)\b.{0,30}\b(?:attendance|clock[- ]?(?:in|out)|punch(?:es)?)\b",
+     "roles": {
+        "employee": _t("Open {%s} and fill in **Attendance correction** for that day. Your manager or HR approves it, and then your record changes." % MY_TIME),
+        "manager": _t("The person sends a correction from ESS → Time Requests in their own menu. Then you approve it in {%s}. Managers can't edit the record "
+                      "directly. For your own record, use {%s}." % (OT_QUEUE, MY_TIME)),
+        "hr_admin": _t("You can correct it yourself: open {/zoiko-hr/attendance/daily}, find the person and day, and edit the record. If they send a "
+                       "correction from ESS → Time Requests instead, approve it in {%s}." % OT_QUEUE),
+        "admin": _t("You can correct it yourself: open {/zoiko-hr/attendance/daily}, find the person and day, and edit the record. If they send a "
+                    "correction from ESS → Time Requests instead, approve it in {%s}." % OT_QUEUE),
+    }},
+    {"key": "attendance_import", "order": True, "first": True, "match": r"\b(?:import|upload)\w*\b.{0,25}\b(?:attendance|timesheets?)\b|\bbiometric\w*\b", "roles": {
+        "employee": _t("There's no screen for that in Zoiko HR. Your own attendance is in {/employee/ess/attendance}."),
+        "manager": _t("Zoiko HR doesn't have a screen for importing attendance from a file or connecting a biometric device yet. Your team's records are in "
+                      "{/zoiko-hr/attendance/daily}."),
+        "hr_admin": _t("Zoiko HR doesn't have a screen for importing attendance from a file or connecting a biometric device yet. You can add records one at a "
+                       "time in {/zoiko-hr/attendance/daily}, with **Add Record**."),
+        "admin": _t("Zoiko HR doesn't have a screen for importing attendance from a file or connecting a biometric device yet. You can add records one at a "
+                    "time in {/zoiko-hr/attendance/daily}, with **Add Record**."),
+    }},
+    {"key": "asset_return", "first": True,
+     "match": r"\b(?:get|collect|recover|return|take)\w*\b.{0,40}\b(?:laptops?|equipment|assets?|phones?|monitors?)\b.{0,30}\b(?:back|from|left|leaving|leaver)\b|\b(?:return|recover)\w*\b.{0,25}\b(?:laptops?|equipment|assets?)\b",
+     "roles": {
+        "employee": _t("Your assigned equipment is listed in {%s}. Hand it back to HR or IT, and they record the return." % MY_ASSETS),
+        "manager": _t("HR records returned equipment. Collect the item if you've been asked to, then tell an HR admin; any clearance task given to you is in "
+                      "{/employee/ess/offboarding-tasks}."),
+        "hr_admin": _t("It depends on whether the person is leaving:",
+                       ["Leaving or left: open {/zoiko-hr/offboarding/assets}, find the item and record it as **Returned**, **Damaged** or **Lost**.",
+                        "Still working here: open {%s} and use the return action on the item's row." % ASSETS],
+                       "An amount to recover is added to the final settlement as a deduction."),
+        "admin": _t("It depends on whether the person is leaving:",
+                    ["Leaving or left: open {/zoiko-hr/offboarding/assets}, find the item and record it as **Returned**, **Damaged** or **Lost**.",
+                     "Still working here: open {%s} and use the return action on the item's row." % ASSETS],
+                    "An amount to recover is added to the final settlement as a deduction."),
+    }},
+    {"key": "plan_headcount", "first": True, "match": r"\bplan\w*\b.{0,20}\bheadcount\b|\bheadcount\s+(?:plan\w*|budget|request)\b|\bheadcount\s+for\s+next\b", "roles": {
+        "manager": _t("Managers can see planned headcount in {/zoiko-hr/workforce-planning/headcount}, but an HR admin adds or changes it. Send them the "
+                      "department, the number of positions and the reason."),
+        "hr_admin": _t("You plan headcount in Workforce Planning:",
+                       ["Open {/zoiko-hr/workforce-planning/plans} and press **New Plan** for the year.",
+                        "Open {/zoiko-hr/workforce-planning/headcount} and press **New Record** for each department, with its approved positions and cost."]),
+        "admin": _t("An HR admin plans headcount, under Workforce Planning in their own menu. You can see the current headcount by department in {%s}." % DEPT_REPORT),
+    }},
+    {"key": "benefits", "match": r"\b(?:give|add|set\s*up|enrol\w*|manage|create)\b.{0,40}\b(?:health\s+insurance|insurance|benefits?|medical\s+cover)\b", "roles": {
+        "manager": _t("Managers can't manage benefits in Zoiko HR; an HR admin does that."),
+        "hr_admin": _t("You manage benefits in {/zoiko-hr/compensation/benefits}. Press **Add Benefit** to add one, such as health insurance."),
+        "admin": _t("An HR admin manages benefits, under Compensation → Benefits in their own menu."),
+    }},
+    {"key": "onboarding_documents", "first": True,
+     "match": r"\b(?:send|request|collect|approve|review)\b.{0,25}\b(?:onboarding|joining|new\s+(?:joiner|hire)(?:['’]?s)?)\s+(?:documents?|docs|paperwork)\b"
+              r"|\b(?:send|request)\b.{0,20}\bdocuments?\b.{0,20}\b(?:new\s+(?:joiner|hire)|joiner)\b", "roles": {
+        "employee": _t("HR sends and approves onboarding documents. Anything waiting for you is in {/employee/documents/to-action}."),
+        "manager": _t("HR sends and approves onboarding documents; managers can't do that in Zoiko HR."),
+        "hr_admin": _t("You handle a new hire's documents here:",
+                       ["To ask for files such as ID proof: open {/zoiko-hr/onboarding/documents} and press **Request documents from a new hire**. They get "
+                        "an email with a link to upload them.",
+                        "To approve what they sent: open the same page and press **Approve** or **Reject** on each document.",
+                        "To prepare company documents for them: open {/zoiko-hr/onboarding/new-hires}, choose the person and use **Generate onboarding "
+                        "documents**."],
+                       "To see who still has something open, use {/zoiko-hr/onboarding/checklists}."),
+        "admin": _t("You handle a new hire's documents here:",
+                    ["To ask for files such as ID proof: open {/zoiko-hr/onboarding/documents} and press **Request documents from a new hire**. They get "
+                     "an email with a link to upload them.",
+                     "To approve what they sent: open the same page and press **Approve** or **Reject** on each document.",
+                     "To prepare company documents for them: open {/zoiko-hr/onboarding/new-hires}, choose the person and use **Generate onboarding "
+                     "documents**."],
+                    "To see who still has something open, use {/zoiko-hr/onboarding/checklists}."),
+    }},
+    {"key": "approve_documents", "match": r"\bwhere\b.{0,25}\bapprove\b.{0,15}\b(?:documents?|docs|files|uploads)\b", "not": r"\b(?:onboarding|new\s+hire|joiner|offers?)\b", "roles": {
+        "manager": _t("HR admins and organization admins approve documents. Anything waiting for you is in {/employee/documents/to-action}."),
+        "hr_admin": _t("Open {/zoiko-hr/documents/approvals}. For a new hire's documents, use {/zoiko-hr/onboarding/documents}. Nobody can decide on a document they "
+                       "uploaded or that is about them."),
+        "admin": _t("Open {/zoiko-hr/documents/approvals}. For a new hire's documents, use {/zoiko-hr/onboarding/documents}. Nobody can decide on a document they "
+                    "uploaded or that is about them."),
+    }},
+    {"key": "bulk_employees", "first": True,
+     "match": r"\b(?:bulk|mass|import|export|download)\b.{0,30}\b(?:employees?|staff|people|users)\b|\b(?:upload|add)\b.{0,20}\b(?:many|multiple|all)\b.{0,12}\b(?:employees?|staff|people|users)\b",
+     "not": r"\b(?:headcount|payslips?|attendance|leave|report|documents?)\b", "roles": {
+        "manager": _t("Only an HR admin or organization admin can import or export employees."),
+        "hr_admin": _t("Open {%s} and choose **View employees**. There, **Import employees** adds many people from a file, and **Export CSV** downloads the list, "
+                       "which opens in Excel. Download the template first, so the columns match." % HR_DASH, [], "That list shows only people with the Employee role."),
+        "admin": _t("An HR admin does this on their View employees page, which has **Import employees** and **Export CSV**. In {%s} you can add people one at a "
+                    "time with **Add User**." % ORG_USERS),
+    }},
+    {"key": "bank_details", "order": True, "first": True,
+     "match": r"\b(?:someone|employee|her|his|their|\w+['’]?s)(?:['’]?s)?\s+bank\s+(?:details?|accounts?)\b.{0,60}\b(?:wrong|fix|change|update|correct)\b|\b(?:fix|change|update|correct)\b.{0,30}\b(?:someone|employee|her|his|their|\w+['’]s)(?:['’]?s)?\s+bank\b",
+     "not": r"\bmy\s+(?:own\s+)?bank\b|\bapprove\b", "roles": {
+        "employee": _t("Each person updates their own bank details. Yours are in {/employee/profile/bank-details}."),
+        "manager": _t("Managers can't see or change someone's bank details. Ask the person to correct them in Profile → Bank Details, in their own menu."),
+        "hr_admin": _t("Ask the person to correct them in Profile → Bank Details, in their own menu. If they can't, an organization admin can change them in their User "
+                       "Management."),
+        "admin": _t("Open {%s}, press **Edit** on the person and correct **Bank account number** and the bank code. The person can also do it in Profile → Bank "
+                    "Details, in their own menu. Confirm any change with them by phone or in person first, because fake bank-change requests are a common fraud." % ORG_USERS),
+    }},
+    {"key": "travel_approval", "first": True, "match": r"\bapprov\w*\b.{0,30}\b(?:travel|trips?)\b|\b(?:travel|trips?)\b.{0,60}\bapprove\b", "not": r"\b(?:expenses?|claims?|who)\b", "roles": {
+        "employee": _t("Your manager or HR approves trips. You can follow yours in {/employee/travel/approvals}."),
+        "manager": _t("Open {/zoiko-hr/travel/approvals}, find the trip and press **Approve** or **Reject**."),
+        "hr_admin": _t("Open {/zoiko-hr/travel/approvals}, find the trip and press **Approve** or **Reject**."),
+        "admin": _t("Open {/zoiko-hr/travel/approvals}, find the trip and press **Approve** or **Reject**."),
+    }},
+    {"key": "company_logo", "match": r"\b(?:change|update|upload|add|set|replace)\b.{0,25}\blogo\b", "roles": {
+        "manager": _t("An HR admin or organization admin changes the company logo, in My Organization."),
+        "hr_admin": _t("Open {/hr-admin/my-organization} and upload the new file there. The logo appears at the top of every email and on offer documents."),
+        "admin": _t("Open {/organization-admin/organization} and upload the new file there. The logo appears at the top of every email and on offer documents."),
+    }},
+    {"key": "delete_employee", "match": r"\b(?:delete|remove)\b.{0,20}\b(?:an?\s+|the\s+)?(?:employee|staff\s+member|person|user|someone)\b", "roles": {
+        "manager": _t("Managers can't remove people. If someone is leaving, an HR admin or organization admin starts their exit."),
+        "hr_admin": _t("It depends on why:",
+                       ["Someone is leaving: start their exit in {%s}, so clearance and settlement are done and their record is kept." % EXIT_NEW,
+                        "The account was added by mistake: open {%s}, find the person and choose **Deactivate**, which stops them signing in." % HR_USERS]),
+        "admin": _t("It depends on why:",
+                    ["Someone is leaving: start their exit in {%s}, so clearance and settlement are done and their record is kept." % EXIT_NEW,
+                     "The account was added by mistake: open {%s} and choose **Deactivate** or **Archive** on the person." % ORG_USERS]),
+    }},
+    {"key": "death_in_service", "order": True, "first": True, "match": r"\b(?:employee|colleague|someone|staff\s+member|team\s+member|he|she)\b.{0,20}\b(?:died|passed\s+away|has\s+died|death)\b|\bdeath\s+in\s+service\b",
+     "roles": {
+        "manager": _t("I'm sorry. Contact an HR admin or organization admin straight away; they record it, stop access and settle what is owed to the family. Please let HR "
+                      "make the first official contact with the family."),
+        "hr_admin": _t("I'm sorry. In Zoiko HR, record it as an exit:",
+                       ["Open {%s}, choose the person and the death in service type of exit. No notice period applies." % EXIT_NEW,
+                        "In {%s}, open the case and press **Stop access now**." % EXIT_CASES,
+                        "Follow the final settlement in {/zoiko-hr/offboarding/settlements}."],
+                       "Payments to the family, insurance and any official reporting depend on local law, so check those with your legal or payroll adviser."),
+        "admin": _t("I'm sorry. In Zoiko HR, record it as an exit:",
+                    ["Open {%s}, choose the person and the death in service type of exit. No notice period applies." % EXIT_NEW,
+                     "In {%s}, open the case and press **Stop access now**." % EXIT_CASES,
+                     "Follow the final settlement in {/zoiko-hr/offboarding/settlements}."],
+                    "Payments to the family, insurance and any official reporting depend on local law, so check those with your legal or payroll adviser."),
+    }},
+    {"key": "exit_settings", "match": r"\bset\b.{0,20}\bapprov\w*\b.{0,20}\b(?:exits?|resignations?|offboarding)\b|\bwho\s+approves\s+(?:exits?|resignations?)\b", "who": True, "first": True, "order": True, "roles": {
+        "manager": _t("HR admins and organization admins decide who approves exits, in the offboarding settings."),
+        "hr_admin": _t("Open {/zoiko-hr/offboarding/settings}. That page sets who decides resignations, and whether exits started by HR need a second person to approve them."),
+        "admin": _t("Open {/zoiko-hr/offboarding/settings}. That page sets who decides resignations, and whether exits started by HR need a second person to approve them."),
+    }},
+    {"key": "copilot_voice", "match": r"\b(?:turn\s+on|enable|use|activate|switch\s+on)\b.{0,25}\b(?:voice|microphone|mic|read[- ]aloud|speech)\b", "roles": {
+        "employee": _t("If your organization has turned voice on, you'll see the microphone next to the message box here. If you don't, an HR admin or organization admin "
+                       "has to turn it on."),
+        "manager": _t("If your organization has turned voice on, you'll see the microphone next to the message box here. If you don't, an HR admin or organization admin "
+                      "has to turn it on."),
+        "hr_admin": _t("Open {/hr-admin/assistant-knowledge} and go to the operational controls. Turn on speech input for the microphone and read aloud for spoken answers. "
+                       "Both are off until you turn them on."),
+        "admin": _t("Open {/hr-admin/assistant-knowledge} and go to the operational controls. Turn on speech input for the microphone and read aloud for spoken answers. "
+                    "Both are off until you turn them on."),
+    }},
+    {"key": "offer_status", "match": r"\boffers?\b.{0,30}\b(?:declined|rejected|accepted|expired|pending|withdrawn)\b|\b(?:declined|rejected|accepted|expired|withdrawn)\s+offers?\b", "roles": {
+        "manager": _t("Open {%s}. Its tabs show the offers by status, including accepted and declined ones." % OFFERS),
+        "hr_admin": _t("Open {%s}. Its tabs show the offers by status, including accepted and declined ones." % OFFERS),
+        "admin": _t("Open {%s}. Its tabs show the offers by status, including accepted and declined ones." % OFFERS),
+    }},
+    {"key": "integrations", "match": r"\b(?:integrat\w*|connect\w*|sync)\b.{0,30}\b(?:slack|teams|google|outlook|whatsapp|jira|zapier|quickbooks|tally|sap)\b", "roles": {
+        "employee": _t("There's no screen in your menu for connecting other apps to Zoiko HR."),
+        "manager": _t("There's no screen in your menu for connecting other apps to Zoiko HR."),
+        "hr_admin": _t("There's no screen in your menu for connecting other apps to Zoiko HR yet. Zoiko support can tell you what's possible for your organization."),
+        "admin": _t("There's no screen in your menu for connecting other apps to Zoiko HR yet. Zoiko support can tell you what's possible for your organization."),
+    }},
+    {"key": "rehire", "first": True,
+     "match": r"\bre-?hir\w*\b|\b(?:bring|take|hire)\b.{0,30}\b(?:back|again)\b.{0,30}\b(?:left|resigned|ex-?employee|former)\b"
+              r"|\b(?:bring|take|hire)\b.{0,20}\b(?:ex-?employee|former\s+(?:employee|staff|colleague))\b", "roles": {
+        "employee": _t("An HR admin or organization admin brings former employees back; there's no screen for it in your menu."),
+        "manager": _t("Managers can't bring a former employee back in Zoiko HR. Agree it with an HR admin; an organization admin then makes the old account active again."),
+        "hr_admin": _t("If the person still has an old account here, don't add them again: the same email address is refused. Ask an organization admin to activate the "
+                       "old account in User Management, which keeps their history.",
+                       ["If the role needs approval first, create it in {%s}." % REQ,
+                        "Once the account is active, check their job, manager and joining date: open {%s}, choose **View employees** and press **Edit**." % HR_DASH],
+                       "If you add them with a different email address, they start as a new employee without their old history."),
+        "admin": _t("Bring back their old account, so their history is kept:",
+                    ["Open {%s} and find the person." % ORG_USERS,
+                     "Press **Activate**. If the account is archived, press **Unarchive** first.",
+                     "Press **Edit** and check their job, manager and joining date."],
+                    "Adding them again with the same email address is refused."),
+    }},
+    {"key": "who_on_probation", "who": True, "order": True, "first": True, "policy": True,
+     "match": r"\b(?:who|which\s+(?:employees|people|staff)|list)\b.{0,40}\bon\s+probation\b", "not": r"\b(?:approv\w*|decid\w*|leave|promot\w*)\b", "roles": {
+        "employee": _t("You can't see who else is on probation. Your own reviews are in {%s}, under **Probation reviews**." % MY_PERF),
+        "manager": _t("I can't list them in this chat. Open {/zoiko-hr/performance/probation}: your team's reviews are on the **Probation reviews** tab."),
+        "hr_admin": _t("I can't list them in this chat. Open {/zoiko-hr/performance/probation}: the **Probation reviews** tab shows the people whose probation is being reviewed."),
+        "admin": _t("I can't list them in this chat. Open {/zoiko-hr/performance/probation}: the **Probation reviews** tab shows the people whose probation is being reviewed."),
+    }},
+    {"key": "birthdays", "who": True, "order": True, "first": True,
+     "match": r"\b(?:who(?:'?s|se)?|which|any|upcoming|list|show|team|employees?)\b.{0,30}\bbirthdays?\b|\bbirthdays?\b.{0,20}\b(?:today|tomorrow|this|next)\b",
+     "not": r"\bmy\s+(?:own\s+)?birthday\b|\b(?:leave|holiday|off|polic\w*|gift|bonus)\b", "roles": {
+        "employee": _t("I can't show other people's birthdays. Your own date of birth is in {/employee/profile}."),
+        "manager": _t("I can't show birthdays, and there's no birthday list in your menu."),
+        "hr_admin": _t("There's no birthday list yet. To see dates of birth, open {%s}, choose **View employees** and press **Export CSV**: the file has a date of birth "
+                       "column you can sort." % HR_DASH, [], _LIST_LIMIT.split(". ")[0] + "."),
+        "admin": _t("There's no birthday list yet. To see someone's date of birth, open {%s} and press **View** on the person." % ORG_USERS),
+    }},
+    {"key": "who_reports_to_whom", "who": True, "order": True, "first": True,
+     "match": r"\bwho\s+reports\s+to\s+(?:whom|who)\b|\bwho\s+are\s+(?:all\s+)?(?:the\s+|our\s+)?managers\b"
+              r"|\b(?:no|without|missing)\s+(?:an?\s+)?(?:reporting\s+)?managers?\b|\bmanagers?\s+(?:not\s+(?:set|assigned)|missing)\b", "roles": {
+        "employee": _t("You can see your own manager in {/employee/profile}, but not everyone else's."),
+        "manager": _t("Open {/zoiko-hr/organization} to see who reports to whom."),
+        "hr_admin": _t("Open {/zoiko-hr/organization} to see who reports to whom. People without a manager are listed there under **No manager set**."),
+        "admin": _t("Open {/zoiko-hr/organization} to see who reports to whom. People without a manager are listed there under **No manager set**."),
+    }},
+    {"key": "pending_leave_requests", "order": True, "first": True, "who": True,
+     "match": r"\b(?:show|list|see|view|any|how\s+many|what|which)\b.{0,25}\b(?:pending|waiting|open)\s+(?:leaves?|time\s+off)(?:\s+requests?)?\b"
+              r"|\bleave\s+requests?\b.{0,25}\b(?:pending|waiting)\b", "not": r"\bmy\s+(?!team)|\b(?:approve|reject|accept)\b", "policy": True, "roles": {
+        "employee": _t("You can only see your own requests. They're in {/employee/leaves/history}."),
+        "manager": _t("Open {/zoiko-hr/leave/requests} and set the status filter to **Pending**. It shows your team's requests, and you can decide them there."),
+        "hr_admin": _t("Open {/zoiko-hr/leave/requests} and set the status filter to **Pending**. You can approve or reject each one there."),
+        "admin": _t("Open {/zoiko-hr/leave/requests} and set the status filter to **Pending**. You can approve or reject each one there."),
+    }},
+    {"key": "recruitment_figures", "order": True, "first": True, "policy": True, "who": True,
+     "match": r"\b(?:how\s+many|number\s+of|count\s+of|list|show)\b.{0,25}\b(?:open\s+(?:positions?|jobs?|roles|requisitions?)|openings|vacanc\w+|candidates?|applicants?)\b",
+     "roles": {
+        "employee": _t("Hiring figures are only for managers, HR admins and organization admins."),
+        "manager": _t("I can't give that figure in the chat. Open {/zoiko-hr/recruitment}: it shows open requisitions by department and candidates at each stage."),
+        "hr_admin": _t("I can't give that figure in the chat. Open {/zoiko-hr/recruitment}: it shows open requisitions by department and candidates at each stage. "
+                       "Click a stage to see the candidates in it."),
+        "admin": _t("I can't give that figure in the chat. Open {/zoiko-hr/recruitment}: it shows open requisitions by department and candidates at each stage. "
+                    "Click a stage to see the candidates in it."),
+    }},
+    {"key": "adjust_leave_balance", "first": True, "order": True,
+     "match": r"\b(?:change|adjust|update|edit|correct|fix|increase|reduce|add|set)\b.{0,30}\bleaves?\s+balances?\b|\bleaves?\s+balances?\b.{0,20}\b(?:is\s+)?(?:wrong|incorrect)\b",
+     "roles": {
+        "employee": _t("You can't change a leave balance yourself. If yours looks wrong, compare it with your requests in {/employee/leaves/history}, then ask HR to check it."),
+        "manager": _t("Managers can't change leave balances. Ask an HR admin to check it."),
+        "hr_admin": _t("There's no screen to change one person's leave balance by hand yet. The yearly days come from your leave policy: in {/zoiko-hr/leave/policy} you can "
+                       "change the days for a leave type and update this year's balances, but that changes them for every employee."),
+        "admin": _t("There's no screen to change one person's leave balance by hand yet. The yearly days come from your leave policy: in {/zoiko-hr/leave/policy} you can "
+                    "change the days for a leave type and update this year's balances, but that changes them for every employee."),
+    }},
+    {"key": "policy_acknowledgement", "first": True, "policy": True,
+     "match": r"\b(?:make|get|ask|have|track|see|check|send|collect|request)\b.{0,60}\b(?:acknowledg\w*|read\s+confirmations?|confirm\w*\s+(?:they|that\s+they)\b.{0,15}\bread)\b",
+     "not": r"\bi\s+(?:have\s+to\s+)?acknowledge\b", "roles": {
+        "employee": _t("Policies waiting for you to confirm are in {/employee/documents/policies}. HR decides which ones need it."),
+        "manager": _t("An HR admin or organization admin asks people to confirm a policy, when they upload it."),
+        "hr_admin": _t("You ask for it when you upload the policy:",
+                       ["Open {/zoiko-hr/documents/company-documents}, choose the category and start the upload.",
+                        "Tick **People must confirm “I have read this”**, then upload and publish the file.",
+                        "To see who has confirmed, open **Read confirmations** in the file's actions menu."]),
+        "admin": _t("You ask for it when you upload the policy:",
+                    ["Open {/zoiko-hr/documents/company-documents}, choose the category and start the upload.",
+                     "Tick **People must confirm “I have read this”**, then upload and publish the file.",
+                     "To see who has confirmed, open **Read confirmations** in the file's actions menu."]),
+    }},
+    {"key": "give_feedback", "match": r"\b(?:give|add|write|record|leave)\b.{0,25}\b(?:performance\s+)?feedback\b",
+     "not": r"\b(?:interview|candidate|zoiko|app|product|exit)\b", "roles": {
+        "manager": _t("Open {/zoiko-hr/performance/reviews}, choose the **Feedback & one-off reviews** tab, go to the feedback list and press **Give Feedback**."),
+        "hr_admin": _t("Open {/zoiko-hr/performance/reviews}, choose the **Feedback & one-off reviews** tab, go to the feedback list and press **Give Feedback**."),
+        "admin": _t("Open {/zoiko-hr/performance/reviews}, choose the **Feedback & one-off reviews** tab, go to the feedback list and press **Give Feedback**."),
+    }},
+    {"key": "manager_rights", "who": True, "order": True, "first": True,
+     "match": r"\bwhat\s+(?:can|do)\s+(?:a\s+|the\s+)?managers?\s+(?:do|see|access)\b|\bmanagers?['’]?s?\s+(?:permissions?|access|rights)\b", "roles": {
+        r: _t("Managers look after their own team. They can:",
+              ["Approve or reject the team's leave, attendance requests, trips and expense claims.",
+               "Set goals, assess appraisals and review probation.",
+               "Recommend promotions, pay increases and improvement plans."],
+              "They can't change employee records, pay or settings, or see exit interview answers. HR admins and organization admins do those.")
+        for r in ("employee", "manager", "hr_admin", "admin")}},
+    {"key": "chat_privacy", "who": True, "order": True, "first": True, "policy": True,
+     "match": r"\b(?:are|is)\s+(?:my|our|this|these|the)\s+(?:chats?|conversations?|messages?|questions?)\s+(?:private|confidential|secure|safe|visible|recorded|saved)\b"
+              r"|\bwho\s+can\s+(?:see|read)\s+(?:my|our|this|these)\s+(?:chats?|conversations?|messages?|questions?)\b|\b(?:can|does|will)\s+(?:my\s+(?:manager|boss)|hr|admins?)\s+(?:see|read)\s+(?:my|this|these)\s+(?:chats?|conversations?|messages?)\b"
+              r"|\bwhat\s+data\s+(?:do|does|are)\s+(?:you|copilot|the\s+(?:copilot|assistant))\s+(?:store|keep|collect|save|storing)\b", "roles": {
+        r: _t("Your Copilot chats are saved so you can reopen them, and only you can open them here: managers and HR have no screen for reading them. "
+              + ("A case you send through Talk to HR does go to HR." if r in ("employee", "manager") else ""),
+              [], "To write some answers, your question is sent to an AI service. You can download or remove your chats with **Export my data** and "
+              "**Delete my data** in the Copilot.")
+        for r in ("employee", "manager", "hr_admin", "admin")}},
+    {"key": "ai_generated", "who": True, "order": True, "first": True,
+     "match": r"\b(?:is|are|was)\s+(?:this|that|these|your|the)\s+(?:answers?|repl(?:y|ies)|responses?)?\s*(?:ai|written\s+by\s+ai|ai[- ]generated|generated\s+by\s+ai)\b|\bare\s+you\s+(?:an?\s+)?(?:ai|bot|robot|human|real\s+person)\b", "roles": {
+        r: _t("I'm an AI assistant, not a person. Your own records and the steps for known tasks come straight from Zoiko HR; other answers are written by AI, "
+              "so check anything important before you act on it.")
+        for r in ("employee", "manager", "hr_admin", "admin")}},
+    {"key": "grace_time", "first": True, "order": True, "match": r"\bgrace\b.{0,15}\b(?:time|period|minutes?)\b", "not": r"\b(?:leave|notice|payment|billing|plan)\b", "roles": {
+        "employee": _t("Your shift's grace time is shown in {/employee/ess/attendance}. HR sets it."),
+        "manager": _t("An HR admin or organization admin sets the grace time on each shift."),
+        "hr_admin": _t("Grace time is set on the shift: open {/zoiko-hr/attendance/shifts}, choose the **Shifts** tab, edit the shift and change **Grace (minutes)**."),
+        "admin": _t("Grace time is set on the shift: open {/zoiko-hr/attendance/shifts}, choose the **Shifts** tab, edit the shift and change **Grace (minutes)**."),
+    }},
+    {"key": "weekend_days", "first": True, "match": r"\b(?:set|change|choose|define|configure)\b.{0,25}\b(?:weekends?|week[- ]?offs?|weekly\s+offs?|working\s+days)\b", "roles": {
+        "manager": _t("An HR admin or organization admin sets the working days."),
+        "hr_admin": _t("There are two places:",
+                       ["For the whole organization: **Working days** in {/zoiko-hr/leave/policy}, under **Working days and rules**, then apply it to the leave set-up.",
+                        "For one shift: **Working days** when you edit the shift in {/zoiko-hr/attendance/shifts}, on the **Shifts** tab."]),
+        "admin": _t("There are two places:",
+                    ["For the whole organization: **Working days** in {/zoiko-hr/leave/policy}, under **Working days and rules**, then apply it to the leave set-up.",
+                     "For one shift: **Working days** when you edit the shift in {/zoiko-hr/attendance/shifts}, on the **Shifts** tab."]),
+    }},
+    {"key": "export_attendance", "first": True, "order": True, "match": r"\b(?:export|download)\w*\b.{0,30}\battendance\b|\battendance\b.{0,20}\b(?:excel|csv)\b", "not": r"\b(?:import|upload)\w*\b|\bmy\b", "roles": {
+        "employee": _t("There's no export in your menu. Your own records are in {/employee/ess/attendance}."),
+        "manager": _t("Open {/zoiko-hr/attendance/analytics} and press **Export CSV** or the Excel button."),
+        "hr_admin": _t("Open {/zoiko-hr/attendance/analytics} and press **Export CSV** or the Excel button."),
+        "admin": _t("Open {/zoiko-hr/attendance/analytics} and press **Export CSV** or the Excel button."),
+    }},
+    {"key": "resend_invite", "first": True, "order": True,
+     "match": r"\b(?:resend|re-send|send\s+again)\b.{0,30}\b(?:invit\w*|links?|log-?in|welcome|e?-?mails?)\b"
+              r"|\b(?:did\s+not|didn['’]?t|not|never|hasn['’]?t)\s+(?:get|got|receiv\w+)\b.{0,25}\b(?:invit\w*|log-?in|welcome|onboarding)\b",
+     "not": r"\boffers?\b|\bi\s+(?:did\s+not|didn['’]?t|never|have\s+not|haven['’]?t)\b", "roles": {
+        "manager": _t("An HR admin or organization admin sends these emails again. Give them the person's name."),
+        "hr_admin": _t("It depends on which email they're missing:",
+                       ["The pre-onboarding link: open {/zoiko-hr/onboarding/new-hires}, find the person and choose **Resend pre-onboarding link**.",
+                        "Their login: open {/hr-admin/settings}, find the person and press **Reset password**. Share the new temporary password with them securely."],
+                       "Check the email address first, and ask them to look in spam."),
+        "admin": _t("It depends on which email they're missing:",
+                    ["The pre-onboarding link: open {/zoiko-hr/onboarding/new-hires}, find the person and choose **Resend pre-onboarding link**.",
+                     "Their login: open {%s}, find the person and press **Reset password**. Share the new temporary password with them securely." % ORG_USERS],
+                    "Check the email address first, and ask them to look in spam."),
+    }},
+    {"key": "candidate_to_employee", "first": True,
+     "match": r"\b(?:convert|turn|move|make|change)\b.{0,25}\b(?:candidate|applicant)\b.{0,20}\b(?:employee|new\s+hire|onboarding|staff)\b|\bhire\s+(?:a|the|this)\s+(?:candidate|applicant)\b", "roles": {
+        "manager": _t("An HR admin or organization admin does this by sending the candidate an offer."),
+        "hr_admin": _t("You do it with an offer, not by converting the record:",
+                       ["Open {%s}, press **New Offer** and choose the candidate." % OFFERS, "Send the offer to the candidate."],
+                       "When they accept, they're marked as hired and their onboarding starts in {/zoiko-hr/onboarding/new-hires}. This only works if the offer is linked to the candidate."),
+        "admin": _t("You do it with an offer, not by converting the record:",
+                    ["Open {%s}, press **New Offer** and choose the candidate." % OFFERS, "Send the offer to the candidate."],
+                    "When they accept, they're marked as hired and their onboarding starts in {/zoiko-hr/onboarding/new-hires}. This only works if the offer is linked to the candidate."),
+    }},
+    {"key": "own_mfa", "first": True, "match": r"\b(?:mfa|2fa|two[- ]factor|multi[- ]factor|authenticator)\b", "not": r"\bpolic", "roles": {
+        r: _t("There's no screen for turning on two-factor sign-in for your account yet. You can change your password in {/employee/profile/settings}.")
+        for r in ("employee", "manager")} | {r: _t("There's no screen for turning on two-factor sign-in in your organization yet.") for r in ("hr_admin", "admin")}},
+    {"key": "profile_photo", "first": True, "match": r"\bprofile\s+(?:photo|picture|pic|image)\b|\bmy\s+(?:photo|picture|avatar)\b", "roles": {
+        r: _t("Zoiko HR doesn't have a place to upload a profile photo yet.") for r in ("employee", "manager", "hr_admin", "admin")}},
+    {"key": "approve_expenses", "first": True,
+     "match": r"\b(?:approve|reject|refuse|decline)\b.{0,40}\b(?:expenses?|reimbursements?|expense\s+claims?|travel\s+claims?)\b",
+     "not": r"\bmy\s+(?:own\s+)?(?:expenses?|claims?|reimbursements?)\b|\bwho\b", "roles": {
+        "employee": _t("You can't approve expenses; a manager or HR does. You can submit and follow your own claims in {/employee/travel/expenses}."),
+        "manager": _t("Open {/zoiko-hr/travel/expenses}, find the claim and press **Approve** or **Reject**. You decide your team's claims, never your own."),
+        "hr_admin": _t("Open {/zoiko-hr/travel/expenses}, find the claim and press **Approve** or **Reject**. You can't decide your own claim."),
+        "admin": _t("Open {/zoiko-hr/travel/expenses}, find the claim and press **Approve** or **Reject**. You can't decide your own claim."),
     }},
 )
 
@@ -741,7 +1104,8 @@ _BRIEFS = {
                "their team: they ARE the manager.",
     "hr_admin": "an HR ADMIN. They ARE the HR team: they manage employee records, hiring, onboarding, exits, leave, attendance, "
                 "performance and compensation. Never tell them to contact HR, 'Talk to HR' or ask a manager. Tell them how to do it. "
-                "Only a few things belong to an organization admin (billing and plan, legal entities, approving salary revisions, giving someone the Manager or HR Admin role).",
+                "Only a few things belong to an organization admin (billing and plan, legal entities, approving salary revisions, giving someone the Manager or HR Admin role). In User Management an HR "
+                "admin can only choose the Employee role: never say they can make someone a manager there.",
     "admin": "an ORGANIZATION ADMIN. They run the whole organization with the highest access in it: people, settings and billing. "
              "Never tell them to contact HR, 'Talk to HR', their manager or an administrator. Tell them how to do it, or, if the "
              "screen isn't in their menu, that an HR admin in their organization does it there.",
@@ -764,7 +1128,7 @@ def role_brief(role: str | None) -> str:
 _ASKS_HOW = re.compile(
     r"^\s*(?:please\s+)?(?:add|create)\s+(?:an?\s+)?(?:new\s+)?(?:user|log-?in|account)s?\b|\bwants?\s+to\b|"
     r"\bwhere\b|\bhow\s+(?:do|can|should|would|could|to)\b|\b(?:what|which)\s+(?:page|screen|menu|steps?)\b"
-    r"|\b(?:can|could|may|am)\s+(?:i|we)\b|\b(?:want|need|needs|would\s+like|have|['’]d\s+like)\s+to\b|\b(?:wanna|gotta|trying\s+to)\b|\bneeds?\s+(?:an?|some|new)\b|\bcan\s+(?:u|you)\b|\bhow\s*\??$|\bwho\s+(?:do|can|should)\s+(?:i|we)\b|\bis\s+there\s+(?:a|an|any)\b"
+    r"|\b(?:can|could|may|am)\s+(?:i|we)\b|\b(?:want|need|needs|would\s+like|have|['’]d\s+like)\s+to\b|\b(?:wanna|gotta|trying\s+to)\b|\bneeds?\s+(?:an?|some|new)\b|\bcan\s+(?:u|you)\b|\bhow\s*\??$|\bwhat\s+(?:now|next)\b|\bnow\s+what\b|\bwho\s+(?:do|can|should)\s+(?:i|we)\b|\bis\s+there\s+(?:a|an|any)\b"
     r"|\bwhat\s+(?:can|should|do)\s+i\s+do\b|^\s*(?:open|show\s+me|take\s+me\s+to|find)\b", re.I)
 _RULE = re.compile(r"\bpolic(?:y|ies)\b|\bhow\s+(?:many|much|long|often)\b|\bentitle\w*|\beligib\w*|\blaw(?:s|ful)?\b|\blegal\w*|\bcriteria\b"
                    r"|\bduring\s+(?:my\s+|the\s+)?probation\b|\bwhile\s+on\s+probation\b|\bon\s+probation\b|\breports?\b.{0,20}\bharass", re.I)
@@ -795,7 +1159,7 @@ def asks(text: str) -> bool:
     found = tasks_in(text)
     if not found or (_RULE.search(text) and not all(t.get("policy") for t in found)):
         return False
-    return (any(t.get("order") for t in found) or bool(_ASKS_HOW.search(text))
+    return (any(t.get("order") for t in found) or bool(_ASKS_HOW.search(text) or _ASKS_HOW_ELSEWHERE.search(text))
             or bool(_BARE.match(text) and len(text.split()) <= 2))
 
 
@@ -815,9 +1179,15 @@ def fits_fixed_steps(text: str) -> bool:
     return len((text or "").split()) <= 30 and (not _ASKS_WHO.search(text or "") or any(t.get("who") for t in tasks_in(text)))
 
 
+_ABOUT_ANOTHER = re.compile(r"\b(?:he|she|they|him|her|them|his|their|someone|my\s+(?:team|people|staff|reports?|reportees?|employees?))\b", re.I)
+_FIRST_PERSON = re.compile(r"\b(?:myself|for\s+me|my\s+own|(?:do|can|could|would|should|will|am)\s+i\s+(?:get|be|resign|quit|ask|request))\b", re.I)
+
+
 def _view_role(text: str, role: str) -> str:
     """A manager asking about their OWN promotion or pay gets the self-service answer (their menu has those pages)."""
     if role != "manager" or any(t.get("self") for t in tasks_in(text)):      # `self`: already answers for the asker's own case
+        return role
+    if _ABOUT_ANOTHER.search(text or "") and not _FIRST_PERSON.search(text or ""):      # "how would she get a transfer": theirs, not the asker's
         return role
     return "employee" if _OWN.search(text or "") else role
 
@@ -877,6 +1247,26 @@ def facts(text: str, role: str, everything: bool = False) -> str:
 
 
 _ABOUT_SOMEONE = re.compile(r"\bhow\b|\b(?:my|our)\s+(?:team|people|guys|reports)\b|\b(?:one|some)\s+of\s+my\b|\bsomeone\b|\b(?:he|she|him|her)\b", re.I)
+
+
+# law and health decide these, not a menu: never answered with product steps alone
+_DELICATE = re.compile(r"\b(?:sick|ill|pregnan\w*|maternity|disab\w*|injur\w*|harass\w*|discriminat\w*|complain\w*|bully\w*|religio\w*|legal\w*|law)\b", re.I)
+
+
+# "Where do I …" / "How do I …" in other common languages: the patterns above are English, the model reads any language
+_ASKS_HOW_ELSEWHERE = re.compile(r"\b(?:d[oó]nde|c[oó]mo\s+(?:puedo|apruebo|hago|se)|où|comment\s+(?:puis|faire|je)|wo\s+(?:kann|finde)|wie\s+(?:kann|mache)"
+                                 r"|onde|como\s+(?:posso|fa[cç]o|eu)|kaise|kahan|kaha)\b|कैसे|कहाँ|कहां", re.I)
+
+
+def asks_in_another_language(text: str) -> bool:
+    """"¿Dónde apruebo las vacaciones?": a how/where question about the product that the English patterns can't read."""
+    return bool(_ASKS_HOW_ELSEWHERE.search(text or "")) and not re.search(r"\bpol[ií]ti|\bpolic|\bley\b|\bloi\b|नीति", text, re.I) and not _DELICATE.search(text)
+
+
+def is_product_task(text: str) -> bool:
+    """"How do I …" about using the product, for when no company policy covers it: answered from the real screens."""
+    text = text or ""
+    return bool(_ASKS_HOW.search(text) or _ASKS_HOW_ELSEWHERE.search(text)) and not (_RULE.search(text) or _DELICATE.search(text) or _OWN_RESIGNATION.search(text))
 
 
 def wants_action(text: str) -> bool:

@@ -30,6 +30,10 @@ from app.modules.assistant.models import (
 from app.modules.assistant.adapters.base import ActionRefused
 from app.modules.assistant.adapters.zoiko_hr import ADAPTER
 
+LEAVE_FOR_OTHERS = ("I can only start a leave request for you, not for someone else. The person applies themselves in **Leaves → Apply "
+                    "Leave**, or by asking me from their own login. Zoiko HR has no screen for adding leave for another person yet.")
+
+
 def start_book_leave_workflow(db: Session, turn: ChatTurn, employee) -> ChatTurn:
     """Turn-processing entry point for the book_leave intent: creates a
     ChatWorkflow draft (best-effort field extraction from the turn text) and
@@ -41,6 +45,11 @@ def start_book_leave_workflow(db: Session, turn: ChatTurn, employee) -> ChatTurn
     question naming exactly what's missing (AI Guardrail spec, Section 21:
     "do not guess consequence-bearing intent"), while still creating the
     draft so the user can also just fill the field in directly."""
+    from app.modules.assistant.adapters.zoiko_hr.actions import leave_is_for_someone_else
+    if leave_is_for_someone_else(db, turn.organization_id, employee.id, turn.user_input_text):
+        from app.modules.assistant import orchestration_service
+        return orchestration_service._finalize(db, turn, LEAVE_FOR_OTHERS, AnswerType.GROUNDED, ConfidenceState.SUPPORTED)
+
     spec = ADAPTER.actions["book_leave"]
     fields, missing = spec.draft(turn.user_input_text)
 
@@ -65,34 +74,174 @@ def start_book_leave_workflow(db: Session, turn: ChatTurn, employee) -> ChatTurn
 
 
     if missing:
-        answer_text = (
-            "I've started a leave request, but I need a bit more before you can submit it — "
-            "could you tell me " + " and ".join(missing) + "? You can also fill it in directly below."
-        )
+        answer_text = _leave_question(missing)
         confidence_state = ConfidenceState.PARTIAL
         safety_service.record(db, turn.organization_id, "clarification_requested", turn_id=turn.id,
                                employee_id=employee.id, detail={"missing_fields": missing})
     else:
-        answer_text = "I've drafted a leave request based on your message. Review the details and confirm to submit it."
+        answer_text = _leave_review(fields, _reason_needed(db, workflow, fields))
         confidence_state = ConfidenceState.PARTIAL
 
-    response = ChatResponse(
-        turn_id=turn.id,
-        answer_text=answer_text,
-        answer_type=AnswerType.ACTION,
-        confidence_state=confidence_state,
-        next_actions=[{"type": "review_workflow", "label": "Review leave request", "workflow_id": workflow.id}],
-    )
-    db.add(response)
+    audit_service.record(db, turn.organization_id, "workflow_drafted", "chat_workflow", workflow.id, employee.id)
+    return _workflow_reply(db, turn, workflow, answer_text, confidence_state)
 
+
+REASON_QUESTION = "Your company asks for a reason. What should I put?"
+
+
+def _leave_question(missing: list[str]) -> str:
+    return ("I've started a leave request, but I need a bit more before you can submit it — could you tell me "
+            + " and ".join(missing) + "? You can also fill it in directly below.")
+
+
+def _reason_needed(db: Session, workflow: ChatWorkflow, fields: dict) -> str:
+    """The company's own rule when it wants a reason and none was given ("Give a reason of at least 10 characters."), else ""."""
+    if fields.get("reason"):
+        return ""
+    failed = [m for _, ok, m in ADAPTER.actions["book_leave"].validate(db, workflow, fields) if not ok]
+    return failed[0] if len(failed) == 1 and re.search(r"\breason\b", failed[0], re.IGNORECASE) else ""
+
+
+def _leave_review(fields: dict, reason_rule: str = "") -> str:
+    from app.modules.assistant.adapters.zoiko_hr.actions import leave_summary
+    if reason_rule:
+        return (f"I've drafted a leave request: **{leave_summary(fields)}**. Nothing has been sent yet. {REASON_QUESTION} "
+                f"({reason_rule.rstrip('.')}.)")
+    return (f"I've drafted a leave request: **{leave_summary(fields)}**. Nothing has been sent yet. Check the details below, "
+            "then submit it there or reply \"yes, submit it\". To change it, tell me the new dates or leave type.")
+
+
+def _workflow_reply(db: Session, turn: ChatTurn, workflow: ChatWorkflow, answer_text: str,
+                    confidence_state: ConfidenceState = ConfidenceState.PARTIAL) -> ChatTurn:
+    """The turn's answer, with the request it is about. `version` says which state of the request the person was shown."""
+    db.add(ChatResponse(
+        turn_id=turn.id, answer_text=answer_text, answer_type=AnswerType.ACTION, confidence_state=confidence_state,
+        next_actions=[{"type": "review_workflow", "label": "Review leave request", "workflow_id": workflow.id,
+                       "version": workflow.version, **({"asked": "reason"} if REASON_QUESTION in answer_text else {})}],
+    ))
+    workflow.turn_id = turn.id                     # the form is shown once, under the newest message about it
+    turn.intent = "book_leave"
     turn.status = TurnStatus.COMPLETED
     turn.completed_at = datetime.datetime.utcnow()
-    audit_service.record(db, turn.organization_id, "workflow_drafted", "chat_workflow", workflow.id, employee.id)
     from app.modules.assistant import analytics_service       # M1-16
     analytics_service.record(db, turn, analytics_service.ACTION, AnswerType.ACTION)
     db.commit()
     db.refresh(turn)
     return turn
+
+
+# ── a message about the request or plan that is open in this chat ─────────────────────────────────────────────────────
+_POLITE = r"(?:please|pls|now|then|thanks|thank\s+you|mira|ok|okay|it|that|this|the|my|request|leave|draft|plan|reminders?|all|both)"
+_YES_RE = re.compile(rf"^\s*(?:(?:ok|okay|yes|yep|yeah|yup|sure|looks?\s+good|perfect|correct)[\s,.!]*)*"
+                     rf"(?:yes|yep|yeah|yup|confirm(?:ed)?|submit|go\s+ahead|send|book|apply|do\s+it|proceed)"
+                     rf"(?:[\s,.!]+{_POLITE})*[\s.!]*$", re.IGNORECASE)
+_NO_RE = re.compile(rf"^\s*(?:(?:no|nope|ok|okay|actually|sorry|wait)[\s,.!]*)*(?:no|nope|cancel|stop|discard|forget|never\s*mind|leave\s+it|drop|abort|"
+                    rf"(?:do\s+not|don['’]?t)\s+(?:send|submit|book|do|run|start)(?:\s+(?:anything|any))?)"
+                    rf"(?:[\s,.!]+(?:{_POLITE}|(?:do\s+not|don['’]?t)\s+(?:send|submit|book|do|run|start)|anything|any|about))*[\s.!]*$", re.IGNORECASE)
+_QUESTION_RE = re.compile(r"\?|^\s*(?:how|what|when|where|why|who|which|can|could|do|does|did|is|are|am|will|would|show|list|tell)\b", re.IGNORECASE)
+_OPEN_WORKFLOW = (WorkflowStatus.DRAFT, WorkflowStatus.VALIDATED, WorkflowStatus.AWAITING_CONFIRMATION)
+
+
+def _previous_action(db: Session, turn: ChatTurn, kind: str) -> dict | None:
+    """The request or plan the answer just before this message offered, if any: only that one can be meant."""
+    before = (db.query(ChatTurn).filter(ChatTurn.conversation_id == turn.conversation_id, ChatTurn.organization_id == turn.organization_id,
+                                        ChatTurn.sequence_no < turn.sequence_no)
+              .order_by(ChatTurn.sequence_no.desc()).first())
+    actions = (before.response.next_actions or []) if before is not None and before.response else []
+    return next((a for a in actions if a.get("type") == kind), None)
+
+
+def continue_open_action(db: Session, turn: ChatTurn, employee) -> ChatTurn | None:
+    """"casual", "next monday to wednesday", "yes, submit it", "cancel that": the answer to what Mira just asked about a
+    leave request or an agent plan. None when the message is about something else, so it is answered normally."""
+    text = turn.user_input_text or ""
+    offered = _previous_action(db, turn, "review_workflow")
+    if offered:
+        return _continue_leave(db, turn, employee, offered, text)
+    plan = _previous_action(db, turn, "agent_plan")
+    if plan and _NO_RE.match(text):
+        return _cancel_plan(db, turn, employee, plan)
+    return None
+
+
+def _continue_leave(db: Session, turn: ChatTurn, employee, offered: dict, text: str) -> ChatTurn | None:
+    workflow = (db.query(ChatWorkflow).filter(ChatWorkflow.id == offered.get("workflow_id"), ChatWorkflow.employee_id == employee.id,
+                                              ChatWorkflow.organization_id == turn.organization_id,
+                                              ChatWorkflow.conversation_id == turn.conversation_id).first())
+    if workflow is None or workflow.workflow_type != "book_leave" or workflow.status not in _OPEN_WORKFLOW:
+        return None
+    from app.modules.assistant.adapters.zoiko_hr.actions import missing_leave_details
+    org, me = turn.organization_id, employee.id
+    if _NO_RE.match(text):
+        cancel_workflow(db, org, me, workflow.id)
+        return _workflow_reply(db, turn, workflow, "Okay, I've dropped that leave request. Nothing was submitted.", ConfidenceState.SUPPORTED)
+
+    fields = _fields_dict(db, workflow.id)
+    if _YES_RE.match(text):
+        missing = missing_leave_details(fields)
+        if missing:
+            return _workflow_reply(db, turn, workflow, _leave_question(missing))
+        rule = _reason_needed(db, workflow, fields) if workflow.status == WorkflowStatus.DRAFT else ""
+        if rule or offered.get("version") != workflow.version:   # changed in the form since it was last said back
+            return _workflow_reply(db, turn, workflow, _leave_review(fields, rule))
+        return _submit_leave(db, turn, employee, workflow, fields)
+
+    if _QUESTION_RE.search(text) or len(text.split()) > 25:
+        return None
+    said, _ = ADAPTER.actions["book_leave"].draft(text)
+    updates = {k: v for k, v in said.items() if v}
+    if offered.get("asked") == "reason" and not updates.get("start_date"):    # "family function at home": the whole answer is the reason
+        updates = {"reason": " ".join(text.split())[:500]}
+    if not updates or (set(updates) == {"reason"} and missing_leave_details(fields)):
+        return None
+    if workflow.status != WorkflowStatus.DRAFT:                  # checked already: a change needs the checks again
+        workflow.status = WorkflowStatus.DRAFT
+        db.flush()
+    workflow = update_fields(db, org, me, workflow.id, updates)
+    fields = _fields_dict(db, workflow.id)
+    missing = missing_leave_details(fields)
+    return _workflow_reply(db, turn, workflow, _leave_question(missing) if missing else _leave_review(
+        fields, _reason_needed(db, workflow, fields)))
+
+
+def _submit_leave(db: Session, turn: ChatTurn, employee, workflow: ChatWorkflow, fields: dict) -> ChatTurn:
+    """The person said yes to exactly the dates just shown: the same check → confirm → execute steps as the form."""
+    from app.modules.assistant.adapters.zoiko_hr.actions import leave_summary
+    org, me = turn.organization_id, employee.id
+    if not guardrails.is_actions_enabled(db, org, employee_id=me):
+        return _workflow_reply(db, turn, workflow, "I can't submit requests at the moment: actions are switched off for the assistant. "
+                               "You can apply in **Leaves → Apply Leave**.")
+    if workflow.status == WorkflowStatus.DRAFT:
+        workflow = validate_workflow(db, org, me, workflow.id)
+        if workflow.status != WorkflowStatus.VALIDATED:
+            problems = [v.message for v in db.query(ChatWorkflowValidation).filter(
+                ChatWorkflowValidation.workflow_id == workflow.id, ChatWorkflowValidation.passed.is_(False)).all()]
+            return _workflow_reply(db, turn, workflow, "I couldn't submit it: " + " ".join(problems)
+                                   + " Tell me what to change, or edit it below.")
+    if workflow.status == WorkflowStatus.VALIDATED:
+        workflow = confirm_workflow(db, org, me, workflow.id, get_confirmation_token(db, workflow))
+    workflow = execute_workflow(db, org, me, workflow.id, f"chat-turn-{turn.id}")
+    if workflow.status == WorkflowStatus.COMPLETED:
+        return _workflow_reply(db, turn, workflow, f"Done. Your leave request is submitted: **{leave_summary(fields)}**. "
+                               "It's waiting for approval; you can follow it in **Leaves**.", ConfidenceState.SUPPORTED)
+    problems = [v.message for v in db.query(ChatWorkflowValidation).filter(
+        ChatWorkflowValidation.workflow_id == workflow.id, ChatWorkflowValidation.passed.is_(False)).all()]
+    return _workflow_reply(db, turn, workflow, "The request could not be submitted. " + " ".join(problems)
+                           + " Please check it in **Leaves → Apply Leave**.")
+
+
+def _cancel_plan(db: Session, turn: ChatTurn, employee, offered: dict) -> ChatTurn | None:
+    from app.modules.assistant import orchestration_service
+    from app.modules.assistant.agent import service as agent
+    try:
+        unused = agent.get(db, employee, offered.get("plan_id")).state == agent.PROPOSED
+        agent.cancel(db, employee, offered.get("plan_id"))
+        text = ("Okay, I've cancelled that plan. Nothing was sent and nothing was changed." if unused else
+                "Okay, I've stopped that plan. The steps that had already run stay done; the plan above shows which.")
+    except agent.AgentError:                                      # already run, cancelled or expired
+        text = "That plan is no longer open, so there is nothing to cancel. The plan above shows what was done."
+    turn.intent = "agent_plan"
+    return orchestration_service._finalize(db, turn, text, AnswerType.GROUNDED, ConfidenceState.SUPPORTED)
 
 
 def _write_evidence(db: Session, workflow_id: int, organization_id: int, evidence_type: str, payload: dict) -> None:

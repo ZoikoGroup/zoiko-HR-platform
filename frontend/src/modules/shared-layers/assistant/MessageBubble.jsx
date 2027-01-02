@@ -116,7 +116,7 @@ export default function AssistantAnswer({ turn, streamingText, isStreaming, conv
   // M1-10: the organization's daily AI allowance is used up — not an unreliable answer, so its own label
   const isDailyCap = turn.intent === "daily_cap";
   const isRestricted = answerType === "restricted";
-  const showHandoff = !isStreaming && (isNoAnswer || isConflict || isRestricted);
+  const showHandoff = !isStreaming && (isNoAnswer || isConflict || isRestricted || turn.next_actions?.some((a) => a.type === "talk_to_hr"));
   const handoffReason = isRestricted ? "restricted" : isConflict ? "conflict" : isDailyCap ? "daily_cap" : "no_reliable_answer";
 
   const bubbleTone = isConflict || isNoAnswer

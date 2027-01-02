@@ -128,12 +128,14 @@ def get_extracted_text(db: Session, attachment_id: int) -> str | None:
     return processing.detail
 
 
-def get_attachment(db: Session, organization_id: int, attachment_id: int) -> ChatAttachment:
+def get_attachment(db: Session, organization_id: int, attachment_id: int, employee_id: int) -> ChatAttachment:
+    """The caller's own attachment; anyone else's is "not found", the same as one that does not exist."""
     from app.modules.assistant.models import ChatConversation
     attachment = (
         db.query(ChatAttachment)
         .join(ChatConversation, ChatConversation.id == ChatAttachment.conversation_id)
-        .filter(ChatAttachment.id == attachment_id, ChatConversation.organization_id == organization_id)
+        .filter(ChatAttachment.id == attachment_id, ChatConversation.organization_id == organization_id,
+                ChatAttachment.uploaded_by == employee_id)
         .first()
     )
     if not attachment:
@@ -142,9 +144,7 @@ def get_attachment(db: Session, organization_id: int, attachment_id: int) -> Cha
 
 
 def delete_attachment(db: Session, organization_id: int, employee_id: int, attachment_id: int) -> None:
-    attachment = get_attachment(db, organization_id, attachment_id)
-    if attachment.uploaded_by != employee_id:
-        raise NotFoundException("Attachment", attachment_id)
+    attachment = get_attachment(db, organization_id, attachment_id, employee_id)
     db.query(ChatAttachmentProcessing).filter(ChatAttachmentProcessing.attachment_id == attachment.id).delete(synchronize_session=False)
     db.delete(attachment)
     db.commit()

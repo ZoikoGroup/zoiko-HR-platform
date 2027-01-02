@@ -21,6 +21,7 @@ _NEXT_ACTIONS_RE = re.compile(
     r"|what(\s+is|'s|s)\s+(next|pending|outstanding|overdue|waiting(\s+for\s+me)?|due(\s+(today|this\s+week))?)"
     r"|(is\s+there\s+)?anything\s+(pending|waiting|outstanding|overdue|due|for\s+me\s+to\s+do)"
     r"|(show|list|give)\s+(me\s+)?(my\s+)?(to-?do|pending\s+(items|tasks|work|approvals)|outstanding\s+(items|tasks|work))(\s+list)?"
+    r"|what(\s+is|['’]?s)\s+on\s+my\s+(plate|list|desk|agenda)|what\s+(work|tasks?)\s+(do\s+i\s+have|(is|are)\s+(pending|due))"
     r"|(my\s+)?(to-?do|pending\s+(items|tasks|work|approvals))(\s+list)?"
     # not "first": "What should I do first?" is a new admin asking where to start setting up (the platform guide)
     r")(\s+(next|now|today|here|this\s+week|on\s+this\s+(page|screen)|for\s+me))*\s*[?.!]*\s*$",
@@ -43,9 +44,18 @@ _PERSON_RES = [re.compile(p, re.IGNORECASE) for p in (
     rf"^\s*(?:how\s+is|how's|where\s+is|where\s+are\s+we\s+with)\s+{_NAME}'s\s+(?:onboarding|offboarding|exit|clearance|joining)\b.*$",
     rf"^\s*{_NAME}'s\s+(?:onboarding|offboarding|exit|clearance)(?:\s+(?:status|progress|case))?\s*\??\s*$",
     rf"^\s*what\s+does\s+{_NAME}\s+still\s+(?:need|have)\s+to\s+do\s*\??\s*$",
+    rf"^\s*(?:what\s+is|what['’]?s)?\s*{_NAME}['’]s\s+(?:current\s+)?(?:onboarding\s+|offboarding\s+|exit\s+)?(?:status|progress)\s*\??\s*$",
+    rf"^\s*(?:is|has)\s+{_NAME}(?:['’]s)?\s+(?:onboarding|offboarding|exit|clearance)\s+(?:been\s+)?(?:complete[d]?|done|finished|over)\s*\??\s*$",
+    rf"^\s*(?:which|what)\s+(?:documents|items|tasks)\s+(?:are\s+)?(?:pending|missing|left|outstanding|open)\s+(?:for|from|with)\s+{_NAME}\s*\??\s*$",
+    # facts about one person: "when did Omar join", "who is Omar's manager", "Omar's joining date"
+    rf"^\s*when\s+(?:did|does|will|is)\s+{_NAME}\s+(?:join(?:ing)?|start(?:ing)?)(?:\s+(?:the\s+company|us|work))?\s*\??\s*$",
+    rf"^\s*(?:who\s+is\s+|who['’]s\s+|what\s+is\s+|what['’]?s\s+)?{_NAME}['’]s\s+(?:(?:reporting\s+|line\s+)?manager|department|job\s+title|designation|role|"
+    rf"joining\s+date|date\s+of\s+joining|start\s+date|probation(?:\s+(?:status|period|end\s+date))?|employment\s+type|work\s+details)\s*\??\s*$",
+    rf"^\s*who\s+does\s+{_NAME}\s+report\s+to\s*\??\s*$",
+    rf"^\s*(?:is\s+)?{_NAME}\s+(?:still\s+)?on\s+probation\s*\??\s*$",
     rf"^\s*is\s+{_NAME}\s+ready\s+to\s+(?:join|start|leave)\s*\??\s*$",
 )]
-_NOT_A_NAME = frozenset("me my i you your this that the it us we our today tomorrow everyone everybody anyone someone team "
+_NOT_A_NAME = frozenset("me my i you your this that the it us we our today tomorrow he she they who someone everyone everybody anyone someone team "
                         "them him her my team the team leave policy onboarding offboarding approval approvals this week "
                         "next week the company".split()) | {"my team", "the team", "this week", "next week", "the company"}
 
@@ -59,6 +69,11 @@ _THING_WORD = re.compile(r"\b(leave|request|requests|policy|policies|payslip|sal
                          re.IGNORECASE)
 
 
+# words no person's name holds: "Where do I confirm someone" (…'s probation) is a question, not a name
+_NOT_IN_A_NAME = frozenset("i me my we you someone somebody anyone everyone who whose where how what when which why do does did can could should would is are was "
+                           "the a an this that his her their confirm change update set find see open check extend end new current".split())
+
+
 def person_name_in(text: str) -> Optional[str]:
     """The person a "what's left for <name>" question is about, or None."""
     for pattern in _PERSON_RES:
@@ -66,7 +81,8 @@ def person_name_in(text: str) -> Optional[str]:
         if m:
             name = re.sub(r"\s+", " ", m.group("name")).strip(" .'-")
             if (len(name) >= 2 and name.lower() not in _NOT_A_NAME and not _THING_START.search(name)
-                    and not _THING_WORD.search(name)):
+                    and not _THING_WORD.search(name) and len(name.split()) <= 5
+                    and not _NOT_IN_A_NAME.intersection(name.lower().split())):
                 return name
     return None
 

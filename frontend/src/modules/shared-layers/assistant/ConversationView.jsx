@@ -481,7 +481,8 @@ export default function ConversationView({
               <div key={turn.id} className="space-y-3">
                 <UserMessage text={turn.user_input_text} />
                 <AssistantAnswer
-                  turn={turn}
+                  // a request spoken about over several messages shows its form once, under the newest of them
+                  turn={turn.workflow_id && turns.some((t) => t.id > turn.id && t.workflow_id === turn.workflow_id) ? { ...turn, workflow_id: null } : turn}
                   conversationId={conversationId}
                   isStreaming={streamingTurnId === turn.id}
                   streamingText={streamingTurnId === turn.id ? streamingText : ""}

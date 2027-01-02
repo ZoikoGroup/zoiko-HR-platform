@@ -1244,7 +1244,9 @@ def get_leave_balance(db: Session, employee_id: Optional[int] = None, organizati
     if employee_id:
         query = query.filter(LeaveBalance.employee_id == employee_id)
     
-    balances = query.all()
+    # one row per type: this year's, else the coming year's, else the latest past one (the last row written wins)
+    this_year = date.today().year
+    balances = sorted(query.all(), key=lambda b: (b.year == this_year, b.year > this_year, -abs(b.year - this_year)))
     result = {}
     for b in balances:
         # b.leave_type is a str-mixin Enum; str() on it renders "LeaveType.SICK"

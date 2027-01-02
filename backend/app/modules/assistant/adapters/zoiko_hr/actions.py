@@ -42,6 +42,18 @@ _DATE_RE = re.compile(
     rf"|(?P<mond>\b{_MONTH_WORD}\b\.?\s+\d{{1,2}}(?:st|nd|rd|th)?\b(?:,?\s+\d{{4}}\b)?)",
     re.IGNORECASE,
 )
+# "5th to 6th January", "10-12 feb", "between 5 and 6 Jan 2027" | "feb 10-12", "January 5th to 6th": one month for both days
+_DAY = r"(\d{1,2})(?:st|nd|rd|th)?"
+_JOIN = r"\s*(?:-|–|—|to|till|until|through|and|&)\s*"
+_RANGE_DM_RE = re.compile(rf"\b{_DAY}{_JOIN}{_DAY}\s+(?:of\s+)?({_MONTH_WORD})\b\.?(?:,?\s+(\d{{4}})\b)?", re.IGNORECASE)
+_RANGE_MD_RE = re.compile(rf"\b({_MONTH_WORD})\b\.?\s+{_DAY}{_JOIN}{_DAY}\b(?!\s*(?:{_MONTH_WORD})\b)(?:,?\s+(\d{{4}})\b)?", re.IGNORECASE)
+_WEEKDAYS = {d: i for i, d in enumerate(("mon", "tue", "wed", "thu", "fri", "sat", "sun"))}
+_WEEKDAY_WORD = r"(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?"
+# "today", "tomorrow", "day after tomorrow", "monday", "next friday"
+_RELATIVE_RE = re.compile(rf"\b(?P<after>day\s+after\s+tomorrow)\b|\b(?P<day>today|tomorrow|tmrw|tomm?orow)\b"
+                          rf"|\b(?:(?:this|next|coming|on|from|to|till|until)\s+)*(?P<week>{_WEEKDAY_WORD})\b", re.IGNORECASE)
+_NEXT_WEEK_RE = re.compile(r"\bnext\s+week\b", re.IGNORECASE)
+
 # "... for a family trip" / "because I am unwell" / "due to a wedding" — the person's own reason, if they gave one
 _REASON_RE = re.compile(r"\b(?:for|because(?: of)?|due to|as)\s+(?P<reason>(?!\d)(?!leave\b).{3,})$", re.IGNORECASE)
 
@@ -91,9 +103,57 @@ def _to_date(m: re.Match, today: datetime.date) -> datetime.date | None:
         return None
 
 
+def _one_month_range(text: str, today: datetime.date) -> tuple[datetime.date, datetime.date] | None:
+    """Both days when the month is said once ("5th to 6th january"). Read apart, the first day was lost and the request
+    was drafted for the wrong dates."""
+    m = _RANGE_DM_RE.search(text)
+    if m:
+        first, last, month, year = m.group(1), m.group(2), m.group(3), m.group(4)
+    else:
+        m = _RANGE_MD_RE.search(text)
+        if not m:
+            return None
+        month, first, last, year = m.group(1), m.group(2), m.group(3), m.group(4)
+    try:
+        number = _MONTHS[month.lower()[:3]]
+        start = datetime.date(int(year) if year else today.year, number, int(first))
+        end = start.replace(day=int(last))
+        if not year and end < today:                           # the next one, never one already gone
+            start, end = start.replace(year=start.year + 1), end.replace(year=end.year + 1)
+    except ValueError:
+        return None
+    return (start, end) if start <= end else None
+
+
+def _relative_dates(text: str, today: datetime.date) -> list[datetime.date]:
+    """"tomorrow", "next monday to wednesday", "monday to friday next week": the coming day of that name; the one after
+    it for the end of a range. The dates are always repeated back before anything is submitted."""
+    monday = today - datetime.timedelta(days=today.weekday()) + datetime.timedelta(days=7)
+    in_next_week = bool(_NEXT_WEEK_RE.search(text))
+    out: list[datetime.date] = []
+    for m in _RELATIVE_RE.finditer(text):
+        if m.group("after"):
+            day = today + datetime.timedelta(days=2)
+        elif m.group("day"):
+            day = today if m.group("day").lower() == "today" else today + datetime.timedelta(days=1)
+        else:
+            number = _WEEKDAYS[m.group("week").lower()[:3]]
+            if in_next_week:
+                day = monday + datetime.timedelta(days=number)
+            else:
+                base = out[-1] if out else today
+                day = base + datetime.timedelta(days=(number - base.weekday()) % 7 or 7)
+        out.append(day)
+    return out
+
+
 def _extract_dates(text: str, today: datetime.date | None = None) -> tuple[str | None, str | None]:
     today = today or datetime.date.today()
+    pair = _one_month_range(text, today)
+    if pair:
+        return pair[0].isoformat(), pair[1].isoformat()
     found = [d for d in (_to_date(m, today) for m in _DATE_RE.finditer(text)) if d is not None]
+    found = found or _relative_dates(text, today)
     if not found:
         return None, None
     start = found[0]
@@ -108,12 +168,31 @@ def _extract_dates(text: str, today: datetime.date | None = None) -> tuple[str |
 
 def _extract_reason(text: str) -> str | None:
     """Only the reason the person gave ("for a family trip"), never their whole message; nothing if they gave none."""
-    cleaned = _DATE_RE.sub(" ", text)
+    cleaned = text
+    for pattern in (_RANGE_DM_RE, _RANGE_MD_RE, _DATE_RE, _NEXT_WEEK_RE, _RELATIVE_RE):
+        cleaned = pattern.sub(" ", cleaned)
     m = _REASON_RE.search(cleaned.strip())
     if not m:
         return None
     reason = re.sub(r"\s+", " ", m.group("reason")).strip(" .,")
+    if re.search(r"\bleaves?\b|\bdays?\b", reason, re.IGNORECASE):          # "for 3 days", "as annual leave": not a reason
+        return None
     return reason[:500] or None
+
+
+_FOR_OTHERS = re.compile(r"\bon\s+behalf\s+of\b|\bfor\s+(?:someone|somebody|him|her|them|an?\s+(?:employee|colleague|team\s+member)|my\s+(?:team|colleague|employee|reportee))\b", re.I)
+
+
+def leave_is_for_someone_else(db: Session, organization_id: int, asker_id: int, text: str) -> bool:
+    """"Book a leave for Kiran": a form would book it for the asker. A name counts only if a colleague has it as their
+    first name, so "for Diwali" or "for a trip" stays a normal booking."""
+    from sqlalchemy import func
+    from app.modules.hr.models import Employee
+    if _FOR_OTHERS.search(text or ""):
+        return True
+    words = {w.lower() for w in re.findall(r"\bfor\s+([A-Za-z]{2,40})\b", text or "")}
+    return bool(words) and db.query(Employee.id).filter(
+        Employee.organization_id == organization_id, Employee.id != asker_id, func.lower(Employee.first_name).in_(words)).first() is not None
 
 
 def draft_book_leave(text: str) -> tuple[dict, list[str]]:
@@ -127,6 +206,21 @@ def draft_book_leave(text: str) -> tuple[dict, list[str]]:
         missing.append(_CLARIFICATION_PROMPTS["dates"])
     return ({"leave_type": leave_type, "start_date": start_date, "end_date": end_date, "reason": _extract_reason(text)},
             missing)
+
+
+def leave_summary(fields: dict) -> str:
+    """"Casual leave, Tue 5 Jan 2027 to Wed 6 Jan 2027": the dates are always said back, so a misread one is seen."""
+    start, end = (datetime.date.fromisoformat(fields[k]) for k in ("start_date", "end_date"))
+    kind = _normalize_leave_type(fields["leave_type"]).replace("_", " ").capitalize()
+    said = f"{start:%a} {start.day} {start:%b %Y}"
+    if end != start:
+        said += f" to {end:%a} {end.day} {end:%b %Y}"
+    return f"{kind}{'' if kind == 'Work from home' else ' leave'}, {said}"
+
+
+def missing_leave_details(fields: dict) -> list[str]:
+    return ([] if fields.get("leave_type") else [_CLARIFICATION_PROMPTS["leave_type"]]) + \
+           ([] if fields.get("start_date") and fields.get("end_date") else [_CLARIFICATION_PROMPTS["dates"]])
 
 
 def _normalize_leave_type(raw: str) -> str:

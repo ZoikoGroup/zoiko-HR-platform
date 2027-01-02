@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -42,6 +43,7 @@ class PersonStatus:
     heading: str = ""
     screen: Optional[str] = None
     groups: list[tuple[str, list[str]]] = field(default_factory=list)    # (group title, lines)
+    ambiguous: bool = False
     message: str = ""                                                      # when not found / not allowed / ambiguous
 
 
@@ -57,7 +59,70 @@ def _match(column, name: str):
     return func.lower(column).like(f"%{name.lower()}%")
 
 
-def lookup(db: Session, user, name: str, today: Optional[dt.date] = None) -> PersonStatus:
+_FACT_Q = re.compile(r"\b(?:manager|report\s+to|department|job\s+title|designation|role|joining\s+date|date\s+of\s+joining|start\s+date|join|start|probation|"
+                     r"employment\s+type|work\s+details)\b", re.IGNORECASE)
+
+
+def _exact_first(rows, name_of, name: str):
+    """"Yaswanth Babu" means Yaswanth Babu, not Yaswanth Babu P: an exact full name wins over one that contains it."""
+    wanted = " ".join(name.lower().split())
+    exact = [r for r in rows if " ".join((name_of(r) or "").lower().split()) == wanted]
+    return exact or rows
+
+
+def _people(db: Session, user, name: str) -> list:
+    """Current colleagues of that name whose work details the asker may see: everyone for HR and organization admins, direct
+    reports for a manager, nobody for an employee."""
+    from app.modules.employee.models import Employee as E, EmployeeStatus
+    role = _role(user)
+    if role not in ("hr_admin", "admin", "manager"):
+        return []
+    full = func.coalesce(E.first_name, "") + " " + func.coalesce(E.last_name, "")
+    q = db.query(E).filter(E.organization_id == user.organization_id, E.status == EmployeeStatus.ACTIVE, _match(full, name))
+    if role == "manager":
+        q = q.filter(E.reporting_manager_id == user.id)
+    return _exact_first(q.limit(20).all(), lambda e: e.full_name, name)
+
+
+def _summary(db: Session, user, person) -> PersonStatus:
+    """Work details only: no pay, contact, date of birth or health information."""
+    from app.modules.employee.models import Employee as E
+    from app.modules.hr.models import Department
+    dept = db.get(Department, person.department_id) if person.department_id else None
+    boss = db.get(E, person.reporting_manager_id) if person.reporting_manager_id else None
+    if boss is not None and boss.organization_id != user.organization_id:
+        boss = None
+    title = getattr(getattr(person, "designation", None), "title", None) or person.job_title
+    kind = str(getattr(person.employment_type, "value", person.employment_type) or "").replace("_", " ")
+    facts = [("Job title", title), ("Department", getattr(dept, "name", None) or "not set"),
+             ("Reporting manager", _name(boss) if boss is not None else "not set"),
+             ("Joining date", _day_year(person.date_of_joining)), ("Employment type", kind.capitalize() or None)]
+    return PersonStatus(True, f"{person.full_name} — active employee", None,
+                        [("Work details", [f"{k}: {v}" for k, v in facts if v]),
+                         ("In progress", ["No onboarding or exit in progress."])])
+
+
+def _day_year(d) -> Optional[str]:
+    return f"{d.day} {d:%b %Y}" if d else None
+
+
+def lookup(db: Session, user, name: str, today: Optional[dt.date] = None, question: str = "") -> PersonStatus:
+    people = _people(db, user, name)
+    if _FACT_Q.search(question or ""):                 # "who is Omar's manager": the fact, not the onboarding list
+        if len(people) == 1:
+            return _summary(db, user, people[0])
+        if len(people) > 1:
+            return PersonStatus(False, message=f"More than one person matches \"{name}\": " + "; ".join(p.full_name for p in people[:6])
+                                               + ". Ask again with the full name.")
+        if _role(user) not in ("hr_admin", "admin"):
+            return PersonStatus(False, message="I can show a person's work details to HR, organization admins and that person's own manager only.")
+    status = _process_status(db, user, name, today)
+    if status.found or len(people) != 1 or status.ambiguous:
+        return status
+    return _summary(db, user, people[0])
+
+
+def _process_status(db: Session, user, name: str, today: Optional[dt.date] = None) -> PersonStatus:
     today = today or dt.date.today()
     may_onboarding = _allowed(user, "list", "onboarding_new_hires") and _entitled(db, user.organization_id, "hr.lifecycle.onboarding")
     may_offboarding = _allowed(user, "list", "offboarding_cases") and _entitled(db, user.organization_id, "hr.lifecycle.offboarding")
@@ -77,13 +142,15 @@ def lookup(db: Session, user, name: str, today: Optional[dt.date] = None) -> Per
         cases = (db.query(C).join(E, E.id == C.employee_id)
                  .filter(C.organization_id == user.organization_id, E.organization_id == user.organization_id,
                          C.status.in_(OPEN_STATUSES), _match(full, name)).all())
+    hires = _exact_first(hires, lambda h: h.candidate_name, name)
+    cases = _exact_first(cases, lambda c: _case_name(db, c), name)
     found = len(hires) + len(cases)
     if found == 0:
         return PersonStatus(False, message=f"I couldn't find anyone called \"{name}\" with an onboarding or exit in progress "
                                            "in your organization. Check the spelling, or open New Hires or Exit Cases.")
     if found > 1:
         names = [f"{h.candidate_name} (new hire)" for h in hires] + [f"{_case_name(db, c)} (leaving)" for c in cases]
-        return PersonStatus(False, message=f"More than one person matches \"{name}\": " + "; ".join(names[:6])
+        return PersonStatus(False, ambiguous=True, message=f"More than one person matches \"{name}\": " + "; ".join(names[:6])
                                            + ". Ask again with the full name.")
     return _hire_status(db, user, hires[0], today) if hires else _case_status(db, user, cases[0], today)
 

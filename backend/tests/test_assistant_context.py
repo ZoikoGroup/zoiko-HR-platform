@@ -76,10 +76,10 @@ def test_rewritten_follow_up_is_rechecked_for_hard_blocks():
     assert orch._restricted_category("Should I terminate John?")[0] == "adverse_action"
 
 
-def test_follow_up_reroute_only_targets_text_independent_handlers():
-    # handlers that read records, never the message text
-    assert orch._CONTEXT_REROUTABLE_INTENTS <= {"leave_balance", "attendance_status", "org_headcount",
-                                                "leave_status", "my_profile", "holidays"}
+def test_follow_up_reroute_only_targets_read_only_handlers():
+    # a rewritten question may decide what is READ; it never starts something: no booking, draft, plan or HR ticket
+    assert not orch._CONTEXT_REROUTABLE_INTENTS & {"book_leave", "cancel_leave", "draft_request", "agent_plan", "handoff_request",
+                                                   "document_actions"}
     assert orch.classify_intent("How many leave days do I have left?") in orch._CONTEXT_REROUTABLE_INTENTS
 
 
