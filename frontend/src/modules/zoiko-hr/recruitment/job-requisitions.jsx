@@ -1184,7 +1184,7 @@ export default function JobRequisitions() {
     return [
       { label: "Authorization", title: "View the hiring authorization record", icon: ShieldCheck, onClick: () => showAuthorization(r) },
       can.edit && { label: "Edit", title: "Edit this requisition", icon: Edit2, onClick: () => openEdit(r) },
-      can.careers && { label: "Careers page", title: "Publish this job on your careers page, or share it on LinkedIn", icon: Globe, onClick: () => setCareersFor(r) },
+      can.careers && { label: "Careers page", title: "Publish this job on your careers page and get links to share it on LinkedIn", icon: Globe, onClick: () => setCareersFor(r) },
       can.submit && { label: "Submit", title: "Submit for approval", icon: Send, onClick: () => a.submit("Submit"), busy: busyAction === "Submit" },
       can.approve && { label: "Approve", title: "Approve and open for candidates", icon: CheckCircle2, onClick: () => a.approve("Approve"), primary: r.can_approve !== false,
         busy: busyAction === "Approve",

@@ -29,7 +29,7 @@ from fastapi import HTTPException
 from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
-from app.modules.doc_templates import renderer, signing, state, storage
+from app.modules.doc_templates import logo_size, renderer, signing, state, storage
 from app.modules.doc_templates.models import GeneratedDocument, TemplateDefinition
 from app.modules.hr import onboarding_package_content as C
 from app.modules.hr import onboarding_package_render as R
@@ -121,7 +121,7 @@ def _defaults(org) -> dict:
         "hr_contact_email": "",
         "response_days": 7, "leave_entitlement": "", "leave_types": [], "post_employment_period": "", "pay_frequency": "",
         "kpi_review_cycle": "", "benefits_reference": "", "effective_date": "", "clauses": {}, "logo_key": "",
-        "signature_key": "",
+        "logo_size": logo_size.DEFAULT, "signature_key": "",
         # clause wording proposed by "Set up docs for your organisation": never printed until counsel approves it
         "clauses_pending": {},
     }
@@ -188,6 +188,11 @@ def save_config(db, actor, data: dict) -> dict:
             if v not in allowed:
                 raise HTTPException(422, f"{key} must be one of {', '.join(allowed)}.")
             cfg[key] = v
+    if "logo_size" in data:
+        v = str(data["logo_size"] or "").strip().lower()
+        if v not in logo_size.SCALES:
+            raise HTTPException(422, f"logo_size must be one of {', '.join(logo_size.SCALES)}.")
+        cfg["logo_size"] = v
     if "response_days" in data:
         try:
             n = int(data["response_days"])
@@ -264,7 +269,7 @@ def _write_config(db, organization_id: int, cfg: dict) -> None:
     db.commit()
 
 
-def _clean_png(data: bytes, what: str, max_px: tuple) -> bytes:
+def _clean_png(data: bytes, what: str, max_px: tuple, trim: bool = False) -> bytes:
     """Validate an uploaded image (PNG, JPEG or WebP, max 2 MB), strip metadata by re-encoding it as PNG, scale it down."""
     if not data:
         raise HTTPException(422, f"Choose {what} image to upload.")
@@ -284,6 +289,8 @@ def _clean_png(data: bytes, what: str, max_px: tuple) -> bytes:
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
         raise HTTPException(422, "The file is not a readable image.")
     img = img.convert("RGBA")
+    if trim:
+        img = logo_size.trim(img)
     img.thumbnail(max_px)
     out = _io.BytesIO()
     img.save(out, format="PNG", optimize=True)
@@ -291,8 +298,9 @@ def _clean_png(data: bytes, what: str, max_px: tuple) -> bytes:
 
 
 def save_logo(db, actor, data: bytes) -> dict:
-    """Validate an uploaded logo (PNG, JPEG or WebP, max 2 MB), strip metadata by re-encoding it as PNG, scale it down, store it."""
-    png = _clean_png(data, "a logo", LOGO_MAX_PX)
+    """Validate an uploaded logo (PNG, JPEG or WebP, max 2 MB), cut the empty margin around it, strip metadata by
+    re-encoding it as PNG, scale it down, store it."""
+    png = _clean_png(data, "a logo", LOGO_MAX_PX, trim=True)
     cfg = get_config(db, actor.organization_id)
     cfg["logo_key"] = storage.get_store().put(actor.organization_id, f"org-logo-{secrets.token_hex(6)}.png", png)
     _write_config(db, actor.organization_id, cfg)
@@ -318,7 +326,9 @@ def _stored_image(db, organization_id: int, key_name: str, cfg: Optional[dict] =
 
 
 def logo_bytes(db, organization_id: int, cfg: Optional[dict] = None) -> Optional[bytes]:
-    return _stored_image(db, organization_id, "logo_key", cfg)
+    """The logo, carrying the size HR chose for documents (logo_size.scale_of)."""
+    cfg = cfg or get_config(db, organization_id)
+    return logo_size.tagged(_stored_image(db, organization_id, "logo_key", cfg), cfg.get("logo_size"))
 
 
 def public_branding(db, organization_id: int) -> tuple:

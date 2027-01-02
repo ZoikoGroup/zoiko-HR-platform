@@ -37,6 +37,19 @@ export function CopyButton({ value, label = "Copy", copiedLabel = "Copied", clas
   );
 }
 
+/** What publishing does and doesn't do on LinkedIn: nothing is posted there until someone signs in and posts it. */
+export function LinkedinNote() {
+  return (
+    <div className="whitespace-normal rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs text-blue-900">
+      <p className="font-semibold">Publishing here does not post the job on LinkedIn. To put it there:</p>
+      <ul className="mt-1 list-disc space-y-1 pl-4">
+        <li><b>As a post:</b> click Share on LinkedIn, sign in, then press Post in the LinkedIn window.</li>
+        <li><b>In LinkedIn Jobs:</b> create the job on LinkedIn and paste the link below as its "Apply on company website" address.</li>
+      </ul>
+    </div>
+  );
+}
+
 /**
  * Where a live job can be shared: open the job page, share it on LinkedIn (LinkedIn's share dialog, with the job's preview),
  * and the link to paste into a LinkedIn job post as its "Apply" link. Applicants from either LinkedIn link are counted as
@@ -58,6 +71,7 @@ export default function ShareJobLinks({ jobUrl, shareUrl, compact = false }) {
         </a>
         <CopyButton value={jobUrl} label="Copy job link" />
       </div>
+      <LinkedinNote />
       <div>
         <label className="block text-xs font-medium text-gray-600" htmlFor={`li-link-${jobUrl}`}>
           Link for a LinkedIn job post (paste it as the "Apply on company website" address)

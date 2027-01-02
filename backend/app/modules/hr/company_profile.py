@@ -748,6 +748,7 @@ def profile_view(db, organization_id: int) -> dict:
     return {"profile": out, "completeness": completeness(profile), "fields": fields_spec(),
             "registered_address": registered_address(profile),
             "has_logo": has_logo, "has_signature": has_sig,
+            "logo_size": onboarding_package.get_config(db, organization_id)["logo_size"],
             "structure": org_structure_service.summary(db, organization_id),
             "people_who_left": people_who_left(db, organization_id, profile),
             "employment_type_options": {**employment_types.options(), "usage": employment_types.usage(db, organization_id, profile)},
