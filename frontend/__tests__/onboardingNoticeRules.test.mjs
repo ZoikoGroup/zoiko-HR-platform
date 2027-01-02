@@ -38,14 +38,16 @@ function mockShell(t) {
   } });
 }
 
-test("notice rules: add a rule for an employee type and the header Save sends it with the company profile", async (t) => {
+test("notice rules: add a rule for an employment type and the header Save sends it with the company profile", async (t) => {
   const saved = [];
   mockShell(t);
   const fields = [
+    { key: "employment_types", group: "employment", label: "Employment types", kind: "employment_types", required: false, options: null },
     { key: "notice_rules", group: "legal", label: "Employee notice period rules", kind: "notice_rules", required: false, options: null },
     { key: "pay_frequency", group: "legal", label: "Pay frequency", kind: "choice", required: false, options: ["monthly", "weekly"] },
   ];
   const rules = [{ employee_type: "all", applies_when: "any", value: 30, unit: "calendar_days", active: true }];
+  const employment_types = [{ id: "et_intern", name: "Interns", basis: "internship", active: true }];
   t.mock.module("../src/service/hrService.js", { exports: {
     previewWelcomeMessage: async () => ({ subject: "Offer accepted", email_html: "<p>preview</p>", blocks: [], signature: "" }),
     sendTestWelcomeMessage: async () => ({ sent: true, to: "hr@acme.test" }),
@@ -64,10 +66,10 @@ test("notice rules: add a rule for an employee type and the header Save sends it
     uploadOfferPackageSignature: async () => ({ settings: { has_signature: true }, clauses: [], documents: [], mode_labels: {} }),
     deleteOfferPackageSignature: async () => ({ settings: { has_signature: false }, clauses: [], documents: [], mode_labels: {} }),
     getPackageStatusBoard: async () => ({ totals: {}, hires: [] }), getOnboardingDocuments: async () => [],
-    getCompanyProfile: async () => ({ profile: { notice_rules: rules, pay_frequency: "" }, completeness: { percent: 100, missing: [], complete: true }, fields }),
-    saveCompanyProfile: async (p) => { saved.push(p); return { profile: { ...p }, completeness: { percent: 100, missing: [], complete: true }, fields }; },
+    getCompanyProfile: async () => ({ profile: { employment_types, notice_rules: rules, pay_frequency: "" }, completeness: { percent: 100, missing: [], complete: true }, fields }),
+    saveCompanyProfile: async (p) => { saved.push(p); return { profile: { employment_types, ...p }, completeness: { percent: 100, missing: [], complete: true }, fields }; },
     prefillCompanyProfile: async () => ({ proposal: {} }),
-    saveCompanySectors: async () => ({}), addEngagementCategories: async () => ({}), addSuggestedRoles: async () => ({}),
+    saveCompanySectors: async () => ({}), addProfilesForEmploymentTypes: async () => ({}), addSuggestedRoles: async () => ({}),
     getOnboardingProfiles: async () => ({ engagement_profiles: [{ slug: "ascend", name: "Ascend Associates" }], role_profiles: [] }),
     saveEngagementProfile: async () => ({}), deleteEngagementProfile: async () => ({}), saveRoleProfile: async () => ({}), deleteRoleProfile: async () => ({}),
   } });
@@ -78,7 +80,7 @@ test("notice rules: add a rule for an employee type and the header Save sends it
   assert.match(document.body.textContent, /Employee Notice Period Rules/);
   assert.equal(screen.getAllByRole("button", { name: "Save changes" })[0].disabled, true);
   fireEvent.click(screen.getByRole("button", { name: /Add notice rule/ }));
-  fireEvent.change(screen.getByLabelText("Rule 2: employee type"), { target: { value: "ascend" } });
+  fireEvent.change(screen.getByLabelText("Rule 2: employment type"), { target: { value: "et_intern" } });
   fireEvent.change(screen.getByLabelText("Rule 2: notice period"), { target: { value: "15" } });
   fireEvent.change(screen.getByLabelText("Rule 2: unit"), { target: { value: "business_days" } });
   fireEvent.change(screen.getByLabelText("Pay frequency"), { target: { value: "weekly" } });
@@ -86,6 +88,7 @@ test("notice rules: add a rule for an employee type and the header Save sends it
   await settle();
   assert.equal(saved.length, 1);
   assert.equal(saved[0].pay_frequency, "weekly");
-  assert.deepEqual(saved[0].notice_rules[1], { employee_type: "ascend", applies_when: "probation", value: "15", unit: "business_days", active: true });
+  assert.deepEqual(saved[0].notice_rules[1], { employee_type: "et_intern", applies_when: "probation", value: "15", unit: "business_days", active: true });
+  assert.equal("employment_types" in saved[0], false, "an unchanged list is not sent");
   assert.match(screen.getByRole("status").textContent, /saved/i);
 });

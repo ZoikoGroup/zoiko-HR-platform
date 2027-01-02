@@ -1,3 +1,4 @@
+import StructureInput from "../../components/StructureInput";
 import { formatSalary, salaryCurrencyCode, salaryCurrencyName } from "../../utils/employeeCurrency";
 import { statutoryField } from "../../utils/employeeStatutory";
 import { REGISTRATION_COUNTRIES } from "../../utils/registrationRegions";
@@ -145,8 +146,8 @@ const ADD_USER_SECTIONS = [
     { name: "employment_type", label: "Employment type", options: EMPLOYMENT_TYPES, blank: "Full time (default)" },
     { name: "status", label: "Status", options: ADD_STATUSES, blank: "Active (default)" },
     { name: "confirmation_date", label: "Confirmation date", type: "date" },
-    { name: "department_name", label: "Department", placeholder: "Created if new" },
-    { name: "designation_name", label: "Designation", placeholder: "Created if new" },
+    { name: "department_name", label: "Department", placeholder: "e.g. Engineering" },
+    { name: "designation_name", label: "Position (designation)", placeholder: "Same as the job title" },
     { name: "company", label: "Company" },
     { name: "business_unit", label: "Business unit" },
     { name: "division", label: "Division" },
@@ -173,6 +174,9 @@ const ADD_USER_SECTIONS = [
     { name: "bank_ifsc", label: "IFSC code" },
   ] },
 ];
+
+// these choose from (and can add to) the same records as the Organization Chart
+const STRUCTURE_FIELDS = { job_title: "position", designation_name: "position", department_name: "department", team: "team" };
 
 const emptyAddForm = () => ({
   ...Object.fromEntries(ADD_USER_SECTIONS.flatMap((sec) => sec.fields.map((f) => [f.name, ""]))),
@@ -308,6 +312,11 @@ function UserFormField({ f, prefix, form, setForm, errors, setErrors, roleOption
         </select>
         <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
       </div>
+    );
+  } else if (STRUCTURE_FIELDS[f.name] && !disabled) {
+    control = (
+      <StructureInput kind={STRUCTURE_FIELDS[f.name]} id={id} value={value} onChange={setValue} onBlur={blur} className={cls} maxLength={100}
+        invalid={invalid} placeholder={f.placeholder} {...a11y} />
     );
   } else if (f.name === "phone") {
     control = (

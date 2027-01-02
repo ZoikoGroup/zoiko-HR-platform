@@ -817,7 +817,8 @@ def build_values(db, hire: OnboardingNewHire, cfg: dict, *, secure_link: Optiona
         kind = (eng or {}).get("employment_type") or profile.get("default_employment_type")
         if kind:
             values["employment.employment_type"] = _pretty(kind)
-    values.update(T.resolve_all(profile, values, eng, CP.notice_for(profile, (eng or {}).get("slug"), notice_where(db, hire, offer)),
+    values.update(T.resolve_all(profile, values, eng, CP.notice_for(profile, (eng or {}).get("slug"), notice_where(db, hire, offer),
+                                                                          **notice_type_args(db, hire, offer, profile)),
                                 getattr(offer, "hours_per_week", None) if offer else None))
     if any((details.get(k) or "").strip() for k in ("house", "building", "street", "landmark", "locality", "district")):
         values["worker.postal_address"] = values.get("worker.address_inline") or values.get("worker.postal_address")
@@ -908,13 +909,25 @@ def notice_where(db, hire, offer=None) -> dict:
     return _cached(db, ("notice_where", hire.id, getattr(offer, "id", None)), lambda: notice_terms.where_for_hire(db, hire, offer))
 
 
-def _employee_notice_text(profile: dict, eng: dict, where: Optional[dict] = None) -> Optional[str]:
-    """The notice the employee gives, from the Company Profile's notice rules for the hire's employee type:
+def hire_terms(db, hire, offer, profile: dict) -> dict:
+    """The engagement profile and employment type the hire's notice is read for (notice_terms.terms_of_hire)."""
+    from app.modules.hr import notice_terms
+    eng, source = engagement_with_source(db, hire)
+    return notice_terms.terms_of_hire(hire, offer, eng, source, profile)
+
+
+def notice_type_args(db, hire, offer, profile: dict) -> dict:
+    from app.modules.hr import notice_terms
+    return notice_terms.type_args(hire_terms(db, hire, offer, profile))
+
+
+def _employee_notice_text(profile: dict, eng: dict, where: Optional[dict] = None, **type_args) -> Optional[str]:
+    """The notice the employee gives, from the Company Profile's notice rules for the hire's employment type:
     "30 days' written notice", or "14 days' written notice during the Probation period and 30 days' written notice after it"
     when the two stages differ."""
     from app.modules.hr import company_profile as CP
     from app.modules.hr import doc_formatting as F
-    notice = CP.notice_for(profile, (eng or {}).get("slug"), where)
+    notice = CP.notice_for(profile, (eng or {}).get("slug"), where, **type_args)
     during = F.notice_text(*notice["during"]) if notice["during"] else ""
     after = F.notice_text(*notice["after"]) if notice["after"] else ""
     if during and after and during != after:
@@ -1281,7 +1294,8 @@ def _v2_values(db, hire, cfg: dict, offer, v1: dict) -> dict:
         # the notice written on this hire's offer is what they agreed to; the Company Profile's rules are the default
         "employment.notice_text": (F.notice_text(getattr(offer, "notice_period_days", None), "calendar_days")
                                    if offer is not None and getattr(offer, "notice_period_days", None) is not None
-                                   else _employee_notice_text(profile, eng, notice_where(db, hire, offer))),
+                                   else _employee_notice_text(profile, eng, notice_where(db, hire, offer),
+                                                              **notice_type_args(db, hire, offer, profile))),
         "employment.employer_notice_text": F.notice_text(profile.get("employer_notice_value"),
                                                          profile.get("employer_notice_unit")) or None,
         "employment.pay_amount": amount,
@@ -1388,15 +1402,18 @@ def consistency_warnings(db, hire, cfg: Optional[dict] = None) -> list:
              "Choose the offer type on the offer, or the engagement profile above.")
     slug = (eng or {}).get("slug")
     where = notice_where(db, hire, offer)
-    chosen = [r for r in CP.rules_for(profile, slug, where).values() if r]
-    if slug and chosen and all(r["employee_type"] != slug for r in chosen) and not (eng or {}).get("default"):
-        printed = _employee_notice_text(profile, eng, where)
+    from app.modules.hr import notice_terms
+    terms = hire_terms(db, hire, offer, profile)
+    args = notice_terms.type_args(terms)
+    chosen = [r for r in CP.rules_for(profile, slug, where, **args).values() if r]
+    if slug and chosen and all(r["employee_type"] == CP.NOTICE_RULE_TYPE_ALL for r in chosen) and not (eng or {}).get("default"):
+        printed = _employee_notice_text(profile, eng, where, **args)
         if printed:
             warn("notice_from_all_employees_rule",
                  f"The notice printed ({printed}) is the all-employees rule: there is no notice rule for "
-                 f"{(eng or {}).get('name') or slug}. If these hires give a different notice, add a rule for them in "
+                 f"{(terms['type'] or eng or {}).get('name') or slug}. If these hires give a different notice, add a rule for them in "
                  "Settings › Company Profile › Notice period rules.")
-    emp = CP.notice_for(profile, slug, where)["after"] or (None, None)       # after probation: the lasting term
+    emp = CP.notice_for(profile, slug, where, **args)["after"] or (None, None)       # after probation: the lasting term
     er = (profile.get("employer_notice_value"), profile.get("employer_notice_unit"))
     if emp[0] is not None and er[0] is not None and tuple(emp) != er:
         warn("notice_mismatch", f"The employee gives {F.notice_text(*emp)} but the employer gives {F.notice_text(*er)}. "

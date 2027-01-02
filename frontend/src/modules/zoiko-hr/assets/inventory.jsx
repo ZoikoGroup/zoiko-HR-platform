@@ -1,3 +1,4 @@
+import StructureInput from "../../../components/StructureInput";
 import { useState, useEffect, useMemo } from "react";
 import { isFutureDate, todayISO } from "../../organization-admin/assetPickers";
 import { ReturnAssetDialog } from "../../organization-admin/AssetActionDialogs";
@@ -366,8 +367,8 @@ export default function Inventory() {
                   )}
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Department</label>
-                  <input type="text" value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })}
+                  <label htmlFor="inv-asset-department" className="block text-sm font-medium text-gray-700 mb-1">Department</label>
+                  <StructureInput kind="department" id="inv-asset-department" value={form.department} maxLength={100} onChange={(v) => setForm((f) => ({ ...f, department: v }))}
                     className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
                 </div>
               </div>

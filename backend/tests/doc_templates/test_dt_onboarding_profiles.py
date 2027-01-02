@@ -254,21 +254,19 @@ def test_suggested_roles_become_role_profiles_once(world):
     assert len(again["role_profiles"]) == 2, "a title that already has a profile is not added twice"
 
 
-def test_employment_categories_become_engagement_profiles_for_notice_rules_and_offers(world):
-    view = _ok(world.post("a_admin", "/hr/onboarding/profiles/engagement-categories",
-                          json={"categories": ["full_time_permanent", "part_time_permanent", "full_time_associate",
-                                               "part_time_associate", "contractor"]}))
-    by_slug = {p["slug"]: p for p in view["engagement_profiles"]}
-    assert {"full-time-permanent", "part-time-permanent", "full-time-associate", "part-time-associate", "contractor"} <= set(by_slug)
-    assert by_slug["full-time-associate"]["remuneration_type"] == "stipend" and by_slug["contractor"]["party_term"] == "Contractor"
-    # each category is matched to the offer employment type it stands for
-    kinds = {s: PR.offer_employment_type(by_slug[s]) for s in by_slug if s != PR.STANDARD_SLUG}
-    assert kinds == {"full-time-permanent": "full_time", "part-time-permanent": "part_time", "full-time-associate": "internship",
-                     "part-time-associate": "internship", "contractor": "contract"}
-    assert by_slug[PR.STANDARD_SLUG]["default"], "adding categories does not change the default profile"
-    again = _ok(world.post("a_admin", "/hr/onboarding/profiles/engagement-categories", json={"categories": ["contractor"]}))
-    assert len(again["engagement_profiles"]) == len(view["engagement_profiles"]), "a category is added once"
-    assert world.post("a_admin", "/hr/onboarding/profiles/engagement-categories", json={"categories": ["astronaut"]}).status_code == 422
-    # the category can be set on any profile from the dropdown
-    _ok(world.put("a_admin", "/hr/onboarding/profiles/engagement/programme-associate", json={**ENGAGEMENT, "category": "full_time_associate"}))
-    assert world.put("a_admin", "/hr/onboarding/profiles/engagement/programme-associate", json={"category": "pilot"}).status_code == 422
+def test_employment_types_become_engagement_profiles_for_offers(world):
+    names = {"et_full_time": ("Full-time employees", "full_time"), "et_part_time": ("Part-time employees", "part_time"),
+             "et_intern": ("Interns", "internship"), "et_contract": ("Contract employees", "contract")}
+    _ok(world.put("a_admin", "/hr/onboarding/company-profile", json={"employment_types": [
+        {"id": i, "name": n, "basis": b, "active": True} for i, (n, b) in names.items()]}))
+    url = "/hr/onboarding/profiles/for-employment-types"
+    view = _ok(world.post("a_admin", url, json={"employment_types": list(names)}))
+    made = {p["employment_type_ref"]["id"]: p for p in view["engagement_profiles"] if p["employment_type_ref"]}
+    assert {i: PR.offer_employment_type(p) for i, p in made.items()} == {i: b for i, (_n, b) in names.items()}
+    assert made["et_intern"]["remuneration_type"] == "stipend" and made["et_contract"]["party_term"] == "Employee"
+    assert next(p for p in view["engagement_profiles"] if p["slug"] == PR.STANDARD_SLUG)["default"]
+    assert len(_ok(world.post("a_admin", url, json={"employment_types": ["et_contract"]}))["engagement_profiles"]) == len(view["engagement_profiles"])
+    # the type can be set on any profile from the dropdown
+    saved = _ok(world.put("a_admin", "/hr/onboarding/profiles/engagement/programme-associate", json={**ENGAGEMENT, "employment_type_id": "et_intern"}))
+    assert next(p for p in saved["engagement_profiles"] if p["slug"] == "programme-associate")["employment_type_ref"]["id"] == "et_intern"
+    assert world.put("a_admin", "/hr/onboarding/profiles/engagement/programme-associate", json={"employment_type_id": "pilot"}).status_code == 422

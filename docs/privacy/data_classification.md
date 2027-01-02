@@ -37,7 +37,7 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 
 ## `assets` (default PERSONAL_BASIC; most sensitive column rank 4)
 - **PLATFORM_META**: `id`, `deleted_at`, `organization_id`, `created_at`, `updated_at`
-- **PERSONAL_BASIC**: `employee_id`, `name`, `asset_tag`, `category`, `serial_number`, `department`, `assigned_date`, `purchase_date`, `condition`, `status`
+- **PERSONAL_BASIC**: `employee_id`, `name`, `asset_tag`, `category`, `serial_number`, `department`, `department_id`, `assigned_date`, `purchase_date`, `condition`, `status`
 - **PERSONAL_CONFIDENTIAL**: `notes`
 - **FINANCIAL**: `purchase_cost`
 
@@ -394,7 +394,7 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 
 ## `designations` (default PERSONAL_BASIC; most sensitive column rank 5)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
-- **PERSONAL_BASIC**: `title`, `designation_code`, `department_name`, `level`, `description`, `status`, `employees_count`, `source`, `created_by`, `approval_status`, `reports_to_designation_id`, `pay_grade_id`, `employment_type`, `location`, `job_description_id`, `requested_by`, `decided_by`, `decided_at`, `decision_comment`
+- **PERSONAL_BASIC**: `title`, `designation_code`, `department_name`, `department_id`, `level`, `description`, `status`, `employees_count`, `source`, `created_by`, `approval_status`, `reports_to_designation_id`, `pay_grade_id`, `employment_type`, `location`, `job_description_id`, `requested_by`, `decided_by`, `decided_at`, `decision_comment`
 - **FINANCIAL**: `min_salary`, `max_salary`
 - **SPECIAL_CATEGORY**: `position_reason`
 
@@ -510,7 +510,7 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 
 ## `employees` (default PERSONAL_BASIC; most sensitive column rank 6)
 - **PLATFORM_META**: `id`, `role`, `is_active`, `status`, `organization_id`, `created_at`, `updated_at`, `must_change_password`, `email_verified`
-- **PERSONAL_BASIC**: `email`, `employee_id`, `employee_code`, `legacy_code`, `first_name`, `last_name`, `phone`, `profile_picture`, `job_title`, `employment_type`, `date_of_joining`, `department_id`, `designation_id`, `reporting_manager_id`, `work_email`, `confirmation_date`, `company`, `business_unit`, `division`, `team`, `city`, `state`, `country`, `notification_preferences`, `language`, `custom_fields`, `travel_preferences`, `timezone`, `work_country`, `work_region`, `work_city`, `employing_entity_id`, `worker_category`, `contract_end_date`, `engagement_profile_slug`, `notice_period_value`, `notice_period_unit`, `created_by`, `updated_by`, `email_verified_at`, `mfa_enabled`, `mfa_enrolled_at`, `mfa_last_step`
+- **PERSONAL_BASIC**: `email`, `employee_id`, `employee_code`, `legacy_code`, `first_name`, `last_name`, `phone`, `profile_picture`, `job_title`, `employment_type`, `date_of_joining`, `department_id`, `designation_id`, `reporting_manager_id`, `work_email`, `confirmation_date`, `company`, `business_unit`, `division`, `team`, `team_id`, `city`, `state`, `country`, `notification_preferences`, `language`, `custom_fields`, `travel_preferences`, `timezone`, `work_country`, `work_region`, `work_city`, `employing_entity_id`, `worker_category`, `contract_end_date`, `employment_type_key`, `engagement_profile_slug`, `notice_period_value`, `notice_period_unit`, `created_by`, `updated_by`, `email_verified_at`, `mfa_enabled`, `mfa_enrolled_at`, `mfa_last_step`
 - **PERSONAL_CONFIDENTIAL**: `date_of_birth`, `gender`, `address`, `personal_email`, `current_address`, `permanent_address`, `pincode`, `emergency_contacts`
 - **FINANCIAL**: `basic_salary`, `ctc`
 - **SECRET**: `hashed_password`, `password_changed_at`, `mfa_secret`
@@ -670,7 +670,7 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 
 ## `learning_courses` (default PERSONAL_BASIC; most sensitive column rank 4)
 - **PLATFORM_META**: `id`, `version`, `organization_id`, `created_at`, `updated_at`
-- **PERSONAL_BASIC**: `course_name`, `description`, `course_type`, `category`, `provider`, `department`, `resource_link`, `duration_hours`, `status`, `is_mandatory`, `mandatory_audience`, `renewal_months`, `created_by`
+- **PERSONAL_BASIC**: `course_name`, `description`, `course_type`, `category`, `provider`, `department`, `department_id`, `resource_link`, `duration_hours`, `status`, `is_mandatory`, `mandatory_audience`, `renewal_months`, `created_by`
 - **FINANCIAL**: `cost`
 
 ## `learning_enrollments` (default PERSONAL_BASIC; most sensitive column rank 3)
@@ -701,7 +701,7 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 
 ## `learning_training_programs` (default PERSONAL_BASIC; most sensitive column rank 2)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
-- **PERSONAL_BASIC**: `name`, `description`, `instructor_id`, `start_date`, `end_date`, `status`, `max_participants`, `department`, `resource_link`, `course_id`, `created_by`
+- **PERSONAL_BASIC**: `name`, `description`, `instructor_id`, `start_date`, `end_date`, `status`, `max_participants`, `department`, `department_id`, `resource_link`, `course_id`, `created_by`
 
 ## `leave_balances` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
@@ -807,7 +807,7 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 ## `onboarding_new_hires` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 6)
 - **PLATFORM_META**: `id`, `organization_id`, `is_deleted`, `created_at`, `updated_at`
 - **PERSONAL_BASIC**: `manager_id`, `created_by`
-- **PERSONAL_CONFIDENTIAL**: `employee_id`, `candidate_name`, `email`, `email_status`, `phone`, `position`, `department_id`, `joining_date`, `status`, `joining_status`, `notes`, `employment_type`, `work_country`, `work_region`, `completed_at`, `portal_expires_at`, `portal_invited_at`, `profile_details`
+- **PERSONAL_CONFIDENTIAL**: `employee_id`, `candidate_name`, `email`, `email_status`, `phone`, `position`, `designation_id`, `department_id`, `joining_date`, `status`, `joining_status`, `notes`, `employment_type`, `employment_type_key`, `work_country`, `work_region`, `completed_at`, `portal_expires_at`, `portal_invited_at`, `profile_details`
 - **SECRET**: `portal_token_hash`, `portal_token_enc`
 
 ## `onboarding_orientation_attendees` (default PERSONAL_CONFIDENTIAL; most sensitive column rank 3)
@@ -912,7 +912,7 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 ## `recruitment_candidates` (default TENANT_CUSTOMER; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
 - **PERSONAL_BASIC**: `onboarding_new_hire_id`, `requisition_id`
-- **TENANT_CUSTOMER**: `name`, `email`, `phone`, `position`, `source`, `status`, `location`, `country`, `region`, `city`, `experience`, `experience_months`, `resume_link`, `resume_file_path`, `resume_file_name`, `resume_file_size`, `resume_mime_type`, `applied_at`, `notes`, `email_status`, `hired_at`, `rejection_note`, `stage_reached`
+- **TENANT_CUSTOMER**: `name`, `email`, `phone`, `position`, `designation_id`, `source`, `status`, `location`, `country`, `region`, `city`, `experience`, `experience_months`, `resume_link`, `resume_file_path`, `resume_file_name`, `resume_file_size`, `resume_mime_type`, `applied_at`, `notes`, `email_status`, `hired_at`, `rejection_note`, `stage_reached`
 
 ## `recruitment_documents` (default TENANT_FILE; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `organization_id`
@@ -939,14 +939,14 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 ## `recruitment_offers` (default TENANT_CUSTOMER; most sensitive column rank 5)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
 - **PERSONAL_BASIC**: `candidate_id`, `created_by`, `employer_entity_id`, `mentor_id`, `document_id`, `amends_offer_id`
-- **TENANT_CUSTOMER**: `candidate_name`, `position`, `remuneration_type`, `currency`, `pay_period`, `employment_type`, `engagement_profile_slug`, `work_country`, `entity_name`, `entity_id_type`, `entity_country`, `entity_address`, `entity_city`, `entity_region`, `entity_postal_code`, `equity`, `joining_date`, `status`, `notes`, `department_id`, `reporting_manager_id`, `work_location`, `work_region`, `work_arrangement`, `hours_per_week`, `work_pattern`, `contract_end_date`, `internship_end_date`, `probation_months`, `notice_period_days`, `response_deadline`, `conditions`, `benefits_summary`, `components`, `letter_values`, `letter_edit`, `learning_objectives`, `academic_institution`, `approved_by`, `approved_at`, `issued_at`, `accepted_at`, `welcome_email_sent_at`, `withdrawal_reason_category`, `withdrawal_reason_note`, `withdrawal_condition`, `withdrawal_legal_review`, `withdrawal_requested_by`
+- **TENANT_CUSTOMER**: `candidate_name`, `position`, `designation_id`, `remuneration_type`, `currency`, `pay_period`, `employment_type`, `employment_type_key`, `engagement_profile_slug`, `work_country`, `entity_name`, `entity_id_type`, `entity_country`, `entity_address`, `entity_city`, `entity_region`, `entity_postal_code`, `equity`, `joining_date`, `status`, `notes`, `department_id`, `reporting_manager_id`, `work_location`, `work_region`, `work_arrangement`, `hours_per_week`, `work_pattern`, `contract_end_date`, `internship_end_date`, `probation_months`, `notice_period_days`, `response_deadline`, `conditions`, `benefits_summary`, `components`, `letter_values`, `letter_edit`, `learning_objectives`, `academic_institution`, `approved_by`, `approved_at`, `issued_at`, `accepted_at`, `welcome_email_sent_at`, `withdrawal_reason_category`, `withdrawal_reason_note`, `withdrawal_condition`, `withdrawal_legal_review`, `withdrawal_requested_by`
 - **FINANCIAL**: `salary`, `entity_tax_id`
 - **SPECIAL_CATEGORY**: `fixed_term_reason`, `decline_reason`
 
 ## `recruitment_requisitions` (default TENANT_CUSTOMER; most sensitive column rank 5)
 - **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
 - **PERSONAL_BASIC**: `created_by`, `hiring_manager_id`, `headcount_id`, `job_description_id`
-- **TENANT_CUSTOMER**: `title`, `department`, `department_id`, `location`, `openings`, `filled`, `priority`, `status`, `description`, `requirements`, `employment_type`, `replaces_employee_id`, `budget_min`, `budget_max`, `currency`, `target_start_date`, `justification`, `scorecard_criteria`, `decided_by`, `decided_at`, `decision_comment`
+- **TENANT_CUSTOMER**: `title`, `designation_id`, `department`, `department_id`, `location`, `openings`, `filled`, `priority`, `status`, `description`, `requirements`, `employment_type`, `employment_type_key`, `replaces_employee_id`, `budget_min`, `budget_max`, `currency`, `target_start_date`, `justification`, `scorecard_criteria`, `decided_by`, `decided_at`, `decision_comment`
 - **SPECIAL_CATEGORY**: `reason`
 
 ## `retention_policies` (default PLATFORM_META; most sensitive column rank 0)
@@ -1075,6 +1075,10 @@ Platform (super admin) subjects may only ever see `PLATFORM_META` and `TENANT_AG
 ## `support_tenant_authorisers` (default PLATFORM_META; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `tenant_id`, `user_id`, `designated_by`, `designated_at`, `revoked_at`, `revoked_by`, `scope_limits`
 - **PERSONAL_CONFIDENTIAL**: `note`
+
+## `teams` (default PERSONAL_BASIC; most sensitive column rank 2)
+- **PLATFORM_META**: `id`, `organization_id`, `created_at`, `updated_at`
+- **PERSONAL_BASIC**: `name`, `department_id`, `lead_employee_id`, `is_active`
 
 ## `template_approval_records` (default PERSONAL_BASIC; most sensitive column rank 3)
 - **PLATFORM_META**: `id`, `created_at`

@@ -201,11 +201,14 @@ class Organization(Base):
 
 class Department(Base):
     __tablename__ = "departments"
+    __table_args__ = (UniqueConstraint("organization_id", "code", name="uq_departments_org_code"),
+                      UniqueConstraint("organization_id", "department_code", name="uq_departments_org_department_code"))
 
     id                 = Column(Integer, primary_key=True, index=True)
     name               = Column(String(100), nullable=False)
-    code               = Column(String(20), nullable=False, unique=True)
-    department_code    = Column(String(20), nullable=True, unique=True)
+    # codes are unique inside one organization only (uq_departments_org_code below): two tenants may both have "HR"
+    code               = Column(String(20), nullable=False)
+    department_code    = Column(String(20), nullable=True)
     description        = Column(Text, nullable=True)
     is_active          = Column(Boolean, default=True)
     created_at         = Column(DateTime, server_default=func.now())
@@ -236,6 +239,21 @@ class Department(Base):
         budget = float(self.budget or 0)
         return round(float(self.spent_budget or 0) / budget * 100) if budget > 0 else None
     organization       = relationship("Organization")
+
+
+class Team(Base):
+    """A working team, inside a department or across them. Managed on Organization Chart; employees point at it
+    (employees.team_id) and employees.team keeps its name (hr/org_structure.py keeps the two in step)."""
+    __tablename__ = "teams"
+
+    id               = Column(Integer, primary_key=True, index=True)
+    organization_id  = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    name             = Column(String(200), nullable=False)
+    department_id    = Column(Integer, ForeignKey("departments.id"), nullable=True, index=True)
+    lead_employee_id = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    is_active        = Column(Boolean, nullable=False, default=True, server_default="1")
+    created_at       = Column(DateTime, default=datetime.utcnow)
+    updated_at       = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
 class DepartmentSettings(Base):
@@ -502,7 +520,8 @@ class Asset(Base):
     asset_tag     = Column(String(100), nullable=False)          # unique per organization: uq_assets_org_asset_tag below
     category      = Column(String(100), nullable=True)
     serial_number = Column(String(200), nullable=True)
-    department    = Column(String(100), nullable=True)
+    department    = Column(String(100), nullable=True)           # the linked department's name (hr/org_structure.py)
+    department_id = Column(Integer, ForeignKey("departments.id"), nullable=True, index=True)
     assigned_date = Column(Date, nullable=True)
     purchase_date = Column(Date, nullable=True)
     purchase_cost = Column(Numeric(12, 2), nullable=True)
@@ -948,6 +967,7 @@ class OnboardingNewHire(Base):
     email_status    = Column(String(20), nullable=True)          # "bounced" when a send to this address was refused
     phone           = Column(String(50), nullable=True)
     position        = Column(String(150), nullable=False)
+    designation_id  = Column(Integer, ForeignKey("designations.id"), nullable=True, index=True)  # the position's own record
     department_id   = Column(Integer, ForeignKey("departments.id"), nullable=True)
     manager_id      = Column(Integer, ForeignKey("employees.id"), nullable=True)
     joining_date    = Column(Date, nullable=True)
@@ -955,6 +975,7 @@ class OnboardingNewHire(Base):
     joining_status  = Column(String(50), default="not_joined", nullable=False)
     notes           = Column(Text, nullable=True)
     employment_type = Column(String(30), nullable=True)          # from the accepted offer: full_time, internship, ...
+    employment_type_key = Column(String(64), nullable=True)      # the organisation's own type (hr/employment_types.py)
     work_country    = Column(String(2), nullable=True)           # ISO-2, from the accepted offer when there is one (doc_templates)
     work_region     = Column(String(100), nullable=True)
     completed_at    = Column(DateTime, nullable=True)            # onboarding finished (the employee account exists)
@@ -1353,6 +1374,7 @@ class RecruitmentCandidate(Base):
     email          = Column(String(255), nullable=False)
     phone          = Column(String(50), nullable=True)
     position       = Column(String(150), nullable=False)
+    designation_id = Column(Integer, ForeignKey("designations.id"), nullable=True, index=True)   # the position's own record
     source         = Column(String(100), nullable=True)
     status         = Column(Enum(RecruitmentCandidateStatus), default=RecruitmentCandidateStatus.APPLIED, nullable=False, index=True)
     location       = Column(String(150), nullable=True)          # display text; built from city, region, country when given
@@ -1385,6 +1407,7 @@ class RecruitmentRequisition(Base):
 
     id             = Column(Integer, primary_key=True, index=True)
     title          = Column(String(200), nullable=False)
+    designation_id = Column(Integer, ForeignKey("designations.id"), nullable=True, index=True)   # the position being hired for
     department     = Column(String(100), nullable=False)      # the department record's name (kept for lists / exports)
     department_id  = Column(Integer, ForeignKey("departments.id"), nullable=True, index=True)
     location       = Column(String(150), nullable=True)
@@ -1401,6 +1424,7 @@ class RecruitmentRequisition(Base):
     # Hiring requisition authorization (HR-HIR-001) and structured scorecards (HR-HIR-007)
     hiring_manager_id   = Column(Integer, ForeignKey("employees.id"), nullable=True)
     employment_type     = Column(String(30), nullable=True)
+    employment_type_key = Column(String(64), nullable=True)       # the organisation's own type (Company Profile)
     reason              = Column(String(20), nullable=True)      # new_role | replacement | backfill | growth
     replaces_employee_id = Column(Integer, ForeignKey("employees.id"), nullable=True)
     budget_min          = Column(Numeric(14, 2), nullable=True)
@@ -1460,11 +1484,13 @@ class RecruitmentOffer(Base):
     candidate_id   = Column(Integer, ForeignKey("recruitment_candidates.id"), nullable=True, index=True)
     candidate_name = Column(String(150), nullable=False)
     position       = Column(String(150), nullable=False)
+    designation_id = Column(Integer, ForeignKey("designations.id"), nullable=True, index=True)   # the position's own record
     salary         = Column(Numeric(12, 2), nullable=True)      # the remuneration amount (salary, stipend or fee)
     remuneration_type = Column(String(20), nullable=False, default="salary", server_default="salary")   # salary | stipend | fee
     currency       = Column(String(3), nullable=True)               # ISO 4217; defaults from the work country
     pay_period     = Column(String(20), nullable=True)              # annual | monthly | weekly | hourly | one_time
     employment_type = Column(String(30), nullable=True)             # full_time | part_time | contract | internship | freelance
+    employment_type_key = Column(String(64), nullable=True)         # the organisation's own type (hr/employment_types.py)
     engagement_profile_slug = Column(String(60), nullable=True)     # the offer type: an Onboarding engagement profile (its terms fill the 10 documents)
     work_country   = Column(String(2), nullable=True)               # ISO 3166-1 alpha-2
     entity_name    = Column(String(200), nullable=True)             # employing / contracting business (from its registration number)
@@ -1848,7 +1874,8 @@ class LearningCourse(Base):
     course_type    = Column(String(50), nullable=True)
     category       = Column(String(100), nullable=True)
     provider       = Column(String(150), nullable=True)
-    department     = Column(String(100), nullable=True)
+    department     = Column(String(100), nullable=True)          # the linked department's name (hr/org_structure.py)
+    department_id  = Column(Integer, ForeignKey("departments.id"), nullable=True, index=True)
     resource_link  = Column(String(500), nullable=True)
     duration_hours = Column(Integer, nullable=True)
     cost           = Column(Numeric(10, 2), nullable=True)
@@ -2007,7 +2034,8 @@ class LearningTrainingProgram(Base):
     end_date         = Column(Date, nullable=True)
     status           = Column(String(20), default="planned")
     max_participants = Column(Integer, nullable=True)
-    department       = Column(String(100), nullable=True)
+    department       = Column(String(100), nullable=True)        # the linked department's name (hr/org_structure.py)
+    department_id    = Column(Integer, ForeignKey("departments.id"), nullable=True, index=True)
     resource_link    = Column(String(500), nullable=True)
     # the course the program is built around (optional): assigning the course puts people in its open programs, and
     # adding someone to the program enrolls them in the course
@@ -2214,7 +2242,8 @@ class Designation(Base):
     # No database-level unique constraint on purpose: whether duplicate codes are refused is a
     # per-organization preference ("Enforce Unique Designation Codes"), enforced in create_designation.
     designation_code = Column(String(20), nullable=True)
-    department_name = Column(String(150), nullable=True)
+    department_name = Column(String(150), nullable=True)         # the linked department's name (hr/org_structure.py)
+    department_id   = Column(Integer, ForeignKey("departments.id"), nullable=True, index=True)
     level           = Column(String(10), nullable=True)   # L1 … L10
     description     = Column(Text, nullable=True)
     status          = Column(String(20), nullable=False, default="active")

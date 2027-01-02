@@ -3,9 +3,10 @@ import { Globe2, Pencil, Loader2, AlertTriangle, CheckCircle2 } from "lucide-rea
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../service/api";
 import { getEmployeeJurisdiction, updateEmployeeJurisdiction, listLegalEntities } from "../../service/docTemplatesService";
+import { typeChoices } from "../../utils/employmentTypes";
 import { formatDate } from "../../utils/dateTime";
 
-// The notice period and employee category agreed with the person (used first when they leave), and where they work, for
+// The notice period and employment type agreed with the person (used first when they leave), and where they work, for
 // the document engine: work country / region / city, the legal entity that employs them,
 // their worker category and contract end date. These choose which jurisdiction's templates apply. HR roles only;
 // every change asks for a reason and is written to the employee's history.
@@ -18,6 +19,9 @@ const CATEGORIES = [
   { value: "contractor", label: "Contractor" },
   { value: "casual", label: "Casual worker" },
 ];
+
+// where the type comes from when none was chosen on the record itself
+const TYPE_SOURCES = { offer: "offer", profile: "engagement profile", basis: "basic employment type" };
 
 const NOTICE_UNITS = [["calendar_days", "Calendar days"], ["business_days", "Working days"], ["weeks", "Weeks"], ["months", "Months"]];
 
@@ -79,7 +83,7 @@ export default function EmployeeJurisdictionCard({ employeeId }) {
       employing_entity_id: data?.employing_entity_id ? String(data.employing_entity_id) : "",
       worker_category: data?.worker_category || "",
       contract_end_date: data?.contract_end_date || "",
-      engagement_profile_slug: data?.engagement_profile_slug || "",
+      employment_type_key: data?.employment_type_key || "",
       notice_period_value: data?.notice_period_value ?? "",
       notice_period_unit: data?.notice_period_unit || "calendar_days",
     });
@@ -108,7 +112,7 @@ export default function EmployeeJurisdictionCard({ employeeId }) {
         employing_entity_id: form.employing_entity_id ? Number(form.employing_entity_id) : null,
         worker_category: form.worker_category || null,
         contract_end_date: form.contract_end_date || null,
-        engagement_profile_slug: form.engagement_profile_slug || null,
+        ...(form.employment_type_key !== (data?.employment_type_key || "") ? { employment_type_key: form.employment_type_key || null } : {}),
         notice_period_value: notice ? Number(notice) : null,
         notice_period_unit: notice ? form.notice_period_unit : null,
         change_reason: reason.trim(),
@@ -129,8 +133,9 @@ export default function EmployeeJurisdictionCard({ employeeId }) {
     return e ? e.legal_name : id ? `Entity #${id}` : null;
   };
   const f = (n) => `${uid}-${n}`;
-  const categories = data?.employee_categories || [];
-  const categoryName = (slug) => (slug ? categories.find((c) => c.slug === slug)?.name || `${slug} (removed)` : null);
+  const types = data?.employment_types || [];
+  const effective = data?.effective_employment_type;
+  const effectiveText = effective?.name ? `${effective.name}${effective.source === "record" ? "" : ` (from their ${TYPE_SOURCES[effective.source] || "records"})`}` : null;
   const notice = data?.effective_notice;
   const noticeText = notice ? `${notice.label}, from ${notice.source_label}` : null;
 
@@ -167,7 +172,7 @@ export default function EmployeeJurisdictionCard({ employeeId }) {
               </p>
             ))}
             <dl>
-              <Row label="Employee category" value={categoryName(data?.engagement_profile_slug)} />
+              <Row label="Employment type" value={effectiveText} />
               <Row label="Notice period" value={noticeText} />
               <Row label="Work country" value={data?.work_country_name || data?.work_country} />
               <Row label="Region" value={data?.work_region} />
@@ -180,14 +185,12 @@ export default function EmployeeJurisdictionCard({ employeeId }) {
         ) : (
           <form onSubmit={save} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor={f("type")} className={labelCls}>Employee category</label>
-              <select id={f("type")} value={form.engagement_profile_slug} onChange={(e) => set("engagement_profile_slug", e.target.value)} className={inputCls}>
-                <option value="">Not set</option>
-                {form.engagement_profile_slug && !categories.some((c) => c.slug === form.engagement_profile_slug)
-                  && <option value={form.engagement_profile_slug}>{form.engagement_profile_slug} (removed)</option>}
-                {categories.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
+              <label htmlFor={f("type")} className={labelCls}>Employment type</label>
+              <select id={f("type")} value={form.employment_type_key} onChange={(e) => set("employment_type_key", e.target.value)} className={inputCls}>
+                <option value="">{!data?.employment_type_key && effectiveText ? effectiveText : "Work it out from their records"}</option>
+                {typeChoices(types, form.employment_type_key).map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
               </select>
-              <p className="mt-1 text-xs text-gray-500">Chooses which company notice rule applies.</p>
+              <p className="mt-1 text-xs text-gray-500">{types.length ? "Chooses which company notice rule applies." : "Add your employment types in Company Profile first."}</p>
             </div>
             <div>
               <label htmlFor={f("notice")} className={labelCls}>Notice period</label>

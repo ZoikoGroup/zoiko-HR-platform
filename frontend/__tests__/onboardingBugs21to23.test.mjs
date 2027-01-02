@@ -165,7 +165,7 @@ async function loadDocsPage(t, setupStatusImpl) {
       resetHirePackageDocumentEdit: async () => ({}),
       getOfferPackageTemplateSet: async () => ({}),
       saveCompanySectors: async () => ({}),
-      addEngagementCategories: async () => ({}),
+      addProfilesForEmploymentTypes: async () => ({}),
       addSuggestedRoles: async () => ({}),
       downloadHirePackageDocument: async () => ({}),
       downloadHirePackageZip: async () => ({}),

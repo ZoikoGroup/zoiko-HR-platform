@@ -1277,6 +1277,22 @@ def _clean(value):
     return value if value not in ("", None) else None
 
 
+def _team_for(db: Session, organization_id: int, name, department_id=None) -> Optional[int]:
+    """The organization's team of that name, created when missing (as an import does for departments and positions)."""
+    from app.modules.hr import org_structure
+    from app.modules.hr.models import Team
+    name = org_structure.clean(name)[:200]
+    if not name:
+        return None
+    team = next((t for t in db.query(Team).filter(Team.organization_id == organization_id)
+                 if org_structure.key(t.name) == org_structure.key(name)), None)
+    if team is None:
+        team = Team(organization_id=organization_id, name=name, department_id=department_id, is_active=True)
+        db.add(team)
+        db.flush()
+    return team.id
+
+
 def _import_style_fields(db: Session, data, organization_id, created_by=None) -> dict:
     """Employee columns for the extra fields a bulk import also accepts. Department and
     designation are matched by name (case-insensitive) within the organization and
@@ -1302,6 +1318,8 @@ def _import_style_fields(db: Session, data, organization_id, created_by=None) ->
             db.add(dept)
             db.flush()
         out["department_id"] = dept.id
+    if out.get("team") and organization_id:
+        out["team_id"] = _team_for(db, organization_id, out["team"], out.get("department_id"))
     desig_name = _clean(data.designation_name)
     if desig_name and organization_id:
         desig = db.query(Designation).filter(Designation.title.ilike(desig_name),
@@ -2010,7 +2028,8 @@ def create_employee(
         identity.ensure_email_free(db, data.email, resolved_org_id)
 
         if data.department_id:
-            dept = db.query(Department).filter(Department.id == data.department_id).first()
+            dept = db.query(Department).filter(Department.id == data.department_id,
+                                               Department.organization_id == resolved_org_id).first()
             if not dept:
                 raise NotFoundException("Department", data.department_id)
 
@@ -2022,6 +2041,9 @@ def create_employee(
         if not resolved_org_id:
             raise BadRequestException("organization_id is required to create an employee")
         from app.modules.billing import country_policy
+        from app.modules.hr import employment_types
+        if employee_data.get("employment_type_key"):
+            employment_types.apply_to_record(db, resolved_org_id, employee_data)
         country_policy.check_country(db, resolved_org_id, employee_data.get("work_country") or employee_data.get("country"))
         from app.modules.billing import seat_policy
         if seat_policy.occupies_seat(employee_data.get("status"), employee_data.get("is_active")):
@@ -2360,6 +2382,7 @@ def import_employees_from_file(
     seen_emails = set()
     seen_import_ids = set()
     created_for_email = []
+    manager_rows = []                            # [(row number, row)] naming a reporting manager, set once everyone exists
     # One query for the whole file: this organization's accounts by normalised address (per-organization identity: accounts
     # with the same address in OTHER organizations are separate and never matched here).
     org_accounts_by_email = {
@@ -2377,6 +2400,8 @@ def import_employees_from_file(
             field = _normalise_header(k)
             norm[field] = v
         row_data = norm
+        if str(row_data.get("reporting_manager") or "").strip():
+            manager_rows.append((row_num, row_data))
 
         employee_id_val = str(row_data.get("employee_id", "")).strip() if row_data.get("employee_id") else ""
         email_val = str(row_data.get("email", "")).strip() if row_data.get("email") else ""
@@ -2425,24 +2450,24 @@ def import_employees_from_file(
 
         # Parse fields
         payload = {
-            "first_name": str(row_data.get("first_name", "")).strip(),
-            "last_name": str(row_data.get("last_name", "")).strip(),
+            "first_name": str(row_data.get("first_name") or "").strip(),
+            "last_name": str(row_data.get("last_name") or "").strip(),
             "email": email_val,
             "phone": str(row_data.get("phone") or "").strip() or None,
-            "job_title": str(row_data.get("job_title", "")).strip(),
-            "work_email": str(row_data.get("work_email", "")).strip() or None,
-            "personal_email": str(row_data.get("personal_email", "")).strip() or None,
-            "company": str(row_data.get("company", "")).strip() or None,
-            "business_unit": str(row_data.get("business_unit", "")).strip() or None,
-            "division": str(row_data.get("division", "")).strip() or None,
-            "team": str(row_data.get("team", "")).strip() or None,
-            "current_address": str(row_data.get("current_address", "")).strip() or None,
-            "permanent_address": str(row_data.get("permanent_address", "")).strip() or None,
-            "city": str(row_data.get("city", "")).strip() or None,
-            "state": str(row_data.get("state", "")).strip() or None,
-            "country": str(row_data.get("country", "")).strip() or None,
-            "pincode": str(row_data.get("pincode", "")).strip() or None,
-            "address": str(row_data.get("address", "")).strip() or None,
+            "job_title": str(row_data.get("job_title") or "").strip(),
+            "work_email": str(row_data.get("work_email") or "").strip() or None,
+            "personal_email": str(row_data.get("personal_email") or "").strip() or None,
+            "company": str(row_data.get("company") or "").strip() or None,
+            "business_unit": str(row_data.get("business_unit") or "").strip() or None,
+            "division": str(row_data.get("division") or "").strip() or None,
+            "team": str(row_data.get("team") or "").strip() or None,
+            "current_address": str(row_data.get("current_address") or "").strip() or None,
+            "permanent_address": str(row_data.get("permanent_address") or "").strip() or None,
+            "city": str(row_data.get("city") or "").strip() or None,
+            "state": str(row_data.get("state") or "").strip() or None,
+            "country": str(row_data.get("country") or "").strip() or None,
+            "pincode": str(row_data.get("pincode") or "").strip() or None,
+            "address": str(row_data.get("address") or "").strip() or None,
         }
 
         # Date fields
@@ -2536,7 +2561,7 @@ def import_employees_from_file(
                 continue
 
         # Resolve department by name – auto-create if not found
-        dept_name = str(row_data.get("department_name", "")).strip()
+        dept_name = str(row_data.get("department_name") or "").strip()
         if dept_name:
             dept = db.query(Department).filter(
                 Department.name.ilike(dept_name),
@@ -2557,8 +2582,11 @@ def import_employees_from_file(
                 payload["department_id"] = dept.id
                 result["departments_created"] += 1
 
+        if payload.get("team"):
+            payload["team_id"] = _team_for(db, organization_id, payload["team"], payload.get("department_id"))
+
         # Resolve designation by title – auto-create if not found
-        designation_name = str(row_data.get("designation_name", "")).strip()
+        designation_name = str(row_data.get("designation_name") or "").strip()
         if designation_name:
             desig = db.query(Designation).filter(
                 Designation.title.ilike(designation_name),
@@ -2642,6 +2670,8 @@ def import_employees_from_file(
 
         result["total_rows"] = row_num - 1
 
+    _import_managers(db, organization_id, manager_rows, result)
+
     import_committed = True
     try:
         db.commit()
@@ -2686,6 +2716,43 @@ def import_employees_from_file(
     # whether the transaction committed at all.
     _record_import_summary(db, actor, organization_id, result, filename, import_committed)
     return result
+
+
+def _import_managers(db: Session, organization_id: int, rows, result: dict) -> None:
+    """The import's "Reporting manager" column, read once everybody in the file exists, so a manager may be listed below
+    their people. The manager is named by e-mail, employee code or full name; anything unclear is reported and left alone."""
+    if not rows:
+        return
+    from app.modules.employee import ownership
+    by_email, by_code, by_name = {}, {}, {}
+    for e in db.query(Employee).filter(Employee.organization_id == organization_id).all():
+        by_email[(e.email or "").lower()] = e
+        if e.status in ownership.WORKING_STATUSES:
+            by_code[(e.employee_code or "").lower()] = e
+            by_name.setdefault(" ".join(_full_name(e).lower().split()), []).append(e)
+    for row_num, row in rows:
+        person = by_email.get(str(row.get("email") or "").strip().lower())
+        if person is None:
+            continue                                                    # the row itself was not imported, and says why
+        text_ = " ".join(str(row["reporting_manager"]).split())
+        same_name = by_name.get(text_.lower()) or []
+        manager = by_email.get(text_.lower()) or by_code.get(text_.lower()) or (same_name[0] if len(same_name) == 1 else None)
+        problem = None
+        if manager is None or manager.status not in ownership.WORKING_STATUSES:
+            problem = (f"{len(same_name)} people are called “{text_}”: use the manager's e-mail address." if len(same_name) > 1
+                       else f"No current employee matches the reporting manager “{text_}”.")
+        elif person.reporting_manager_id == manager.id:
+            continue
+        else:
+            try:
+                with db.begin_nested():
+                    person.reporting_manager_id = manager.id
+                    db.flush()
+            except ZoikoException as exc:
+                problem = exc.message
+        if problem:
+            result["errors"].append({"row": row_num, "employee_id": row.get("employee_id") or "", "email": person.email,
+                                     "field": "reporting_manager", "error": problem + " The person was imported without this manager."})
 
 
 def _link_imported_to_onboarding(db: Session, organization_id: int, rows) -> int:
@@ -2902,7 +2969,7 @@ def _generate_import_template_bytes(country: str | None = None) -> dict:
 
     sample = [
         first, last, f"{slug}.{(last or 'doe').lower().replace(' ', '')}@example.com", "Pass@1234",
-        phone, "Software Engineer", "Engineering", "Senior Developer", "Jane Smith",
+        phone, "Software Engineer", "Engineering", "Software Engineer", None,      # no manager: the sample is alone in the file
         "Full Time", "Active", "2024-01-15", "1995-06-15",
         "Male", basic, hra, ctc, cfg["currency"], f"{slug}@company.com", f"{slug}@gmail.com",
         "ZoikoOne", "Engineering", "Frontend",
@@ -2930,6 +2997,8 @@ def _generate_import_template_bytes(country: str | None = None) -> dict:
     country_label = name or "the employee's country"
     rows = [
         ("Required", "First Name, Last Name, Email, Job Title and Date of Joining. Leave Password blank to email a temporary one."),
+        ("Department, Designation, Team", "A name you already use on the Organization page is linked to it; a new name is added there."),
+        ("Reporting Manager", "The manager's full name, email or employee code. They must already work here or be in this file."),
         ("Date of Joining / Date of Birth", "YYYY-MM-DD, e.g. 2024-01-15."),
         ("Basic Salary / HRA", "Monthly amounts in the currency below."),
         ("CTC", "Total yearly cost to company in the currency below."),
@@ -3115,6 +3184,12 @@ def update_employee(
                 country_policy.check_country(db, org_id, update_data[key], previous=getattr(employee, key, None))
         from app.modules.super_admin.activity_service import changes_from, snapshot
 
+        # a new position chosen without typing a new job title: the job title follows the position
+        if update_data.get("designation_id") and update_data["designation_id"] != employee.designation_id \
+                and update_data.get("job_title", employee.job_title) == employee.job_title:
+            update_data["job_title"] = _designation_in_org(db, update_data["designation_id"], org_id).title
+        from app.modules.hr import employment_types
+        employment_types.apply_to_record(db, org_id, update_data, employee)
         before = snapshot(employee, update_data.keys())
         for field, value in update_data.items():
             setattr(employee, field, value)
@@ -3740,19 +3815,14 @@ def create_employee_history_entry(
 def get_org_chart(db: Session, organization_id: int) -> dict:
     employees = db.query(
         Employee.id, Employee.first_name, Employee.last_name,
-        Employee.job_title, Employee.department_id, Employee.status
+        Employee.job_title, Employee.department_id, Employee.status, Employee.reporting_manager_id
     ).filter(
         Employee.organization_id == organization_id,
         Employee.status == EmployeeStatus.ACTIVE
     ).all()
 
-    reporting = db.query(
-        EmployeeReporting.employee_id, EmployeeReporting.manager_id
-    ).filter(
-        EmployeeReporting.organization_id == organization_id
-    ).all()
-
-    report_map = {r.employee_id: r.manager_id for r in reporting}
+    # the manager on the employee record: the reporting line approvals and reviews use
+    report_map = {e.id: e.reporting_manager_id for e in employees}
 
     departments = db.query(
         Department.id, Department.name
@@ -3794,34 +3864,17 @@ def get_org_chart(db: Session, organization_id: int) -> dict:
 # EMPLOYEE LIFECYCLE OPERATIONS
 # ═══════════════════════════════════════════════════════════════════════════════
 
-def change_manager(db: Session, data: ChangeManagerRequest) -> Employee:
-    employee = get_employee_by_id(db, data.employee_id)
-
-    reporting = db.query(EmployeeReporting).filter(
-        EmployeeReporting.employee_id == data.employee_id
-    ).first()
-
-    old_manager_id = reporting.manager_id if reporting else None
-
-    if not reporting:
-        reporting = EmployeeReporting(
-            employee_id=data.employee_id,
-            organization_id=employee.organization_id or 1,
-            manager_id=data.new_manager_id,
-            effective_from=date.today(),
-        )
-        db.add(reporting)
-    else:
-        reporting.manager_id = data.new_manager_id
-
+def change_manager(db: Session, data: ChangeManagerRequest, organization_id: Optional[int] = None, actor=None) -> Employee:
+    """Change the manager on the employee record, the one reporting line the chart, approvals and reviews all read."""
+    from app.modules.employee import ownership
+    employee = get_employee_by_id(db, data.employee_id, organization_id)
+    manager = ownership.get_org_employee_or_404(db, employee.organization_id, data.new_manager_id)
+    old = db.get(Employee, employee.reporting_manager_id) if employee.reporting_manager_id else None
+    employee.reporting_manager_id = manager.id
     db.commit()
-
-    create_employee_history_entry(
-        db, data.employee_id, "manager_id",
-        str(old_manager_id), str(data.new_manager_id),
-        change_reason=data.reason,
-    )
-
+    create_employee_history_entry(db, employee.id, "reporting_manager_id", _full_name(old) if old else None, _full_name(manager),
+                                  changed_by=getattr(actor, "id", None), change_reason=data.reason)
+    db.refresh(employee)
     return employee
 
 
@@ -3871,6 +3924,7 @@ def promote_employee(db: Session, data: PromoteEmployeeRequest, organization_id:
     if data.new_designation_id:
         _designation_in_org(db, data.new_designation_id, employee.organization_id)
         employee.designation_id = data.new_designation_id
+        employee.job_title = _designation_in_org(db, data.new_designation_id, employee.organization_id).title
     if data.new_salary:
         employee.basic_salary = data.new_salary
 
@@ -3902,7 +3956,7 @@ def promote_employee(db: Session, data: PromoteEmployeeRequest, organization_id:
 
 
 def transfer_employee(db: Session, data: TransferEmployeeRequest, organization_id: Optional[int] = None) -> EmployeeLifecycle:
-    employee = get_employee_by_id(db, data.employee_id)
+    employee = get_employee_by_id(db, data.employee_id, organization_id)
 
     if data.new_department_id:
         employee.department_id = data.new_department_id

@@ -36,6 +36,8 @@ ENGAGEMENT_FIELDS: dict[str, tuple] = {
     "name": ("text", 120),
     # the employment category the profile is for (onboarding_catalogue.EMPLOYMENT_CATEGORIES); "" = not set
     "category": ("enum", ("",) + tuple(CAT.EMPLOYMENT_CATEGORIES)),
+    # the organisation's own employment type the profile is for (Company Profile › Employment types); "" = none
+    "employment_type_id": ("text", 64),
     "programme_name": ("text", 200), "programme_short": ("text", 120),
     "party_term": ("text", 60), "engagement_term": ("text", 60),
     "employment_type": ("text", 60),
@@ -106,10 +108,17 @@ def _write(db, organization_id: int, data: dict) -> None:
 
 
 def engagement_profiles(db, organization_id: int) -> list[dict]:
-    """The organisation's engagement profiles, the built-in Standard Employee first. Exactly one is the default."""
-    stored = [p for p in _load(db, organization_id)["engagement_profiles"] if p.get("slug") != STANDARD_SLUG]
-    std = standard_engagement()
-    std_override = next((p for p in _load(db, organization_id)["engagement_profiles"] if p.get("slug") == STANDARD_SLUG), None)
+    """The organisation's engagement profiles, the built-in Standard Employee first. Exactly one is the default.
+    `employment_type_ref` is the organisation's employment type each one is for (None when it has none)."""
+    from app.modules.hr import employment_types as ET
+    return listed(_load(db, organization_id)["engagement_profiles"], ET.for_org(db, organization_id))
+
+
+def listed(saved: list[dict], types: list[dict]) -> list[dict]:
+    from app.modules.hr import employment_types as ET
+    stored = [{**p, "employment_type_ref": ET.of_profile(p, types)} for p in saved if p.get("slug") != STANDARD_SLUG]
+    std = {**standard_engagement(), "employment_type_ref": None}
+    std_override = next((p for p in saved if p.get("slug") == STANDARD_SLUG), None)
     if std_override is not None:
         std["default"] = bool(std_override.get("default"))
     if any(p.get("default") for p in stored):
@@ -128,13 +137,15 @@ def company_sectors(db, organization_id: int) -> list[str]:
 
 
 def view(db, organization_id: int) -> dict:
+    from app.modules.hr import employment_types as ET
+    ET.try_seed(db, organization_id)
     chosen = company_sectors(db, organization_id)
     roles = role_profiles(db, organization_id)
     have = {_norm_title(r.get("title")) for r in roles}
     return {"engagement_profiles": engagement_profiles(db, organization_id), "role_profiles": roles,
             "engagement_fields": list(ENGAGEMENT_FIELDS), "role_fields": list(ROLE_FIELDS),
-            # ready-made choices (sectors -> role titles; employment categories -> engagement profiles)
-            "sectors": chosen, "sector_options": CAT.sectors(), "employment_categories": CAT.categories(),
+            # the organisation's employment types (managed in the Company Profile) and ready-made choices (sectors -> role titles)
+            "employment_types": ET.for_org(db, organization_id), "sectors": chosen, "sector_options": CAT.sectors(),
             "suggested_roles": [{"title": t, "added": _norm_title(t) in have} for t in CAT.suggested_roles(chosen)]}
 
 
@@ -164,8 +175,10 @@ def _norm_kind(text: Optional[str]) -> Optional[str]:
 
 
 def offer_employment_type(profile: dict) -> Optional[str]:
-    """The offer employment type an engagement profile stands for (its employment type, else a stipend means an
-    internship)."""
+    """The offer employment type an engagement profile stands for: what its employment type counts as, else its wording,
+    else a stipend means an internship."""
+    if profile.get("employment_type_ref"):
+        return profile["employment_type_ref"]["basis"]
     kind = _norm_kind(profile.get("employment_type")) or _norm_kind(profile.get("name"))
     if kind is None and profile.get("remuneration_type") == "stipend":
         kind = "internship"
@@ -178,9 +191,14 @@ def engagement_for_hire(db, organization_id: int, chosen: Optional[str], offer_s
     made on, else the one profile made for the hire's employment type (e.g. the full-time profile for a full-time hire),
     else the organisation default (the neutral built-in profile when the default is made for another kind of engagement).
     source: chosen | offer | employment_type | standard | default."""
+    return pick_for_hire(engagement_profiles(db, organization_id), chosen, offer_slug, employment_type)
+
+
+def pick_for_hire(profiles: list[dict], chosen: Optional[str], offer_slug: Optional[str],
+                  employment_type: Optional[str]) -> tuple[Optional[dict], str]:
+    """engagement_for_hire on profiles already read (see `listed`)."""
     if chosen:
-        return engagement_for(db, organization_id, chosen), "chosen"
-    profiles = engagement_profiles(db, organization_id)
+        return next((p for p in profiles if p["slug"] == chosen), None), "chosen"
     if offer_slug:
         found = next((p for p in profiles if p["slug"] == offer_slug), None)
         if found is not None:
@@ -196,7 +214,7 @@ def engagement_for_hire(db, organization_id: int, chosen: Optional[str], offer_s
                 # the default is made for another kind of engagement (e.g. an internship programme): never print its terms
                 # for this hire; the neutral built-in profile is used and the panel asks HR to choose
                 return next(p for p in profiles if p.get("builtin")), "standard"
-    return engagement_for(db, organization_id, None), "default"
+    return next((p for p in profiles if p.get("default")), profiles[0]), "default"
 
 
 def _norm_title(t: Optional[str]) -> str:
@@ -322,6 +340,13 @@ def save_engagement(db, actor, slug: str, data: dict) -> dict:
         raise HTTPException(422, {"message": "Some engagement profile values need correcting.", "errors": errors})
     store = _load(db, actor.organization_id)
     profiles = store["engagement_profiles"]
+    if clean.get("employment_type_id"):
+        from app.modules.hr import employment_types as ET
+        t = ET.find(ET.for_org(db, actor.organization_id), clean["employment_type_id"])
+        saved = next((p.get("employment_type_id") for p in profiles if p.get("slug") == slug), None)
+        if t is None or (not t["active"] and t["id"] != saved):
+            msg = "Choose an employment type from your Company Profile."
+            raise HTTPException(422, {"message": msg, "errors": {"employment_type_id": msg}})
     if slug == STANDARD_SLUG:
         if set(clean) - {"default"}:
             raise HTTPException(409, "The built-in Standard Employee profile cannot be edited. Duplicate it to change its wording.")
@@ -422,30 +447,39 @@ def save_sectors(db, actor, keys) -> None:
     _audit(db, actor, "sector", "sectors", "saved", store["sectors"])
 
 
-def add_categories(db, actor, keys) -> list[str]:
-    """Create an engagement profile for each chosen employment category the organisation does not have yet (a profile
-    already marked with that category, or using its slug, counts). Returns the slugs created."""
-    keys = [str(k).strip() for k in (keys if isinstance(keys, list) else [])]
-    unknown = [k for k in keys if k not in CAT.EMPLOYMENT_CATEGORIES]
-    if unknown or not keys:
-        raise HTTPException(422, {"message": "Choose one or more employment categories.",
-                                  "errors": {"categories": f"Unknown: {', '.join(unknown)}" if unknown else "Required."}})
+def add_for_types(db, actor, type_ids) -> list[str]:
+    """Create an engagement profile, with ready starting terms, for each chosen employment type that has none yet. Returns the
+    slugs created."""
+    from app.modules.hr import employment_types as ET
+    ids = [str(k).strip() for k in (type_ids if isinstance(type_ids, list) else [])]
+    types = ET.for_org(db, actor.organization_id)
+    chosen = [ET.find([t for t in types if t["active"]], i) for i in ids]
+    if not ids or None in chosen:
+        msg = "Choose one or more of your active employment types (Company Profile › Employment types)."
+        raise HTTPException(422, {"message": msg, "errors": {"employment_types": msg}})
     store = _load(db, actor.organization_id)
     profiles = store["engagement_profiles"]
+    have = {(ET.of_profile(p, types) or {}).get("id") for p in profiles}
+    slugs = {p.get("slug") for p in profiles} | {STANDARD_SLUG}
     created = []
-    for key in keys:
-        slug = CAT.CATEGORY_SLUGS[key]
-        if any(p.get("category") == key or p.get("slug") == slug for p in profiles):
+    for t in chosen:
+        if t["id"] in have:
             continue
-        label, terms = CAT.EMPLOYMENT_CATEGORIES[key]
+        name = re.sub(r"[^a-z0-9]+", "-", t["name"].casefold()).strip("-")[:56] or "profile"
+        slug, n = name, 2
+        while slug in slugs or not SLUG.match(slug):
+            slug, n = f"{name}-{n}", n + 1
+        terms = ET.starting_terms(t)
         base = {k: v for k, v in standard_engagement().items() if k not in ("builtin", "default", "name")}
         profiles.append({**base, **terms, "working_days": list(terms.get("working_days") or base["working_days"]),
-                         "slug": slug, "name": label, "category": key, "default": False})
+                         "slug": slug, "name": t["name"], "employment_type_id": t["id"], "default": False})
+        have.add(t["id"])
+        slugs.add(slug)
         created.append(slug)
     if created:
         store["engagement_profiles"] = profiles
         _write(db, actor.organization_id, store)
-        _audit(db, actor, "engagement", ",".join(created), "saved", ["category"])
+        _audit(db, actor, "engagement", ",".join(created), "saved", ["employment_type_id"])
     return created
 
 

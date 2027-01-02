@@ -13,11 +13,14 @@ import {
   User, Users, Wand2,
 } from "lucide-react";
 import { PrimaryButton, SecondaryButton, StatusPill } from "../recruitment/ui";
-import { getCompanyProfile, getOnboardingProfiles, prefillCompanyProfile, saveCompanyProfile } from "../../../service/hrService";
+import { getCompanyProfile, prefillCompanyProfile, saveCompanyProfile } from "../../../service/hrService";
 import { listLegalEntities } from "../../../service/docTemplatesService";
 import { COUNTRY_CHOICES, regionsFor } from "../../../utils/fieldRules";
 import SearchableSelect from "../../../components/SearchableSelect";
-import { SettingsCard, useSectionHash, useSettingsSection } from "./settingsUi";
+import { typeChoices } from "../../../utils/employmentTypes";
+import EmploymentTypes from "./EmploymentTypes";
+import { CompanyStructureCard, PERSON_LINKS, PersonLink } from "./CompanyStructure";
+import { SettingsCard, goToSection, useSectionHash, useSettingsSection } from "./settingsUi";
 import { ImageCard } from "./OfferPackageSettings";
 
 const inputCls = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100";
@@ -29,6 +32,7 @@ const GROUPS = [
   ["address", "Registered address", MapPin, "Printed under the company name in agreements."],
   ["contacts", "Contacts", Mail, "Where new hires return documents and send reports."],
   ["signatory", "Signatory", PenLine, "The person who signs the documents for the company."],
+  ["employment", "Employment types", Users, "The kinds of staff you employ. Notice period rules, offers, new hires and employee records choose from this list."],
   ["legal", "Legal & policy defaults", FileText, null],
   ["formatting", "Formatting", Palette, "Paper, spelling, dates and number style of the documents."],
   ["clauses", "Other values in your documents", FileText, "Optional values for fields such as "
@@ -249,11 +253,13 @@ const placed = (rule, patch) => {
 };
 const isLimited = (r) => !!(r.country || r.region || r.entity_id);
 
-/** Employee notice period rules: one row per employee type (engagement profile), stage of employment and, when chosen,
- * legal entity and work location. */
-function NoticeRules({ rules, onChange, types, entities, error }) {
+/** Employee notice period rules: one row per employment type of the organisation (or all employees), stage of employment and,
+ * when chosen, legal entity and work location. A rule from before employment types existed still belongs to an engagement
+ * profile (profileNames): the dropdown asks for a type and a note under the row says whom it covers meanwhile. */
+function NoticeRules({ rules, onChange, types, profileNames = {}, entities, error }) {
   const list = Array.isArray(rules) ? rules : [];
-  const typeOptions = [{ value: ALL_TYPES, label: "All employees" }, ...types];
+  const typeOptions = [{ value: ALL_TYPES, label: "All employees" }, ...typeChoices(types)];
+  const ownType = (id) => (types || []).some((t) => t.id === id);
   const update = (i, patch) => onChange(list.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const add = () => {
     const used = new Set(list.filter((r) => r.active !== false && !isLimited(r)).map((r) => `${r.employee_type}|${r.applies_when}`));
@@ -267,28 +273,29 @@ function NoticeRules({ rules, onChange, types, entities, error }) {
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white text-blue-600 ring-1 ring-blue-100" aria-hidden="true"><Clock3 className="h-5 w-5" /></span>
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-gray-900">Employee Notice Period Rules <span className="text-rose-600">*</span></h3>
-          <p className="text-xs text-gray-500">Configure notice periods for different employee types and scenarios. Employee types are your engagement profiles.
-            A notice period on the employee&apos;s own record always comes first. Then the employee&apos;s own type wins over All employees, and the most specific place wins: legal entity, then state / region, then country.</p>
+          <p className="text-xs text-gray-500">Set notice periods for all employees or for one of your employment types.
+            A notice period on the employee&apos;s own record always comes first, then the one on their accepted offer. Then their employment type wins over All employees, and the most specific place wins: legal entity, then state / region, then country.</p>
         </div>
       </div>
 
       <div className={`mt-4 hidden gap-2 px-1 text-xs font-semibold text-gray-600 lg:grid ${RULE_GRID}`} aria-hidden="true">
-        <span>Employee type</span><span>Applies when</span><span>Notice period</span><span>Unit</span><span>Status</span><span />
+        <span>Employment type</span><span>Applies when</span><span>Notice period</span><span>Unit</span><span>Status</span><span />
       </div>
       <ul className="mt-2 space-y-2">
         {list.map((r, i) => {
           const active = r.active !== false;
-          const known = typeOptions.some((t) => t.value === r.employee_type);
-          const name = (typeOptions.find((t) => t.value === r.employee_type) || {}).label || r.employee_type;
+          const options = [typeOptions[0], ...typeChoices(types, r.employee_type)];
+          const waiting = r.employee_type !== ALL_TYPES && !ownType(r.employee_type);
+          const name = (options.find((t) => t.value === r.employee_type) || {}).label || "no employment type chosen";
           return (
             <li key={i} className={`grid grid-cols-2 items-center gap-2 rounded-xl border border-gray-200 bg-white p-2 ${RULE_GRID} ${active ? "" : "opacity-60"}`}>
               <div className="relative col-span-2 lg:col-span-1">
                 {r.employee_type === ALL_TYPES ? <Users className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden="true" />
                   : <User className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden="true" />}
-                <select aria-label={`Rule ${i + 1}: employee type`} className={`${sel} pl-8`} value={r.employee_type || ""}
+                <select aria-label={`Rule ${i + 1}: employment type`} className={`${waiting ? sel.replace("border-gray-200", "border-amber-400") : sel} pl-8`} value={r.employee_type || ""}
                   onChange={(e) => update(i, { employee_type: e.target.value })}>
-                  {!known && <option value={r.employee_type}>{r.employee_type} (profile removed)</option>}
-                  {typeOptions.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                  {!options.some((t) => t.value === r.employee_type) && <option value={r.employee_type} disabled>Choose a type</option>}
+                  {options.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
                 </select>
               </div>
               <select aria-label={`Rule ${i + 1}: applies when`} className={`${sel} col-span-2 bg-blue-50/60 font-medium text-blue-800 lg:col-span-1`}
@@ -307,6 +314,13 @@ function NoticeRules({ rules, onChange, types, entities, error }) {
                 <RuleMenu active={active} label={`${name}, ${(STAGES.find(([v]) => v === r.applies_when) || [])[1] || ""}`}
                   onToggle={() => update(i, { active: !active })} onRemove={() => onChange(list.filter((_, j) => j !== i))} />
               </span>
+              {waiting && (
+                <p role="status" className="col-span-full rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
+                  {profileNames[r.employee_type]
+                    ? `This rule was made for the engagement profile “${profileNames[r.employee_type]}” and still applies only to people on it. Choose the employment type it is for, or remove it.`
+                    : "This rule was made for something that is no longer in your settings. Choose the employment type it is for, or remove it."}
+                </p>
+              )}
               <div className="col-span-full grid gap-2 border-t border-gray-100 pt-2 sm:grid-cols-3">
                 <select aria-label={`Rule ${i + 1}: country`} className={sel} value={r.country || ""}
                   onChange={(e) => onChange(list.map((x, j) => (j === i ? placed(x, { country: e.target.value, region: "" }) : x)))}>
@@ -336,7 +350,13 @@ function NoticeRules({ rules, onChange, types, entities, error }) {
           );
         })}
       </ul>
-      {list.length === 0 && <p className="mt-2 rounded-xl border border-dashed border-gray-300 bg-white px-3 py-3 text-sm text-gray-500">No notice rules yet. Add one for all employees, then add rules for specific employee types if they differ.</p>}
+      {list.length === 0 && <p className="mt-2 rounded-xl border border-dashed border-gray-300 bg-white px-3 py-3 text-sm text-gray-500">No notice rules yet. Add one for all employees, then add rules for specific employment types if they differ.</p>}
+      {typeOptions.length === 1 && (
+        <p className="mt-2 text-xs text-gray-600">
+          To set a different notice period for some staff, first{" "}
+          <button type="button" onClick={() => goToSection("company-profile-employment")} className="font-medium text-blue-700 underline">add your employment types</button>.
+        </p>
+      )}
       {list.some((r) => r.active !== false) && list.every((r) => r.active === false || isLimited(r)) && (
         <p role="status" className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           Every active rule is limited to one place. Add a rule for all countries and legal entities, so everyone else has a notice period too.
@@ -375,7 +395,7 @@ function EmployerNotice({ value, unit, onChange, error, required }) {
 export default function CompanyProfileSettings() {
   const [view, setView] = useState(null);
   // these extra values are advanced and optional: folded away unless a link points into them
-  const { hash } = useSectionHash();
+  const { hash, key: hashKey } = useSectionHash();
   const [showClauseValues, setShowClauseValues] = useState(false);
   useEffect(() => {
     const id = decodeURIComponent((hash || "").slice(1));
@@ -383,13 +403,18 @@ export default function CompanyProfileSettings() {
       setShowClauseValues(true);
     }
   }, [hash, view]);
+  // the cards exist only once the profile is loaded, so the browser cannot jump to one named in the address by itself
+  const loaded = !!view;
+  useEffect(() => {
+    const id = decodeURIComponent((hash || "").slice(1));
+    if (loaded && id.startsWith("company-profile-")) document.getElementById(id)?.scrollIntoView?.({ block: "start" });
+  }, [hash, hashKey, loaded]);
   const [form, setForm] = useState({});
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [prefilling, setPrefilling] = useState(false);
   const [msg, setMsg] = useState(null);
-  const [types, setTypes] = useState([]);
   const [entities, setEntities] = useState([]);
 
   const hydrate = (res) => {
@@ -404,9 +429,6 @@ export default function CompanyProfileSettings() {
       .then((res) => live && hydrate(res))
       .catch((e) => live && setMsg({ tone: "error", text: e?.message || "The company profile could not be loaded." }))
       .finally(() => live && setLoading(false));
-    getOnboardingProfiles()
-      .then((res) => live && setTypes((res?.engagement_profiles || []).map((p) => ({ value: p.slug, label: p.name || p.slug }))))
-      .catch(() => {});                                      // the rules still work with "All employees"
     listLegalEntities().then((res) => live && setEntities(Array.isArray(res?.items) ? res.items : [])).catch(() => {});
     return () => { live = false; };
   }, []);
@@ -426,7 +448,7 @@ export default function CompanyProfileSettings() {
     if (!dirty) return true;
     setSaving(true);
     setMsg(null);
-    const payload = Object.fromEntries(Object.entries(changed).map(([k, v]) => [k, Array.isArray(v) && k !== "notice_rules" ? v.filter((s) => s.trim()) : v]));
+    const payload = Object.fromEntries(Object.entries(changed).map(([k, v]) => [k, Array.isArray(v) && !["notice_rules", "employment_types"].includes(k) ? v.filter((s) => s.trim()) : v]));
     try {
       hydrate(await saveCompanyProfile(payload));
       // on the settings page the page banner reports the save; on its own the section says so itself
@@ -473,9 +495,14 @@ export default function CompanyProfileSettings() {
   const completeness = view?.completeness;
   const fieldsByGroup = (group) => (view?.fields || []).filter((f) => f.group === group);
   const spec = (key) => (view?.fields || []).find((f) => f.key === key);
-  const renderField = (s, country = form.country) => (
+  // an employee chosen as HR contact or signatory: the details read from their record are not typed here as well
+  const fromRecord = new Set(Object.entries(PERSON_LINKS).flatMap(([link, p]) => (form[link] ? p.typed : [])));
+  const renderField = (s, country = form.country) => (fromRecord.has(s.key) ? null : PERSON_LINKS[s.key] ? (
+    <PersonLink key={s.key} field={s.key} value={form[s.key]} savedName={form[PERSON_LINKS[s.key].typed[0]]} choices={view.structure?.choices}
+      left={(view.people_who_left || []).includes(s.key)} error={errors[s.key]} onChange={(v) => setField(s.key, v)} />
+  ) : (
     <Field key={s.key} spec={s} value={form[s.key]} error={errors[s.key]} country={country} onChange={(v) => setField(s.key, v)} />
-  );
+  ));
 
   const legalBody = () => {
     const top = LEGAL_TOP.map(spec).filter(Boolean);
@@ -487,7 +514,7 @@ export default function CompanyProfileSettings() {
               registeredCity={form.city} onChange={(v) => setField(s.key, v)} />
           : renderField(s, form.jurisdiction_country)))}
         {spec("notice_rules") && (
-          <NoticeRules rules={form.notice_rules} types={types} entities={entities} error={errors.notice_rules || errors.notice_period_value}
+          <NoticeRules rules={form.notice_rules} types={form.employment_types} profileNames={view.engagement_profile_names} entities={entities} error={errors.notice_rules || errors.notice_period_value}
             onChange={(v) => setField("notice_rules", v)} />
         )}
         {spec("employer_notice_value") && (
@@ -548,6 +575,8 @@ export default function CompanyProfileSettings() {
         )}
       </SettingsCard>
 
+      <CompanyStructureCard structure={view?.structure} />
+
       {view && GROUPS.map(([group, title, Icon, help]) => {
         const specs = fieldsByGroup(group);
         if (!specs.length) return null;
@@ -559,6 +588,10 @@ export default function CompanyProfileSettings() {
               </SecondaryButton>
             ) : undefined}>
             {group === "legal" ? legalBody()
+              : group === "employment" ? (
+                <EmploymentTypes types={form.employment_types} rules={form.notice_rules} options={view.employment_type_options}
+                  error={errors.employment_types} onChange={(v) => setField("employment_types", v)} />
+              )
               : group === "clauses" && !showClauseValues && !specs.some((s) => errors[s.key]) ? (
                 <p className="text-sm text-gray-500">
                   {specs.filter((s) => form[s.key] !== undefined && form[s.key] !== null && String(form[s.key]).trim() !== "").length} of {specs.length} filled.

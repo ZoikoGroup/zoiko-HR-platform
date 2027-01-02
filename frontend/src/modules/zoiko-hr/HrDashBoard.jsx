@@ -15,10 +15,13 @@ import {
 
 import { getHrDashboardStats, getHrEmployees, getDepartments, getAttendanceDashboard, getLeaveDashboard, getPerformanceDashboard } from "../../service/hrService";
 import { getOrganizationDetails } from "../../service/orgAdminService";
-import { createEmployee, getDesignations } from "../../service/employee";
+import { createEmployee } from "../../service/employee";
 import { pick, employeeName, employeeInitials } from "../../utils/fieldAccess";
 import { validateAddEmployee, addEmployeePayload, serverAddEmployeeErrors, joiningDateLimits } from "../../utils/addEmployeeForm";
 import NewDepartmentDialog from "../../components/NewDepartmentDialog";
+import StructureInput from "../../components/StructureInput";
+import useOwnEmploymentTypes from "../../hooks/useOwnEmploymentTypes";
+import { typeChoice, typeChoices } from "../../utils/employmentTypes";
 import { resolveEmployeeDisplayStatus } from "../../utils/employeeStatus";
 import { ROLES } from "../../config/roles";
 import { getStoredUser } from "../../service/api";
@@ -101,8 +104,8 @@ const EMPTY_EMPLOYEE_FORM = {
   phone: "",
   job_title: "",
   department_id: "",
-  designation_id: "",
   employment_type: "full_time",
+  employment_type_key: "",
   date_of_joining: "",
   basic_salary: "",
   ctc: "",
@@ -217,7 +220,7 @@ export default function HrDashBoard() {
   const [form, setForm] = useState(EMPTY_EMPLOYEE_FORM);
   const [formErrors, setFormErrors] = useState({});
   const [saving, setSaving] = useState(false);
-  const [designations, setDesignations] = useState([]);
+  const ownTypes = useOwnEmploymentTypes(addOpen);
 
   // One cached query for the whole dashboard (each part still degrades to empty on its own failure). It refreshes
   // every 60 s, but only while the tab is visible (refetchIntervalInBackground is off).
@@ -278,9 +281,6 @@ export default function HrDashBoard() {
     setFormErrors({});
     setAddOpen(true);
     setReportsOpen(false);
-    getDesignations()
-      .then((data) => setDesignations(extractArray(data)))
-      .catch(() => setDesignations([]));
   };
 
   const openReports = () => {
@@ -363,10 +363,6 @@ export default function HrDashBoard() {
     return opts;
   }, [departments, extraDepartments]);
 
-  const designationOptions = useMemo(
-    () => toOptions(designations, ["id", "designation_id"], ["name", "designation_name", "designation"]),
-    [designations]
-  );
 
   const deptData = useMemo(() => {
     if (departments?.length) {
@@ -960,7 +956,8 @@ export default function HrDashBoard() {
                 </div>
 
                 <Field label="Job Title" required error={formErrors.job_title}>
-                  <input type="text" value={form.job_title} onChange={updateForm("job_title")} onBlur={checkField("job_title")} placeholder="e.g. Software Engineer"
+                  <StructureInput kind="position" value={form.job_title} onChange={(v) => updateForm("job_title")({ target: { value: v } })} onBlur={checkField("job_title")} placeholder="e.g. Software Engineer"
+                    invalid={!!formErrors.job_title}
                     className={fieldClass(!!formErrors.job_title)} />
                 </Field>
 
@@ -972,19 +969,22 @@ export default function HrDashBoard() {
                       <option value={NEW_DEPARTMENT}>+ Add a new department…</option>
                     </select>
                   </Field>
-                  <Field label="Designation">
-                    <select value={form.designation_id} onChange={updateForm("designation_id")} className={fieldClass(false)}>
-                      <option value="">Select designation</option>
-                      {designationOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                    </select>
+                  <Field label="Employment Type">
+                    {ownTypes.length > 0 ? (
+                      // the organization's own employment types (Company Profile)
+                      <select value={form.employment_type_key || (form.employment_type === "probation" ? "probation" : "")} className={fieldClass(false)}
+                        onChange={(e) => setForm((p) => ({ ...p, ...typeChoice(ownTypes, e.target.value) }))}>
+                        <option value="">Full Time (default)</option>
+                        {typeChoices(ownTypes).map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                        <option value="probation">On probation</option>
+                      </select>
+                    ) : (
+                      <select value={form.employment_type} onChange={updateForm("employment_type")} className={fieldClass(false)}>
+                        {EMPLOYMENT_TYPES.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                      </select>
+                    )}
                   </Field>
                 </div>
-
-                <Field label="Employment Type">
-                  <select value={form.employment_type} onChange={updateForm("employment_type")} className={fieldClass(false)}>
-                    {EMPLOYMENT_TYPES.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                  </select>
-                </Field>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   <Field label="Date of Joining" required error={formErrors.date_of_joining}>

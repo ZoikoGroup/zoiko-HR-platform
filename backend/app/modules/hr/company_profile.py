@@ -36,7 +36,9 @@ NOTICE_UNITS = ("calendar_days", "business_days", "weeks", "months")
 PAY_FREQUENCIES = ("monthly", "twice a month", "every two weeks", "weekly")
 CONFIDENTIALITY_DURATIONS = ("indefinitely", "for one year", "for two years", "for three years", "for five years")
 TIME_TRACKING_TOOLS = ("ZoikoTime", "Hubstaff", "Time Doctor", "Clockify", "Toggl Track")
-# Employee notice period rules: one rule per employee type (an engagement profile slug, or "all") and stage of employment,
+# Employee notice period rules: one rule per employment type (the id of one of the organisation's own types, see
+# employment_types.py, or "all") and stage of employment. A rule from before those types existed may still hold an engagement
+# profile's slug; it applies to that profile's people until HR chooses a type. Rules are
 # optionally only for one legal entity (entity_id) and/or work location (country, region). Those keys are stored only when set.
 NOTICE_RULE_TYPE_ALL = "all"
 NOTICE_RULE_STAGES = ("any", "probation", "post_probation")
@@ -70,12 +72,15 @@ FIELDS: dict[str, tuple] = {
     "phone": ("contacts", "Phone", "text", 40),
     "website": ("contacts", "Website", "url", 255),
     "general_email": ("contacts", "General e-mail", "email", 255),
+    # an employee chosen for the role: their name, e-mail and job title are read from their record (see PERSON_LINKS)
+    "hr_contact_employee_id": ("contacts", "HR contact", "int", (1, 2**31 - 1)),
     "hr_contact_name": ("contacts", "HR contact name", "text", 200),
     "hr_contact_email": ("contacts", "HR contact e-mail", "email", 255),
     "onboarding_return_email": ("contacts", "Return signed documents to", "email", 255),
     "reports_email": ("contacts", "Daily report e-mail", "email", 255),
     "reports_channel_text": ("contacts", "Daily report channel", "text", 200),
     # Signatory
+    "signatory_employee_id": ("signatory", "Signatory", "int", (1, 2**31 - 1)),
     "signatory_name": ("signatory", "Signatory name", "text", 200),
     "signatory_title": ("signatory", "Signatory title", "text", 200),
     "signatory_sign_off": ("signatory", "Sign-off", "text", 120),
@@ -84,6 +89,7 @@ FIELDS: dict[str, tuple] = {
     "jurisdiction_country": ("legal", "Jurisdiction country", "country", None),
     "jurisdiction_city": ("legal", "Jurisdiction city", "text", 100),
     "governing_law_text": ("legal", "Governing law wording", "text", 500),
+    "employment_types": ("employment", "Employment types", "employment_types", None),
     "notice_rules": ("legal", "Employee notice period rules", "notice_rules", NOTICE_RULES_MAX),
     # The fallback employee notice: kept in step with the notice rules on every save (see _sync_notice_fallback)
     "notice_period_value": ("legal", "Notice period (employee)", "int", (0, 365)),
@@ -173,7 +179,7 @@ def defaults(org) -> dict:
     currency = _CURRENCY_BY_COUNTRY.get(cc, "")
     out = {}
     for key, (_g, _l, kind, _o) in FIELDS.items():
-        out[key] = [] if kind in ("list", "notice_rules") else (False if kind == "bool" else (None if kind == "int" else ""))
+        out[key] = [] if kind in ("list", "notice_rules", "employment_types") else (False if kind == "bool" else (None if kind == "int" else ""))
     out.update({
         "brand_primary": "#0B3D91", "brand_accent": "#00A3E0",
         "paper": "LETTER" if us else "A4", "spelling": "US" if us else "UK", "date_format": "MDY" if us else "DMY",
@@ -245,7 +251,55 @@ def backfill_all(db) -> int:
         if oid not in have:
             get_profile(db, oid)
             created += 1
+    from app.modules.hr import employment_types
+    for (oid,) in db.query(Organization.id).order_by(Organization.id).all():
+        employment_types.try_seed(db, oid)
     return created
+
+
+# the employee a role is linked to -> {profile field: what it prints}. Typing a name instead (somebody outside the
+# organization) leaves the link empty.
+PERSON_LINKS = {
+    "hr_contact_employee_id": {"hr_contact_name": "name", "hr_contact_email": "email"},
+    "signatory_employee_id": {"signatory_name": "name", "signatory_title": "job_title"},
+}
+
+
+def _person_values(db, organization_id: int, employee_id) -> Optional[dict]:
+    """The linked employee's current details, or None once they no longer work here (the last saved details then stay)."""
+    from app.modules.employee.models import Employee
+    from app.modules.employee.ownership import WORKING_STATUSES
+    e = db.query(Employee).filter(Employee.id == employee_id, Employee.organization_id == organization_id,
+                                  Employee.status.in_(list(WORKING_STATUSES))).first() if employee_id else None
+    if e is None:
+        return None
+    return {"name": f"{e.first_name or ''} {e.last_name or ''}".strip(), "email": e.work_email or e.email, "job_title": e.job_title}
+
+
+def _fill_people(db, organization_id: int, profile: dict) -> None:
+    for link, fields in PERSON_LINKS.items():
+        person = _person_values(db, organization_id, profile.get(link))
+        for field, source in fields.items():
+            if person and person[source]:
+                profile[field] = person[source]
+
+
+def people_who_left(db, organization_id: int, profile: dict) -> list[str]:
+    """The linked roles whose employee no longer works here: HR chooses somebody else."""
+    return [k for k in PERSON_LINKS if profile.get(k) and _person_values(db, organization_id, profile[k]) is None]
+
+
+def _save_people(db, organization_id: int, data: dict, before: dict, profile: dict, errors: dict) -> None:
+    for link, fields in PERSON_LINKS.items():
+        if link not in data and any(f in data and data[f] != before.get(f) for f in fields):
+            profile[link] = None                                # another name was typed: no longer that employee
+        elif link in data and profile.get(link) and profile[link] != before.get(link) and link not in errors \
+                and _person_values(db, organization_id, profile[link]) is None:
+            errors[link] = "Choose someone who works here now."
+        if profile.get(link):
+            for f in fields:
+                errors.pop(f, None)                             # the employee's own details are used instead
+    _fill_people(db, organization_id, profile)
 
 
 def get_profile(db, organization_id: int) -> dict:
@@ -254,7 +308,8 @@ def get_profile(db, organization_id: int) -> dict:
     row = _row(db, organization_id)
     if row is None:
         profile = _migrate_legacy(db, organization_id, profile)
-        _write(db, organization_id, profile)
+        # the list stays out of a new row: employment_types.try_seed fills it from the engagement profiles, if any
+        _write(db, organization_id, {k: v for k, v in profile.items() if k != "employment_types"})
         return profile
     stored = _load(row)
     profile.update({k: v for k, v in stored.items() if k in profile and v is not None})
@@ -263,6 +318,7 @@ def get_profile(db, organization_id: int) -> dict:
         profile["notice_rules"] = [{"employee_type": NOTICE_RULE_TYPE_ALL, "applies_when": "any",
                                     "value": profile["notice_period_value"], "unit": profile["notice_period_unit"],
                                     "active": True}]
+    _fill_people(db, organization_id, profile)
     return profile
 
 
@@ -338,6 +394,9 @@ def _clean(key: str, value, errors: dict):
         return n
     if kind == "notice_rules":
         return _clean_notice_rules(value, label, opt, errors, key)
+    if kind == "employment_types":
+        from app.modules.hr import employment_types
+        return employment_types.clean(value, errors)
     if kind == "list":
         items = value if isinstance(value, list) else []
         out = [str(i).strip()[:opt] for i in items if str(i or "").strip()]
@@ -417,7 +476,7 @@ def _clean_notice_rules(value, label: str, limit: int, errors: dict, key: str) -
         stage = str(item.get("applies_when") or "any").strip().lower()
         unit = str(item.get("unit") or "").strip().lower()
         if not etype:
-            errors[key] = f"Rule {n}: choose the employee type."
+            errors[key] = f"Rule {n}: choose All employees or an employment type."
         elif stage not in NOTICE_RULE_STAGES:
             errors[key] = f"Rule {n}: choose when the rule applies."
         elif unit not in NOTICE_UNITS:
@@ -433,7 +492,7 @@ def _clean_notice_rules(value, label: str, limit: int, errors: dict, key: str) -
         active = item.get("active") is not False
         same = (etype, stage, scope.get("entity_id"), scope.get("country"), scope.get("region"))
         if active and same in seen:
-            errors[key] = f"Rule {n}: there is already an active rule for this employee type and stage" \
+            errors[key] = f"Rule {n}: there is already an active rule for this employment type and stage" \
                           + (" in the same place." if scope else ".")
         if active:
             seen.add(same)
@@ -501,12 +560,16 @@ def _in_place(rule: dict, where: Optional[dict]) -> bool:
     return True
 
 
-def rules_for(profile: dict, engagement_slug: Optional[str], where: Optional[dict] = None) -> dict:
-    """The rule for each stage: {"during": rule | None, "after": rule | None}. Rules for the person's own employee type win
-    over the all-employees rules. Among those, the most specific place wins (legal entity, then region, then country, then
+def rules_for(profile: dict, engagement_slug: Optional[str], where: Optional[dict] = None, type_id: Optional[str] = None,
+              type_first: bool = False) -> dict:
+    """The rule for each stage: {"during": rule | None, "after": rule | None}. Rules for the person's own employment type
+    (type_id) win over the all-employees rules. A rule still held by their engagement profile (engagement_slug, saved before
+    employment types existed) keeps applying to them, unless the type was chosen for them (type_first) and has a rule. Among those, the most specific place wins (legal entity, then region, then country, then
     everywhere); in the same place a rule for the stage wins over an "any time" rule."""
     rules = [r for r in active_rules(profile) if _in_place(r, where)]
-    own = [r for r in rules if engagement_slug and r["employee_type"] == engagement_slug]
+    of_type = [r for r in rules if type_id and r["employee_type"] == type_id]
+    of_slug = [r for r in rules if engagement_slug and r["employee_type"] == engagement_slug]
+    own = (of_type or of_slug) if type_first else (of_slug or of_type)
     pick = own or [r for r in rules if r["employee_type"] == NOTICE_RULE_TYPE_ALL]
 
     def best(stage):
@@ -530,12 +593,13 @@ def _sync_notice_fallback(profile: dict) -> None:
     profile["notice_period_unit"] = rule["unit"] if rule else ""
 
 
-def notice_for(profile: dict, engagement_slug: Optional[str], where: Optional[dict] = None) -> dict:
+def notice_for(profile: dict, engagement_slug: Optional[str], where: Optional[dict] = None, type_id: Optional[str] = None,
+               type_first: bool = False) -> dict:
     """The employee's notice for a hire on this engagement profile: {"during": (value, unit) | None, "after": ...}, where
-    "during" is the probation / assessment period. Rules for the hire's own employee type win over the all-employees rules;
+    "during" is the probation / assessment period. Rules for the hire's own employment type win over the all-employees rules;
     an "any" rule fills a stage that has no rule of its own. `where` is {"country", "region", "entity_id"} (see rules_for).
     With no rules, the single notice period applies throughout."""
-    found = {k: (r["value"], r["unit"]) if r else None for k, r in rules_for(profile, engagement_slug, where).items()}
+    found = {k: (r["value"], r["unit"]) if r else None for k, r in rules_for(profile, engagement_slug, where, type_id, type_first).items()}
     if not any(found.values()):
         v, u = profile.get("notice_period_value"), profile.get("notice_period_unit")
         single = (v, u) if v is not None and u else None
@@ -579,6 +643,10 @@ def save_profile(db, actor, data: dict, *, partial_keys: Optional[set] = None) -
     organization_id = actor.organization_id
     if not isinstance(data, dict):
         raise HTTPException(422, {"message": "The company profile must be an object.", "errors": {}})
+    from app.modules.hr import employment_types
+    if _row(db, organization_id) is None:
+        get_profile(db, organization_id)
+    employment_types.try_seed(db, organization_id)          # the save writes the whole profile, this list included
     before = get_profile(db, organization_id)
     profile = dict(before)
     errors: dict = {}
@@ -592,8 +660,12 @@ def save_profile(db, actor, data: dict, *, partial_keys: Optional[set] = None) -
         profile[key] = _clean(key, value, errors)
     if "notice_rules" in data and "notice_rules" not in errors:
         _check_rule_entities(db, organization_id, profile["notice_rules"], errors)
+        employment_types.check_rules(before, profile, errors)
+    if "employment_types" in data and "employment_types" not in errors:
+        employment_types.check_types(db, organization_id, before, profile, errors)
     if "notice_rules" in data and "notice_rules" not in errors:
         _sync_notice_fallback(profile)
+    _save_people(db, organization_id, data, before, profile, errors)
     _validate_cross(profile, errors)
     if profile.get("signatory_id") and "signatory_id" not in errors:
         from app.modules.doc_templates.models import AuthorisedSignatory
@@ -602,7 +674,8 @@ def save_profile(db, actor, data: dict, *, partial_keys: Optional[set] = None) -
             errors["signatory_id"] = "That authorised signatory was not found."
     if errors:
         raise HTTPException(422, {"message": "Some company details need correcting.", "errors": errors})
-    _write(db, organization_id, profile)
+    unseeded = "employment_types" not in data and "employment_types" not in _load(_row(db, organization_id))
+    _write(db, organization_id, {k: v for k, v in profile.items() if not (unseeded and k == "employment_types")})
     _audit(db, actor, organization_id, before, profile)
     # Service callers (docs-setup apply, offer-package settings, tests) can save the profile without going through an
     # HTTP write, so the response cache middleware never sees it. Drop HR's cached onboarding reads here as well, or
@@ -664,6 +737,9 @@ def fields_spec() -> list[dict]:
 
 
 def profile_view(db, organization_id: int) -> dict:
+    from app.modules.hr import employment_types, onboarding_profiles, org_structure_service
+    ensure_profile(db, organization_id)
+    employment_types.try_seed(db, organization_id)
     profile = get_profile(db, organization_id)
     out = {k: v for k, v in profile.items() if not k.startswith("_")}
     from app.modules.hr import onboarding_package
@@ -671,7 +747,13 @@ def profile_view(db, organization_id: int) -> dict:
     has_sig = bool(onboarding_package.signature_bytes(db, organization_id))
     return {"profile": out, "completeness": completeness(profile), "fields": fields_spec(),
             "registered_address": registered_address(profile),
-            "has_logo": has_logo, "has_signature": has_sig}
+            "has_logo": has_logo, "has_signature": has_sig,
+            "structure": org_structure_service.summary(db, organization_id),
+            "people_who_left": people_who_left(db, organization_id, profile),
+            "employment_type_options": {**employment_types.options(), "usage": employment_types.usage(db, organization_id, profile)},
+            # names for the rules that still belong to an engagement profile, shown next to them until HR chooses a type
+            "engagement_profile_names": {p["slug"]: p.get("name") or p["slug"]
+                                         for p in onboarding_profiles.engagement_profiles(db, organization_id)}}
 
 
 def _offer_indian_id(offer, number) -> None:

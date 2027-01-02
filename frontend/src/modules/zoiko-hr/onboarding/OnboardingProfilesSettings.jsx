@@ -13,6 +13,7 @@ import { Briefcase, Copy, Loader2, Pencil, Plus, Save, Star, Trash2, Users, X } 
 import { PrimaryButton, SecondaryButton, StatusPill } from "../recruitment/ui";
 import { deleteEngagementProfile, deleteRoleProfile, getOnboardingProfiles, saveEngagementProfile, saveRoleProfile }
   from "../../../service/hrService";
+import { typeChoices } from "../../../utils/employmentTypes";
 import { announceSettingsSaved, useSectionHash } from "./settingsUi";
 import ProfileQuickSetup from "./ProfileQuickSetup";
 
@@ -56,19 +57,21 @@ function Input({ id, label, value, onChange, type = "text", hint }) {
   );
 }
 
-function EngagementForm({ draft, set, categories = [] }) {
-  const pickCategory = (key) => {
-    const c = categories.find((x) => x.key === key);
-    set({ category: key, ...(c ? { employment_type: c.employment_type, ...(draft.name ? {} : { name: c.label }) } : {}) });
+function EngagementForm({ draft, set, types = [] }) {
+  const pickType = (id) => {
+    const t = types.find((x) => x.id === id);
+    set({ employment_type_id: id, ...(t && !draft.name ? { name: t.name } : {}) });
   };
+  const typeId = draft.employment_type_id ?? draft.employment_type_ref?.id ?? "";
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <div>
-        <label htmlFor="ep-cat" className={labelCls}>Employment category</label>
-        <select id="ep-cat" className={inputCls} value={draft.category || ""} onChange={(e) => pickCategory(e.target.value)}>
-          <option value="">Choose a category…</option>
-          {categories.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+        <label htmlFor="ep-cat" className={labelCls}>Employment type</label>
+        <select id="ep-cat" className={inputCls} value={typeId} onChange={(e) => pickType(e.target.value)}>
+          <option value="">{types.length ? "Not set" : "Add employment types in Company Profile first"}</option>
+          {typeChoices(types, typeId).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
         </select>
+        <p className="mt-1 text-xs text-gray-500">Decides which notice period rule applies. Managed in Company Profile.</p>
       </div>
       <Input id="ep-name" label="Profile name" value={draft.name} onChange={(v) => set({ name: v })} hint="e.g. Graduate Programme Associate" />
       <Input id="ep-party" label="What the person is called" value={draft.party_term} onChange={(v) => set({ party_term: v })} hint="e.g. Employee" />
@@ -76,7 +79,7 @@ function EngagementForm({ draft, set, categories = [] }) {
       <Input id="ep-prog-s" label="Programme short name" value={draft.programme_short} onChange={(v) => set({ programme_short: v })} />
       <Input id="ep-eterm" label="What the engagement is called" value={draft.engagement_term} onChange={(v) => set({ engagement_term: v })} hint="e.g. employment" />
       <Input id="ep-etype" label="Employment type wording" value={draft.employment_type} onChange={(v) => set({ employment_type: v })}
-        hint="Filled from the category, e.g. Full-time, permanent" />
+        hint="Printed in the documents, e.g. Full-time, permanent" />
       <div>
         <label htmlFor="ep-rtype" className={labelCls}>Pay type</label>
         <select id="ep-rtype" className={inputCls} value={draft.remuneration_type || "salary"} onChange={(e) => set({ remuneration_type: e.target.value })}>
@@ -154,7 +157,7 @@ function RoleForm({ draft, set, suggestions = [] }) {
   );
 }
 
-const ENGAGEMENT_KEYS = ["name", "category", "programme_name", "programme_short", "party_term", "engagement_term", "employment_type", "remuneration_type",
+const ENGAGEMENT_KEYS = ["name", "employment_type_id", "programme_name", "programme_short", "party_term", "engagement_term", "employment_type", "remuneration_type",
   "remuneration_label", "assessment_months", "assessment_label", "conversion_text", "working_days", "start_time", "end_time", "timezone_label",
   "work_schedule", "saturday_rule", "leave_rule", "leave_accrual_days_per_month", "leave_cap_in_period", "paid_leave_after_months",
   "carry_forward_on_conversion", "workspace_requirements", "default"];
@@ -262,7 +265,6 @@ export default function OnboardingProfilesSettings() {
     }
   };
 
-  const categoryLabel = (key) => ((data?.employment_categories || []).find((c) => c.key === key) || {}).label || "";
   const roleSuggestions = (data?.suggested_roles || []).filter((r) => !r.added).map((r) => r.title);
 
   const List = ({ kind, items, icon: Icon, title, empty }) => (
@@ -278,7 +280,7 @@ export default function OnboardingProfilesSettings() {
               <span className="min-w-0">
                 <span className="block text-sm font-medium text-gray-900">{p.name || p.title}</span>
                 <span className="block truncate text-xs text-gray-500">
-                  {kind === "engagement" ? `${categoryLabel(p.category) ? `${categoryLabel(p.category)} · ` : ""}${p.party_term || "—"} · ${p.assessment_label || "—"} · ${p.remuneration_label || "—"}`
+                  {kind === "engagement" ? `${p.employment_type_ref ? `${p.employment_type_ref.name} · ` : ""}${p.party_term || "—"} · ${p.assessment_label || "—"} · ${p.remuneration_label || "—"}`
                     : `${(p.responsibility_groups || []).length} responsibility group(s) · ${(p.kpi_areas || []).length} KPI area(s)`}
                 </span>
               </span>
@@ -346,7 +348,7 @@ export default function OnboardingProfilesSettings() {
               {editing.kind === "role"
                 ? <RoleForm draft={editing.draft} suggestions={editing.isNew ? roleSuggestions : []}
                     set={(patch) => setEditing((e) => ({ ...e, draft: { ...e.draft, ...patch } }))} />
-                : <EngagementForm draft={editing.draft} categories={data?.employment_categories || []}
+                : <EngagementForm draft={editing.draft} types={data?.employment_types || []}
                     set={(patch) => setEditing((e) => ({ ...e, draft: { ...e.draft, ...patch } }))} />}
             </div>
             <div className="flex justify-end gap-2 border-t border-gray-100 px-5 py-4">

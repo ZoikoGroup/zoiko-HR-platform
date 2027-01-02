@@ -323,7 +323,8 @@
     "View Reports",
     "Select department",
     "Add a new department",
-    "Select designation",
+    "Full Time (default)",
+    "On probation",
     "Full Time",
     "Part Time",
     "Contract",
@@ -376,7 +377,6 @@
     "Phone",
     "Job Title",
     "Department",
-    "Designation",
     "Employment Type"
    ]
   },
@@ -391,13 +391,14 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Your company's legal details, contacts, signatory and notice period rules. · Name and logo people see in the app and in emails · The registered employers and who signs for them · The employee types your notice rules and offers use · Leave without saving your changes? · Related company settings · Employee Notice Period Rules · All legal entities · Every active rule is limited to one place. Add a rule for all countries and legal entities, so everyone else has a notice period too. · Add notice rule · Ready for documents · Legal & policy defaults · Prefill from organisation record · Printed under the company name in agreements. · Where new hires return documents and send reports.",
+   "about": "Your company's legal details, contacts, signatory and notice period rules. · Name and logo people see in the app and in emails · The registered employers and who signs for them · The terms offers and onboarding documents use · Leave without saving your changes? · Related company settings · Employee Notice Period Rules · Choose a type · All legal entities · Every active rule is limited to one place. Add a rule for all countries and legal entities, so everyone else has a notice period too. · Add notice rule · (fromRecord.has(s.key) ? null : PERSON_LINKS[s.key] ? ( · Ready for documents · Legal & policy defaults · Prefill from organisation record · Printed under the company name in agreements.",
    "controls": [
     "Discard changes",
     "Related company settings",
     "Save changes",
     "Manage addresses",
     "Remove rule",
+    "Choose a type",
     "All countries",
     "All legal entities",
     "Add notice rule",
@@ -411,6 +412,11 @@
     "Mark active",
     "Prefill from organisation record",
     "Save company profile",
+    "Add your own type",
+    "Add an employment type",
+    "Activate",
+    "HR contact",
+    "Signatory",
     "Remove",
     "Document terms",
     "Download template set",
@@ -422,6 +428,56 @@
     "Policy",
     "Form",
     "Other"
+   ]
+  },
+  {
+   "section": "PRODUCTS",
+   "path": [
+    "Zoiko HR",
+    "Organization Chart"
+   ],
+   "href": "/zoiko-hr/organization",
+   "roles": [
+    "manager",
+    "hr_admin",
+    "admin"
+   ],
+   "about": "Departments, teams, positions and who reports to whom. · Names to match · Everything is matched · It is the same as · These names were typed in before, and we could not tell which department, team or position they mean. Choose the right one, or add it as new. Nothing is changed until you do. · To finish your organization chart · This could not be saved. Try again. · The names could not be loaded. · Departments and teams · The organization chart could not be loaded. · Set up departments, teams, positions and managers here once. Company Profile, employee records, recruitment, onboarding and approvals all use them. · See who works where and who reports to whom. HR keeps this up to date.",
+   "controls": [
+    "It is the same as",
+    "To finish",
+    "Organization chart sections",
+    "Add team",
+    "Add department",
+    "Add position",
+    "Search positions",
+    "Delete team",
+    "Department name",
+    "Short code",
+    "Part of",
+    "Head of department",
+    "Team name",
+    "Department",
+    "Team lead",
+    "Position title",
+    "Reports to",
+    "Team",
+    "Position",
+    "Employment type",
+    "Change their place",
+    "Show everyone",
+    "All departments",
+    "Search people",
+    "How to show people",
+    "Chart size",
+    "Make the chart smaller",
+    "Make the chart bigger",
+    "Show one department",
+    "Employees",
+    "Organization Chart",
+    "Employee Lifecycle",
+    "Reports",
+    "Employees sections"
    ]
   },
   {
@@ -2210,6 +2266,7 @@
     "Amend issued offer",
     "Request withdrawal",
     "Confirm approval",
+    "Position",
     "Create amendment draft",
     "Condition not met",
     "Role cancelled",
@@ -2224,7 +2281,6 @@
     "View workflow",
     "Start Date (from)",
     "Approval comment (optional)",
-    "Position",
     "Salary",
     "Currency",
     "Start date",
@@ -2287,6 +2343,7 @@
     "Amend issued offer",
     "Request withdrawal",
     "Confirm approval",
+    "Position",
     "Create amendment draft",
     "Condition not met",
     "Role cancelled",
@@ -2301,7 +2358,6 @@
     "View workflow",
     "Start Date (from)",
     "Approval comment (optional)",
-    "Position",
     "Salary",
     "Currency",
     "Start date",
@@ -2662,7 +2718,7 @@
     "hr_admin",
     "admin"
    ],
-   "about": "Upload your documents and let AI set up your onboarding. · Set up with AI · Leave without saving your changes? · Company and legal details · Defaults for every new hire · Printed when a new hire's offer does not say otherwise. · Set elsewhere in Settings · The check runs again after saving. · One per line · Saved. The list below shows what is still missing. · Save missing details · Employee Notice Period Rules · All legal entities · Every active rule is limited to one place. Add a rule for all countries and legal entities, so everyone else has a notice period too. · Add notice rule · Ready for documents · Legal & policy defaults · Prefill from organisation record",
+   "about": "Upload your documents and let AI set up your onboarding. · Set up with AI · Leave without saving your changes? · Company and legal details · Defaults for every new hire · Printed when a new hire's offer does not say otherwise. · Set elsewhere in Settings · The check runs again after saving. · One per line · Saved. The list below shows what is still missing. · Save missing details · Employee Notice Period Rules · Choose a type · All legal entities · Every active rule is limited to one place. Add a rule for all countries and legal entities, so everyone else has a notice period too. · Add notice rule · (fromRecord.has(s.key) ? null : PERSON_LINKS[s.key] ? ( · Ready for documents",
    "controls": [
     "Discard changes",
     "Preview documents",
@@ -2678,6 +2734,7 @@
     "Save document terms",
     "Manage addresses",
     "Remove rule",
+    "Choose a type",
     "All countries",
     "All legal entities",
     "Add notice rule",
@@ -2691,8 +2748,12 @@
     "Mark active",
     "Prefill from organisation record",
     "Save company profile",
-    "Employment category",
-    "Choose a category",
+    "Add your own type",
+    "Add an employment type",
+    "Activate",
+    "HR contact",
+    "Signatory",
+    "Employment type",
     "Pay type",
     "Salary",
     "Stipend",
@@ -2703,12 +2764,7 @@
     "New",
     "Profile name",
     "What the person is called",
-    "Programme name",
-    "Programme short name",
-    "What the engagement is called",
-    "Employment type wording",
-    "How pay is described",
-    "Assessment / probation (months)"
+    "Programme name"
    ]
   },
   {
@@ -3130,14 +3186,14 @@
    "roles": [
     "manager"
    ],
-   "about": "Manage employee directory and records. · Password Reset Successful · Temporary password generated. Share it with the employee. · Upload an Excel (.xlsx, .xls) or CSV file with employee records. Columns are auto-mapped by header name. · Click to select or drag & drop a file · Skipped / Failed · Download Error Report · Deactivate this employee? They will be marked as terminated. · Reset password for this employee? A new temporary password will be generated. · Add new employee · On or after the joining date · Basic salary (per month) · CTC (per year) · Date of Joining · Date of Birth · Template download failed: · Choose an Excel or CSV file",
+   "about": "Manage employee directory and records. · Password Reset Successful · Temporary password generated. Share it with the employee. · Upload an Excel (.xlsx, .xls) or CSV file with employee records. Columns are auto-mapped by header name. · Click to select or drag & drop a file · Skipped / Failed · Download Error Report · Deactivate this employee? They will be marked as terminated. · Reset password for this employee? A new temporary password will be generated. · Add new employee · On or after the joining date · Basic salary (per month) · CTC (per year) · Date of Joining · Date of Birth · Template download failed: · Choose an Excel or CSV file · You can still use it. HR will match it.",
    "controls": [
     "All Statuses",
     "All Departments",
     "All Types",
     "Add Employee",
+    "On probation",
     "Select department",
-    "Select designation",
     "None",
     "Done",
     "Choose File",
@@ -3164,7 +3220,6 @@
     "Employment type",
     "Status",
     "Department",
-    "Designation",
     "Reporting manager",
     "Joining date",
     "Confirmation date",
@@ -3191,28 +3246,8 @@
     "Last Name",
     "Email",
     "Password",
-    "Job Title"
-   ]
-  },
-  {
-   "section": "PRODUCTS",
-   "path": [
-    "Zoiko HR",
-    "Employee Management",
-    "Organization"
-   ],
-   "href": "/zoiko-hr/employee-management/organization",
-   "roles": [
-    "manager"
-   ],
-   "about": "View and manage employee reporting hierarchy and department structure · Org chart load error:",
-   "controls": [
-    "Refresh",
-    "Employees",
-    "Organization Structure",
-    "Employee Lifecycle",
-    "Reports",
-    "Employees sections"
+    "Job Title",
+    "Designation"
    ]
   },
   {
@@ -3238,7 +3273,7 @@
     "Resignation",
     "Exit",
     "Employees",
-    "Organization Structure",
+    "Organization Chart",
     "Employee Lifecycle",
     "Reports",
     "Employees sections"
@@ -5658,10 +5693,10 @@
     "Delete organization",
     "Type the organization name to confirm",
     "Edit",
-    "Employee category",
-    "Not set",
+    "Employment type",
     "Notice period",
     "Work country",
+    "Not set",
     "City",
     "Employing entity",
     "Default entity",
@@ -5722,7 +5757,7 @@
    "roles": [
     "admin"
    ],
-   "about": "Compensation & statutory · Pick a country template in the import dialog · Manage organization users, roles, and access permissions from one place. · 20 countries have their own template: identifier columns, address labels, examples and currency follow the country. Each file has a \"How to fill\" sheet. · We e-mailed them a link to choose their own password. If the e-mail does not arrive, share this temporary password with them securely: it is shown only once. · Generate a new temporary password for · Date of Joining · Date of Birth · Date of joining · Full time (default) · Date of birth · Bank account number · 3 created, 2 updated · Password reset successful. · Activate Employee Account",
+   "about": "Compensation & statutory · Pick a country template in the import dialog · Manage organization users, roles, and access permissions from one place. · 20 countries have their own template: identifier columns, address labels, examples and currency follow the country. Each file has a \"How to fill\" sheet. · We e-mailed them a link to choose their own password. If the e-mail does not arrive, share this temporary password with them securely: it is shown only once. · Generate a new temporary password for · Date of Joining · Date of Birth · Date of joining · Full time (default) · Same as the job title · Date of birth · Bank account number · 3 created, 2 updated · Password reset successful.",
    "controls": [
     "Add User",
     "Download Template",
@@ -5769,6 +5804,7 @@
     "Date of joining",
     "Employment type",
     "Confirmation date",
+    "Position (designation)",
     "Business unit",
     "Date of birth",
     "Work email",
@@ -5782,8 +5818,7 @@
     "IFSC code",
     "Employee",
     "HR Admin",
-    "Admin",
-    "Total Users"
+    "Admin"
    ]
   }
  ]

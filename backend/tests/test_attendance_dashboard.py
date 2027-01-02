@@ -28,7 +28,8 @@ def client():
     Base.metadata.create_all(engine)
     s = sessionmaker(bind=engine, expire_on_commit=False)()
     s.add_all([Organization(id=1, name="Acme", status=OrganizationStatus.ACTIVE), Organization(id=2, name="Globex", status=OrganizationStatus.ACTIVE)])
-    s.add_all([Department(id=1, name="Eng", code="ENG", organization_id=1), Department(id=2, name="Ops", code="OPS", organization_id=1)])
+    s.add_all([Department(id=1, name="Eng", code="ENG", organization_id=1), Department(id=2, name="Ops", code="OPS", organization_id=1),
+               Department(id=3, name="Eng", code="ENG", organization_id=2)])
     s.commit()
     people = {}
 
@@ -45,7 +46,7 @@ def client():
     add("bob", UserRole.EMPLOYEE, 1, 2)
     add("cat", UserRole.EMPLOYEE, 1, 2)
     add("gone", UserRole.EMPLOYEE, 1, 2, status=EmployeeStatus.TERMINATED, active=False)
-    add("other", UserRole.ADMIN, 2, 1)
+    add("other", UserRole.ADMIN, 2, 3)
     box = {"user": people["admin"]}
     app.dependency_overrides[get_db] = lambda: s
     app.dependency_overrides[get_current_user] = lambda: box["user"]

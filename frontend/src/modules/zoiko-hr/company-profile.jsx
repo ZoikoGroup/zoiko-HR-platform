@@ -23,8 +23,8 @@ export function relatedLinks(role) {
       text: "Name and logo people see in the app and in emails" },
     ...(orgAdmin ? [{ to: "/organization-admin/legal-entities", icon: Landmark, title: "Legal Entities",
       text: "The registered employers and who signs for them" }] : []),
-    { to: "/zoiko-hr/onboarding/settings#onboarding-profiles", icon: Users, title: "Employee categories",
-      text: "The employee types your notice rules and offers use" },
+    { to: "/zoiko-hr/onboarding/settings#onboarding-profiles", icon: Users, title: "Engagement profiles",
+      text: "The terms offers and onboarding documents use" },
   ];
 }
 

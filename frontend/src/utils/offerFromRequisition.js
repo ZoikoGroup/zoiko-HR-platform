@@ -12,6 +12,7 @@ export function offerFromRequisition(form, req, { today = "", isNew = true } = {
     department_id: form.department_id || (req.department_id ? String(req.department_id) : ""),
     reporting_manager_id: form.reporting_manager_id || (req.hiring_manager_id ? String(req.hiring_manager_id) : ""),
     employment_type: form.employment_type === "full_time" && EMPLOYMENT.has(req.employment_type) ? req.employment_type : form.employment_type,
+    ...(form.employment_type === "full_time" && req.employment_type_key ? { employment_type_key: req.employment_type_key } : {}),
     work_location: form.work_location || req.location || "",
     joining_date: form.joining_date || (start && start >= today ? start : ""),
   };

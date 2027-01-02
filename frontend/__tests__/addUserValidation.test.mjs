@@ -26,7 +26,7 @@ function register(t) {
   const wrap = (o) => Object.fromEntries(Object.keys(o).map((k) => [k, (...a) => o[k](...a)]));
   t.mock.module("../src/service/employee.js", { exports: { importEmployees: async () => ({}), downloadImportTemplate: async () => ({}), getImportTemplateCountries: async () => [], getEmployees: async () => ({ items: [LEGACY], total: 1 }), hardDeleteEmployee: async () => ({}), bulkHardDeleteEmployees: async () => ({}) } });
   t.mock.module("../src/service/userService.js", { exports: wrap(userSvc) });
-  t.mock.module("../src/context/AuthContext.jsx", { exports: { useAuth: () => auth } });
+  t.mock.module("../src/context/AuthContext.jsx", { exports: { AuthContext: React.createContext(null), useAuth: () => auth } });
   t.mock.module("react-router-dom", { exports: { useNavigate: () => () => {}, Link: ({ children }) => children } });
 }
 

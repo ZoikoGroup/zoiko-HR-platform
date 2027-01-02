@@ -24,7 +24,7 @@ async function openPage(t) {
     createUser: async () => ({}), resetPassword: async () => ({}), updateUser: async () => ({}), deactivateUser: async () => ({}),
     activateUser: async () => ({}), archiveUser: async () => ({}), getAssignableRoles: async () => ({ roles: [] }), getUser: async () => ({}),
   } });
-  t.mock.module("../src/context/AuthContext.jsx", { exports: { useAuth: () => auth } });
+  t.mock.module("../src/context/AuthContext.jsx", { exports: { AuthContext: React.createContext(null), useAuth: () => auth } });
   t.mock.module("react-router-dom", { exports: { useNavigate: () => () => {}, Link: ({ children }) => children } });
   const { default: Page } = await import(`../src/modules/organization-admin/UserManagementPage.jsx?t=${Math.random()}`);
   render(withQuery(React.createElement(Page)));

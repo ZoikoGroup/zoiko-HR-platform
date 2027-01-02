@@ -1410,6 +1410,7 @@ def amend_offer(db, actor, offer: RecruitmentOffer, changes: dict) -> dict:
     checked.pop("status", None)
     json_safe(checked)
     recruitment_service._check_offer_dates({"response_deadline": None, **checked}, offer)
+    recruitment_service._apply_employment_type(db, checked, offer.organization_id, offer)
     recruitment_service._apply_offer_type(db, checked, offer.organization_id)
     checked = recruitment_service._apply_offer_pay_rules(db, checked, offer.organization_id, offer)
     changes = {**extra, **checked}

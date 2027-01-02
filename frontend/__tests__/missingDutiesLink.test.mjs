@@ -10,7 +10,7 @@ const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 40
 
 async function load(t, hash, role_profiles) {
   const names = ["deleteEngagementProfile", "deleteRoleProfile", "saveEngagementProfile", "saveRoleProfile", "saveCompanySectors",
-    "addEngagementCategories", "addSuggestedRoles"];
+    "addProfilesForEmploymentTypes", "addSuggestedRoles"];
   t.mock.module("../src/service/hrService.js", { exports: {
     ...Object.fromEntries(names.map((n) => [n, async () => ({})])),
     getOnboardingProfiles: async () => ({ engagement_profiles: [], role_profiles, employment_categories: [], suggested_roles: [], sectors: [] }),

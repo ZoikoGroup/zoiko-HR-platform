@@ -7,11 +7,14 @@ import { useNavigate } from "react-router-dom";
 import HRPage from "../../../../components/HRPage";
 import EmployeeBulkActions from "../../../../components/EmployeeBulkActions";
 import useDebouncedValue from "../../../../hooks/useDebouncedValue";
-import { getEmployees, getDepartments, getDesignations, createEmployee, updateEmployee, deleteEmployee, getEmployeeById, importEmployees, downloadImportTemplate } from "../../../../service/employee";
+import { getEmployees, getDepartments, createEmployee, updateEmployee, deleteEmployee, getEmployeeById, importEmployees, downloadImportTemplate } from "../../../../service/employee";
 import { resetPassword } from "../../../../service/userService";
 import { User, Edit, Trash2, Plus, Search, Filter, X, CheckCircle, AlertCircle, RefreshCw, ChevronDown, ChevronUp, Eye, UserCheck, UserX, FileText, Unlock, Upload, Download } from "lucide-react";
 import { formatDate } from "../../../../utils/dateTime";
 import SubNav from "./EmployeeManagementTabs";
+import StructureInput from "../../../../components/StructureInput";
+import useOwnEmploymentTypes from "../../../../hooks/useOwnEmploymentTypes";
+import { typeChoice, typeChoices } from "../../../../utils/employmentTypes";
 
 
 
@@ -81,9 +84,9 @@ const initialForm = {
   phone: "",
   job_title: "",
   employment_type: "full_time",
+  employment_type_key: "",
   status: "active",
   department_id: "",
-  designation_id: "",
   reporting_manager_id: "",
   basic_salary: "",
   ctc: "",
@@ -145,7 +148,7 @@ export default function Employees() {
   });
   const asList = (v) => (Array.isArray(v) ? v : v?.items || v?.data || []);
   const deptList = asList(useQuery({ queryKey: keys.hr.departments(), queryFn: ({ signal }) => getDepartments({ signal }), staleTime: 5 * 60_000 }).data);
-  const desigList = asList(useQuery({ queryKey: keys.hr.designations(), queryFn: ({ signal }) => getDesignations({ signal }), staleTime: 5 * 60_000 }).data);
+  const ownTypes = useOwnEmploymentTypes(showModal);          // the organization's own employment types (Company Profile)
   // the reporting-manager picker: offboarded people (left, or exit approved) are never offered
   // only fetched once the add / edit form is opened — the list page itself never needs 200 people
   const managerList = useQuery({ queryKey: keys.hr.employees.list({ per_page: 200, selectable: true }), queryFn: ({ signal }) => getEmployees({ per_page: 200, selectable: true }, { signal }), enabled: showModal, staleTime: 2 * 60_000 }).data?.items || [];
@@ -207,7 +210,7 @@ export default function Employees() {
         employment_type: fe.employmentType || fe.employment_type || "full_time",
         status: fe.status || "active",
         department_id: fe.departmentId || fe.department_id ? String(fe.departmentId || fe.department_id) : "",
-        designation_id: fe.designationId || fe.designation_id ? String(fe.designationId || fe.designation_id) : "",
+        employment_type_key: fe.employmentTypeKey || fe.employment_type_key || "",
         reporting_manager_id: fe.reportingManagerId || fe.reporting_manager_id ? String(fe.reportingManagerId || fe.reporting_manager_id) : "",
         basic_salary: fe.basicSalary || fe.basic_salary ? String(fe.basicSalary || fe.basic_salary) : "",
         ctc: fe.ctc ? String(fe.ctc) : "",
@@ -263,6 +266,7 @@ export default function Employees() {
     setFormData((prev) => ({ ...prev, [name]: value }));
     setFormErrors((prev) => (prev[name] ? { ...prev, [name]: undefined } : prev));
   };
+  const setText = (name) => (value) => setField(name)({ target: { value } });
   const fieldProps = (name, extra = {}) => ({
     id: `emp-${name}`, name, value: formData[name] ?? "", onChange: setField(name), onBlur: checkField(name),
     "aria-invalid": formErrors[name] ? "true" : "false", "aria-describedby": formErrors[name] ? `emp-${name}-error` : undefined,
@@ -281,9 +285,9 @@ export default function Employees() {
         phone: formData.phone.trim() || null,
         job_title: formData.job_title.trim(),
         employment_type: formData.employment_type,
+        ...(ownTypes.length ? { employment_type_key: formData.employment_type_key || null } : {}),
         status: formData.status,
         department_id: formData.department_id ? Number(formData.department_id) : null,
-        designation_id: formData.designation_id ? Number(formData.designation_id) : null,
         reporting_manager_id: formData.reporting_manager_id ? Number(formData.reporting_manager_id) : null,
         basic_salary: formData.basic_salary ? Number(formData.basic_salary) : null,
         ctc: formData.ctc ? Number(formData.ctc) : null,
@@ -675,18 +679,24 @@ export default function Employees() {
               </EmpSection>
 
               <EmpSection title="Employment">
-                <EmpField label="Job title" required name="job_title" error={formErrors.job_title}><input type="text" placeholder="e.g. Software Engineer" {...fieldProps("job_title")} /></EmpField>
+                <EmpField label="Job title" required name="job_title" error={formErrors.job_title}><StructureInput kind="position" placeholder="e.g. Software Engineer" {...fieldProps("job_title")} onChange={setText("job_title")} invalid={!!formErrors.job_title} /></EmpField>
                 <EmpField label="Employment type" name="employment_type">
-                  <select {...fieldProps("employment_type")}>{EMPLOYMENT_TYPE_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select>
+                  {ownTypes.length > 0 ? (
+                    <select {...fieldProps("employment_type")} value={formData.employment_type_key || (formData.employment_type === "probation" ? "probation" : "")}
+                      onChange={(e) => setFormData((p) => ({ ...p, ...typeChoice(ownTypes, e.target.value, p.employment_type) }))}>
+                      <option value="">{editId && formData.employment_type !== "probation" ? `${EMPLOYMENT_TYPE_OPTIONS.find((o) => o.value === formData.employment_type)?.label || "Not set"} (choose your employment type)` : "Full Time (default)"}</option>
+                      {typeChoices(ownTypes, formData.employment_type_key).map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                      <option value="probation">On probation</option>
+                    </select>
+                  ) : (
+                    <select {...fieldProps("employment_type")}>{EMPLOYMENT_TYPE_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select>
+                  )}
                 </EmpField>
                 <EmpField label="Status" name="status">
                   <select {...fieldProps("status")}>{STATUS_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select>
                 </EmpField>
                 <EmpField label="Department" name="department_id">
                   <select {...fieldProps("department_id")}><option value="">Select department</option>{deptList.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
-                </EmpField>
-                <EmpField label="Designation" name="designation_id">
-                  <select {...fieldProps("designation_id")}><option value="">Select designation</option>{desigList.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}</select>
                 </EmpField>
                 <EmpField label="Reporting manager" name="reporting_manager_id">
                   <select {...fieldProps("reporting_manager_id")}>
@@ -706,7 +716,7 @@ export default function Employees() {
                 <EmpField label="Company" name="company" error={formErrors.company}><input type="text" placeholder="e.g. Northwind Traders" {...fieldProps("company")} /></EmpField>
                 <EmpField label="Business unit" name="business_unit" error={formErrors.business_unit}><input type="text" placeholder="e.g. Enterprise" {...fieldProps("business_unit")} /></EmpField>
                 <EmpField label="Division" name="division" error={formErrors.division}><input type="text" placeholder="e.g. Engineering" {...fieldProps("division")} /></EmpField>
-                <EmpField label="Team" name="team" error={formErrors.team}><input type="text" placeholder="e.g. Frontend" {...fieldProps("team")} /></EmpField>
+                <EmpField label="Team" name="team" error={formErrors.team}><StructureInput kind="team" placeholder="e.g. Frontend" {...fieldProps("team")} onChange={setText("team")} invalid={!!formErrors.team} /></EmpField>
               </EmpSection>
 
               <EmpSection title="Compensation">

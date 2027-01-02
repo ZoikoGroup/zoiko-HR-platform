@@ -1,3 +1,4 @@
+import StructureInput from "../../../components/StructureInput";
 import { canChangeRecruitment } from "../../../utils/recruitmentAccess";
 import { experienceText } from "../../../utils/candidateDisplay";
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
@@ -68,6 +69,7 @@ function OfferFieldError({ id, children }) {
   if (!children) return null;
   return <p id={id} role="alert" className="mt-1 text-xs font-medium text-rose-600">{children}</p>;
 }
+import { findType, onlyTypeFor, typeChoices } from "../../../utils/employmentTypes";
 import { EMPLOYMENT_TYPES, DEFAULT_PERIOD, PAY_PERIODS, remunerationFor, remunerationLabel } from "../../../utils/money";
 import {
   RecruitmentLayout, PrimaryButton, SecondaryButton, QuickAction, KpiCard, KpiGrid, Card, StatusPill, Avatar,
@@ -151,7 +153,7 @@ function offerTypeWeeklyHours(p) {
 }
 
 const emptyForm = (orgCurrency = "USD") => ({
-  candidate_id: "", candidate_name: "", position: "", employment_type: "full_time", engagement_profile_slug: "", work_country: null,
+  candidate_id: "", candidate_name: "", position: "", employment_type: "full_time", employment_type_key: "", engagement_profile_slug: "", work_country: null,
   department_id: "", reporting_manager_id: "", work_location: "", work_arrangement: "", work_pattern: "",
   pay: { remuneration_type: "salary", amount: "", currency: orgCurrency, pay_period: "annual", currencyTouched: false },
   equity: "", joining_date: "", response_deadline: "", notes: "",
@@ -177,7 +179,7 @@ export function offerTypeEmployment(p) {
     if (["freelance", "consultant"].some((w) => x.includes(w))) return "freelance";
     return null;
   };
-  return pick(p?.employment_type) || pick(p?.name) || (p?.remuneration_type === "stipend" ? "internship" : null);
+  return p?.employment_type_ref?.basis || pick(p?.employment_type) || pick(p?.name) || (p?.remuneration_type === "stipend" ? "internship" : null);
 }
 
 const DAY_SHORT = { MON: "Mon", TUE: "Tue", WED: "Wed", THU: "Thu", FRI: "Fri", SAT: "Sat", SUN: "Sun" };
@@ -287,12 +289,13 @@ export default function OfferManagement({ mode = "all" }) {
   const insights = useInsights("offers");
   const orgCurrency = regions?.organization?.currency || "USD";
   const [offerTypes, setOfferTypes] = useState([]);
+  const [ownTypes, setOwnTypes] = useState([]);              // the organisation's employment types (Company Profile)
   useEffect(() => {
     if (!canChangeRecruitment()) return undefined;           // the offer form is HR's
     let live = true;
     const fetchTypes = hrApi.getOnboardingProfiles;
     if (typeof fetchTypes !== "function") return undefined;
-    Promise.resolve().then(fetchTypes).then((res) => { if (live) setOfferTypes(res?.engagement_profiles || []); }).catch(() => {});
+    Promise.resolve().then(fetchTypes).then((res) => { if (live) { setOfferTypes(res?.engagement_profiles || []); setOwnTypes(res?.employment_types || []); } }).catch(() => {});
     return () => { live = false; };
   }, []);
   // BUG-17: the details the organisation's own letter prints; the form asks for (and requires) each of them
@@ -482,10 +485,18 @@ export default function OfferManagement({ mode = "all" }) {
     return {
       ...prev,
       employment_type: type,
+      employment_type_key: "",
       equity: type === "internship" ? "" : prev.equity,
       pay: { ...prev.pay, remuneration_type, pay_period: periodChanged ? DEFAULT_PERIOD[remuneration_type] : prev.pay.pay_period },
     };
   });
+
+  // one of the organisation's own types: the fixed type it counts as decides the pay rules, as above
+  const setOwnType = (id) => {
+    const t = findType(ownTypes, id);
+    if (t) setEmploymentType(t.basis);
+    setForm((prev) => ({ ...prev, employment_type_key: id }));
+  };
 
   // choosing the offer type fills the terms it decides; anything typed afterwards is kept
   const setOfferType = (slug) => setForm((prev) => {
@@ -499,6 +510,7 @@ export default function OfferManagement({ mode = "all" }) {
       ...prev,
       engagement_profile_slug: slug,
       employment_type: type,
+      employment_type_key: (p.employment_type_ref?.active ? p.employment_type_ref.id : "") || onlyTypeFor(ownTypes, type),
       equity: type === "internship" ? "" : prev.equity,
       work_pattern: offerTypePattern(p) || prev.work_pattern,
       // BUG-17: the type's probation and weekly hours, unless already typed
@@ -511,6 +523,7 @@ export default function OfferManagement({ mode = "all" }) {
   const openCreate = () => {
     setEditItem(null);
     const f = emptyForm(orgCurrency);
+    f.employment_type_key = onlyTypeFor(ownTypes, f.employment_type);
     if (regions?.organization?.country_code) {
       f.work_country = regions.organization.country_code;
       f.entity.entity_country = regions.organization.country_code;
@@ -531,6 +544,7 @@ export default function OfferManagement({ mode = "all" }) {
       candidate_name: o.candidate_name || "",
       position: o.position || "",
       employment_type: o.employment_type || (o.remuneration_type === "stipend" ? "internship" : "full_time"),
+      employment_type_key: o.employment_type_key || "",
       engagement_profile_slug: o.engagement_profile_slug || "",
       work_country: o.work_country || null,
       department_id: o.department_id ? String(o.department_id) : "",
@@ -631,6 +645,7 @@ export default function OfferManagement({ mode = "all" }) {
       candidate_name: form.candidate_name.trim().replace(/\s+/g, " "),
       position: form.position.trim().replace(/\s+/g, " "),
       employment_type: form.employment_type,
+      ...(ownTypes.length || form.employment_type_key ? { employment_type_key: form.employment_type_key || null } : {}),
       ...(offerTypes.length || form.engagement_profile_slug ? { engagement_profile_slug: form.engagement_profile_slug || null } : {}),
       work_country: form.work_country || null,
       department_id: form.department_id ? Number(form.department_id) : null,
@@ -1096,7 +1111,7 @@ export default function OfferManagement({ mode = "all" }) {
                     const busy = busyId === o.id;
                     const st = offerStatus(o);
                     const { reqTitle, reqId } = reqOf(o);
-                    const typeLabel = EMPLOYMENT_TYPES.find((t) => t.value === o.employment_type)?.label;
+                    const typeLabel = findType(ownTypes, o.employment_type_key)?.name || EMPLOYMENT_TYPES.find((t) => t.value === o.employment_type)?.label;
                     const last = activity[o.id]?.last_activity;
                     const place = o.entity_city || o.work_location;
                     return (
@@ -1199,7 +1214,7 @@ export default function OfferManagement({ mode = "all" }) {
                 </div>
                 <div>
                   <label htmlFor="offer-position" className={labelCls}>Position title *</label>
-                  <input value={form.position} onChange={(e) => setOfferField("position", e.target.value)} maxLength={150} {...offerInput("position")} />
+                  <StructureInput kind="position" value={form.position} onChange={(v) => setOfferField("position", v)} maxLength={150} invalid={!!offerErrors.position} {...offerInput("position")} />
                   <OfferFieldError id="offer-position-error">{offerErrors.position}</OfferFieldError>
                 </div>
               </div>
@@ -1237,7 +1252,7 @@ export default function OfferManagement({ mode = "all" }) {
                   </select>
                   <p className="mt-1 text-xs text-gray-500">
                     Fills the employment type, pay type, working pattern and probation. The new hire&apos;s onboarding documents use this
-                    type&apos;s notice period, probation and pay wording (Onboarding › Settings › Engagement profiles).
+                    type&apos;s probation and pay wording (Onboarding › Settings › Engagement profiles).
                   </p>
                   <OfferFieldError id="offer-type-error">{offerErrors.engagement_profile_slug}</OfferFieldError>
                 </div>
@@ -1245,9 +1260,17 @@ export default function OfferManagement({ mode = "all" }) {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="offer-employment-type" className={labelCls}>Employment type</label>
-                  <select id="offer-employment-type" value={form.employment_type} onChange={(e) => setEmploymentType(e.target.value)} className={field}>
-                    {EMPLOYMENT_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-                  </select>
+                  {ownTypes.length > 0 ? (
+                    <select id="offer-employment-type" value={form.employment_type_key} onChange={(e) => setOwnType(e.target.value)} className={field}>
+                      <option value="">{form.employment_type_key ? "Not chosen"
+                        : `${EMPLOYMENT_TYPES.find((t) => t.value === form.employment_type)?.label || "Not set"} (choose your employment type)`}</option>
+                      {typeChoices(ownTypes, form.employment_type_key).map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                    </select>
+                  ) : (
+                    <select id="offer-employment-type" value={form.employment_type} onChange={(e) => setEmploymentType(e.target.value)} className={field}>
+                      {EMPLOYMENT_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                    </select>
+                  )}
                 </div>
                 <div id="offer-country">
                   <label className={labelCls}>Work country (sets the currency)</label>
@@ -1574,7 +1597,10 @@ export default function OfferManagement({ mode = "all" }) {
                         )}
                         {workflowForm.mode === "amend" && (
                           <>
-                            <label className="block text-xs font-medium text-gray-600">Position<input value={workflowForm.position} onChange={(e) => setWorkflowForm({ ...workflowForm, position: e.target.value })} className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" /></label>
+                            <div>
+                              <label htmlFor="amend-position" className="mb-1 block text-xs font-medium text-gray-600">Position</label>
+                              <StructureInput kind="position" id="amend-position" value={workflowForm.position} maxLength={150} onChange={(v) => setWorkflowForm((f) => ({ ...f, position: v }))} className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" />
+                            </div>
                             <label className="block text-xs font-medium text-gray-600">Salary<input type="number" min="0" value={workflowForm.salary} onChange={(e) => setWorkflowForm({ ...workflowForm, salary: e.target.value })} className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" /></label>
                             <label className="block text-xs font-medium text-gray-600">Currency<input value={workflowForm.currency} onChange={(e) => setWorkflowForm({ ...workflowForm, currency: e.target.value })} maxLength={3} className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" /></label>
                             <label className="block text-xs font-medium text-gray-600">Start date<input type="date" value={workflowForm.joining_date} onChange={(e) => setWorkflowForm({ ...workflowForm, joining_date: e.target.value })} className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" /></label>

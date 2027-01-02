@@ -670,11 +670,14 @@ def finalize_exit(db: Session, case: OffboardingCase, actor=None) -> Offboarding
     revoke_all_sessions(emp)
     if not case.access_revoked_at:
         case.access_revoked_at = datetime.utcnow()
+    from app.modules.hr.org_structure import creates_loop
     new_manager = case.reportees_to_id or emp.reporting_manager_id
     moved = 0
     for r in db.query(Employee).filter(Employee.organization_id == case.organization_id, Employee.reporting_manager_id == emp.id,
                                        Employee.id != emp.id):
-        r.reporting_manager_id = new_manager if new_manager != r.id else None
+        # the chosen manager may be one of these people, or work under one of them: that person moves up instead
+        target = new_manager if new_manager != r.id and not creates_loop(db, "Employee", r.id, new_manager) else emp.reporting_manager_id
+        r.reporting_manager_id = target if target not in (r.id, emp.id) else None
         moved += 1
     db.add(EmployeeLifecycle(employee_id=emp.id, organization_id=case.organization_id,
                              event_type="resignation" if case.exit_type == "resignation" else "exit",

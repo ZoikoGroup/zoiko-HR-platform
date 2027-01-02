@@ -145,6 +145,8 @@ def create_requisition(db: Session, data: RequisitionCreate, organization_id: Op
     json_safe(safe)
     _resolve_requisition_department(db, safe, organization_id)
     _check_target_start_date(safe)
+    from app.modules.hr import employment_types
+    employment_types.apply_choice(db, organization_id, safe)
     status_value = safe.pop("status", None) or "draft"
     req = RecruitmentRequisition(**safe)
     req.status = RequisitionStatus.PENDING if status_value == "pending" else RequisitionStatus.DRAFT
@@ -245,6 +247,8 @@ def update_requisition(db: Session, req_id: int, data: RequisitionUpdate, organi
         update_data.pop("department_id", None)
     _resolve_requisition_department(db, update_data, organization_id)
     _check_target_start_date(update_data, current=req.target_start_date)
+    from app.modules.hr import employment_types
+    employment_types.apply_choice(db, req.organization_id, update_data, req)
     if "openings" in update_data and update_data["openings"] < (req.filled or 0):
         raise BadRequestException(f"{req.filled} opening(s) are already filled; openings cannot be lower than that.")
     for field, value in update_data.items():
@@ -678,6 +682,7 @@ def _create_onboarding_record_for_hire(db: Session, candidate: RecruitmentCandid
         "position": accepted_offer.position if accepted_offer else None,
         "joining_date": accepted_offer.joining_date if accepted_offer else None,
         "employment_type": accepted_offer.employment_type if accepted_offer else None,
+        "employment_type_key": getattr(accepted_offer, "employment_type_key", None) if accepted_offer else None,
         "work_country": accepted_offer.work_country if accepted_offer else None,
         "work_region": getattr(accepted_offer, "work_region", None) if accepted_offer else None,
         "manager_id": getattr(accepted_offer, "reporting_manager_id", None) if accepted_offer else None,
@@ -732,6 +737,7 @@ def _create_onboarding_record_for_hire(db: Session, candidate: RecruitmentCandid
         position=offer_fields["position"] or candidate.position,
         joining_date=offer_fields["joining_date"],
         employment_type=offer_fields["employment_type"],
+        employment_type_key=offer_fields["employment_type_key"],
         work_country=offer_fields["work_country"],       # jurisdiction for onboarding documents
         work_region=offer_fields["work_region"],
         manager_id=offer_fields["manager_id"],
@@ -1289,6 +1295,15 @@ def profile_weekly_hours(profile: dict):
     return hours if 0 < hours <= 80 else None
 
 
+def _apply_employment_type(db: Session, values: dict, organization_id: Optional[int], current=None) -> None:
+    """The organisation's own employment type (Company Profile) and the fixed one it counts as always agree."""
+    from app.modules.hr import employment_types
+    if organization_id:
+        employment_types.apply_choice(db, organization_id, values, current)
+    else:
+        values.pop("employment_type_key", None)
+
+
 def _apply_offer_type(db: Session, values: dict, organization_id: Optional[int]) -> None:
     """The offer type is an Onboarding engagement profile. It must exist in this organisation; terms the form left out
     (probation, remuneration type, employment type) are filled from it so the offer and the 10 onboarding documents agree."""
@@ -1359,6 +1374,7 @@ def create_offer(db: Session, data: OfferCreate, organization_id: Optional[int] 
     elif safe["status"] not in (OfferStatus.DRAFT, OfferStatus.PENDING):
         raise BadRequestException("A new offer starts as Draft or Pending.")
     _check_offer_candidate(db, safe.get("candidate_id"), organization_id)
+    _apply_employment_type(db, safe, organization_id)
     _apply_offer_type(db, safe, organization_id)
     safe = _apply_offer_pay_rules(db, safe, organization_id)
     offer = RecruitmentOffer(**safe)
@@ -1439,6 +1455,7 @@ def update_offer(db: Session, offer_id: int, data: OfferUpdate, organization_id:
         _check_offer_candidate(db, update_data["candidate_id"], organization_id)
     if "work_country" in update_data and "currency" not in update_data:
         update_data["currency"] = None                      # a new work country brings its own currency unless one is given
+    _apply_employment_type(db, update_data, organization_id, offer)
     _apply_offer_type(db, update_data, organization_id)
     update_data = _apply_offer_pay_rules(db, update_data, organization_id, offer)
     if terms_changed and offer.document_id:

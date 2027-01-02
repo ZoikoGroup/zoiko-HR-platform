@@ -1642,7 +1642,7 @@ def change_manager_mgmt(
     emp = service.get_employee_by_id(db, data.employee_id, organization_id=current_user.organization_id)
     if current_user.organization_id and emp.organization_id != current_user.organization_id:
         raise HTTPException(status_code=403, detail="Access denied")
-    return service.change_manager(db, data, organization_id=current_user.organization_id)
+    return service.change_manager(db, data, organization_id=current_user.organization_id, actor=current_user)
 
 # ── EMPLOYEE LIFECYCLE ─────────────────────────────────────────────────────────
 

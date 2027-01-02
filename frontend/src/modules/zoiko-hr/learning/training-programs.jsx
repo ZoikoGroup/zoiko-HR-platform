@@ -1,3 +1,4 @@
+import StructureInput from "../../../components/StructureInput";
 import { useState, useEffect, useRef } from "react";
 import { urlParam } from "../../../utils/learningAccess";
 import HRPage from "../../../components/HRPage";
@@ -125,7 +126,7 @@ function ProgramForm({ title, form, setForm, errors, setErrors, instructors, ins
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="p-dept" className="block text-sm font-medium text-gray-700 dark:text-[#e2e8f0] mb-1">Department</label>
-              <input id="p-dept" type="text" value={form.department} maxLength={100} aria-invalid={!!errors.department} onChange={set("department")} placeholder="e.g. Engineering" className={box("department")} />
+              <StructureInput kind="department" id="p-dept" value={form.department} maxLength={100} invalid={!!errors.department} aria-invalid={!!errors.department} onChange={(v) => set("department")({ target: { value: v } })} placeholder="e.g. Engineering" className={box("department")} />
               {err("department")}
             </div>
             <div>

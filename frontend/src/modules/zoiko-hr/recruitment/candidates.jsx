@@ -1,3 +1,4 @@
+import StructureInput from "../../../components/StructureInput";
 import { canChangeRecruitment } from "../../../utils/recruitmentAccess";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { fetchAllPages } from "../../../service/fetchAllPages";
@@ -764,8 +765,8 @@ export default function Candidates() {
                   </div>
                 ) : null}
                 <Field id="cand-position" label="Position" required error={errors.position} badge={fromCv("position")}>
-                  <input id="cand-position" value={form.position} maxLength={150} autoComplete="off" aria-invalid={!!errors.position} aria-describedby={errors.position ? "cand-position-error" : undefined}
-                    onChange={(e) => setField("position", e.target.value)} onBlur={checkField("position")} className={inputCls(errors.position)} />
+                  <StructureInput kind="position" id="cand-position" value={form.position} maxLength={150} invalid={!!errors.position} aria-invalid={!!errors.position} aria-describedby={errors.position ? "cand-position-error" : undefined}
+                    onChange={(v) => setField("position", v)} onBlur={checkField("position")} className={inputCls(errors.position)} />
                 </Field>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Field id="cand-status" label="Status" error={errors.status}

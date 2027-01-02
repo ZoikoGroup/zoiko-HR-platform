@@ -22,7 +22,7 @@ from app.modules.doc_templates.models import AuthorisedSignatory, EmployerEntity
 ENTITY_FIELDS = ("legal_name", "trading_name", "registration_type", "registration_number", "tax_id", "country", "region", "city",
                  "postal_code", "address_lines", "phone", "email", "logo_file")
 JURISDICTION_FIELDS = ("work_country", "work_region", "work_city", "employing_entity_id", "worker_category", "contract_end_date",
-                       "engagement_profile_slug", "notice_period_value", "notice_period_unit")
+                       "employment_type_key", "engagement_profile_slug", "notice_period_value", "notice_period_unit")
 
 
 def _audit(db, actor, action_type, entity_type, entity_id, target_name, changes=None):
@@ -260,13 +260,12 @@ def normalise_region(country: Optional[str], value: Optional[str]) -> Optional[s
 
 
 def serialize_jurisdiction(db, emp) -> dict:
-    """The facts on the record, the employee categories to choose from, and the notice that applies today and why."""
-    from app.modules.hr import onboarding_profiles
+    """The facts on the record, the employment types to choose from, and the notice that applies today and why."""
+    from app.modules.hr import employment_types, notice_terms
     from app.modules.hr.offboarding import service as offboarding
-    categories = [{"slug": p["slug"], "name": p.get("name") or p["slug"]}
-                  for p in onboarding_profiles.engagement_profiles(db, emp.organization_id) if p.get("slug")]
     notice = offboarding.notice_for_employee(db, emp)
-    return {"employee_categories": categories,
+    return {"employment_types": employment_types.for_org(db, emp.organization_id),
+            "effective_employment_type": notice_terms.for_record(db, emp),
             "effective_notice": {k: notice[k] for k in ("label", "source", "source_label", "warnings")},
             "employee_id": emp.id, **{k: getattr(emp, k) for k in JURISDICTION_FIELDS},
             "work_country_name": regions.country_name(emp.work_country) if emp.work_country else None}
@@ -304,6 +303,14 @@ def update_jurisdiction(db, actor, emp, data: dict) -> dict:
         clean["worker_category"] = wc
     if "contract_end_date" in data:
         clean["contract_end_date"] = data["contract_end_date"] or None
+    if "employment_type_key" in data:
+        from app.modules.hr import employment_types
+        t = employment_types.check_key(db, emp.organization_id, data["employment_type_key"] or None, emp.employment_type_key)
+        clean["employment_type_key"] = t["id"] if t else None
+        recorded = getattr(emp.employment_type, "value", emp.employment_type)
+        if t and recorded != "probation" and recorded != employment_types.RECORD_TYPE[t["basis"]]:
+            from app.modules.employee.models import EmploymentType
+            clean["employment_type"] = EmploymentType(employment_types.RECORD_TYPE[t["basis"]])   # the two never disagree
     if "engagement_profile_slug" in data:
         slug = (data["engagement_profile_slug"] or "").strip().lower() or None
         if slug and slug != emp.engagement_profile_slug:
@@ -319,9 +326,17 @@ def update_jurisdiction(db, actor, emp, data: dict) -> dict:
     reason = (data.get("change_reason") or "").strip()[:500] or "Jurisdiction facts updated"
     for k, v in clean.items():
         old = getattr(emp, k)
-        if old != v:
+        if old != v and k == "employment_type_key":
+            from app.modules.hr import employment_types
+            types = employment_types.for_org(db, emp.organization_id)
+            name = {t["id"]: t["name"] for t in types}                       # the history is read by people: names, not ids
             db.add(EmployeeHistory(employee_id=emp.id, organization_id=emp.organization_id, field_name=k,
-                                   old_value=None if old is None else str(old), new_value=None if v is None else str(v),
+                                   old_value=name.get(old, old), new_value=name.get(v, v), changed_by=actor.id, change_reason=reason))
+            setattr(emp, k, v)
+        elif old != v:
+            db.add(EmployeeHistory(employee_id=emp.id, organization_id=emp.organization_id, field_name=k,
+                                   old_value=None if old is None else str(getattr(old, "value", old)),
+                                   new_value=None if v is None else str(getattr(v, "value", v)),
                                    changed_by=actor.id, change_reason=reason))
             setattr(emp, k, v)
     db.commit()

@@ -265,7 +265,7 @@ export const deleteEngagementProfile = (slug) => api.delete(`/hr/onboarding/prof
 export const saveRoleProfile = (slug, payload) => api.put(`/hr/onboarding/profiles/role/${encodeURIComponent(slug)}`, payload);
 export const deleteRoleProfile = (slug) => api.delete(`/hr/onboarding/profiles/role/${encodeURIComponent(slug)}`);
 export const saveCompanySectors = (sectors) => api.put("/hr/onboarding/profiles/sectors", { sectors });
-export const addEngagementCategories = (categories) => api.post("/hr/onboarding/profiles/engagement-categories", { categories });
+export const addProfilesForEmploymentTypes = (ids) => api.post("/hr/onboarding/profiles/for-employment-types", { employment_types: ids });
 export const addSuggestedRoles = (titles) => api.post("/hr/onboarding/profiles/suggested-roles", { titles });
 export const getOfferPackageSettings = () => api.get("/hr/onboarding/package/settings");
 export const saveOfferPackageSettings = (payload) => api.put("/hr/onboarding/package/settings", payload);
@@ -1081,6 +1081,19 @@ export const deleteDesignation = (id, moveTo) =>
 export const assignDesignation = (id, payload) => api.post(`/hr/designations/${id}/assign`, payload);
 /** Who holds a designation (current people first): [{ id, name, employee_code, job_title, status }]. */
 export const getDesignationHolders = (id) => api.get(`/hr/designations/${id}/employees`);
+
+// ── ORGANIZATION CHART: one set of departments, teams, positions and reporting lines (hr/org_structure_router.py) ──
+export const getOrgStructure = () => api.get("/hr/structure");
+export const getStructurePerson = (id) => api.get(`/hr/structure/people/${id}`);
+/** { department_id, team_id, designation_id, manager_id, employment_type_key, move_open_work, reason }: only what is sent changes. */
+export const saveStructurePerson = (id, payload) => api.put(`/hr/structure/people/${id}`, payload);
+export const getStructureMatches = () => api.get("/hr/structure/matches");
+export const resolveStructureMatch = (payload) => api.post("/hr/structure/matches", payload);
+export const getOwnEmploymentTypes = () => api.get("/hr/structure/employment-types");
+export const getTeams = () => api.get("/hr/teams");
+export const createTeam = (payload) => api.post("/hr/teams", payload);
+export const updateTeam = (id, payload) => api.put(`/hr/teams/${id}`, payload);
+export const deleteTeam = (id) => api.delete(`/hr/teams/${id}`);
 
 // ── (Employee management endpoints moved to src/service/employee.js) ──────────
 
