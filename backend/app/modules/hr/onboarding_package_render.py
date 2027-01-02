@@ -29,6 +29,7 @@ from reportlab.pdfgen import canvas as rl_canvas
 from reportlab.platypus import (BaseDocTemplate, CondPageBreak, Flowable, Frame, KeepTogether, NextPageTemplate, PageBreak,
                                 PageTemplate, Paragraph, Spacer, Table, TableStyle)
 
+from app.modules.doc_templates import logo_size
 from app.modules.hr import onboarding_package_content as C
 
 MARGIN = 2.54 * cm
@@ -523,7 +524,9 @@ def _decorate(c, info: dict, page: int, total: int, ctx_for: dict) -> None:
     c.drawRightString(w - MARGIN, top, title)
     title_x = (w - MARGIN) - c.stringWidth(title, FONT_R(), size)
     if logo is not None:
-        lw, lh = _fit(logo, max(logo_min, min(120, title_x - 10 - bx)), 20)
+        room = title_x - 10 - bx
+        lw, lh = _fit(logo, max(logo_min, min(120, room)), 20)
+        lw, lh = logo_size.resized(lw, lh, logo_size.scale_of(ctx.logo_png), room)
         c.drawImage(logo, bx, top - 6, width=lw, height=lh, mask="auto")
     elif ctx.show_placeholders:
         c.setStrokeColor(colors.HexColor("#9AA5B1"))
@@ -615,6 +618,11 @@ def _fit(reader, max_w: float, max_h: float) -> tuple[float, float]:
     w, h = reader.getSize()
     scale = min(max_w / w, max_h / h, 1.0 if w <= max_w and h <= max_h else 10)
     return w * scale, h * scale
+
+
+def _logo_css(ctx: RenderContext, max_h: int, max_w: int) -> str:
+    size = logo_size.scale_of(ctx.logo_png)
+    return f"max-height:{max_h * size:.0f}px;max-width:{max_w * size:.0f}px"
 
 
 def _logo_data_uri(ctx: RenderContext) -> Optional[str]:
@@ -882,10 +890,12 @@ class PdfBuilder:
         if t == "letterhead":
             left = (self._para(f"**{b.get('name', '{{employer.legal_name}}')}**", "h3")
                     + self._para(b.get("address", "{{employer.registered_address}}"), "small"))
-            reader = _logo_reader(ctx)
+            reader, logo_col = _logo_reader(ctx), 160
             if reader is not None:
                 from reportlab.platypus import Image as RLImage
-                lw, lh = _fit(reader, 150, 46)
+                size = logo_size.scale_of(ctx.logo_png)
+                lw, lh = (v * size for v in _fit(reader, 150, 46))
+                logo_col = max(logo_col, 150 * size + 10)
                 logo = RLImage(io.BytesIO(ctx.logo_png), width=lw, height=lh)
                 logo.hAlign = "RIGHT"
             elif ctx.show_placeholders:
@@ -895,7 +905,7 @@ class PdfBuilder:
                                           ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ALIGN", (0, 0), (-1, -1), "CENTER")]))
             else:
                 logo = ""                                            # no logo uploaded: the letterhead is just the company
-            tb = Table([[left, logo]], colWidths=[self.width - 160, 160])
+            tb = Table([[left, logo]], colWidths=[self.width - logo_col, logo_col])
             tb.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("ALIGN", (1, 0), (1, 0), "RIGHT"),
                                     ("LINEBELOW", (0, 0), (-1, 0), 1, colors.HexColor(ctx.primary)),
                                     ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))
@@ -1210,7 +1220,7 @@ mark.ph{{background:{HIGHLIGHT};padding:0 2px}} .note{{font-style:italic;color:{
 .wm{{position:fixed;top:45%;left:50%;transform:translate(-50%,-50%) rotate(-35deg);font-size:60px;font-weight:bold;color:rgba(140,148,158,.15);pointer-events:none;white-space:nowrap;z-index:0}}
 .toc a{{color:{p};text-decoration:none}}
 </style></head><body>{wm}<div class="page">
-<header class="run"><b>{_html.escape(ctx.header_text)}</b>{(f'<img src="{_logo_data_uri(ctx)}" alt="{_html.escape(ctx.org_label or "Company")} logo" style="max-height:28px;max-width:160px">') if ctx.logo_png else (f'<span class="logo">[{_html.escape((ctx.org_label or "COMPANY").split(" ")[0])} LOGO – insert approved asset]</span>' if ctx.show_placeholders else '<span></span>')}<span>{_html.escape(d['title'])}</span></header>
+<header class="run"><b>{_html.escape(ctx.header_text)}</b>{(f'<img src="{_logo_data_uri(ctx)}" alt="{_html.escape(ctx.org_label or "Company")} logo" style="{_logo_css(ctx, 28, 160)}">') if ctx.logo_png else (f'<span class="logo">[{_html.escape((ctx.org_label or "COMPANY").split(" ")[0])} LOGO – insert approved asset]</span>' if ctx.show_placeholders else '<span></span>')}<span>{_html.escape(d['title'])}</span></header>
 {f'<table class="ctrl">{ctrl}</table>' if ctrl else ''}
 {body}
 <footer class="run"><span>{d['template_id']} | v{_html.escape(ctx.version)}{(' · ' + _html.escape(document_number)) if document_number else ''}</span><span>Private and Confidential</span><span></span></footer>
@@ -1381,7 +1391,7 @@ class _Html:
         if t == "letterhead":
             return (f'<div style="display:flex;justify-content:space-between;border-bottom:1px solid {ctx.primary};padding-bottom:8px;margin-bottom:10px">'
                     f'<div><h3 style="margin:0">{self.il(b.get("name", "{{employer.legal_name}}"))}</h3><div>{self.il(b.get("address", "{{employer.registered_address}}"))}</div></div>'
-                    + (f'<img src="{_logo_data_uri(ctx)}" alt="logo" style="max-height:60px;max-width:180px"></div>' if ctx.logo_png else
+                    + (f'<img src="{_logo_data_uri(ctx)}" alt="logo" style="{_logo_css(ctx, 60, 180)}"></div>' if ctx.logo_png else
                        f'<div class="logo" style="padding:14px">[{_html.escape((ctx.org_label or "COMPANY").split(" ")[0])} LOGO – insert approved asset]</div></div>'
                        if ctx.show_placeholders else '</div>'))
         if t == "activities":

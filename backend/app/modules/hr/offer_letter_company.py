@@ -17,6 +17,8 @@ import logging
 import re
 from typing import Optional
 
+from app.modules.doc_templates import logo_size
+
 logger = logging.getLogger("zoiko.recruitment.offer_company")
 
 # ── finding the company's details ────────────────────────────────────────────────────────────────────────────────────
@@ -543,7 +545,12 @@ def _trim(im):
     return im
 
 
-def fitted(box, size: tuple, page_w: float) -> tuple:
+def _own_design_scale(logo: Optional[bytes]) -> float:
+    """On the organisation's own design a smaller logo prints smaller; a large one stops at the room the design gives it."""
+    return min(1.0, logo_size.scale_of(logo))
+
+
+def fitted(box, size: tuple, page_w: float, scale: float = 1.0) -> tuple:
     """(x0, y0, x1, y1) of a logo of `size` drawn inside `box`, aspect kept: on the box's left when the box sits on the left
     of the page, on its right when on the right, else centred; vertically centred."""
     x0, y0, x1, y1 = box
@@ -551,7 +558,7 @@ def fitted(box, size: tuple, page_w: float) -> tuple:
     lw, lh = size
     if lw <= 0 or lh <= 0 or bw <= 0 or bh <= 0:
         return tuple(box)
-    s = min(bw / lw, bh / lh)
+    s = min(bw / lw, bh / lh) * scale
     w, h = lw * s, lh * s
     cx = (x0 + x1) / 2
     if cx < page_w * 0.4:
@@ -599,7 +606,7 @@ def draw_image_logos(img, logos: list, logo: Optional[bytes], name: str, font_pa
             paper = (255, 255, 255)
         draw.rectangle((x0, y0, x1, y1), fill=paper)
         if mark is not None:
-            fx0, fy0, fx1, fy1 = fitted((x0, y0, x1, y1), mark.size, img.width)
+            fx0, fy0, fx1, fy1 = fitted((x0, y0, x1, y1), mark.size, img.width, _own_design_scale(logo))
             w, h = max(1, int(fx1 - fx0)), max(1, int(fy1 - fy0))
             piece = mark.resize((w, h))
             img.paste(piece, (int(fx0), int(fy0)), piece)
@@ -643,7 +650,7 @@ def draw_pdf_logos(page, logos: list, logo: Optional[bytes], name: str) -> None:
                 page.insert_image(fitz.Rect(*fb), stream=png_bytes(faded(mark)), overlay=False)
             continue
         if mark is not None:
-            fb = fitted(item["box"], mark.size, page.rect.width)
+            fb = fitted(item["box"], mark.size, page.rect.width, _own_design_scale(logo))
             page.insert_image(fitz.Rect(*fb), stream=png_bytes(mark))
         elif name:
             size = min(box.height * 0.55, 20)
@@ -764,7 +771,7 @@ def replace_docx_logos(doc, logo: Optional[bytes], name: str) -> int:
         picture = faded(mark) if role == "watermark" else mark
         rid, _image = part.get_or_add_image(io.BytesIO(png_bytes(picture)))
         blip.set("{%s}embed" % NS["r"], rid)
-        s = min(cx / picture.width, cy / picture.height)
+        s = min(cx / picture.width, cy / picture.height) * (1.0 if role == "watermark" else _own_design_scale(logo))
         ncx, ncy = int(picture.width * s), int(picture.height * s)
         ext.set("cx", str(ncx))
         ext.set("cy", str(ncy))

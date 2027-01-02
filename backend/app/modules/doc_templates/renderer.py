@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
-from app.modules.doc_templates import conditions, fields, resolver
+from app.modules.doc_templates import conditions, fields, logo_size, resolver
 from app.modules.doc_templates.resolver import Run
 
 logger = logging.getLogger("zoiko.doc_templates")
@@ -332,6 +332,7 @@ def render_html(inp: RenderInput, elements: Optional[list] = None) -> str:
             letterhead_style = (_CSS["lh"] + "border-bottom-color:#0f4c5c;padding-bottom:16px;margin-bottom:22px;") if offer_design else _CSS["lh"]
             name_style = (_CSS["lh_name"] + "font-size:21px;color:#102a43;letter-spacing:-.2px;") if offer_design else _CSS["lh_name"]
             logo_uri = _logo_uri(d.get("logo_bytes"))
+            size = logo_size.scale_of(d.get("logo_bytes"))
             if logo_uri:
                 letterhead_style += "display:flex;align-items:center;justify-content:space-between;gap:16px;"
             parts.append(f'<div style="{letterhead_style}"><div>')
@@ -341,7 +342,7 @@ def render_html(inp: RenderInput, elements: Optional[list] = None) -> str:
             for key in ("address", "registration"):
                 if d.get(key):
                     parts.append(f'<p style="{_CSS["lh_meta"]}">{_E(d[key])}</p>')
-            parts.append("</div>" + (f'<img src="{logo_uri}" alt="" style="max-width:170px;max-height:60px;height:auto;">'
+            parts.append("</div>" + (f'<img src="{logo_uri}" alt="" style="max-width:{170 * size:.0f}px;max-height:{60 * size:.0f}px;height:auto;">'
                                      if logo_uri else "") + "</div>")
         elif k == "heading":
             lvl = el.data.get("level", 1)
@@ -611,17 +612,19 @@ def render_pdf(inp: RenderInput, elements: Optional[list] = None) -> bytes:
                     rows.append(Paragraph(_xml(d[key]), st["lh_meta"]))
             logo = io.BytesIO(d["logo_bytes"]) if d.get("logo_bytes") else d.get("logo_path")
             img = None
+            size = logo_size.scale_of(d.get("logo_bytes"))
+            logo_col = 50 * mm * max(1.0, size)
             if logo:
                 try:
                     img = Image(logo)
                     iw, ih = float(img.imageWidth or 1), float(img.imageHeight or 1)
-                    scale = min(45 * mm / iw, 16 * mm / ih)            # fits a 45 x 16 mm box, aspect kept
+                    scale = min(45 * mm / iw, 16 * mm / ih) * size     # fits a 45 x 16 mm box (at medium), aspect kept
                     img.drawWidth, img.drawHeight = iw * scale, ih * scale
                     img.hAlign = "RIGHT"
                 except Exception:
                     img = None
             if img is not None:
-                t = Table([[rows, img]], colWidths=[width - 50 * mm, 50 * mm])
+                t = Table([[rows, img]], colWidths=[width - logo_col, logo_col])
             else:
                 t = Table([[rows]], colWidths=[width])
             t.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, 0), 1.8 if offer_design else 1.2,

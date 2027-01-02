@@ -170,7 +170,7 @@ export default function CareersPageSettings() {
   const origin = site?.public_url ? site.public_url.replace(/\/careers\/[^/]*$/, "") : "";
 
   return (
-    <RecruitmentLayout title="Careers Page" subtitle="Publish open jobs on a public page, share them on LinkedIn and take applications online."
+    <RecruitmentLayout title="Careers Page" subtitle="Publish open jobs on a public page, take applications online, and get links to share on LinkedIn."
       actions={site?.exists && site.enabled ? (
         <a href={site.public_url} target="_blank" rel="noopener noreferrer"
           className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-gray-900 shadow-sm hover:bg-gray-50">
@@ -198,7 +198,7 @@ export default function CareersPageSettings() {
                   </a>
                   <p className="mt-1 text-xs text-gray-500">
                     {!site.exists ? "It goes live when you publish your first job or save the page settings."
-                      : site.enabled ? "Anyone with the link can see your open jobs and apply. Share it on your website and social pages."
+                      : site.enabled ? "Anyone with the link can see your open jobs and apply. Jobs are not posted on LinkedIn automatically: use Share next to a job."
                         : "The page and every job on it are hidden. Turn on \"Careers page is public\" to show them again."}
                   </p>
                 </div>
@@ -208,7 +208,7 @@ export default function CareersPageSettings() {
                     <>
                       <a href={linkedinShareUrl(site.public_url)} target="_blank" rel="noopener noreferrer"
                         className="inline-flex items-center gap-1.5 rounded-lg bg-[#0A66C2] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#004182]">
-                        <LinkedinMark /> Share page
+                        <LinkedinMark /> Share page on LinkedIn
                       </a>
                       <a href={site.public_url} target="_blank" rel="noopener noreferrer"
                         className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50">

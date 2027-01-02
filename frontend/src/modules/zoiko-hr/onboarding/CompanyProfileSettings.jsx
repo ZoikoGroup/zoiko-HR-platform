@@ -22,6 +22,7 @@ import EmploymentTypes from "./EmploymentTypes";
 import { CompanyStructureCard, PERSON_LINKS, PersonLink } from "./CompanyStructure";
 import { SettingsCard, goToSection, useSectionHash, useSettingsSection } from "./settingsUi";
 import { ImageCard } from "./OfferPackageSettings";
+import LogoSizeSetting from "./LogoSizeSetting";
 
 const inputCls = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100";
 const errorInputCls = "border-rose-300 focus:border-rose-400 focus:ring-rose-100";
@@ -566,7 +567,11 @@ export default function CompanyProfileSettings() {
             <div className="pt-2">
               <div className="grid gap-4">
                 <ImageCard kind="logo" hasImage={!!view?.has_logo} onMessage={setMsg}
-                  onChanged={(res) => setView((v) => ({ ...v, has_logo: !!res?.settings?.has_logo }))} />
+                  onChanged={(res) => setView((v) => ({ ...v, has_logo: !!res?.settings?.has_logo, logo_rev: (v?.logo_rev || 0) + 1 }))} />
+                {view?.has_logo && (
+                  <LogoSizeSetting key={view.logo_rev || 0} value={view.logo_size} companyName={view.profile?.legal_name || ""} onMessage={setMsg}
+                    onSaved={(logo_size) => setView((v) => ({ ...v, logo_size }))} />
+                )}
                 <ImageCard kind="signature" hasImage={!!view?.has_signature} onMessage={setMsg}
                   onChanged={(res) => setView((v) => ({ ...v, has_signature: !!res?.settings?.has_signature }))} />
               </div>

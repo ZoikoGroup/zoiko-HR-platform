@@ -19,6 +19,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
+from app.modules.doc_templates import logo_size
 from app.modules.hr import onboarding_package_content as C
 from app.modules.hr import onboarding_package_render as R
 
@@ -93,7 +94,7 @@ class _Docx:
         hp = sec.header.paragraphs[0]
         if self.ctx.logo_png:
             try:
-                hp.add_run().add_picture(io.BytesIO(self.ctx.logo_png), height=Cm(0.8))
+                hp.add_run().add_picture(io.BytesIO(self.ctx.logo_png), height=Cm(0.8 * logo_size.scale_of(self.ctx.logo_png)))
                 hp.add_run("   ")
             except Exception:
                 pass
@@ -349,7 +350,7 @@ class _Docx:
             self.runs(left.add_paragraph(), b.get("address", "{{employer.registered_address}}"), size=9.5)
             if ctx.logo_png:
                 try:
-                    right.paragraphs[0].add_run().add_picture(io.BytesIO(ctx.logo_png), height=Cm(1.6))
+                    right.paragraphs[0].add_run().add_picture(io.BytesIO(ctx.logo_png), height=Cm(1.6 * logo_size.scale_of(ctx.logo_png)))
                     right.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
                 except Exception:
                     pass

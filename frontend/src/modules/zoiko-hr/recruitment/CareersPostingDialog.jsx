@@ -68,7 +68,7 @@ export default function CareersPostingDialog({ requisition, onClose, onSaved }) 
           <form className="mt-4 space-y-4" onSubmit={(e) => { e.preventDefault(); save(true); }}>
             <div className={`rounded-xl border p-3 text-sm ${form.live ? "border-emerald-200 bg-emerald-50 text-emerald-800" : form.off_reason ? "border-amber-200 bg-amber-50 text-amber-800" : "border-gray-200 bg-gray-50 text-gray-700"}`} role="status">
               {form.live ? `Live on your careers page · ${form.views} view${form.views === 1 ? "" : "s"} · ${form.applications} application${form.applications === 1 ? "" : "s"}`
-                : form.off_reason || (form.can_publish ? "Not on the careers page yet. Check the details below, then publish." : "Only an open requisition can be published. Approve it first.")}
+                : form.off_reason || (form.can_publish ? "Not on the careers page yet. Check the details below, then publish. Publishing does not post the job on LinkedIn; you get the links to do that once it is live." : "Only an open requisition can be published. Approve it first.")}
             </div>
 
             {form.live && <ShareJobLinks jobUrl={form.job_url} shareUrl={form.share_url} />}

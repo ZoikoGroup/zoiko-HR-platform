@@ -29,6 +29,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
+from app.modules.doc_templates import logo_size
+
 logger = logging.getLogger("zoiko.doc_templates")
 
 FONT_DIR = Path(__file__).parent / "fonts"
@@ -51,6 +53,7 @@ SIDE_LEFT = 0.115              # text margins, as a fraction of the page width
 SIDE_RIGHT = 0.095
 ROW_STEP = 28.5                # distance between contact rows
 FIRST_ROW_Y = 57               # centre of the lowest contact row, above the bottom edge
+LOGO_MAX_SHARE = 0.58          # the widest a large logo gets, as a share of the room it has with the name
 ICON = 21                      # side of a contact icon square
 
 
@@ -285,7 +288,8 @@ def draw_pdf_page(c, brand: Brand, pagesize) -> None:
             r = ImageReader(io.BytesIO(logo_png))
             iw, ih = r.getSize()
             scale = min((right_edge - x0) * 0.48 / iw, box_h / ih)
-            lw, lh = iw * scale, ih * scale
+            zone = right_edge - x0
+            lw, lh = logo_size.resized(iw * scale, ih * scale, logo_size.scale_of(brand.logo), zone * LOGO_MAX_SHARE)
             c.drawImage(r, x0, h - box_top - (box_h + lh) / 2, width=lw, height=lh, mask="auto")
             name_x = x0 + lw + 16
         except Exception:
@@ -458,9 +462,11 @@ def html_page(brand: Brand, body: str, *, title: str = "", lang: str = "en", dir
         '</svg>')
     logo = _data_uri(_logo_png(brand))
     name_size = "20px" if logo else "28px"
+    size = logo_size.scale_of(brand.logo)
+    logo_css = f"max-height:{62 * size:.0f}px;max-width:{min(48 * size, LOGO_MAX_SHARE * 100):.0f}%"
     head = ('<div style="position:relative;height:150px;">' + top_svg
             + '<div style="position:absolute;left:21.5%;right:9.5%;top:64px;height:62px;display:flex;align-items:center;gap:16px;">'
-            + (f'<img src="{logo}" alt="{_E(brand.name)} logo" style="max-height:62px;max-width:48%;height:auto;display:block;">' if logo else "")
+            + (f'<img src="{logo}" alt="{_E(brand.name)} logo" style="{logo_css};height:auto;display:block;">' if logo else "")
             + ('<div style="min-width:0;">'
                + (f'<div style="font-size:{name_size};line-height:1.2;font-weight:700;color:{p};">{_E(brand.name)}</div>' if brand.name else "")
                + (f'<div style="font-size:10px;color:#52606D;margin-top:2px;">{_E(brand.registration)}</div>' if brand.registration else "")
