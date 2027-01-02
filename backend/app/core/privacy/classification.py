@@ -72,6 +72,7 @@ TABLES: dict[str, Level] = {
     "performance_cycles": L.PERSONAL_BASIC,         # review cycles (names and dates; the appraisals hold the people)
     # organisation structure and tenant configuration
     "departments": L.PERSONAL_BASIC, "department_settings": L.PERSONAL_BASIC,
+    "teams": L.PERSONAL_BASIC,
     "designations": L.PERSONAL_BASIC, "designation_settings": L.PERSONAL_BASIC,
     "organization_configs": L.PERSONAL_BASIC, "organization_evaluations": L.PLATFORM_META,
     "asset_categories": L.PERSONAL_BASIC, "asset_settings": L.PERSONAL_BASIC, "assets": L.PERSONAL_BASIC,

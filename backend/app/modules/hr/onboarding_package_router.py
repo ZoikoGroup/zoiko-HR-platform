@@ -240,10 +240,10 @@ def put_profile_sectors(data: dict = Body(...), db: Session = Depends(get_db), u
     return onboarding_profiles.view(db, user.organization_id)
 
 
-@router.post("/profiles/engagement-categories", summary="Add engagement profiles for employment categories (full-time, part-time, Associates, contractors)")
-def post_engagement_categories(data: dict = Body(...), db: Session = Depends(get_db), user=Depends(get_current_admin)):
+@router.post("/profiles/for-employment-types", summary="Add an engagement profile for each chosen employment type of the Company Profile")
+def post_profiles_for_employment_types(data: dict = Body(...), db: Session = Depends(get_db), user=Depends(get_current_admin)):
     from app.modules.hr import onboarding_profiles
-    onboarding_profiles.add_categories(db, user, data.get("categories"))
+    onboarding_profiles.add_for_types(db, user, data.get("employment_types"))
     return onboarding_profiles.view(db, user.organization_id)
 
 

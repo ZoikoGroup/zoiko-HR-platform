@@ -479,6 +479,8 @@ def create_department(db: Session, data: DepartmentCreate, organization_id: int)
     except IntegrityError:
         db.rollback()
         raise AlreadyExistsException("Department", field="code")
+    from app.modules.hr.org_structure_service import link_exact
+    link_exact(db, organization_id)                 # names already typed elsewhere that are this department
     db.refresh(dept)
     return dept
 
@@ -506,6 +508,10 @@ def update_department(db: Session, dept_id: int, data: DepartmentUpdate, organiz
         if existing:
             raise AlreadyExistsException("Department", "name")
 
+    if update_data.get("code") and db.query(Department.id).filter(
+            func.upper(Department.code) == update_data["code"], Department.id != dept_id,
+            Department.organization_id == organization_id).first():
+        raise AlreadyExistsException("Department", "code")
     if "is_active" in update_data and update_data["is_active"] is None:
         update_data.pop("is_active")  # null means "leave as is", never a third state
     if "is_active" in update_data and update_data["is_active"] != bool(dept.is_active):
@@ -577,6 +583,12 @@ def _check_department_status_change(db: Session, dept: Department, make_active: 
         raise BadRequestException(
             f"Cannot deactivate '{dept.name}'. It has {active_children} active sub-department(s); deactivate or move them first."
         )
+    from app.modules.hr.models import Team
+    teams = db.query(Team).filter(Team.department_id == dept.id, Team.organization_id == organization_id, Team.is_active.is_(True)).count()
+    if teams:
+        raise BadRequestException(
+            f"Cannot deactivate '{dept.name}'. It has {teams} active team(s); move them to another department or deactivate them first."
+        )
 
 
 def delete_department(db: Session, dept_id: int, organization_id: int) -> None:
@@ -590,6 +602,7 @@ def delete_department(db: Session, dept_id: int, organization_id: int) -> None:
         raise BadRequestException(
             f"Cannot delete department '{dept.name}'. It still has {active_count} active employee(s)."
         )
+    _check_department_status_change(db, dept, False, organization_id)
 
     dept.is_active = False
     db.commit()
@@ -3358,6 +3371,8 @@ def _check_hire_email(db: Session, email, organization_id: int, *, confirmed: bo
 def create_new_hire(db: Session, data: OnboardingNewHireCreate, organization_id: int) -> OnboardingNewHire:
     values = data.model_dump(exclude={"tenant_id", "start_onboarding", "allow_same_email"})
     _check_hire_links(db, values, organization_id)
+    from app.modules.hr import employment_types
+    employment_types.apply_choice(db, organization_id, values)
     _check_hire_email(db, values["email"], organization_id, confirmed=data.allow_same_email)
     new_hire = OnboardingNewHire(**values)
     new_hire.organization_id = organization_id
@@ -3452,17 +3467,20 @@ def _hire_accepted_offer(db: Session, new_hire):
 
 
 # the person's own terms: what HR typed on the employee record is kept when onboarding completes
-OWN_TERM_FIELDS = ("engagement_profile_slug", "notice_period_value", "notice_period_unit")
+OWN_TERM_FIELDS = ("employment_type_key", "engagement_profile_slug", "notice_period_value", "notice_period_unit")
 
 
 def _hire_own_terms(db: Session, new_hire) -> dict:
-    """The employee category and notice period agreed while hiring: HR's choice for the documents or the offer type, and the
-    notice written on the accepted offer. Empty when nothing was agreed, so the company's rules keep applying."""
-    from app.modules.hr import onboarding_package
+    """The employment type, engagement profile and notice period agreed while hiring: HR's choice for the documents or the
+    offer, and the notice written on the accepted offer. Empty when nothing was agreed, so the company's rules keep applying."""
+    from app.modules.hr import company_profile, onboarding_package
     offer = _hire_accepted_offer(db, new_hire)
     eng, source = onboarding_package.engagement_with_source(db, new_hire)
     days = getattr(offer, "notice_period_days", None)
-    return {"engagement_profile_slug": (eng or {}).get("slug") if source in ("chosen", "offer") else None,
+    terms = onboarding_package.hire_terms(db, new_hire, offer, company_profile.get_profile(db, new_hire.organization_id))
+    agreed = terms["source"] in ("record", "offer") or (terms["source"] == "profile" and source in ("chosen", "offer"))
+    return {"employment_type_key": terms["type"]["id"] if agreed else None,
+            "engagement_profile_slug": (eng or {}).get("slug") if source in ("chosen", "offer") else None,
             "notice_period_value": days, "notice_period_unit": "calendar_days" if days is not None else None}
 
 
@@ -3685,6 +3703,8 @@ def update_new_hire(db: Session, new_hire_id: int, data: OnboardingNewHireUpdate
     if previous_status == "completed" and update_data:
         raise BadRequestException("Onboarding is completed; edit the employee record instead.")
     _check_hire_links(db, update_data, organization_id)
+    from app.modules.hr import employment_types
+    employment_types.apply_choice(db, organization_id, update_data, new_hire)
     completing = update_data.get("status") == "completed" and previous_status != "completed"
     skipped: list = []                                 # what a forced completion went past (recorded below)
     if completing:
@@ -5947,91 +5967,6 @@ def create_employee_history_entry(db: Session, employee_id: int, field_name: str
     return history
 
 
-def get_org_chart(db: Session, organization_id: int) -> dict:
-    employees = db.query(
-        Employee.id, Employee.first_name, Employee.last_name,
-        Employee.job_title, Employee.department_id, Employee.status
-    ).filter(
-        Employee.organization_id == organization_id,
-        Employee.status == EmployeeStatus.ACTIVE
-    ).all()
-
-    reporting = db.query(
-        EmployeeReporting.employee_id, EmployeeReporting.manager_id
-    ).filter(
-        EmployeeReporting.organization_id == organization_id
-    ).all()
-
-    report_map = {r.employee_id: r.manager_id for r in reporting}
-
-    departments = db.query(
-        Department.id, Department.name
-    ).filter(
-        Department.id.in_([e.department_id for e in employees if e.department_id])
-    ).all()
-
-    dept_map = {d.id: d.name for d in departments}
-
-    employee_map = {}
-    for emp in employees:
-        employee_map[emp.id] = {
-            "id": emp.id,
-            "name": f"{emp.first_name} {emp.last_name}",
-            "job_title": emp.job_title,
-            "department": dept_map.get(emp.department_id) if emp.department_id else None,
-            "manager_id": report_map.get(emp.id),
-            "status": emp.status,
-            "children": []
-        }
-
-    reporting_structure = []
-    for emp in employees:
-        manager_id = report_map.get(emp.id)
-        if manager_id:
-            if manager_id in employee_map:
-                employee_map[emp.id]["manager_name"] = employee_map[manager_id]["name"]
-                employee_map[manager_id]["children"].append(employee_map[emp.id])
-        else:
-            reporting_structure.append(employee_map[emp.id])
-
-    return {
-        "employees": list(employee_map.values()),
-        "reporting_structure": reporting_structure,
-        "departments": dept_map
-    }
-
-
-def change_manager(db: Session, data: ChangeManagerRequest, organization_id: Optional[int] = None) -> Employee:
-    employee = get_employee_by_id(db, data.employee_id, organization_id)
-    
-    reporting = db.query(EmployeeReporting).filter(
-        EmployeeReporting.employee_id == data.employee_id
-    ).first()
-    
-    old_manager_id = reporting.manager_id if reporting else None
-    
-    if not reporting:
-        reporting = EmployeeReporting(
-            employee_id=data.employee_id,
-            organization_id=employee.organization_id or 1,
-            manager_id=data.new_manager_id,
-            effective_from=date.today()
-        )
-        db.add(reporting)
-    else:
-        reporting.manager_id = data.new_manager_id
-    
-    db.commit()
-    
-    create_employee_history_entry(
-        db, data.employee_id, "manager_id",
-        str(old_manager_id), str(data.new_manager_id),
-        change_reason=data.reason
-    )
-    
-    return employee
-
-
 def confirm_probation(db: Session, data: ConfirmProbationRequest, organization_id: Optional[int] = None) -> EmployeeLifecycle:
     employee = get_employee_by_id(db, data.employee_id, organization_id)
     
@@ -6058,6 +5993,7 @@ def promote_employee(db: Session, data: PromoteEmployeeRequest, organization_id:
     
     if data.new_designation_id:
         employee.designation_id = data.new_designation_id
+        employee.job_title = get_designation_by_id(db, data.new_designation_id, employee.organization_id).title
     if data.new_salary:
         employee.basic_salary = data.new_salary
     
@@ -6477,6 +6413,9 @@ def create_designation(db: Session, data: DesignationCreate, organization_id: Op
         # duplicates itself: report it as a duplicate code, not a crash.
         db.rollback()
         raise AlreadyExistsException("Designation", field="code")
+    if organization_id is not None:
+        from app.modules.hr.org_structure_service import link_exact
+        link_exact(db, organization_id)             # names already typed elsewhere that are this position
     db.refresh(obj)
     return obj
 

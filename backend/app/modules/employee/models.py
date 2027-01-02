@@ -193,7 +193,8 @@ class Employee(Base):
     company             = Column(String(200), nullable=True)
     business_unit       = Column(String(200), nullable=True)
     division            = Column(String(200), nullable=True)
-    team                = Column(String(200), nullable=True)
+    team                = Column(String(200), nullable=True)     # the linked team's name (hr/org_structure.py)
+    team_id             = Column(Integer, ForeignKey("teams.id", ondelete="SET NULL"), nullable=True, index=True)
     ctc                 = Column(Numeric(12, 2), nullable=True)
     current_address     = Column(Text, nullable=True)
     permanent_address   = Column(Text, nullable=True)
@@ -215,7 +216,8 @@ class Employee(Base):
     worker_category     = Column(String(20), nullable=True)           # employee | intern | apprentice | contractor | casual
     contract_end_date   = Column(Date, nullable=True)
     # The person's own terms, copied from the accepted offer and editable by HR. The notice here wins over the company's rules.
-    engagement_profile_slug = Column(String(60), nullable=True)      # employee category: an engagement profile of the organisation
+    employment_type_key = Column(String(64), nullable=True)          # the organisation's own employment type (hr/employment_types.py)
+    engagement_profile_slug = Column(String(60), nullable=True)      # the engagement profile agreed while hiring
     notice_period_value = Column(Integer, nullable=True)
     notice_period_unit  = Column(String(20), nullable=True)          # calendar_days | business_days | weeks | months
     created_at          = Column(DateTime, server_default=func.now())
@@ -290,3 +292,5 @@ _Index("uq_employees_platform_lower_email", _func.lower(Employee.email), unique=
 
 # designations follow the employees' job titles (registers a session before_flush hook)
 from app.modules.hr import designation_sync as _designation_sync  # noqa: E402,F401
+# departments, teams, positions and managers: same organization only, no loops, names follow the record (after the hook above)
+from app.modules.hr import org_structure as _org_structure  # noqa: E402,F401

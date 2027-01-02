@@ -702,19 +702,18 @@ TASKS = (
         "employee": _t("You can't change a reporting manager yourself; an HR admin does it. Your current manager is shown in {/employee/profile}."),
         "manager": _t("Managers can't change who someone reports to; an HR admin does it on the employee's record. Give them the person's name, the new "
                       "manager and the start date."),
-        "hr_admin": _t("You change it on the employee's record:", [_EDIT_EMPLOYEE_HR, "Choose the new **Reporting manager**, then save."],
-                       "Both that list and the **Reporting manager** choices show only people with the Employee role, so a new manager may not be offered there."),
-        "admin": _t("An HR admin changes the reporting manager, on the employee's record under View employees. Your **User Management** form doesn't "
-                    "have that field yet. Give them the person's name and the new manager."),
+        "hr_admin": _t("You change it on the chart:", ["Open {/zoiko-hr/organization} and press the pencil on the person's card.", "Choose the new manager under **Reports to**, then save."],
+                       "New approvals and reviews then go to the new manager."),
+        "admin": _t("You change it on the chart:", ["Open {/zoiko-hr/organization} and press the pencil on the person's card.", "Choose the new manager under **Reports to**, then save."],
+                       "New approvals and reviews then go to the new manager."),
     }},
     # ── from the live HR admin test: questions that were answered with the asker's own record, a bare count, or "no screen" ──
     {"key": "org_chart", "order": True, "match": r"\borg(?:ani[sz]ation(?:al)?)?\s*(?:chart|structure|hierarchy)\b|\breporting\s+(?:structure|hierarchy|tree)\b",
      "not": r"\bpolic", "roles": {
         "employee": _t("There's no organization chart in your menu. Your own department and manager are shown in {/employee/profile}."),
-        "manager": _t("The reporting hierarchy is in {/zoiko-hr/employee-management/organization}, and the department structure is in "
-                      "{/zoiko-hr/departments/structure}."),
-        "hr_admin": _t("Open {/zoiko-hr/departments/structure}. It shows how the departments fit together and who heads each one."),
-        "admin": _t("Open {/zoiko-hr/departments/structure}. It shows how the departments fit together and who heads each one."),
+        "manager": _t("Open {/zoiko-hr/organization}. It shows who reports to whom, and the departments, teams and positions."),
+        "hr_admin": _t("Open {/zoiko-hr/organization}. It shows who reports to whom, and you can add or edit departments, teams, positions and managers there."),
+        "admin": _t("Open {/zoiko-hr/organization}. It shows who reports to whom, and you can add or edit departments, teams, positions and managers there."),
     }},
     {"key": "new_job_title", "match": r"\b(?:create|add|new|set\s*up)\b.{0,20}\b(?:job\s+titles?|designations?)\b", "roles": {
         "manager": _t("Managers can see job titles in {/zoiko-hr/designations/list}, but an HR admin or organization admin adds them."),
@@ -934,11 +933,9 @@ TASKS = (
      "match": r"\bwho\s+reports\s+to\s+(?:whom|who)\b|\bwho\s+are\s+(?:all\s+)?(?:the\s+|our\s+)?managers\b"
               r"|\b(?:no|without|missing)\s+(?:an?\s+)?(?:reporting\s+)?managers?\b|\bmanagers?\s+(?:not\s+(?:set|assigned)|missing)\b", "roles": {
         "employee": _t("You can see your own manager in {/employee/profile}, but not everyone else's."),
-        "manager": _t("Open {/zoiko-hr/employee-management/organization} to see who reports to whom."),
-        "hr_admin": _t("I can't list this in the chat. Open {%s}, choose **View employees** and press **Export CSV**: the file has a reporting manager column, and it's empty for people without one. "
-                       "To see who heads each department, open {/zoiko-hr/departments/structure}." % HR_DASH),
-        "admin": _t("I can't list this in the chat. Open {%s}: each person's **Role** is there, and **Edit** shows their manager. To see who heads each department, "
-                    "open {/zoiko-hr/departments/structure}." % ORG_USERS),
+        "manager": _t("Open {/zoiko-hr/organization} to see who reports to whom."),
+        "hr_admin": _t("Open {/zoiko-hr/organization} to see who reports to whom. People without a manager are listed there under **No manager set**."),
+        "admin": _t("Open {/zoiko-hr/organization} to see who reports to whom. People without a manager are listed there under **No manager set**."),
     }},
     {"key": "pending_leave_requests", "order": True, "first": True, "who": True,
      "match": r"\b(?:show|list|see|view|any|how\s+many|what|which)\b.{0,25}\b(?:pending|waiting|open)\s+(?:leaves?|time\s+off)(?:\s+requests?)?\b"

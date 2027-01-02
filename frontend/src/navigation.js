@@ -162,6 +162,8 @@ const products = {
         { label: "Dashboard",          href: "/zoiko-hr",                    icon: LayoutDashboard },
         // the organisation's own details and notice rules in one place (HR only, like the API)
         { label: "Company Profile",    href: "/zoiko-hr/company-profile",    icon: Building2, featureKey: "hr.onboarding.core", excludeRoles: [ROLES.MANAGER] },
+        // departments, teams, positions and reporting lines: set up here once, used everywhere
+        { label: "Organization Chart", href: "/zoiko-hr/organization",       icon: GitBranch },
         { label: "Documents",          icon: FileText, children: [
           { label: "Dashboard",            href: "/zoiko-hr/documents",                    icon: LayoutDashboard },
           { label: "Employee Documents",   href: "/zoiko-hr/documents/employees",           icon: UploadCloud },
@@ -241,7 +243,6 @@ const products = {
         { label: "Employee Management", icon: Users, excludeRoles: [ROLES.ADMIN, ROLES.HR_ADMIN], children: [
           { label: "Dashboard",             href: "/zoiko-hr/employee-management",         icon: LayoutDashboard },
           { label: "Employees",             href: "/zoiko-hr/employee-management/employees", icon: Users },
-          { label: "Organization",           href: "/zoiko-hr/employee-management/organization", icon: GitBranch },
           { label: "Lifecycle",              href: "/zoiko-hr/employee-management/lifecycle", icon: Clock },
           { label: "Reports",               href: "/zoiko-hr/employee-management/reports", icon: BarChart3 },
         ]},

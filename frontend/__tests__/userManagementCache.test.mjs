@@ -15,7 +15,7 @@ mock.module("../src/service/employee.js", { exports: {
 } });
 const noop = async () => ({});
 mock.module("../src/service/userService.js", { exports: { createUser: noop, resetPassword: noop, updateUser: noop, deactivateUser: noop, activateUser: noop, archiveUser: noop, getUser: noop, getAssignableRoles: async () => ({ roles: [{ value: "employee", label: "Employee" }] }) } });
-mock.module("../src/context/AuthContext.jsx", { exports: { useAuth: () => ({ user: { id: 99, role: "admin" }, role: "admin" }) } });
+mock.module("../src/context/AuthContext.jsx", { exports: { AuthContext: React.createContext(null), useAuth: () => ({ user: { id: 99, role: "admin" }, role: "admin" }) } });
 const { default: Page } = await import("../src/modules/organization-admin/UserManagementPage.jsx");
 
 test("a revisit shows the list with no new request", async () => {

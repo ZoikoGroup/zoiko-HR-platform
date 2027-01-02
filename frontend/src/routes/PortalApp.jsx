@@ -368,6 +368,7 @@ const routeOverrides = {
   "/zoiko-hr/employee-management/employees": <ZoikoHREmployees />,
   "/zoiko-hr/employee-management/employees/:id": <ZoikoHRProfile />,
   "/zoiko-hr/employee-management/organization": <ZoikoHROrgChart />,
+  "/zoiko-hr/organization": <ZoikoHROrgChart />,
   "/zoiko-hr/employee-management/lifecycle": <ZoikoHRLifecycle />,
   "/zoiko-hr/employee-management/reports": <ZoikoHRReports />,
   // Recruitment

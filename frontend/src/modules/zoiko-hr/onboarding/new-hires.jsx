@@ -3,6 +3,7 @@
  * filters, the new-hire table with checklist progress and alerts, a right-hand detail panel and a slide-over add/edit form.
  * Every figure comes from the records API or GET /hr/recruitment/insights?section=onboarding; nothing is invented.
  */
+import StructureInput from "../../../components/StructureInput";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { placeMenu } from "../../../utils/menuPlacement";
@@ -25,6 +26,8 @@ import {
   requestOnboardingDocuments, getOnboardingProgress, getDepartments, getOnboardingActivities,
   startBulkPackageGeneration, getBulkPackageJob, downloadBulkPackageZip,
 } from "../../../service/hrService";
+import * as hrApi from "../../../service/hrService";
+import { findType, typeChoices } from "../../../utils/employmentTypes";
 import { getEmployees } from "../../../service/employee";
 import { formatDate } from "../../../utils/dateTime";
 import { downloadCSV } from "../../../utils/export-helpers";
@@ -100,7 +103,7 @@ const PROFILE_FIELDS = [
 
 const initialForm = {
   candidate_name: "", email: "", phone: "", position: "", department_id: "", manager_id: "", joining_date: "", notes: "",
-  employment_type: "", status: "offer_accepted", start_onboarding: true,
+  employment_type: "", employment_type_key: "", status: "offer_accepted", start_onboarding: true,
 };
 const FORM_FIELDS = Object.keys(initialForm);
 // Column limits on OnboardingNewHire.
@@ -408,6 +411,7 @@ function formFromRecord(record) {
     joining_date: record.joining_date || "",
     notes: record.notes || "",
     employment_type: record.employment_type || "",
+    employment_type_key: record.employment_type_key || "",
   };
 }
 
@@ -421,6 +425,13 @@ function NewHireFormPanel({ editRecord, departments, employees, onClose, onSubmi
   const [saving, setSaving] = useState(false);
   const [shown, setShown] = useState(false);
   const panelRef = useRef(null);
+  // the organisation's employment types (Company Profile); the fixed list stays for an organisation that has none
+  const [ownTypes, setOwnTypes] = useState([]);
+  useEffect(() => {
+    let live = true;
+    Promise.resolve().then(() => hrApi.getOnboardingProfiles()).then((res) => { if (live) setOwnTypes(res?.employment_types || []); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
   const dirty = useMemo(() => FORM_FIELDS.some((k) => String(form[k] ?? "") !== String(initial[k] ?? "")), [form, initial]);
 
   const set = (key) => (e) => {
@@ -572,8 +583,8 @@ function NewHireFormPanel({ editRecord, departments, employees, onClose, onSubmi
 
             <FormSection icon={Briefcase} title="Role" helper="The position they are joining, the team and who they report to.">
               <Field id="nh-position" label="Position" required error={errors.position}>
-                <input id="nh-position" value={form.position} onChange={set("position")} onBlur={checkOnBlur("position")}
-                  maxLength={LIMITS.position + 20} autoComplete="off" {...aria("position")} className={inputCls(errors.position)} />
+                <StructureInput kind="position" id="nh-position" value={form.position} onChange={set("position")} onBlur={checkOnBlur("position")}
+                  maxLength={LIMITS.position + 20} invalid={!!errors.position} {...aria("position")} className={inputCls(errors.position)} />
               </Field>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field id="nh-department" label="Department"
@@ -600,10 +611,18 @@ function NewHireFormPanel({ editRecord, departments, employees, onClose, onSubmi
                     className={inputCls(false)} />
                 </Field>
                 <Field id="nh-type" label="Employment type">
-                  <select id="nh-type" value={form.employment_type} onChange={set("employment_type")} className={inputCls(false)}>
-                    <option value="">Not set</option>
-                    {EMPLOYMENT_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-                  </select>
+                  {ownTypes.length > 0 ? (
+                    <select id="nh-type" value={form.employment_type_key} className={inputCls(false)}
+                      onChange={(e) => setForm((f) => ({ ...f, employment_type_key: e.target.value, employment_type: findType(ownTypes, e.target.value)?.basis || "" }))}>
+                      <option value="">{!form.employment_type_key && form.employment_type ? `${employmentLabel(form.employment_type)} (choose your employment type)` : "Not set"}</option>
+                      {typeChoices(ownTypes, form.employment_type_key).map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                    </select>
+                  ) : (
+                    <select id="nh-type" value={form.employment_type} onChange={set("employment_type")} className={inputCls(false)}>
+                      <option value="">Not set</option>
+                      {EMPLOYMENT_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                    </select>
+                  )}
                 </Field>
                 <Field id="nh-joining" label="Joining date">
                   <input id="nh-joining" type="date" value={form.joining_date} onChange={set("joining_date")} className={inputCls(false)} />
@@ -1133,6 +1152,7 @@ export default function NewHires() {
       joining_date: formData.joining_date || null,
       notes: formData.notes.trim() || null,
       employment_type: formData.employment_type || null,
+      ...(formData.employment_type_key !== (formFor?.record?.employment_type_key || "") ? { employment_type_key: formData.employment_type_key || null } : {}),
     };
     // someone who was onboarded before under this email: HR is asked first (HR Admin BUG-24)
     const saveChecked = async (send) => {

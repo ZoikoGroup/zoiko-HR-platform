@@ -8,7 +8,7 @@ import { Link, useLocation } from "react-router-dom";
 export const EMPLOYEE_TABS = [
   { label: "Dashboard", href: "/zoiko-hr/employee-management" },
   { label: "Employees", href: "/zoiko-hr/employee-management/employees", also: ["/hr-admin/employees"] },
-  { label: "Organization Structure", href: "/zoiko-hr/employee-management/organization" },
+  { label: "Organization Chart", href: "/zoiko-hr/employee-management/organization" },
   { label: "Employee Lifecycle", href: "/zoiko-hr/employee-management/lifecycle" },
   { label: "Reports", href: "/zoiko-hr/employee-management/reports", also: ["/hr-admin/reports"] },
 ];

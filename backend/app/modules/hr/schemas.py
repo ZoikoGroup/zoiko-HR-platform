@@ -2632,6 +2632,7 @@ class OnboardingNewHireCreate(BaseModel):
     joining_date: Optional[date] = None
     notes: Optional[str] = Field(None, max_length=5000)
     employment_type: Optional[Literal["full_time", "part_time", "contract", "internship", "freelance"]] = None
+    employment_type_key: Optional[str] = Field(None, max_length=64)      # the organisation's own type (Company Profile)
     status: Optional[Literal["offer_sent", "offer_accepted", "pre_joining", "in_progress"]] = "offer_accepted"
     joining_status: Optional[Literal["not_joined", "joined", "no_show", "deferred"]] = "not_joined"
     allow_same_email: bool = False       # HR confirmed that a finished or cancelled onboarding with this e-mail is fine
@@ -2671,6 +2672,7 @@ class OnboardingNewHireUpdate(BaseModel):
     joining_date: Optional[date] = None
     notes: Optional[str] = Field(None, max_length=5000)
     employment_type: Optional[Literal["full_time", "part_time", "contract", "internship", "freelance"]] = None
+    employment_type_key: Optional[str] = Field(None, max_length=64)      # the organisation's own type (Company Profile)
     status: Optional[Literal["offer_sent", "offer_accepted", "pre_joining", "in_progress", "completed", "cancelled"]] = None
     joining_status: Optional[Literal["not_joined", "joined", "no_show", "deferred"]] = None
     force_complete: bool = False          # complete even with open checklist items / unapproved documents
@@ -2709,6 +2711,7 @@ class OnboardingNewHireResponse(BaseModel):
     joining_status: str
     notes: Optional[str] = None
     employment_type: Optional[str] = None
+    employment_type_key: Optional[str] = None
     completed_at: Optional[datetime] = None
     portal_invited_at: Optional[datetime] = None
     portal_expires_at: Optional[datetime] = None
@@ -4243,6 +4246,7 @@ class RequisitionCreate(BaseModel):
     requirements: Optional[str] = Field(None, max_length=10000)
     hiring_manager_id: Optional[int] = None
     employment_type: Optional[OfferEmploymentTypeReq] = None
+    employment_type_key: Optional[str] = Field(None, max_length=64)      # the organisation's own type (Company Profile)
     reason: Optional[Literal["new_role", "replacement", "backfill", "growth"]] = None
     replaces_employee_id: Optional[int] = None
     budget_min: Optional[Decimal] = None          # whole amounts, 1 .. 999,999,999,999
@@ -4299,6 +4303,7 @@ class RequisitionUpdate(BaseModel):
     requirements: Optional[str] = Field(None, max_length=10000)
     hiring_manager_id: Optional[int] = None
     employment_type: Optional[OfferEmploymentTypeReq] = None
+    employment_type_key: Optional[str] = Field(None, max_length=64)      # the organisation's own type (Company Profile)
     reason: Optional[Literal["new_role", "replacement", "backfill", "growth"]] = None
     replaces_employee_id: Optional[int] = None
     budget_min: Optional[Decimal] = None          # whole amounts, 1 .. 999,999,999,999
@@ -4361,6 +4366,7 @@ class RequisitionResponse(BaseModel):
     updated_at: Optional[datetime]
     hiring_manager_id: Optional[int] = None
     employment_type: Optional[str] = None
+    employment_type_key: Optional[str] = None
     reason: Optional[str] = None
     replaces_employee_id: Optional[int] = None
     budget_min: Optional[Decimal] = None
@@ -4756,6 +4762,7 @@ class _OfferPayFields(BaseModel):
     currency: Optional[str] = Field(None, min_length=3, max_length=3)
     pay_period: Optional[PayPeriod] = None
     employment_type: Optional[OfferEmploymentType] = None
+    employment_type_key: Optional[str] = Field(None, max_length=64)       # the organisation's own type (Company Profile)
     engagement_profile_slug: Optional[str] = Field(None, max_length=60)   # offer type (Onboarding engagement profile)
     work_country: Optional[str] = Field(None, min_length=2, max_length=2)
     entity_name: Optional[str] = Field(None, max_length=200)
@@ -4850,6 +4857,7 @@ class OfferResponse(BaseModel):
     currency: Optional[str] = None
     pay_period: Optional[str] = None
     employment_type: Optional[str] = None
+    employment_type_key: Optional[str] = None
     engagement_profile_slug: Optional[str] = None
     work_country: Optional[str] = None
     entity_name: Optional[str] = None

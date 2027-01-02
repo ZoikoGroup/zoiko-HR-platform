@@ -106,6 +106,7 @@ class EmployeeCreate(BaseModel):
     gender:              Optional[Gender]  = None
     job_title:           str               = Field(..., example="Software Engineer")
     employment_type:     EmploymentType    = Field(EmploymentType.FULL_TIME)
+    employment_type_key: Optional[str]     = Field(None, max_length=64)      # the organisation's own type (Company Profile)
     date_of_joining:     date              = Field(..., example="2024-01-15")
     department_id:       Optional[int]     = Field(None, example=1)
     designation_id:      Optional[int]     = Field(None, example=1)
@@ -120,6 +121,7 @@ class EmployeeCreate(BaseModel):
     business_unit:       Optional[str]     = Field(None, example="Enterprise")
     division:            Optional[str]     = Field(None, example="Engineering")
     team:                Optional[str]     = Field(None, example="Frontend")
+    team_id:             Optional[int]     = Field(None, example=1)
     current_address:     Optional[str]     = Field(None, example="123 Main St")
     permanent_address:   Optional[str]     = Field(None, example="456 Oak Ave")
     city:                Optional[str]     = Field(None, example="Mumbai")
@@ -139,6 +141,7 @@ class EmployeeUpdate(BaseModel):
     gender:               Optional[Gender]         = None
     job_title:            Optional[str]            = None
     employment_type:      Optional[EmploymentType] = None
+    employment_type_key:  Optional[str]            = Field(None, max_length=64)
     status:               Optional[EmployeeStatus] = None
     department_id:        Optional[int]            = None
     designation_id:       Optional[int]            = None
@@ -154,6 +157,7 @@ class EmployeeUpdate(BaseModel):
     business_unit:        Optional[str]            = None
     division:             Optional[str]            = None
     team:                 Optional[str]            = None
+    team_id:              Optional[int]            = None
     current_address:      Optional[str]            = None
     permanent_address:    Optional[str]            = None
     city:                 Optional[str]            = None
@@ -339,6 +343,8 @@ class EmployeeResponse(BaseModel):
     legacy_code:          Optional[str] = None
     job_title:            str
     employment_type:      EmploymentType
+    employment_type_key:  Optional[str] = None
+    team_id:              Optional[int] = None
     status:               EmployeeStatus
     date_of_joining:      date
     basic_salary:         Optional[Decimal]

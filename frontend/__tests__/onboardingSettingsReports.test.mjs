@@ -64,7 +64,7 @@ async function loadSettings(t, over = {}) {
     getCompanyProfile: async () => ({ profile: { legal_name: "" }, completeness: { percent: 0, missing: [], complete: false }, fields: [] }),
     saveCompanyProfile: async (p) => ({ profile: p, completeness: { percent: 100, missing: [], complete: true }, fields: [] }),
     prefillCompanyProfile: async () => ({ proposal: {}, saved: false }),
-    saveCompanySectors: async () => ({}), addEngagementCategories: async () => ({}), addSuggestedRoles: async () => ({}),
+    saveCompanySectors: async () => ({}), addProfilesForEmploymentTypes: async () => ({}), addSuggestedRoles: async () => ({}),
     getOnboardingProfiles: async () => ({ engagement_profiles: [], role_profiles: [] }),
     saveEngagementProfile: async () => ({ engagement_profiles: [], role_profiles: [] }),
     deleteEngagementProfile: async () => ({ engagement_profiles: [], role_profiles: [] }),

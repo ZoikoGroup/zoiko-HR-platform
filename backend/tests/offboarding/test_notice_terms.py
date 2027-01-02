@@ -23,6 +23,15 @@ def _profile(api, slug, **data):
     PR.save_engagement(api.db, SimpleNamespace(id=api.people["hr"].id, organization_id=1), slug, data)
 
 
+def _types(api, *rows):
+    actor = SimpleNamespace(id=api.people["hr"].id, organization_id=1)
+    CP.save_profile(api.db, actor, {"employment_types": [{"id": i, "name": n, "basis": b, "active": True} for i, n, b in rows]})
+
+
+FULL, PART = ("et_full_time", "Full-time employees", "full_time"), ("et_part_time", "Part-time employees", "part_time")
+DIRECTOR = ("et_c_director", "Board members", "full_time")
+
+
 def _notice(api):
     api.db.refresh(api.people["emp"])
     n = svc.notice_for_employee(api.db, api.people["emp"])
@@ -67,16 +76,19 @@ def test_the_order_is_record_then_offer_then_rule_then_default(api):
     assert _notice(api) == (0, "months", "employee")
 
 
-def test_a_category_rule_reaches_the_exit(api):
-    """Rules are saved under the engagement profile, which used to be compared with "full_time" and never matched."""
-    _profile(api, "full-time-permanent", name="Full-time permanent employee", employment_type="Full-time, permanent")
-    _profile(api, "director", name="Director")
+def test_an_employment_type_rule_reaches_the_exit(api):
+    _types(api, FULL, PART)
     emp = api.people["emp"]
-    emp.employment_type = EmploymentType.FULL_TIME
+    _save(api, [_rule(value=20), _rule("et_full_time", 60), _rule("et_part_time", 10)])
+    assert _notice(api)[0] == 60                             # the only type that counts as full-time
+    emp.employment_type = EmploymentType.PART_TIME
     api.db.commit()
-    _save(api, [_rule(value=20), _rule("full-time-permanent", 60), _rule("director", 6, "months")])
-    assert _notice(api)[0] == 60
-    emp.engagement_profile_slug = "director"
+    assert _notice(api)[0] == 10
+    emp.employment_type = EmploymentType.FULL_TIME
+    _types(api, FULL, PART, DIRECTOR)                        # two full-time types now: nobody is guessed into one
+    assert _notice(api)[0] == 20
+    _save(api, [_rule(value=20), _rule("et_full_time", 60), _rule("et_c_director", 6, "months")])
+    emp.employment_type_key = "et_c_director"
     api.db.commit()
     assert _notice(api) == (6, "months", "rule")
 
@@ -141,12 +153,13 @@ def test_duplicates_are_judged_per_place_and_entities_must_be_ours(api):
 def test_hr_sets_the_notice_on_the_record_and_it_is_kept_in_the_history(api):
     from app.modules.doc_templates import entities
     from app.modules.hr.models import EmployeeHistory
+    _types(api, FULL)
     emp = api.people["emp"]
     out = entities.update_jurisdiction(api.db, api.people["hr"], emp, {"notice_period_value": 3, "notice_period_unit": "months",
-                                                                       "engagement_profile_slug": "standard-employee", "change_reason": "Promotion"})
+                                                                       "employment_type_key": "et_full_time", "change_reason": "Promotion"})
     assert out["effective_notice"]["label"] == "3 months" and out["effective_notice"]["source"] == "employee"
     fields = {h.field_name for h in api.db.query(EmployeeHistory).filter_by(employee_id=emp.id)}
-    assert {"notice_period_value", "notice_period_unit", "engagement_profile_slug"} <= fields
+    assert {"notice_period_value", "notice_period_unit", "employment_type_key"} <= fields
     out = entities.update_jurisdiction(api.db, api.people["hr"], emp, {"notice_period_value": None})
     assert out["notice_period_unit"] is None and out["effective_notice"]["source"] == "default"
 

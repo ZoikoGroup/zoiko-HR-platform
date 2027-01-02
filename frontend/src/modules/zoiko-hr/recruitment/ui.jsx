@@ -447,7 +447,7 @@ export function Pagination({ page, pageSize, total, onPage, onPageSize }) {
 export function DetailPanel({ title, onClose, children, header }) {
   return (
     <aside aria-label={title} className="fixed inset-0 z-40 flex justify-end bg-black/30 2xl:static 2xl:z-auto 2xl:block 2xl:bg-transparent">
-      <div className="flex h-full w-full max-w-md flex-col overflow-y-auto bg-white shadow-xl 2xl:sticky 2xl:top-4 2xl:h-auto 2xl:max-h-[calc(100vh-2rem)] 2xl:max-w-none 2xl:rounded-2xl 2xl:border 2xl:border-gray-200/80 2xl:shadow-sm">
+      <div className="flex h-full w-full max-w-md flex-col overflow-y-auto bg-white shadow-xl 2xl:sticky 2xl:top-20 2xl:h-auto 2xl:max-h-[calc(100vh-6rem)] 2xl:max-w-none 2xl:rounded-2xl 2xl:border 2xl:border-gray-200/80 2xl:shadow-sm">
         <div className="flex items-start justify-between gap-3 border-b border-gray-100 px-5 py-4">
           <div className="min-w-0 flex-1">{header || <h2 className="text-base font-semibold text-gray-900">{title}</h2>}</div>
           <button type="button" onClick={onClose} aria-label="Close details" className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"><X className="h-5 w-5" /></button>

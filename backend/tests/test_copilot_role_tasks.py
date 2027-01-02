@@ -311,9 +311,9 @@ def test_live_round_two_leftovers():
 @pytest.mark.parametrize("q, role, expected", [
     ("who is on probation right now", "hr_admin", "Probation reviews"),
     ("whose birthday is this week", "hr_admin", "Export CSV"),
-    ("who are the managers in my organization", "hr_admin", "Export CSV"),
-    ("who reports to whom", "manager", "Employee Management → Organization"),
-    ("which employees have no manager assigned", "hr_admin", "reporting manager column"),
+    ("who are the managers in my organization", "hr_admin", "Organization Chart"),
+    ("who reports to whom", "manager", "Organization Chart"),
+    ("which employees have no manager assigned", "hr_admin", "No manager set"),
     ("show pending leave requests", "manager", "**Pending**"),
     ("how many open positions do we have", "hr_admin", "open requisitions by department"),
     ("how many candidates are in interview stage", "employee", "only for managers"),

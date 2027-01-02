@@ -18,7 +18,8 @@ def db():
     Base.metadata.create_all(engine)
     s = sessionmaker(bind=engine)()
     s.add_all([Organization(id=1, name="A", status=OrganizationStatus.ACTIVE), Organization(id=2, name="B", status=OrganizationStatus.ACTIVE)])
-    s.add_all([Department(id=1, name="Management", code="MGT", organization_id=1), Department(id=2, name="Engineering", code="ENG", organization_id=1)])
+    s.add_all([Department(id=1, name="Management", code="MGT", organization_id=1), Department(id=2, name="Engineering", code="ENG", organization_id=1),
+               Department(id=3, name="Management", code="MGT", organization_id=2)])
     s.commit()
     yield s
     s.close()
@@ -46,7 +47,7 @@ def test_the_statuses_department_bars_and_total_all_agree(db):
     _hire(db, 4, "pre_joining", dept=None)         # no department
     _hire(db, 5, "cancelled", dept=2)
     _hire(db, 6, "in_progress", dept=2, deleted=True)   # deleted: counted nowhere
-    _hire(db, 7, "in_progress", dept=1, org=2)          # another organization: counted nowhere
+    _hire(db, 7, "in_progress", dept=3, org=2)          # another organization: counted nowhere
     d = service.get_onboarding_dashboard(db, organization_id=1)
     cs = d["completionStatus"]
     assert d["totalNewHires"] == 5

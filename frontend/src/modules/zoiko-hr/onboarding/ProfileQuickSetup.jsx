@@ -1,13 +1,14 @@
 /*
  * Onboarding › Settings › Engagement and role profiles — quick setup (Lennox, 25 Nov 2026):
  * - "Sectors we operate in": pick one or more; they decide which role titles are suggested below.
- * - "Employment categories": full-time / part-time permanent employees, full-time / part-time Associates (interns),
- *   contractors / consultants. Ticking one adds a ready engagement profile, which the notice-period rules and offers then list.
+ * - "Employment types": the organisation's own types, managed only in the Company Profile. Ticking one adds a ready engagement
+ *   profile for it, which offers then list.
  * - "Suggested roles": the usual roles of the chosen sectors; ticking adds a role profile with that title.
  */
 import { useEffect, useMemo, useState } from "react";
 import { Building2, Check, Layers, Loader2, Plus, Save, UserPlus } from "lucide-react";
-import { addEngagementCategories, addSuggestedRoles, saveCompanySectors } from "../../../service/hrService";
+import { addProfilesForEmploymentTypes, addSuggestedRoles, saveCompanySectors } from "../../../service/hrService";
+import { activeTypes } from "../../../utils/employmentTypes";
 
 const chip = (on) =>
   `inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-blue-200 ${
@@ -32,11 +33,11 @@ export default function ProfileQuickSetup({ data, onData, onMessage, busy, setBu
   const [roles, setRoles] = useState([]);
   useEffect(() => { setSectors(data.sectors || []); }, [data.sectors]);
 
-  const haveCategory = useMemo(() => {
+  const haveProfile = useMemo(() => {
     const profiles = data.engagement_profiles || [];
-    return new Set((data.employment_categories || [])
-      .filter((c) => profiles.some((p) => p.category === c.key || p.slug === c.slug)).map((c) => c.key));
+    return new Set(profiles.map((p) => p.employment_type_ref?.id).filter(Boolean));
   }, [data]);
+  const types = activeTypes(data.employment_types);
   const sectorsChanged = [...sectors].sort().join() !== [...(data.sectors || [])].sort().join();
   const openRoles = (data.suggested_roles || []).filter((r) => !r.added);
 
@@ -78,27 +79,29 @@ export default function ProfileQuickSetup({ data, onData, onMessage, busy, setBu
         </div>
       </Card>
 
-      <Card icon={Layers} title="Employment categories" hint="The kinds of people you engage. Each one you add becomes an engagement profile, listed in notice period rules and offers.">
+      <Card icon={Layers} title="Employment types" hint="Your organisation's employment types. Tick one to add an engagement profile with ready starting terms for it, which offers then list.">
+        {types.length === 0 && <p className="text-sm text-gray-500">No employment types yet. Add them in your Company Profile first.</p>}
         <ul className="grid gap-2 sm:grid-cols-2">
-          {(data.employment_categories || []).map((c) => {
-            const added = haveCategory.has(c.key);
+          {types.map((c) => {
+            const added = haveProfile.has(c.id);
             return (
-              <li key={c.key}>
+              <li key={c.id}>
                 <label className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm ${added ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-gray-200 text-gray-800"}`}>
                   <input type="checkbox" className="rounded border-gray-300" disabled={added || busy}
-                    checked={added || cats.includes(c.key)} onChange={() => setCats((l) => toggle(l, c.key))} />
-                  <span className="min-w-0 flex-1">{c.label}</span>
+                    checked={added || cats.includes(c.id)} onChange={() => setCats((l) => toggle(l, c.id))} />
+                  <span className="min-w-0 flex-1">{c.name}</span>
                   {added && <span className="text-xs font-semibold">Added</span>}
                 </label>
               </li>
             );
           })}
         </ul>
-        <div className="mt-3 flex justify-end">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <a href="/zoiko-hr/company-profile#company-profile-employment" className="text-sm font-medium text-blue-700 hover:underline">Manage employment types in Company Profile</a>
           <button type="button" disabled={busy || cats.length === 0}
-            onClick={async () => { if (await run(() => addEngagementCategories(cats), "Engagement profiles added. Edit any of them below to adjust the wording.")) setCats([]); }}
+            onClick={async () => { if (await run(() => addProfilesForEmploymentTypes(cats), "Engagement profiles added. Edit any of them below to adjust the wording.")) setCats([]); }}
             className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Add selected categories
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Add engagement profiles
           </button>
         </div>
       </Card>

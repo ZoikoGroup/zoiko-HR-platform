@@ -63,7 +63,15 @@ def _apply_body(draft, **over):
     return body
 
 
-def test_the_ai_reads_the_policy_as_data_and_returns_a_checked_draft(api, fake_ai):
+class _In2026(date):
+    """The sample policy is for 2026 (its Diwali date names the year); holidays without a year take the current one."""
+    @classmethod
+    def today(cls):
+        return cls(2026, 6, 1)
+
+
+def test_the_ai_reads_the_policy_as_data_and_returns_a_checked_draft(api, fake_ai, monkeypatch):
+    monkeypatch.setattr(LP, "date", _In2026)
     api.as_("hr")
     r = _upload(api)
     assert r.status_code == 201, r.text

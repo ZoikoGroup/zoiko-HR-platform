@@ -971,9 +971,10 @@ def _profiles(world):
     onboarding_profiles.save_engagement(world.db, actor, "full-time-employee", {
         "name": "Full-time Employee", "employment_type": "Full-time, permanent", "remuneration_type": "salary",
         "remuneration_label": "Salary", "assessment_months": 3})
-    company_profile.save_profile(world.db, actor, {"notice_rules": [
+    company_profile.save_profile(world.db, actor, {"employment_types": [
+        {"id": "et_full_time", "name": "Full-time employees", "basis": "full_time", "active": True}], "notice_rules": [
         {"employee_type": "all", "applies_when": "any", "value": 15, "unit": "business_days", "active": True},
-        {"employee_type": "full-time-employee", "applies_when": "any", "value": 1, "unit": "months", "active": True}]})
+        {"employee_type": "et_full_time", "applies_when": "any", "value": 1, "unit": "months", "active": True}]})
     return actor
 
 

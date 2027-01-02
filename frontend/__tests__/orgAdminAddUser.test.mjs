@@ -32,7 +32,7 @@ function register(t) {
   const wrap = (o) => Object.fromEntries(Object.keys(o).map((k) => [k, (...a) => o[k](...a)]));
   t.mock.module("../src/service/employee.js", { exports: wrap(empSvc) });
   t.mock.module("../src/service/userService.js", { exports: wrap(userSvc) });
-  t.mock.module("../src/context/AuthContext.jsx", { exports: { useAuth: () => auth } });
+  t.mock.module("../src/context/AuthContext.jsx", { exports: { AuthContext: React.createContext(null), useAuth: () => auth } });
   t.mock.module("react-router-dom", { exports: { useNavigate: () => () => {}, Link: ({ children }) => children } });
 }
 
@@ -50,7 +50,7 @@ const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { 
 
 test("Add User offers every field the import takes, with roles from the server", async (t) => {
   await open(t);
-  for (const label of ["Date of joining", "Employment type", "Department", "Designation", "Company", "Business unit", "Division", "Team",
+  for (const label of ["Date of joining", "Employment type", "Department", "Position \\(designation\\)", "Company", "Business unit", "Division", "Team",
     "Date of birth", "Gender", "Work email", "Personal email", "Current address", "Permanent address", "City", "State", "Country", "Pincode",
     "Basic salary", "CTC", "Tax identification number", "Social security", "Bank account number", "Bank branch"]) {
     assert.ok(screen.getByLabelText(new RegExp(`^${label}`)), label);
@@ -69,7 +69,7 @@ test("required fields are enforced and everything filled in is sent", async (t) 
   assert.ok(screen.getByText("First name is required.") && screen.getByText("Job title is required."));
 
   type(/^First name/, "Rahul"); type(/^Last name/, "Mehta"); type(/^Email/, "rahul@gmail.com"); type(/^Job title/, "Engineer");
-  type(/^Department/, "Platform"); type(/^Designation/, "Senior Engineer"); type(/^Gender/, "male"); type(/^Employment type/, "contract");
+  type(/^Department/, "Platform"); type(/^Position \(designation\)/, "Senior Engineer"); type(/^Gender/, "male"); type(/^Employment type/, "contract");
   type(/^City/, "Pune");
   await chooseOption(screen.getByLabelText(/^Country/), "India");      // the country is a searchable dropdown
   // India's statutory fields appear once the country is entered
@@ -135,7 +135,7 @@ test("Edit prefills and sends the complete employee details", async (t) => {
   fireEvent.click(screen.getByTitle("Edit"));
   await settle();
   assert.equal(screen.getByLabelText(/^Department/).value, "Platform");
-  assert.equal(screen.getByLabelText(/^Designation/).value, "Senior Engineer");
+  assert.equal(screen.getByLabelText(/^Position \(designation\)/).value, "Senior Engineer");
   assert.equal(screen.getByLabelText(/^PAN/).value, "ABCDE1234F");
   assert.equal(screen.getByLabelText(/^Email/).disabled, true);
   type(/^City/, "Mumbai");

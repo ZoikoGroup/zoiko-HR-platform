@@ -11,6 +11,9 @@ import {
 } from "lucide-react";
 import CareersPostingDialog from "./CareersPostingDialog";
 import SuggestInput from "../../../components/SuggestInput";
+import StructureInput from "../../../components/StructureInput";
+import useOwnEmploymentTypes from "../../../hooks/useOwnEmploymentTypes";
+import { findType, onlyTypeFor, typeChoices } from "../../../utils/employmentTypes";
 import {
   getRequisitions, createRequisition, updateRequisition, deleteRequisition, approveRequisition, rejectRequisition, submitRequisition,
   holdRequisition, resumeRequisition, closeRequisition, getCandidates,
@@ -61,7 +64,7 @@ const STATUS_TABS = [
   { value: "closed", label: "Closed", key: "closed" },
 ];
 const EMPTY_FORM = { title: "", department: "", location: "", openings: 1, priority: "medium", description: "", requirements: "",
-  hiring_manager_id: "", employment_type: "", budget_min: "", budget_max: "", currency: "", target_start_date: "" };
+  hiring_manager_id: "", employment_type: "", employment_type_key: "", budget_min: "", budget_max: "", currency: "", target_start_date: "" };
 // the employment types the requisition API accepts (input choices, not displayed data)
 const EMPLOYMENT_TYPES = [["full_time", "Full-time"], ["part_time", "Part-time"], ["contract", "Fixed-term / contract"],
   ["internship", "Internship"], ["freelance", "Freelance"]];
@@ -365,7 +368,7 @@ function RequisitionDetail({ r, managerName, onClose, items = [], approvalAt = 0
 // ── create / edit requisition: right-hand slide-over ────────────────────────────────────────────────────────────────
 // Field limits mirror RequisitionCreate / RequisitionUpdate on the backend.
 const LIMITS = { title: 100, department: 100, location: 150, description: 10000, requirements: 10000, openings: 1000 };
-const FORM_FIELDS = ["title", "department", "employment_type", "priority", "openings", "location", "target_start_date",
+const FORM_FIELDS = ["title", "department", "employment_type", "employment_type_key", "priority", "openings", "location", "target_start_date",
   "hiring_manager_id", "budget_min", "budget_max", "currency", "description", "requirements"];
 const FIELD_IDS = { title: "req-title", department: "req-department", location: "req-location", openings: "req-openings", priority: "req-priority",
   description: "req-description", requirements: "req-requirements", hiring_manager_id: "req-manager", employment_type: "req-type",
@@ -377,7 +380,7 @@ function formFromRequisition(r) {
   if (!r) return { ...EMPTY_FORM };
   return { title: r.title || "", department: r.department || "", location: r.location || "", openings: r.openings || 1, priority: r.priority || "medium",
     description: r.description || "", requirements: r.requirements || "",
-    hiring_manager_id: r.hiring_manager_id ? String(r.hiring_manager_id) : "", employment_type: r.employment_type || "",
+    hiring_manager_id: r.hiring_manager_id ? String(r.hiring_manager_id) : "", employment_type: r.employment_type || "", employment_type_key: r.employment_type_key || "",
     budget_min: r.budget_min ?? "", budget_max: r.budget_max ?? "", currency: r.currency || "", target_start_date: (r.target_start_date || "").slice(0, 10) };
 }
 
@@ -393,6 +396,7 @@ function requisitionPayload(form, departments = []) {
     department_id: dept ? dept.id : null,
     hiring_manager_id: form.hiring_manager_id ? Number(form.hiring_manager_id) : null,
     employment_type: form.employment_type || null,
+    employment_type_key: form.employment_type_key || null,
     budget_min: bMin,
     budget_max: bMax,
     currency: form.currency.trim() ? form.currency.trim().toUpperCase() : null,
@@ -565,6 +569,8 @@ function RequisitionFormPanel({ editItem, people, peopleLoading, departments, lo
   const saving = savingAs != null;
   const dirty = useMemo(() => FORM_FIELDS.some((k) => String(form[k] ?? "") !== String(initial[k] ?? "")), [form, initial]);
 
+  const ownTypes = useOwnEmploymentTypes();
+
   const set = (key) => (e) => {
     const value = e?.target ? e.target.value : e;
     const next = { ...form, [key]: value };
@@ -718,8 +724,8 @@ function RequisitionFormPanel({ editItem, people, peopleLoading, departments, lo
 
             <FormSection icon={Briefcase} title="Role" helper="What the position is, who it reports into and how many people you need.">
               <Field id="req-title" label="Title" required error={errors.title} counter={<Counter value={form.title} max={LIMITS.title} />}>
-                <input id="req-title" value={form.title} onChange={set("title")} onBlur={checkOnBlur("title")} maxLength={LIMITS.title + 50} autoComplete="off"
-                  {...aria("title")} className={inputCls(errors.title)} />
+                <StructureInput kind="position" id="req-title" value={form.title} onChange={set("title")} onBlur={checkOnBlur("title")} maxLength={LIMITS.title + 50}
+                  invalid={!!errors.title} {...aria("title")} className={inputCls(errors.title)} />
               </Field>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field id="req-department" label="Department" required error={errors.department}
@@ -738,10 +744,19 @@ function RequisitionFormPanel({ editItem, people, peopleLoading, departments, lo
                   </select>
                 </Field>
                 <Field id="req-type" label="Employment type" error={errors.employment_type}>
-                  <select id="req-type" value={form.employment_type} onChange={set("employment_type")} {...aria("employment_type")} className={inputCls(errors.employment_type)}>
-                    <option value="">Not set</option>
-                    {EMPLOYMENT_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                  </select>
+                  {ownTypes.length > 0 ? (
+                    // the organisation's own employment types (Company Profile); the fixed one follows the choice
+                    <select id="req-type" value={form.employment_type_key || onlyTypeFor(ownTypes, form.employment_type)} {...aria("employment_type")} className={inputCls(errors.employment_type)}
+                      onChange={(e) => setForm((f) => ({ ...f, employment_type_key: e.target.value, employment_type: findType(ownTypes, e.target.value)?.basis || "" }))}>
+                      <option value="">{form.employment_type && !form.employment_type_key ? `${humanize(form.employment_type)} (choose your employment type)` : "Not set"}</option>
+                      {typeChoices(ownTypes, form.employment_type_key).map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                    </select>
+                  ) : (
+                    <select id="req-type" value={form.employment_type} onChange={set("employment_type")} {...aria("employment_type")} className={inputCls(errors.employment_type)}>
+                      <option value="">Not set</option>
+                      {EMPLOYMENT_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    </select>
+                  )}
                 </Field>
                 <Field id="req-priority" label="Priority" error={errors.priority}>
                   <select id="req-priority" value={form.priority} onChange={set("priority")} {...aria("priority")} className={inputCls(errors.priority)}>

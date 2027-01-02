@@ -239,6 +239,8 @@ _SELF_HEALED_TABLES = (
     "hr_company_document_categories",
     # departments gained head_employee_id (migration 5d2a8c4e1f3b)
     "departments",
+    # … and the connected organisation structure (migration n9d1f3a5c7e8)
+    "assets", "learning_training_programs",
 )
 
 

@@ -121,7 +121,7 @@ export function addEmployeePayload(form) {
     job_title: clean(form.job_title),
     employment_type: form.employment_type,
     department_id: form.department_id ? Number(form.department_id) : null,
-    designation_id: form.designation_id ? Number(form.designation_id) : null,
+    ...(form.employment_type_key ? { employment_type_key: form.employment_type_key } : {}),      // the server links the job title to its position
     date_of_joining: form.date_of_joining,
     basic_salary: String(form.basic_salary ?? "").trim() ? Number(form.basic_salary) : null,
     ctc: String(form.ctc ?? "").trim() ? Number(form.ctc) : null,
